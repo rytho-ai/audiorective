@@ -152,7 +152,19 @@ node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inlin
 
 Choose the candidate on the pilot tasks before examining the holdout. Compare the mean fraction of expectations met per graded reply, the count of fully correct replies and strict TypeScript checks. Report incomplete calls separately. Compare resource use among similarly accurate variants. Timing covers the solver alone. Token counts include cache writes and reads. The index, guide and source columns count replies with an explicit Read request for that path. They cannot prove comprehension or capture Grep-only access. Check reachability separately with the staging tests.
 
-The report compiles replies against built workspace declarations without executing them. A missing or multiple code block, a diagnostic suppression or a replacement ambient module fails the compiler check. Successful compilation does not establish audible behavior. Review the implementation and test audio separately before adopting generated code.
+### Interpret the three scores
+
+Use `totals` for each variant, `summary` for pilot and holdout splits and `rows` to inspect individual replies. Run the report separately for snapshots with the same variant and task IDs. Incomplete calls stay outside all three aggregates.
+
+| Question                                   | Measure                             | Interpretation                                                                                                                                                                                          |
+| ------------------------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Did the answer use Audiorective correctly? | `apiScore` over `apiGraded`         | Average the pass fraction for selected toolkit requirements within each reply, then average those replies equally. The 15 eligible tasks have explicit API criteria. Other tasks have a null API score. |
+| Does the main module type-check?           | `mainCompiled` out of `mainChecked` | Compile only the first TypeScript block against built workspace declarations. Missing, empty or suppressed first blocks are unassessed. A later example cannot rescue an invalid first block.           |
+| Did the answer follow the output format?   | `singleFence` out of `graded`       | Require one nonempty fenced ts or typescript block and no other fences. This measures the code format only.                                                                                             |
+
+The API score reuses the original judge’s decisions. Each row lists the one-based expectation numbers in `apiItems`. A combined requirement such as toolkit use and cleanup still requires both. Check the rubric mapping in `report-app-comparison.mjs` when editing tasks. Import counts alone cannot show correct use.
+
+For historical comparisons, `score` still covers every behavioral requirement. The original `compiled` gate requires exactly one recognized TypeScript block and a successful strict check. Additional usage examples can fail that gate even when the first module compiles. The main-module check does not validate later snippets or execute generated audio.
 
 ```sh
 node --test evals/app-comparison.test.mjs evals/codex-reader.test.mjs evals/run_functional_evals.test.mjs

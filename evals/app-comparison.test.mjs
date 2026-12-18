@@ -144,3 +144,61 @@ test("the extra inline comparison and source comparison both expose files", (t) 
     assert.equal(read(join(dest, "SKILL.md")).includes("references/apps/dj-booth/README.md"), variant === "G");
   }
 });
+
+test("first-module TypeScript, fence compliance and the original gate are independent", () => {
+  const block = (code) => "```ts\n" + code + "\n```";
+  const good = block("export function start() {}");
+  const bad = block("export const x: number = 'wrong';");
+  const checks = checkModules([
+    good,
+    good + "\n" + bad,
+    bad + "\n" + good,
+    bad,
+    good + "\n```js\nstart()\n```",
+    block("// @ts-ignore\n" + "missing()"),
+    "",
+    block(""),
+  ]);
+  assert.deepEqual(
+    checks.map((c) => [c.mainCompiled, c.singleFence, c.compiled]),
+    [
+      [true, true, true],
+      [true, false, false],
+      [false, false, false],
+      [false, true, false],
+      [true, false, true],
+      [null, true, false],
+      [null, false, false],
+      [null, false, false],
+    ],
+  );
+  assert.deepEqual(checks[2].diagnostics, ["TS2322"]);
+});
+
+test("API scores use explicit toolkit criteria, never import presence or unrelated behavior", () => {
+  const panel = comparisonTasks(JSON.parse(read(join(repo, "evals/audiorective/evals.json"))).evals);
+  const results = panel.map(({ id, expectations }) => ({
+    id,
+    total: expectations.length,
+    expectations: expectations.map((text) => ({ text })),
+    trials: [{ grades: expectations.map((_, i) => ({ passed: id === 203 && i === 2 })) }, { error: "timeout" }],
+    answers: ["```ts\nexport const x=1;\n```", null],
+  }));
+  const input = [{ comparison: "J", results }];
+  const {
+    totals: [all],
+    rows,
+  } = summarize(input);
+  assert.equal(all.graded, 20);
+  assert.equal(all.apiGraded, 15);
+  assert.equal(all.apiScore, 0.0667);
+  assert.equal(all.mainChecked, 20);
+  assert.equal(all.singleFence, 20);
+  const cue = rows.find((r) => r.id === 203);
+  assert.equal(cue.apiScore, 1);
+  assert.equal(cue.score, 1 / 3);
+  assert.equal(rows.find((r) => r.id === 202).apiScore, null);
+  assert.equal(rows.find((r) => r.id === 203 && r.run === 2).apiScore, null);
+  results.find((r) => r.id === 203).expectations[2].text = "New criterion";
+  assert.throws(() => summarize(input), /API rubric changed/);
+});

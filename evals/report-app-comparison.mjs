@@ -5,14 +5,44 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { totalInputTokens, toolCallCount } from "./usage.mjs";
-import { holdout } from "./app-comparison.mjs";
+import { holdout, comparisonTasks } from "./app-comparison.mjs";
 
-function moduleText(answer) {
+// One-based rubric items that explicitly check toolkit use. Keep the original
+// judge's verdicts, including any cleanup required by the same criterion.
+const apiCriteria = new Map([
+  [39, [1, 2, 3, 4]],
+  [44, [1, 2, 3, 4]],
+  [49, [1, 2]],
+  [60, [1, 3]],
+  [70, [1, 2, 3, 4, 5]],
+  [76, [1, 2, 3, 4, 5]],
+  [78, [1, 2, 3, 5]],
+  [80, [1, 2, 3, 4]],
+  [111, [1, 2]],
+  [114, [2, 4]],
+  [120, [1, 2, 3]],
+  [136, [1, 2, 3, 4, 5, 6, 7, 8]],
+  [157, [1, 2, 3, 5, 6]],
+  [201, [1]],
+  [203, [3]],
+]);
+const panel = comparisonTasks(JSON.parse(readFileSync(new URL("./audiorective/evals.json", import.meta.url), "utf8")).evals);
+function apiChecks(item) {
+  const numbers = apiCriteria.get(item.id);
+  if (!numbers || !item.expectations) return [];
+  const canonical = panel.find((t) => t.id === item.id);
+  if (!canonical || numbers.some((n) => !canonical.expectations[n - 1] || canonical.expectations[n - 1] !== item.expectations[n - 1]?.text))
+    throw Error("API rubric changed for task " + item.id + ". Review the selected expectations.");
+  return numbers;
+}
+
+function moduleInfo(answer) {
   const blocks = [...answer.matchAll(/^```(?:ts|typescript)[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
-  if (blocks.length !== 1 || !blocks[0][1].trim()) return null;
-  const text = blocks[0][1];
-  if (/@ts-(?:nocheck|ignore|expect-error)|^\s*\/\/\/\s*<reference|declare\s+module\s+["']/m.test(text)) return null;
-  return text;
+  const text = blocks[0]?.[1] ?? "";
+  const suppressed = /@ts-(?:nocheck|ignore|expect-error)|^\s*\/\/\/\s*<reference|declare\s+module\s+["']/m.test(text);
+  const code = text.trim() && !suppressed ? text : null;
+  const singleFence = blocks.length === 1 && !!text.trim() && (answer.match(/^ {0,3}(?:```|~~~)/gm) ?? []).length === 2;
+  return { code, singleFence, tsBlocks: blocks.length };
 }
 
 export function checkModules(answers) {
@@ -20,8 +50,8 @@ export function checkModules(answers) {
   try {
     mkdirSync(join(dir, "node_modules"));
     symlinkSync(fileURLToPath(new URL("../packages", import.meta.url)), join(dir, "node_modules", "@audiorective"), "junction");
-    const paths = answers.map((answer, i) => {
-      const code = moduleText(answer);
+    const modules = answers.map(moduleInfo);
+    const paths = modules.map(({ code }, i) => {
       if (!code) return null;
       const file = join(dir, "answer-" + i + ".ts");
       writeFileSync(file, code);
@@ -37,14 +67,22 @@ export function checkModules(answers) {
       moduleResolution: ts.ModuleResolutionKind.Bundler,
       moduleDetection: ts.ModuleDetectionKind.Force,
     });
-    return paths.map((file) => {
-      if (!file) return { compiled: false, diagnostics: ["missing, multiple or suppressed modules"] };
+    return paths.map((file, i) => {
+      const { singleFence, tsBlocks } = modules[i];
+      if (!file) return { singleFence, tsBlocks, mainCompiled: null, compiled: false, diagnostics: ["missing or suppressed first module"] };
       const source = program.getSourceFile(file);
       const errors = [...program.getSyntacticDiagnostics(source), ...program.getSemanticDiagnostics(source)];
       const toolkitImport = source.statements.some(
         (node) => ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text.startsWith("@audiorective/"),
       );
-      return { toolkitImport, compiled: errors.length === 0, diagnostics: errors.map((d) => "TS" + d.code) };
+      return {
+        toolkitImport,
+        singleFence,
+        tsBlocks,
+        mainCompiled: errors.length === 0,
+        compiled: tsBlocks === 1 && errors.length === 0,
+        diagnostics: errors.map((d) => "TS" + d.code),
+      };
     });
   } finally {
     rmSync(dir, { force: true, recursive: true });
@@ -64,6 +102,7 @@ export function summarize(files) {
       const key = comparison + "-" + item.id;
       if (keys.has(key)) throw Error("Duplicate task " + key);
       keys.add(key);
+      const apiItems = apiChecks(item);
       for (const [i, trial] of item.trials.entries()) {
         const usage = trial.solverUsage;
         const reads = usage?.reads ?? [];
@@ -75,6 +114,8 @@ export function summarize(files) {
           run: i + 1,
           split: holdout.includes(item.id) ? "holdout" : "pilot",
           score,
+          apiItems,
+          apiScore: trial.grades ? mean(apiItems.map((n) => Number(trial.grades[n - 1].passed))) : null,
           error: trial.error,
           skill: trial.usedSkill,
           index: opened(/\/references\/apps\.md$/),
@@ -94,19 +135,26 @@ export function summarize(files) {
     Object.assign(r, checks[i]);
   });
   const summary = [];
-  for (const split of ["pilot", "holdout"])
+  const totals = [];
+  for (const split of ["pilot", "holdout", "all"])
     for (const variant of "ABCDEFGHIJ") {
-      const runs = rows.filter((r) => r.split === split && r.variant === variant);
+      const runs = rows.filter((r) => (split === "all" || r.split === split) && r.variant === variant);
       if (!runs.length) continue;
       const done = runs.filter((r) => r.score !== null);
       const count = (k) => done.filter((r) => r[k]).length;
-      summary.push({
+      const api = done.filter((r) => r.apiScore !== null);
+      (split === "all" ? totals : summary).push({
         split,
         variant,
         attempts: runs.length,
         graded: done.length,
         score: mean(done.map((r) => r.score)),
         perfect: done.filter((r) => r.score === 1).length,
+        apiGraded: api.length,
+        apiScore: mean(api.map((r) => r.apiScore)),
+        mainChecked: done.filter((r) => r.mainCompiled !== null).length,
+        mainCompiled: count("mainCompiled"),
+        singleFence: count("singleFence"),
         compiled: count("compiled"),
         perfectAndCompiled: done.filter((r) => r.score === 1 && r.compiled).length,
         toolkitImport: count("toolkitImport"),
@@ -119,7 +167,7 @@ export function summarize(files) {
         ms: mean(done.map((r) => r.ms)),
       });
     }
-  return { summary, rows };
+  return { summary, totals, rows };
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const inputs = process.argv.slice(2);
