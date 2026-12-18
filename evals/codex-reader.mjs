@@ -1,5 +1,5 @@
 // Codex-specific skill discovery: native/global skills stay disabled. This server
-// exposes only dereferenced Markdown staged for one eval, never the repo or HOME.
+// exposes only dereferenced Markdown and app source staged for one eval, never the repo or HOME.
 import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +8,7 @@ export const READER_TOOLS = ["open_skill", "read_file", "list_files", "search"];
 const MAX_READ_BYTES = 256 * 1024;
 const MAX_RESULTS = 100;
 const MAX_TOTAL_BYTES = 16 * 1024 * 1024;
+const appSource = (path) => /^audiorective\/references\/apps\/[a-z0-9-]+\/src\/(?:[\w-]+\/)*[\w.-]+\.(?:js|tsx?|css)$/.test(path);
 const within = (root, file) => {
   const r = relative(root, file);
   return r !== ".." && !r.startsWith(`..${sep}`) && !isAbsolute(r);
@@ -82,8 +83,11 @@ export function createSkillReader({
       throw new Error("Reader: invalid relative path");
     const parts = path.split("/");
     if (parts.some((p) => !p || p === "." || p === ".." || p.startsWith("."))) throw new Error("Reader: hidden paths and traversal are forbidden");
-    if (!/\.md$/i.test(path) || !((parts.length === 2 && parts[1] === "SKILL.md") || (parts.length >= 3 && parts[1] === "references")))
-      throw new Error("Reader: only staged skill Markdown is readable");
+    if (
+      !appSource(path) &&
+      (!/\.md$/i.test(path) || !((parts.length === 2 && parts[1] === "SKILL.md") || (parts.length >= 3 && parts[1] === "references")))
+    )
+      throw new Error("Reader: only staged skill Markdown and app source are readable");
     if (skillOnly && !(parts.length === 2 && parts[1] === "SKILL.md")) throw new Error("Reader: references are disabled in trigger mode");
     let file = root;
     for (const part of parts) {
@@ -96,7 +100,7 @@ export function createSkillReader({
       }
       if (st.isSymbolicLink()) throw new Error("Reader: symlinks are forbidden");
     }
-    if (!within(root, realpathSync(file)) || !lstatSync(file).isFile()) throw new Error("Reader: file is outside staged Markdown");
+    if (!within(root, realpathSync(file)) || !lstatSync(file).isFile()) throw new Error("Reader: file is outside staged content");
     return file;
   };
   const read = (path) => {
@@ -136,7 +140,7 @@ export function createSkillReader({
         if (item.isDirectory()) {
           if (found.length > 10000) throw new Error("Reader: file catalog limit exceeded");
           walk(join(dir, item.name), path + "/");
-        } else if (item.isFile() && /\.md$/i.test(item.name)) {
+        } else if (item.isFile() && (/\.md$/i.test(item.name) || appSource(path))) {
           try {
             resolveFile(path);
             if (permitted(path)) found.push(path);
@@ -156,18 +160,25 @@ export function createSkillReader({
     {
       name: "read_file",
       description:
-        "Read staged skill Markdown by a root-relative path, such as audiorective/SKILL.md or audiorective/references/effects.md. No external paths, hidden files, scripts or configuration.",
+        "Read staged Markdown or app source as text, e.g. audiorective/references/apps/sound-loom/src/main.js. No execution, external paths or hidden files.",
       inputSchema: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false },
     },
     {
       name: "list_files",
-      description: "List staged Markdown paths matching a relative glob, such as **/SKILL.md or audiorective/references/*.md. Results are bounded.",
+      description:
+        "List staged Markdown and app source paths matching a relative glob, such as **/SKILL.md or audiorective/references/*.md. Results are bounded.",
       inputSchema: { type: "object", properties: { glob: { type: "string" } }, additionalProperties: false },
     },
     {
       name: "search",
-      description: "Search staged Markdown for a literal text pattern. Returns bounded matching lines, never outside the staged skills.",
-      inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"], additionalProperties: false },
+      description:
+        "Search Markdown for a literal text pattern. To search app source, pass a scoped glob like audiorective/references/apps/dj-booth/src/**/*.ts. Returns bounded matching lines, never outside the staged skills.",
+      inputSchema: {
+        type: "object",
+        properties: { pattern: { type: "string" }, glob: { type: "string" } },
+        required: ["pattern"],
+        additionalProperties: false,
+      },
     },
   ];
   for (const tool of tools) tool.annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -199,7 +210,9 @@ export function createSkillReader({
           let filesScanned = 0,
             bytesScanned = 0,
             truncated = false;
+          const scope = globPattern(args.glob ?? "**/*.md");
           outer: for (const path of files()) {
+            if (!scope.test(path)) continue;
             const data = read(path);
             filesScanned++;
             bytesScanned += data.bytes;

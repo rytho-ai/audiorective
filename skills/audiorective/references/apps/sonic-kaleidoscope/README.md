@@ -1,0 +1,1 @@
+../../../../../apps/sonic-kaleidoscope/README.md

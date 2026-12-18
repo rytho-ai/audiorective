@@ -181,3 +181,23 @@ test("malformed protocol requests fail in-band and the reader remains usable", a
   assert.equal(replies[1].error.code, -32700);
   assert.equal(replies[3].result.content[0].text, body);
 });
+
+test("app code is readable as scoped reference text only in functional mode", (t) => {
+  const { root } = staged(t);
+  const owner = "audiorective";
+  const src = owner + "/references/apps/sound-loom/src";
+  mkdirSync(join(root, src), { recursive: true });
+  writeFileSync(join(root, owner, "SKILL.md"), "---\nname: audiorective\ndescription: Audio\n---\n");
+  writeFileSync(join(root, src, "main.js"), "function loomScore() {}");
+  const reader = createSkillReader({ root });
+  const path = src + "/main.js";
+  assert.match(reader.call("read_file", { path }).content[0].text, /loomScore/);
+  assert.deepEqual(JSON.parse(reader.call("list_files", { glob: src + "/**/*.js" }).content[0].text), [path]);
+  assert.equal(reader.call("search", { pattern: "loomScore" }).structuredContent.resultCount, 0);
+  assert.equal(reader.call("search", { pattern: "loomScore", glob: src + "/**/*.js" }).structuredContent.resultCount, 1);
+  for (const denied of ["app.json", "config.sh", ".secret.js", "../leak.js"]) {
+    writeFileSync(join(root, src, denied), "private");
+    assert.equal(reader.call("read_file", { path: src + "/" + denied }).isError, true);
+  }
+  assert.equal(createSkillReader({ root, skillOnly: true }).call("read_file", { path }).isError, true);
+});

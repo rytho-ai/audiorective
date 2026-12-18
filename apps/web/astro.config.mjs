@@ -69,6 +69,7 @@ export default defineConfig({
           label: "Guides",
           items: [
             { label: "Designing Audio Apps", slug: "docs/designing-audio-apps" },
+            { label: "Choose a Capability", slug: "docs/capabilities" },
             { label: "Choosing Playback", slug: "docs/choosing-playback" },
             { label: "Authoring Processors", slug: "docs/authoring-processors" },
             { label: "Automation", slug: "docs/automation" },

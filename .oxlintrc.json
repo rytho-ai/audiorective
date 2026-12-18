@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["packages/analysis/src/vendor"],
+  "ignorePatterns": ["packages/analysis/src/vendor", "skills/audiorective/references/apps/**"],
   "plugins": ["import"],
   "overrides": [
     {

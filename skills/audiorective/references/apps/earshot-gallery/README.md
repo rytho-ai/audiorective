@@ -1,0 +1,1 @@
+../../../../../apps/earshot-gallery/README.md

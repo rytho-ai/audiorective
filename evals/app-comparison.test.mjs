@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { comparisonTasks, holdout, stageVariant } from "./app-comparison.mjs";
+import { checkModules, summarize } from "./report-app-comparison.mjs";
+import { createSkillReader } from "./codex-reader.mjs";
+import { assertNoSymlinks, copyResolved } from "./stage_skill.mjs";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const skill = join(repo, "skills/audiorective");
+const read = (path) => readFileSync(path, "utf8");
+const apps = JSON.parse(read(join(repo, "apps/web/src/data/apps.json")));
+function stage(t, variant) {
+  const root = mkdtempSync(join(tmpdir(), "variant-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dest = join(root, "audiorective");
+  let input = skill;
+  if (variant !== "H" && variant !== "I") {
+    // Exercise the old layout even in a shallow checkout without the baseline commit.
+    input = mkdtempSync(join(tmpdir(), "baseline-"));
+    t.after(() => rmSync(input, { recursive: true, force: true }));
+    copyResolved(skill, input);
+    const oldSections = [
+      "Quick start",
+      "Packages",
+      "Easy to miss",
+      "Choosing a capability",
+      "Rules that always apply",
+      "Common errors",
+      "References",
+    ];
+    writeFileSync(
+      join(input, "SKILL.md"),
+      read(join(skill, "SKILL.md")).split("## Choose what to read")[0] + oldSections.map((x) => "## " + x + "\n").join(""),
+    );
+  }
+  stageVariant(variant, input, dest);
+  assertNoSymlinks(root);
+  return dest;
+}
+
+test("the comparison has one fixed task set and no reference prerequisites", () => {
+  const items = comparisonTasks(JSON.parse(read(join(repo, "evals/audiorective/evals.json"))).evals);
+  assert.equal(new Set(items.map((x) => x.id)).size, 20);
+  assert.equal(items.filter((x) => holdout.includes(x.id)).length, 5);
+  for (const item of items) assert(!item.required_references && item.expectations.length);
+});
+
+test("A has no skill, B through D have distinct guides and E has app guides only", (t) => {
+  assert(!existsSync(stage(t, "A")));
+  const bodies = new Set();
+  for (const variant of "BCDE") {
+    const dest = stage(t, variant);
+    bodies.add(read(join(dest, "SKILL.md")));
+    assert(existsSync(join(dest, "references", "daw.md")));
+    assert.equal(existsSync(join(dest, "references", "apps.md")), variant === "E");
+    for (const { slug } of apps) {
+      const app = join(dest, "references", "apps", slug);
+      assert.equal(existsSync(join(app, "README.md")), variant === "E");
+      assert(!existsSync(join(app, "src")));
+    }
+  }
+  assert.equal(bodies.size, 4);
+});
+
+test("The installed skill includes each guide and resolves every source link to the actual implementation", (t) => {
+  const dest = stage(t, "I");
+  const reader = createSkillReader({ root: join(dest, "..") });
+  const index = read(join(dest, "references/apps.md"));
+  assert.deepEqual(readdirSync(join(dest, "references/apps")).sort(), apps.map((a) => a.slug).sort());
+  for (const { title, slug } of apps) {
+    const guide = read(join(repo, "apps", slug, "README.md"));
+    assert.equal(read(join(dest, "references/apps", slug, "README.md")), guide);
+    const row = index.split("\n").find((line) => line.startsWith("- [" + title + "](./apps/" + slug + "/README.md)"));
+    assert(row, slug);
+    for (const [, heading] of guide.matchAll(/^### (.+)$/gm)) assert(row.includes(heading), heading);
+    const links = [...guide.matchAll(/\]\(\.\/(src\/[^)#]+)(?:#[^)]*)?\)/g)];
+    assert(links.length > 0, slug);
+    for (const [, file] of links) {
+      const path = "audiorective/references/apps/" + slug + "/" + file;
+      const result = reader.call("read_file", { path });
+      assert(!result.isError, path);
+      assert.equal(result.content[0].text, read(join(repo, "apps", slug, file)), path);
+    }
+  }
+});
+
+test("strict type checks reject invented APIs, missing code and suppressed errors", () => {
+  const block = (code) => "```ts\n" + code + "\n```";
+  const good = block('import {Project} from "@audiorective/daw"; export const project=new Project();');
+  const bad = block('import {Project} from "@audiorective/daw"; new Project().invented();');
+  const checks = checkModules([good, bad, "", block("// @ts-nocheck\nlet x: string = 0;"), good + "\n" + bad]);
+  assert.deepEqual(
+    checks.map((x) => x.compiled),
+    [true, false, false, false, false],
+  );
+  assert(checks[1].diagnostics.includes("TS2339"));
+});
+
+test("incomplete grades are counted separately and cannot inflate pass counts", () => {
+  const trial = {
+    solverUsage: { tokens: { input: 1, cacheCreation: 2, cacheRead: 3, output: 4 }, reads: [], toolCalls: {} },
+    elapsedMs: 10,
+    grades: [{ passed: true }],
+  };
+  const file = { comparison: "A", results: [{ id: 39, total: 1, trials: [trial, { error: "timeout" }], answers: ["", null] }] };
+  const {
+    summary: [result],
+  } = summarize([file]);
+  assert.equal(result.attempts, 2);
+  assert.equal(result.graded, 1);
+  assert.equal(result.score, 1);
+  assert.equal(result.tokens, 10);
+  assert.equal(result.compiled, 0);
+  assert.throws(() => summarize([file, file]), /Duplicate/);
+});
+
+test("the main skill routes to references without embedding app catalogs", (t) => {
+  const dest = stage(t, "I");
+  const body = read(join(dest, "SKILL.md"));
+  assert.match(body, /references\/apps\.md/);
+  assert.match(body, /references\/capabilities\.md/);
+  for (const [, target] of body.matchAll(/\]\((references\/[^)#]+)/g)) assert(existsSync(join(dest, target)), target);
+  const routes = body.match(/references\/apps\/[a-z-]+\/README.md/g);
+  assert(routes.length > 0 && routes.length < apps.length);
+  assert(!read(join(stage(t, "H"), "SKILL.md")).includes("## Interaction examples"));
+  for (const { slug } of apps) assert(!body.includes("references/apps/" + slug + "/src/"), slug);
+  assert(checkModules([body])[0].compiled);
+});
+test("the extra inline comparison and source comparison both expose files", (t) => {
+  for (const variant of ["F", "G"]) {
+    const dest = stage(t, variant);
+    assert(existsSync(join(dest, "references/apps/dj-booth/src/engine/phones.ts")));
+    assert.equal(read(join(dest, "SKILL.md")).includes("references/apps/dj-booth/README.md"), variant === "G");
+  }
+});

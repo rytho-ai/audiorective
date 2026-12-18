@@ -88,7 +88,7 @@ node evals/run_trigger_evals.mjs audiorective --backend codex --model gpt-6.1-so
 
 Trigger `--ids` are one-based query indices; functional and guess IDs come from their sets. Functional and guess also accept `--grader-model`, defaulting to the solver model. Functional additionally accepts `--grader-reasoning-effort`; guess uses its pinned reasoning effort for every call role. Codex calls use a fresh ephemeral scratch directory, ignore user config and rules, suppress host skill discovery, and disable shell, browser, apps, plugins, hooks and memory. Guess calls and graders have no tools. `--user-settings` is unavailable for Codex.
 
-Functional solvers receive a read-only MCP server exposing the staged skills' exact descriptions and Markdown bodies/references through `open_skill`, `read_file`, `list_files` and `search`. Trigger solvers receive only the descriptions and `SKILL.md` bodies through `open_skill` and `read_file`. The reader rejects paths outside the staged Markdown, traversal, symlinks and hidden paths. The JSON records successful body reads and reference sizes. A successful target body read counts as opened; listing a catalog does not. This measures Codex's staged MCP discovery, which differs from Claude's native Skill tool. Compare complete baselines and candidates with the same backend, model, reasoning effort, prompts and staging; do not compare these scores directly with historical Claude scores.
+Functional solvers receive a read-only MCP server exposing the staged skills' exact descriptions and Markdown bodies, references and app source text through `open_skill`, `read_file`, `list_files` and `search`. Trigger solvers receive only the descriptions and `SKILL.md` bodies through `open_skill` and `read_file`. The reader allows Markdown and app source text under `audiorective/references/apps/<slug>/src/` (JS, TS, TSX, CSS). Source search requires an explicit glob. It rejects external paths, traversal, symlinks and hidden paths. The JSON records successful body reads and reference sizes. A successful target body read counts as opened; listing a catalog does not. This measures Codex's staged MCP discovery, which differs from Claude's native Skill tool. Compare complete baselines and candidates with the same backend, model, reasoning effort, prompts and staging; do not compare these scores directly with historical Claude scores.
 
 Codex JSON stores actual CLI tokens by call role, including cached input and reasoning output when reported. The CLI does not report USD, so `costUsd` is `null`; these calls are excluded from the Claude dollar budget and are never priced using Claude rates. Missing completion, timeout, API failure, malformed output and forbidden tool calls fail the run. Keep the raw result JSON when reviewing scores and generated samples.
 
@@ -109,3 +109,44 @@ The trigger and functional runners start `claude -p` with `--setting-sources pro
 ### Required reference routing
 
 A functional case can declare `required_references`, for example `["audiorective/references/launcher.md"]`. The runner checks each solver run's own reads before calling its grader. A missing reference leaves the answer and usage available, skips grading that run, reports `routing[].missingReferences`, and makes the command fail independently of expectation scores. The cross-run `references` union is a display summary and cannot satisfy another run's requirement. Each routing-failed run counts as unmet in every expectation mean; a missing route cannot disappear from the summary denominator. The summary reports routing failures separately from incomplete calls.
+
+## Compare how agents find app implementations
+
+The main skill owns task routing, a minimal starting example and rules shared across packages. Keep detailed choices in `docs/capabilities.md`, API contracts in package guides and interactions in `apps/<slug>/README.md`. The app index in `skills/audiorective/references/apps.md` lists pattern headings. Each app directory beside it links to the original README and src. Add both relative links when adding a showroom app. Run the staging tests to catch missing files and stale headings.
+
+Use the same 20 tasks, three runs per task and the same solver and blind grader for six conditions. A has no skill, B uses the historical skill, C keeps a short introduction and document index, D starts with tasks, E adds app guides to B, and F adds the source files behind those guides. E and F both use the same guide index. Measure reference access separately from correctness so A can earn full credit. Compare E with F to isolate source access. Keep five tasks separate for confirmation after selecting the candidate. A failed call is missing data. Retain it in the report.
+
+Run from a built checkout with the isolated Claude backend. For A through G prepare the pre-split guide from the comparison commit. The command below gives it the app references from this checkout. Use one model for all conditions and fresh output paths. The task panel combines 14 existing cases and six app interactions. Each reply must contain a single typed module. No condition requires opening a particular file for grading.
+
+```sh
+out=$(mktemp -d)
+git archive c91d4a40 skills/audiorective docs CHANGELOG.md | tar -x -C "$out"
+baseline="$out/skills/audiorective"
+cp -RL skills/audiorective/references/apps{,.md} "$baseline/references/"
+for group in pilot holdout; do
+  ids=39,44,60,70,76,78,111,113,120,136,157,201,202,203,204
+  if [ "$group" = holdout ]; then ids=49,80,114,205,206; fi
+  for variant in A B C D E F; do
+    node evals/run_functional_evals.mjs audiorective --skill-dir "$baseline" --comparison "$variant" \
+      --ids "$ids" --runs 3 --concurrency 2 --timeout 270 --json "$out/$group-$variant.json"
+  done
+  node evals/report-app-comparison.mjs "$out/$group"-*.json >"$out/$group-report.json"
+done
+```
+
+Three follow-ups test navigation separately. G puts the entire app list inside D. H tests the short task guide with the app index in a separate reference. I tests the installed guide, including direct links to selected examples. Compare G and I only on the six shared interaction tasks. Use the same task set, model and settings for direct comparisons.
+
+```sh
+node evals/run_functional_evals.mjs audiorective --comparison G --skill-dir "$baseline" --ids 201,202,203,204,205,206 --runs 3 --json "$out/inline-G.json"
+node evals/run_functional_evals.mjs audiorective --comparison H --runs 3 --json "$out/current-H.json"
+node evals/run_functional_evals.mjs audiorective --comparison I --ids 201,202,203,204,205,206 --runs 3 --json "$out/current-I.json"
+node evals/report-app-comparison.mjs "$out"/{pilot,holdout}-?.json "$out"/{inline-G,current-H,current-I}.json
+```
+
+Choose the candidate on the pilot tasks before examining the holdout. Compare the mean fraction of expectations met per graded reply, the count of fully correct replies and strict TypeScript checks. Report incomplete calls separately. Compare resource use among similarly accurate variants. Timing covers the solver alone. Token counts include cache writes and reads. The index, guide and source columns count replies with an explicit Read request for that path. They cannot prove comprehension or capture Grep-only access. Check reachability separately with the staging tests.
+
+The report compiles replies against built workspace declarations without executing them. A missing or multiple code block, a diagnostic suppression or a replacement ambient module fails the compiler check. Successful compilation does not establish audible behavior. Review the implementation and test audio separately before adopting generated code.
+
+```sh
+node --test evals/app-comparison.test.mjs evals/codex-reader.test.mjs evals/run_functional_evals.test.mjs
+```
