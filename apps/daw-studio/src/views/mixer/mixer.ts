@@ -17,13 +17,6 @@ import { feeders, mainOutput, panText, sendGain, setOutput, trackById, writeSend
 import "../devices/devices.css";
 import "./mixer.css";
 
-/** Lookahead the docs declare for a limiter slot, in seconds (Effects: "5 ms look-ahead"). */
-const LIMITER_LOOKAHEAD = 0.005;
-
-/** Estimated latency (samples) the effects add, from the documented limiter look-ahead. The API has no per-track reader. */
-const effectsLatencySamples = (track: ProjectTrack, sampleRate: number) =>
-  track.effects.filter((e) => e.type === "limiter").length * Math.round(LIMITER_LOOKAHEAD * sampleRate);
-
 /** Re-render key: structure only, so a fader drag never rebuilds the strips. */
 function structureKey(app: App): string {
   void app.project.cells.revision.value;
@@ -208,9 +201,9 @@ function strip(app: App, trackId: string, index: number | null, returns: Project
         feedLine.textContent = names.length ? `← ${names.join(t("mixer.feed.join"))}` : t("mixer.feed.none");
         feedLine.title = names.join(t("mixer.feed.titleJoin"));
       } else {
-        const rl = effectsLatencySamples(trackById(project, trackId)!, app.ctx.sampleRate);
+        const rl = app.ws.cells.trackProcessingLatency.value.get(trackId);
         feedLine.textContent = rl ? t("mixer.feed.chainLatency", { n: rl }) : t0.kind === "midi" ? "MIDI" : t("mixer.feed.audio");
-        feedLine.title = rl ? t("mixer.feed.limiterNote") : "";
+        feedLine.title = rl ? t("mixer.feed.processingNote") : "";
       }
     }),
   );

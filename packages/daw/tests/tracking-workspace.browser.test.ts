@@ -62,6 +62,7 @@ const COVERED_ELSEWHERE: Record<string, string> = {
   warnings: "runtime.test.ts, open-in-place.browser.test.ts",
   warningEntries: "runtime.test.ts (structured warnings)",
   latency: "latency-compensation.browser.test.ts (the cell follows an effect and its removal)",
+  trackProcessingLatency: "latency-compensation.browser.test.ts (tracks insert changes and removal while output latency stays fixed)",
   session: "session-*.browser.test.ts, open-in-place.browser.test.ts",
   auditioningClip: "audition tests",
   auditioningRange: "audition tests",

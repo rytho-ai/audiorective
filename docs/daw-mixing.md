@@ -415,7 +415,8 @@ A track's **volume** needs one more step, as `keepVolumeGesture` above shows, be
 
 A WebCLAP device or an effect can delay its own signal, for example with plug-in lookahead, a convolver or a declared `latency`. The Workspace lines the tracks up so they still play together. A track's latency is the sum of its devices' and effects' latency, bypassed or not. Every path that meets another (a track into a bus or the master, a send into a bus) gets a delay so it arrives with the slowest one. This follows buses, sends and added or removed devices. Solo, mute and `outputEnabled` do not change it.
 
-- **Playhead.** To draw a playhead against the sound, subtract `workspace.cells.latency / context.sampleRate` seconds from `position`.
+- **Mixer strips.** Read `workspace.cells.trackProcessingLatency.value.get(trackId)` inside an effect for the live track’s own plug-in and effect delay in samples. A direct track can report zero even when compensation delays its output. A missing track returns `undefined`. Call `await workspace.sync()` after adding or removing tracks to rebuild the live graph.
+- **Playhead.** To draw a playhead against the sound, subtract `workspace.cells.latency.value / context.sampleRate` seconds from `position`.
 - **Offline renders stay on the timeline.** They render `cells.latency` extra frames and drop them from the front. If the song reports more latency than the live Workspace did, call `sync()` first, or the render stops.
 - **Meters and taps** (`cells.levels`, `trackMixerOutput`, `trackEffectOutput`) read before the delays, so a meter follows the track's own sound.
 - **Limit.** One edge compensates up to 1 second. A track that needs more is clamped, with a line in `cells.warnings`, and an offline render stops on that warning.

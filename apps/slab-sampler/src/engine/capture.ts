@@ -1,5 +1,5 @@
 import { cell } from "@audiorective/core";
-import { AudioRecorder, type RecordedAudio } from "@audiorective/recorder";
+import { AudioRecorder, RollingAudioBuffer, type RecordedAudio } from "@audiorective/recorder";
 import type { Slab } from "./engine";
 import type { PatternPlayer } from "./patterns";
 
@@ -23,12 +23,12 @@ export function peakOf(channels: readonly Float32Array[]): number {
 
 /**
  * Skip-back: the master is always recorded by one streaming `AudioRecorder` (`record({ onChunk })`, no length) into a ring of the last
- * 40 s that the app owns (the library has no rolling buffer). Frames keep the recorder's absolute positions, so a stretch is asked for by frame range.
+ * 40 s. Frames keep the recorder's absolute positions, so a stretch is asked for by frame range.
  */
 export class SkipBack {
   readonly sr: number;
   readonly cap: number;
-  readonly ring: Float32Array[];
+  private readonly ring: RollingAudioBuffer;
   readonly recorder: AudioRecorder;
   /** the window the screen shows, 25 or 40 seconds */
   readonly window = cell<25 | 40>(25);
@@ -36,9 +36,12 @@ export class SkipBack {
   readonly back = cell(0);
   readonly rev = cell(0);
   /** absolute frame after the newest captured frame; 0 before the first chunk */
-  head = 0;
-  /** absolute frame of the first captured frame; -1 before the first chunk */
-  first = -1;
+  get head() {
+    return this.ring.endFrame;
+  }
+  get startFrame() {
+    return this.ring.startFrame;
+  }
   chunks = 0;
   restarts = 0;
   lastError: unknown = null;
@@ -51,7 +54,7 @@ export class SkipBack {
     const ctx = gb.core.context;
     this.sr = ctx.sampleRate;
     this.cap = Math.round(RING_SECONDS * this.sr);
-    this.ring = [new Float32Array(this.cap), new Float32Array(this.cap)];
+    this.ring = new RollingAudioBuffer({ channels: 2, capacityFrames: this.cap });
     this.recorder = new AudioRecorder(ctx, { channels: 2 });
     gb.limiter.connect(this.recorder); // the final output, after the buses and the limiter
     gb.core.state.subscribe((s) => s === "running" && this.start());
@@ -62,7 +65,12 @@ export class SkipBack {
     if (this.running) return;
     this.running = true;
     this.recorder
-      .record({ onChunk: (c) => this.write(c.startFrame, c.channels) })
+      .record({
+        onChunk: (c) => {
+          this.ring.write(c);
+          this.chunks++;
+        },
+      })
       .then(
         () => undefined,
         (e) => {
@@ -76,28 +84,9 @@ export class SkipBack {
       });
   }
 
-  private write(startFrame: number, ch: readonly Float32Array[]) {
-    const n = ch[0]!.length;
-    if (this.first < 0) this.first = startFrame;
-    // a gap between chunks (a skipped render interval) is silence, not stale ring content
-    if (this.head && startFrame > this.head) {
-      for (let f = this.head; f < Math.min(startFrame, this.head + this.cap); f++) for (const r of this.ring) r[f % this.cap] = 0;
-    }
-    const at = startFrame % this.cap;
-    for (let c = 0; c < 2; c++) {
-      const src = ch[Math.min(c, ch.length - 1)]!;
-      const r = this.ring[c]!;
-      const first = Math.min(n, this.cap - at);
-      r.set(src.subarray(0, first), at);
-      if (first < n) r.set(src.subarray(first), 0);
-    }
-    this.head = startFrame + n;
-    this.chunks++;
-  }
-
   /** frames held now (at most the ring) */
   get held() {
-    return this.first < 0 ? 0 : Math.min(this.cap, this.head - this.first);
+    return this.head - this.startFrame;
   }
   /** seconds of history available, capped at the shown window */
   get seconds() {
@@ -114,7 +103,7 @@ export class SkipBack {
       const line = Math.floor(beat / 4) * 4;
       if (line > 0) {
         const f = Math.round(tl.beatToTime(line) * this.sr);
-        if (f <= this.head && f - this.barFrames() >= Math.max(this.first, this.head - this.cap)) return f;
+        if (f <= this.head && f - this.barFrames() >= this.startFrame) return f;
       }
     }
     return this.head;
@@ -122,23 +111,15 @@ export class SkipBack {
   /** whole bars the mark selects (at least one, at most what the ring holds) */
   bars(end = this.endFrame()): number {
     const bar = this.barFrames();
-    const avail = Math.floor((end - Math.max(this.first, this.head - this.cap)) / bar);
+    const avail = Math.floor((end - this.startFrame) / bar);
     const want = Math.round((this.back.value * this.sr) / bar);
     return Math.max(1, Math.min(avail, want));
   }
   /** copy of frames [from, to) (absolute) */
   extract(from: number, to: number): Float32Array[] {
-    if (to > this.head || from < Math.max(this.first, this.head - this.cap) || to <= from) throw new RangeError("skip-back range is not held");
-    return this.ring.map((r) => {
-      const out = new Float32Array(to - from);
-      for (let i = 0; i < out.length; ) {
-        const at = (from + i) % this.cap;
-        const n = Math.min(out.length - i, this.cap - at);
-        out.set(r.subarray(at, at + n), i);
-        i += n;
-      }
-      return out;
-    });
+    const audio = this.ring.read(from, to);
+    if (!audio) throw new RangeError("skip-back range is not held");
+    return audio;
   }
   /** the take a save would make now: from the mark to now, snapped to whole bars */
   take(): { channels: Float32Array[]; bars: number; start: number; end: number } {
@@ -151,8 +132,8 @@ export class SkipBack {
   peaks(): number[] {
     const win = Math.round(this.window.value * this.sr);
     const out = new Array<number>(128).fill(0);
-    const lo = Math.max(this.first, this.head - this.cap, this.head - win);
-    if (this.first < 0) return out;
+    const lo = Math.max(this.startFrame, this.head - win);
+    if (!this.held) return out;
     const per = win / 128;
     for (let x = 0; x < 128; x++) {
       const a = Math.max(lo, Math.round(this.head - win + x * per));
@@ -160,8 +141,7 @@ export class SkipBack {
       let p = 0;
       const step = Math.max(1, Math.floor((b - a) / 64));
       for (let f = a; f < b; f += step) {
-        const i = f % this.cap;
-        p = Math.max(p, Math.abs(this.ring[0]![i]!), Math.abs(this.ring[1]![i]!));
+        p = Math.max(p, Math.abs(this.ring.sampleAt(0, f)!), Math.abs(this.ring.sampleAt(1, f)!));
       }
       out[x] = Math.min(1, p);
     }
@@ -171,7 +151,7 @@ export class SkipBack {
   level(): [number, number] {
     const n = Math.min(this.held, Math.round(this.sr * 0.04));
     const l: [number, number] = [0, 0];
-    for (let c = 0; c < 2; c++) for (let f = this.head - n; f < this.head; f++) l[c] = Math.max(l[c]!, Math.abs(this.ring[c]![f % this.cap]!));
+    for (let c = 0; c < 2; c++) for (let f = this.head - n; f < this.head; f++) l[c] = Math.max(l[c]!, Math.abs(this.ring.sampleAt(c, f)!));
     return l;
   }
 }

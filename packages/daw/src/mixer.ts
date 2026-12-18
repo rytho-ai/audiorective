@@ -54,7 +54,7 @@ const wireKey = (trackId: string, slotId: string, jack: string) => `${trackId}\u
 const MAX_COMPENSATION_SECONDS = 1;
 
 /** What the mixer reports to its Workspace: a warning message, and the master output's total lag in samples. */
-export type MixerReport = Readonly<{ warn: WarnFn; latency(samples: number): void }>;
+export type MixerReport = Readonly<{ warn: WarnFn; latency(samples: number, own: ReadonlyMap<string, number>): void }>;
 
 /** A track's own processing latency in samples: its WebCLAP hosts plus its effects. Tracked. */
 export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "effects">): number {
@@ -341,7 +341,7 @@ export class Mixer {
       for (const [busId, { send }] of runtime.sends) send.setCompensation(capped(delays.get(`${track.id}>${busId}`) ?? 0));
     }
     for (const [id, wire] of this.keyWires) this.setKeyDelay(wire, capped(delays.get(id) ?? 0));
-    this.report.latency(total);
+    this.report.latency(total, own);
   }
 
   private setOutputDelay(runtime: TrackRuntime, samples: number): void {

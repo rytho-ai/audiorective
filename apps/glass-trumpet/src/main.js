@@ -1,5 +1,5 @@
 import { attach as attachThree } from "@audiorective/threejs";
-import { playSound } from "@audiorective/core";
+import { loadAudioBuffer, playSound } from "@audiorective/core";
 import { attachRenderer, openAudio, channel } from "./audio.js";
 const B = await import("three");
 const $ = (id) => document.getElementById(id),
@@ -721,9 +721,7 @@ async function audio(unlock = true) {
     seq(16, async (i) => {
       const n = 52 + i * 2;
       try {
-        const response = await fetch("./samples/" + n + ".wav");
-        if (!response.ok) return;
-        const buf = await ac.decodeAudioData(await response.arrayBuffer());
+        const buf = await loadAudioBuffer(ac, "./samples/" + n + ".wav");
         let top = 0.001;
         for (let s of buf.getChannelData(0)) top = max(top, abs(s));
         samples.set(n, { buf, gain: 0.56 / top });

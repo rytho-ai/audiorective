@@ -10,10 +10,10 @@ Play a sampled piano under a pair of transparent hands. Choose **Play duet** to 
 
 All packages below use the `@audiorective/` scope.
 
-| Packages  | Role in Glass Piano                                      |
-| --------- | -------------------------------------------------------- |
-| `core`    | Play pitched samples and shape the release of each note. |
-| `threejs` | Connect the 3D piano renderer to the audio engine.       |
+| Packages  | Role in Glass Piano                                               |
+| --------- | ----------------------------------------------------------------- |
+| `core`    | Load and play pitched samples and shape the release of each note. |
+| `threejs` | Connect the 3D piano renderer to the audio engine.                |
 
 ## Patterns to Explore
 

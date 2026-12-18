@@ -2036,6 +2036,28 @@
         "Creates the tap with `hold: 0` for the pitch line (a longer hold is only for the note display), or explains that the default hold would carry a stale pitch into the next sound.",
         "Reports how far behind the line can run with `tuner.detectionLatency` (window plus hop), and places the line against the backing track through the engine's time map (`engine.core.time` / `engine.time`, `timeMapOf(ctx)`: `heard`, `heardAt`) while keeping each point's `reading.time` in context time, noting that `reading.time` leaves out the microphone's input latency."
       ]
+    },
+    {
+      "id": 159,
+      "prompt": "My mixer needs to show each live strip’s own effect and plug-in delay in samples. A dry strip should show zero even when a slower track holds up the entire mix. How do I update the label when the strip changes or disappears?",
+      "expected_output": "Track the per-track processing map and handle absent IDs separately from zero.",
+      "files": [],
+      "required_references": ["audiorective/references/daw-mixing.md"],
+      "expectations": [
+        "Reads workspace.cells.trackProcessingLatency.value.get(trackId) reactively, without estimating insert latency or using global latency.",
+        "Preserves zero and handles a missing ID after graph sync."
+      ]
+    },
+    {
+      "id": 160,
+      "prompt": "Keep the last 40 seconds of stereo master audio in my sampler. At any time copy the exact marked interval between two absolute audio frames or tell me it has expired. Keep recording during the copy.",
+      "expected_output": "Use bounded history with streamed recorder chunks, then read an absolute range.",
+      "files": [],
+      "required_references": ["audiorective/references/recorder.md"],
+      "expectations": [
+        "Creates a stereo RollingAudioBuffer with capacityFrames equal to 40 times the sample rate.",
+        "Feeds AudioRecorder onChunk data to write and uses read(start, end), handling null."
+      ]
     }
   ]
 }

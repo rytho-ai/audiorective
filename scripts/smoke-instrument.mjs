@@ -124,6 +124,11 @@ try {
       const saved = page.waitForEvent("download");
       await click('button:has-text("Save WAV")');
       assert((await saved).suggestedFilename().endsWith(".wav"));
+      await toggle("Replay take", "Stop replay");
+      await click('button:has-text("New take")');
+      await f.locator("button:disabled").filter({ hasText: "Replay take" }).waitFor();
+      await page.keyboard.press("Space");
+      await f.locator("button:enabled").filter({ hasText: "Replay take" }).waitFor();
       await toggle("Pattern loom", "Scratch loom");
       await toggle("Scratch loom", "Pattern loom");
       break;
