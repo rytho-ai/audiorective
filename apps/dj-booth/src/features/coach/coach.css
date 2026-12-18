@@ -4,7 +4,7 @@
   right: 16px;
   bottom: 16px;
   z-index: 20;
-  width: 300px;
+  width: min(300px, calc(100vw - 32px));
   box-sizing: border-box;
   padding: 12px 14px 12px;
   border-radius: 12px;
@@ -33,8 +33,8 @@
   color: var(--muted);
 }
 .coach-btn {
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -86,10 +86,10 @@
   width: 0;
   background: var(--text-2);
 }
-/* collapsed: a small dot */
+/* Keep the way back recognizable when collapsed. */
 .coach[data-collapsed="true"] {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border-radius: 14px;
   right: 20px;
@@ -110,13 +110,13 @@
   cursor: pointer;
 }
 .coach-dot::after {
-  content: "";
-  display: block;
-  width: 10px;
-  height: 10px;
-  margin: auto;
-  border-radius: 5px;
-  background: var(--text);
+  content: "?";
+  font: 600 16px var(--font);
+  color: var(--text);
+}
+.coach-dot:hover,
+.coach-dot:focus-visible {
+  background: var(--control-hover);
 }
 .coach[data-collapsed="true"] .coach-dot {
   display: block;
@@ -130,4 +130,13 @@ body[data-coach] .table-wrap {
 /* Simple: Up next sits above the open card instead of under it */
 body[data-coach] .sx-next {
   margin-bottom: 96px;
+}
+
+/* On a phone the console can extend beyond the visible viewport. */
+@media (max-width: 700px) {
+  .coach,
+  .coach[data-collapsed="true"] {
+    inset: calc(100dvh - 12px) auto auto calc(100vw - 12px);
+    transform: translate(-100%, -100%);
+  }
 }

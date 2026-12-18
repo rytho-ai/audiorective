@@ -1,6 +1,7 @@
+import { renderStarter, starterEntries } from "./starter";
 // state/tracks.ts: what a library row is, how its audio is fetched, and the demo seed. The library feature (features/library, P1c) owns
-// persistence and import; it replaces `App.importer` and fills `App.library` from its store. A track's audio lives in `url` (a served
-// file) or `file` (a File the user dropped or picked); the bytes are decoded only when a deck loads it.
+// persistence and import. External audio lives in `url` (a served
+// file) or `file` (an import). The two built-in scores render into the same buffer format on demand.
 export interface TrackEntry {
   id: string;
   title: string;
@@ -23,6 +24,8 @@ export interface TrackEntry {
 }
 
 export async function decodeTrack(ctx: BaseAudioContext, e: TrackEntry): Promise<AudioBuffer> {
+  const original = renderStarter(ctx, e.id);
+  if (original) return original;
   let bytes: ArrayBuffer;
   if (e.file) bytes = await e.file.arrayBuffer();
   else if (e.url) {
@@ -44,7 +47,7 @@ interface DemoIndexRow {
 }
 
 /**
- * The demo library: the five Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
+ * The demo library: two built-in scores, optional Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
  * GiantSteps previews, which are test data and sit in their own "test" crate. Nothing is stored: the list is rebuilt on every start.
  */
 export async function loadDemoTracks(): Promise<TrackEntry[]> {
@@ -53,22 +56,24 @@ export async function loadDemoTracks(): Promise<TrackEntry[]> {
     const res = await fetch("tracks/index.json");
     if (res.ok && (res.headers.get("content-type") ?? "").includes("json")) rows = (await res.json()) as DemoIndexRow[];
   } catch {
-    /* no demo folder: an empty library, which the UI handles */
+    /* Optional local tracks are absent. The two bundled scores still work. */
   }
   const day = 86_400_000;
   const now = Date.now();
-  return rows.map((r, i) => {
-    const cc = r.title.includes(" - ");
-    const [artist, title] = cc ? r.title.split(" - ", 2) : ["GiantSteps preview", r.title];
-    return {
-      id: `demo:${r.file}`,
-      title: title!,
-      artist: artist!,
-      added: now - (cc ? 0 : day) - i * 1000,
-      url: `tracks/${r.file}`,
-      crates: cc ? ["demo"] : ["test"],
-      truthBpm: r.truthBpm,
-      credit: cc ? { source: "tracks/CREDITS.md", license: "Creative Commons Attribution" } : { source: "GiantSteps", license: "test data" },
-    } satisfies TrackEntry;
-  });
+  return starterEntries(now).concat(
+    rows.map((r, i) => {
+      const cc = r.title.includes(" - ");
+      const [artist, title] = cc ? r.title.split(" - ", 2) : ["GiantSteps preview", r.title];
+      return {
+        id: `demo:${r.file}`,
+        title: title!,
+        artist: artist!,
+        added: now - (cc ? 0 : day) - i * 1000,
+        url: `tracks/${r.file}`,
+        crates: cc ? ["demo"] : ["test"],
+        truthBpm: r.truthBpm,
+        credit: cc ? { source: "tracks/CREDITS.md", license: "Creative Commons Attribution" } : { source: "GiantSteps", license: "test data" },
+      } satisfies TrackEntry;
+    }),
+  );
 }

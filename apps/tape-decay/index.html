@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="icon" href="data:," />
+  <title>Tape Decay</title>
+  <main>
+    <article>
+      <div id="main">
+        <section>
+          <div class="identity">
+            <svg viewBox="0 0 36 36" width="29" height="29" aria-hidden="true">
+              <path
+                d="M3 4 H33 V31 H3 Z M6 14 A5 5 0 1 0 16 14 A5 5 0 1 0 6 14 M20 14 A5 5 0 1 0 30 14 A5 5 0 1 0 20 14 M9 30 L13 24 H23 L27 30"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <h1 id="title">Tape Decay</h1>
+          </div>
+          <aside>
+            <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
+            <button id="film" title="Clean view" aria-label="Clean view">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M3 8V3H8M12 3H17V8M17 12V17H12M8 17H3V12" />
+              </svg>
+            </button>
+            <button id="play">▶ Start</button>
+          </aside>
+        </section>
+        <div id="frame">
+          <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
+        </div>
+        <p id="tips" aria-live="polite"></p>
+        <footer>
+          <div id="extra"></div>
+          <details id="settings">
+            <summary>Tape versions & texture</summary>
+            <div id="options"></div>
+            <button id="reset">Reset session</button>
+          </details>
+          <div class="readout"><output id="info"></output></div>
+        </footer>
+
+        <p id="notice" role="status"></p>
+      </div>
+    </article>
+  </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M3 4 H33 V31 H3 Z M6 14 A5 5 0 1 0 16 14 A5 5 0 1 0 6 14 M20 14 A5 5 0 1 0 30 14 A5 5 0 1 0 20 14 M9 30 L13 24 H23 L27 30"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Tape Decay</h2>
+      </div>
+    </div>
+    <p>Hear a recording fade each time it repeats.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <path d="M37 31v6" />
+      <path d="M39.7 18.319818814111148v31.360362371777704" />
+      <path d="M42.4 15.143724250986665v37.71255149802667" />
+      <path d="M45.1 23.039051858682328v21.921896282635345" />
+      <path d="M47.8 27.19428200049671v13.61143599900658" />
+      <path d="M50.5 20.757015863868453v26.485968272263097" />
+      <path d="M53.2 22.942869025303374v22.11426194939325" />
+      <path d="M55.900000000000006 29.288358218488593v9.423283563022812" />
+      <path d="M58.6 29.03854368696095v9.922912626078105" />
+      <path d="M61.3 30.312354901323555v7.375290197352891" />
+      <path d="M64 29.367936617966667v9.264126764066667" />
+      <path d="M66.7 30.91129726415508v6.177405471689841" />
+      <path d="M69.4 25.09443044682857v17.811139106342857" />
+      <path d="M72.1 20.994154882571433v26.011690234857134" />
+      <path d="M74.80000000000001 24.583074329945127v18.833851340109742" />
+      <path d="M77.5 26.69884472840664v14.60231054318672" />
+      <path d="M80.2 16.72906013758635v34.5418797248273" />
+      <path d="M82.9 16.215807693281885v35.56838461343623" />
+      <path d="M85.6 26.69935811355557v14.601283772888861" />
+      <path d="M88.30000000000001 21.413754931397616v25.17249013720477" />
+      <path d="M91 14.664874177948008v38.670251644103985" />
+      <path d="M133 32.14v3.7199999999999998" />
+      <path d="M135.7 24.278287664748913v19.443424670502175" />
+      <path d="M138.4 22.309109035611733v23.381781928776537" />
+      <path d="M141.1 27.204212152383043v13.591575695233914" />
+      <path d="M143.8 29.78045484030796v8.43909031938408" />
+      <path d="M146.5 25.78934983559844v16.42130032880312" />
+      <path d="M149.2 27.14457879568809v13.710842408623815" />
+      <path d="M151.9 31.078782095462927v5.842435809074144" />
+      <path d="M154.6 30.923897085915787v6.152205828168425" />
+      <path d="M157.3 31.713660038820603v4.572679922358793" />
+      <path d="M160 31.128120703139334v5.743758593721333" />
+      <path d="M162.7 32.08500430377615v3.8299913924477016" />
+      <path d="M165.4 28.478546877033715v11.04290624593257" />
+      <path d="M168.1 25.93637602719429v16.127247945611423" />
+      <path d="M170.8 28.16150608456598v11.67698783086804" />
+      <path d="M173.5 29.473283731612117v9.053432536775766" />
+      <path d="M176.2 23.292017285303537v21.415965429392923" />
+      <path d="M178.9 22.973800769834767v22.052398460330462" />
+      <path d="M181.6 29.473602030404454v9.052795939191094" />
+      <path d="M184.3 26.196528057466523v15.606943885066956" />
+      <path d="M187 22.012221990327767v23.97555601934447" />
+      <path d="M229 33.34v1.32" />
+      <path d="M231.7 30.550360139104452v6.899279721791095" />
+      <path d="M234.4 29.851619335217066v8.296761329565868" />
+      <path d="M237.1 31.588591408910112v4.822817182179776" />
+      <path d="M239.8 32.502742040109275v2.9945159197814477" />
+      <path d="M242.5 31.08654349005106v5.826913019897882" />
+      <path d="M245.2 31.567431185566743v4.865137628866515" />
+      <path d="M247.9 32.963438808067494v2.0731223838650186" />
+      <path d="M250.6 32.90847961113141v2.183040777737183" />
+      <path d="M253.3 33.18871807829118v1.622563843417636" />
+      <path d="M256 32.980946055952664v2.038107888094667" />
+      <path d="M258.7 33.320485398114116v1.359029203771765" />
+      <path d="M261.4 32.040774698302286v3.9184506033954287" />
+      <path d="M264.1 31.138714074165716v5.72257185166857" />
+      <path d="M266.8 31.92827635258793v4.143447294824143" />
+      <path d="M269.5 32.39374584024946v3.212508319501078" />
+      <path d="M272.2 30.200393230268997v7.5992135394620055" />
+      <path d="M274.9 30.087477692522015v7.825044614955971" />
+      <path d="M277.6 32.39385878498223v3.2122824300355495" />
+      <path d="M280.3 31.231026084907477v5.537947830185049" />
+      <path d="M283 29.746272319148563v8.507455361702876" />
+      <g opacity=".36"><path d="M102 34h18l-6 -5M120 34l-6 5 M198 34h18l-6 -5M216 34l-6 5" /></g>
+    </svg>
+    <dl>
+      <div>
+        <dt>Listen</dt>
+        <dd>Watch the trace below the moving grains shrink with each pass.</dd>
+      </div>
+      <div>
+        <dt>Switch</dt>
+        <dd>Amplitude makes it quieter. Frequency makes it duller. Both changes stay.</dd>
+      </div>
+      <div>
+        <dt>Compare</dt>
+        <dd>Choose Skip 10 loops. Open Tape versions &amp; texture and try Original.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</html>

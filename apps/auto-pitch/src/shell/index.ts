@@ -145,7 +145,7 @@ export function createShell(host: HTMLElement): Shell {
   const mkKey = (pc: number, name: string, cls: "w" | "k", x: number) => {
     const b = document.createElement("button");
     b.className = cls;
-    b.style.left = x + "px";
+    b.style.left = (100 * x) / 476 + "%";
     b.textContent = name;
     b.dataset.pc = String(pc);
     b.setAttribute("aria-label", "Root " + name);

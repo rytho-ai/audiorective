@@ -1,0 +1,251 @@
+.optics {
+  --panel: #0b151d;
+  --bg: #050d14;
+  --line: #1c3541;
+  --amber: #7cf3dd;
+  --soft: #97b5c5;
+  --text: #e1f2f5;
+}
+.optics .room {
+  grid-template-columns: minmax(0, 1fr) 268px;
+}
+.optics .stage {
+  background: radial-gradient(ellipse, #143342, #040a10 74%);
+}
+.optics .plaque {
+  display: none;
+}
+.optics aside {
+  padding: 22px 18px;
+  gap: 18px;
+}
+.optics #table {
+  cursor: pointer;
+}
+.optics .start {
+  background: transparent;
+  place-items: end start;
+  padding: 18px;
+}
+.optics .start button,
+.optics #patch {
+  background: #a1f5df;
+  color: #052623;
+  border-radius: 24px;
+  font: 600 14px system-ui;
+  padding: 11px 18px;
+  letter-spacing: 0.05em;
+}
+.optics .btn {
+  border-radius: 8px;
+  border-color: #345467;
+  background: #102532;
+}
+.optics .btn.on {
+  background: #5dd3c8;
+}
+.optics .row {
+  gap: 6px;
+}
+.optics h2 {
+  color: #bddde8;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+.optics #live,
+.optics aside > p:last-child {
+  display: none;
+}
+.optics summary {
+  font-size: 13px;
+  color: #87afc3;
+  cursor: pointer;
+}
+.optics details section {
+  font-size: 13px;
+  margin-top: 12px;
+}
+.optics #patch {
+  width: 100%;
+  margin-top: 12px;
+}
+@media (max-width: 820px) {
+  .optics .room {
+    grid-template-columns: 1fr;
+    grid-template-rows: min(107vw, 72dvh) auto;
+  }
+  .optics .start {
+    place-items: center;
+    background: #040b1066;
+  }
+}
+
+#routes {
+  font-size: 13px;
+  color: #9cb3bf;
+}
+#routes div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 7px 0;
+}
+#routes span {
+  height: 3px;
+  flex: 1;
+  background: linear-gradient(to right, currentColor var(--level), #233340 var(--level));
+}
+.optics [data-add] {
+  flex: 1 1 40%;
+}
+.optics #patch:disabled {
+  background: #243d46;
+  color: #8aa3ae;
+}
+
+.optics .stage {
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 60%, #163242, #06101b 62%, #03070d 85%);
+}
+.optics .platter {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.optics .start {
+  pointer-events: none;
+  place-items: end center;
+  background: none;
+}
+.optics .start button {
+  pointer-events: auto;
+  box-shadow: 0 6px 28px #031416;
+}
+@media (max-width: 820px) {
+  .optics .room {
+    grid-template-rows: min(100vw, 72dvh) auto;
+  }
+  .optics .start {
+    padding: 5px;
+  }
+  .optics .start button {
+    padding: 6px 15px;
+  }
+}
+.optics #wirePanel {
+  border-block: 1px solid #24404c;
+  padding: 12px 0;
+}
+#wirePanel label {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font: 12px monospace;
+  color: #a5c3cc;
+  margin-top: 12px;
+}
+#wirePanel input {
+  flex: 1;
+  min-width: 0;
+  width: 70px;
+  accent-color: #79edd7;
+}
+#wirePanel .btn {
+  padding: 7px 8px;
+  flex: auto;
+}
+#wirePanel output {
+  color: #95fadb;
+  min-width: 44px;
+  text-align: right;
+}
+.optics aside {
+  gap: 12px;
+  padding: 15px;
+}
+.optics #patch {
+  margin-top: 6px;
+  padding: 7px;
+}
+#routes div {
+  cursor: pointer;
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+#routes div.chosen {
+  background: #1d3540;
+}
+@media (max-width: 820px) {
+  .optics #wirePanel {
+    order: -1;
+  }
+  .optics aside {
+    padding: 10px;
+  }
+  .optics .room {
+    grid-template-rows: min(96vw, 57dvh) auto;
+  }
+}
+
+.optics .transport {
+  margin-top: 10px;
+  flex-wrap: nowrap;
+}
+.optics .transport #patch {
+  margin: 0;
+  flex: 1;
+  width: auto;
+  letter-spacing: 0;
+}
+.optics .transport #pulse {
+  flex: none;
+  border-radius: 22px;
+}
+
+.optics aside {
+  gap: 12px;
+}
+.optics aside .row {
+  gap: 6px;
+}
+.optics aside .btn,
+.optics #patch,
+.optics #how {
+  font: 600 13px system-ui;
+  border-radius: 9px;
+  min-height: 36px;
+  padding: 8px 10px;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.optics #patch,
+.optics .start button {
+  border: none;
+  border-radius: 10px;
+  background: #88eedb;
+  color: #082c2a;
+}
+.optics #how {
+  margin: 0;
+}
+.optics aside .btn.on {
+  background: #88eedb;
+  color: #082c2a;
+}
+.optics aside button:hover {
+  border-color: #9be6dc;
+}
+.optics .row button[data-add] {
+  min-width: 44%;
+  flex: 1;
+}
+.optics .transport {
+  padding-top: 8px;
+}
+.optics .transport #patch {
+  flex: 1;
+}
+.optics aside .hint {
+  line-height: 1.45;
+}

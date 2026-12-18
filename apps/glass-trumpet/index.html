@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Glass Trumpet · Audiorective</title
+  ><link rel="icon" href="data:," />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #0b0e13;
+      color: #eef1f5;
+      font:
+        500 14px system-ui,
+        sans-serif;
+    }
+    main {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      min-height: 570px;
+    }
+    nav,
+    header,
+    section,
+    footer,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    header {
+      padding: 14px 3%;
+      border-bottom: 1px solid #29303c;
+    }
+    h1 {
+      font: italic 29px Georgia;
+      margin: 0;
+    }
+    small {
+      font: 500 14px system-ui;
+      letter-spacing: 3px;
+      margin-left: 14px;
+      color: #c0c7d2;
+    }
+    a,
+    button,
+    select {
+      font: inherit;
+      color: inherit;
+      padding: 9px 14px;
+      cursor: pointer;
+      border: 1px solid #39404c;
+      background: #141920;
+      text-decoration: none;
+      border-radius: 8px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    button:active {
+      transform: translateY(2px);
+    }
+    button:hover,
+    a:hover {
+      border-color: #f1be85;
+    }
+    .on,
+    #play,
+    button.hit {
+      color: #211a15;
+      background: #f3cb92;
+      border-color: #ffd392;
+    }
+    #play {
+      min-width: 108px;
+      font-weight: 700;
+    }
+    figure {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      margin: 0;
+      min-height: 250px;
+      background: radial-gradient(ellipse at 80% 52%, #693a222e, transparent 46%), radial-gradient(ellipse at 30% 55%, #133047, #060913 72%);
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+    output {
+      position: absolute;
+      top: 5%;
+      right: 3%;
+      text-shadow: 0 1px 6px #101018;
+      pointer-events: none;
+      color: #fff1c6;
+      line-height: 1.8;
+      font: 600 16px monospace;
+    }
+    #hint {
+      position: absolute;
+      text-align: center;
+      bottom: 0;
+      width: 100%;
+      pointer-events: none;
+      color: #e3e7ef;
+      text-shadow: 0 1px 5px black;
+      padding: 0 12px;
+    }
+    footer {
+      border-top: 1px solid #29303c;
+      padding: 14px 3% 18px;
+      gap: 13px;
+    }
+    #valves button {
+      border-radius: 100%;
+      width: 43px;
+      height: 43px;
+      padding: 0;
+      box-shadow: 0 3px 0 #444951;
+    }
+    #valves button.hit {
+      box-shadow: none;
+      transform: translateY(3px);
+    }
+    input {
+      accent-color: #e6c291;
+      width: 88px;
+    }
+    .clean :is(header, footer, #hint, output) {
+      display: none;
+    }
+    #exit {
+      display: none;
+      position: absolute;
+      right: 12px;
+      bottom: 10px;
+      opacity: 0.12;
+    }
+    .clean #exit {
+      display: block;
+    }
+    #exit:hover {
+      opacity: 1;
+    }
+    @media (max-width: 970px) {
+      header,
+      footer,
+      nav,
+      section {
+        gap: 6px;
+      }
+      header,
+      footer {
+        padding: 8px 2%;
+      }
+      button,
+      select,
+      a {
+        padding: 7px 9px;
+        font-size: 13px;
+      }
+      small {
+        display: none;
+      }
+      #hint {
+        font-size: 12px;
+      }
+      #valves button {
+        width: 32px;
+        height: 32px;
+      }
+      h1 {
+        font-size: 23px;
+      }
+    }
+    @media (max-width: 600px) {
+      main {
+        height: auto;
+        min-height: 0;
+      }
+      figure {
+        height: 70vw;
+        flex: none;
+      }
+      output {
+        font-size: 12px;
+      }
+      nav {
+        width: 100%;
+      }
+      .clean figure {
+        height: 100dvh;
+      }
+    }
+    @media (max-height: 550px) and (orientation: landscape) {
+      main {
+        min-height: 350px;
+      }
+      figure {
+        min-height: 172px;
+      }
+      h1,
+      #hint {
+        display: none;
+      }
+      header,
+      footer {
+        padding: 4px 1%;
+      }
+    }
+    figure:before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      opacity: 0.52;
+      filter: blur(6px);
+      background:
+        radial-gradient(circle at 91% 24%, #ffd98d75 0 0.8%, transparent 1.3%),
+        radial-gradient(circle at 87% 20%, #ff984646 0 1.5%, transparent 2.1%), radial-gradient(circle at 72% 83%, #ff994446 0 1%, transparent 1.6%),
+        radial-gradient(circle at 76% 79%, #ffda8f38 0 1.5%, transparent 2%), radial-gradient(circle at 32% 13%, #6acff849 0 1.1%, transparent 1.6%),
+        radial-gradient(circle at 35% 20%, #75c5f63c 0 1.8%, transparent 2.4%);
+    }
+    #hint {
+      font-size: 13px;
+      color: #d2dae3;
+      bottom: 4px;
+    }
+    output {
+      letter-spacing: 0.07em;
+      font-size: 14px;
+    }
+    footer {
+      gap: 8px;
+    }
+    .airPanel {
+      width: 100%;
+    }
+    .airPanel label {
+      gap: 6px;
+    }
+    #amount {
+      font: 600 14px monospace;
+      color: #f4c68b;
+      min-width: 4ch;
+    }
+    .ladder {
+      flex: 1;
+      min-width: 260px;
+    }
+    #volume {
+      width: 100%;
+      margin: 0;
+      display: block;
+      touch-action: none;
+      cursor: ew-resize;
+    }
+    #steps {
+      display: flex;
+      justify-content: space-between;
+      padding: 3px 0 0;
+    }
+    #steps span {
+      font: 12px/18px monospace;
+      min-width: 18px;
+      text-align: center;
+      color: #9aa9b8;
+      border-top: 2px solid #394653;
+    }
+    #steps span.current {
+      color: #ffda9e;
+      border-color: #ffcc84;
+      background: #ffcf8412;
+    }
+    @media (max-width: 970px) {
+      .ladder {
+        min-width: min(240px, 72vw);
+      }
+      .airPanel {
+        gap: 7px;
+      }
+    }
+    @media (max-width: 640px) {
+      .ladder {
+        min-width: 70%;
+      }
+      .airPanel label {
+        font-size: 12px;
+      }
+      #valves {
+        width: 100%;
+      }
+    }
+
+    body {
+      --key: #ffd18b;
+    }
+    header,
+    footer {
+      background: #10141b;
+    }
+    header h1 {
+      font: 650 clamp(18px, 2vw, 24px) system-ui;
+      letter-spacing: -0.045em;
+    }
+    header nav {
+      gap: 5px;
+    }
+    main :is(button, select) {
+      cursor: pointer;
+      font: 600 13px system-ui;
+      border-radius: 9px;
+      min-height: 36px;
+      padding: 9px 13px;
+      border: 1px solid #ffffff19;
+      background: #202733;
+      color: #e2e8ef;
+    }
+    main :is(button, select):hover {
+      border-color: #ffffff66;
+    }
+    main :is(button, select):focus-visible {
+      outline: 2px solid var(--key);
+      outline-offset: 2px;
+    }
+    main button.on,
+    main button[aria-pressed="true"] {
+      color: var(--key);
+      border-color: color-mix(in srgb, var(--key) 42%, transparent);
+      background: color-mix(in srgb, var(--key) 12%, #10141b);
+    }
+    header #how {
+      border-color: transparent;
+      background: transparent;
+      color: #bfc8d6;
+      order: 4;
+    }
+    footer #play,
+    footer #blow,
+    footer #own.on,
+    footer #valves button.hit {
+      color: #121a21;
+      background: var(--key);
+    }
+    footer input {
+      accent-color: var(--key);
+    }
+    footer #play {
+      min-width: 88px;
+    }
+    footer #valves {
+      display: flex;
+      gap: 7px;
+    }
+    footer #valves button {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      font-size: 16px;
+      box-shadow:
+        inset 0 2px 1px #ffffff22,
+        0 3px 1px #060911;
+      border-color: #d9e3f635;
+    }
+    footer #valves button.hit {
+      transform: translateY(3px);
+      box-shadow: none;
+    }
+    footer #blow {
+      min-height: 44px;
+    }
+    @media (max-width: 760px) {
+      main :is(button, select) {
+        padding: 7px 9px;
+        min-height: 34px;
+        font-size: 12px;
+      }
+      header #how {
+        position: absolute;
+        top: 7px;
+        right: 9px;
+      }
+      header {
+        position: relative;
+        display: grid;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+      header h1 {
+        margin: 0;
+        line-height: 30px;
+      }
+      header nav {
+        width: 100%;
+        gap: 5px;
+      }
+      footer {
+        padding: 10px 12px;
+      }
+      footer #valves button {
+        width: 40px;
+        height: 40px;
+      }
+      footer #valves {
+        width: auto;
+      }
+      footer #blow {
+        min-height: 40px;
+      }
+      footer .airPanel {
+        gap: 7px;
+      }
+      footer #song {
+        min-width: 0;
+        max-width: 45vw;
+      }
+    }
+
+    @media (max-width: 760px) and (orientation: portrait) {
+      header nav {
+        gap: 4px;
+      }
+      header nav button {
+        font-size: 12px;
+        padding: 6px 8px;
+      }
+      footer .airPanel {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        width: 100%;
+        margin-top: 6px;
+      }
+      footer .airPanel .ladder {
+        min-width: 0;
+      }
+      footer .airPanel #valves {
+        justify-content: space-evenly;
+        grid-column: 1/-1;
+        padding: 6px 0;
+      }
+      footer #valves button {
+        width: clamp(54px, 17vw, 78px);
+        height: clamp(54px, 17vw, 78px);
+        font-size: 20px;
+      }
+      footer .airPanel #mic {
+        grid-column: 1/-1;
+      }
+      footer .airPanel :is(#blow, #air) {
+        min-height: 48px;
+      }
+      footer .airPanel label {
+        grid-column: 1/-1;
+      }
+      footer .airPanel .ladder {
+        grid-column: 1/-1;
+      }
+    }
+  </style>
+
+  <main>
+    <header>
+      <h1>Glass Trumpet<small>B♭</small></h1>
+      <nav>
+        <select id="camera" aria-label="Camera">
+          <option>Wide</option>
+          <option>Lips</option>
+          <option>Valves</option>
+          <option>Bell</option></select
+        ><button id="flow" aria-pressed="false">Air path</button><button id="film">Clean view</button>
+        <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
+      </nav>
+    </header>
+    <figure>
+      <canvas id="stage"></canvas><output id="readout"></output>
+      <p id="hint">Preparing…</p>
+      <button id="exit">Restore</button>
+    </figure>
+    <footer>
+      <section>
+        <button id="play" disabled>▶ Play</button
+        ><select id="song" aria-label="Piece">
+          <option>Harbor Nocturne</option>
+          <option>Morning Call</option></select
+        ><label><input type="range" id="bpm" min="60" max="145" value="94" /><span id="speed">94 BPM</span></label>
+      </section>
+      <section class="airPanel">
+        <label for="volume">Breath <b id="amount">17%</b></label>
+        <div class="ladder">
+          <input type="range" id="volume" min="0" max="100" step="any" value="16.66667" aria-label="Breath" />
+          <div id="steps"></div>
+        </div>
+        <div id="valves"><button>1</button> <button>2</button> <button>3</button></div>
+        <button id="blow">Blow · Space</button><button id="air">Continuous</button><button id="mic">Use mic</button>
+      </section>
+    </footer>
+  </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M3 14 H22 L32 7 V26 L22 19 H8 C2 19 3 30 10 30 H22 Q25 30 25 23 M10 9 V22 M15 9 V22 M20 9 V22"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Glass Trumpet</h2>
+      </div>
+    </div>
+    <p>Combine your breath and three valves to change pitch.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36"><path d="M40 34H142 M189 34H280" /></g>
+      <path d="M40 34H85 M96 20H141L135 14 M141 20L135 26" />
+      <g opacity=".36"><circle cx="85" cy="34" r="11" /></g>
+      <circle cx="85" cy="34" r="7" />
+      <g class="touch"><circle cx="85" cy="34" r="3" /></g>
+      <circle cx="198" cy="34" r="14" />
+      <text x="198" y="38">1</text>
+      <circle cx="233" cy="34" r="14" />
+      <text x="233" y="38">2</text>
+      <circle cx="268" cy="34" r="14" />
+      <text x="268" y="38">3</text>
+      <circle cx="198" cy="34" r="18" />
+    </svg>
+    <dl>
+      <div>
+        <dt>Blow</dt>
+        <dd>Choose Continuous to hold a tone. Choose it again to stop.</dd>
+      </div>
+      <div>
+        <dt>Pitch</dt>
+        <dd>Slide Breath to the right until the note jumps higher.</dd>
+      </div>
+      <div>
+        <dt>Valves</dt>
+        <dd>Hold 1, 2 or 3 while blowing. Try pressing two together.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
+  <script type="module">
+    try {
+      await import("./src/main.js");
+    } catch (e) {
+      console.error(e);
+      document.getElementById("hint").textContent = "Enable WebGL 2 and reload.";
+    }
+  </script>
+</html>

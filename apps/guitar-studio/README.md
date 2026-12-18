@@ -1,5 +1,7 @@
 # Guitar Studio
 
+On your first visit, start playing from the guide or choose Explore first to enter silently. Press `?` to reopen it and `Esc` to close it.
+
 Play the six strings with the mouse or keys 1–6, press Space to strum, or choose **Play demo**. Move the pickup and microphone, reorder the six pedals, or select **Follow Sound** to trace the next note.
 
 For live input, open **How to play** and choose **Classic Rig**, or append `?classic` to the studio URL. The agent bridge (`?mcp`) also opens Classic Rig.

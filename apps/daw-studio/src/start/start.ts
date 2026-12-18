@@ -1,3 +1,4 @@
+import { firstPlay } from "../../../first-play";
 /**
  * The start screen: one grid of tiles. The first starts a blank project, then recipes (real projects with a ▶ preview) and the
  * stored projects (open / rename / duplicate / delete) are mixed, with chips to filter. Covers are drawn from the songs themselves.
@@ -121,6 +122,28 @@ export function mountStart(app: App, io: FileIo): StartScreen {
   const root = h("div", { class: "start", "data-role": "start-screen", "data-mode": "launch", hidden: "" });
   document.body.append(root);
   d.add(() => root.remove());
+
+  const play = '[data-role="play"]';
+  const mute = '.arr-head [data-role="mute"]';
+  const playing = () => document.querySelector(play)?.getAttribute("data-playing") === "true";
+  const muted = () => document.querySelector(mute)?.classList.contains("on");
+  const guide = firstPlay(
+    "studio",
+    "#ffad83",
+    [
+      { target: play, title: "Hear the mix", hint: "Press Play to start the demo. Listen for the drums.", done: playing },
+      { target: mute, title: "Take out the drums", hint: "Press M on the first track to mute it. Listen to what’s left.", done: () => !!muted() },
+      { target: mute, title: "Bring the beat back", hint: "Press M again to hear the drums return to the mix.", done: () => !muted() },
+      {
+        target: '[data-role="stop"]',
+        title: "End the session",
+        hint: "Press Stop. Try the same comparison with a different track.",
+        done: () => !playing(),
+      },
+    ],
+    true,
+  );
+  d.add(guide.dispose);
 
   const C = app.commands;
   const askNewProject = async () => {
@@ -358,6 +381,7 @@ export function mountStart(app: App, io: FileIo): StartScreen {
             : null,
           h("button", { class: "pill", "data-role": "start-open-file", text: t("start.action.file"), onclick: () => void io.openFile() }),
           h("button", { class: "pill", "data-role": "start-demo", text: t("start.action.demo"), onclick: () => void loadDemo() }),
+          h("button", { class: "pill", "data-role": "start-guided", text: t("start.action.guided"), onclick: () => void loadDemo(true) }),
         ),
       ),
     );
@@ -458,9 +482,12 @@ export function mountStart(app: App, io: FileIo): StartScreen {
     const r = recipeById(id)!;
     if (await io.newProject(recipeName(r), id)) hide();
   }
-  async function loadDemo() {
+  async function loadDemo(guided = false) {
     preview.stop();
-    if (await io.loadDemo()) hide();
+    if (await io.loadDemo()) {
+      hide();
+      if (guided) guide.start();
+    }
   }
   async function openById(id: string) {
     preview.stop();
@@ -490,6 +517,7 @@ export function mountStart(app: App, io: FileIo): StartScreen {
 
   // ---- show / hide
   async function show(next: StartMode) {
+    guide.close();
     mode = next;
     if (open) return refresh();
     app.ws.pause();
@@ -524,6 +552,7 @@ export function mountStart(app: App, io: FileIo): StartScreen {
     effect(() => {
       const id = io.currentId.value;
       untracked(() => {
+        if (id !== seen) guide.close();
         if (id && id !== seen && open) hide();
         seen = id;
       });

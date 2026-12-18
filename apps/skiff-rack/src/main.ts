@@ -1,3 +1,4 @@
+import { firstPlay } from "../../first-play";
 import "./styles/design.css";
 import "./styles/skins.css";
 import "./styles/app.css";
@@ -34,6 +35,33 @@ async function main() {
   if (restored) view.say(t(restored.edited ? "app.restored.edited" : "app.restored", { name: restored.name, ago: ago(restored.savedAt) }), 10000);
   // the first click anywhere starts the sound (browsers keep an AudioContext suspended until a gesture)
   let detach = engine.core.autoStart(document);
+
+  let tempo = 0;
+  const knob = '[data-type="clock"] .knob[data-p="tempo"]';
+  const hasClock = !!document.querySelector(knob);
+  firstPlay("rack", "#ffad99", [
+    {
+      target: "#tb-run",
+      title: "Start the rack",
+      hint: "Press Start to hear the patch. The cables carry sound and timing between modules.",
+      done: () => engine.running,
+    },
+    {
+      target: hasClock ? knob : "#tb-tempo",
+      title: "Change the pulse",
+      hint: "Drag up to speed up the sequence, or down to slow it.",
+      enter: () => {
+        tempo = store.patch.settings.tempo;
+      },
+      done: () => tempo !== store.patch.settings.tempo,
+    },
+    {
+      target: "#tb-run",
+      title: "Stop the rack",
+      hint: "Press Stop to silence the rack. Start brings back your new tempo.",
+      done: () => !engine.running,
+    },
+  ]);
   // a new sample rate is a new AudioContext: everything that held the old one lets go and takes the new one
   engine.onReopen(async () => {
     detach();

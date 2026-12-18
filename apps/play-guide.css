@@ -1,0 +1,101 @@
+dialog#instructions form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+dialog#instructions form:has(.first-sound) > span {
+  display: none;
+}
+dialog#instructions form button {
+  min-height: 42px;
+  padding: 10px 16px;
+  white-space: normal;
+}
+dialog#instructions form .quiet {
+  color: #dedde1;
+  background: transparent;
+  border: 1px solid #ffffff30;
+  font-weight: 500;
+}
+dialog#instructions form .quiet:hover {
+  background: #ffffff12;
+}
+dialog#instructions form button:not(.quiet):hover {
+  filter: brightness(1.1);
+}
+dialog#instructions form .first-sound:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+dialog#instructions dt {
+  color: var(--ink);
+  font-weight: 650;
+}
+#frame + #tips {
+  font-size: 14px;
+  color: #d6d7de;
+  margin: 12px 0;
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 10px;
+  line-height: 1.45;
+}
+@media (max-width: 420px) {
+  dialog#instructions form button {
+    font-size: 13px;
+    padding: 9px 12px;
+  }
+  dialog#instructions form {
+    gap: 6px;
+  }
+}
+dialog#instructions .gesture {
+  display: block;
+  width: 100%;
+  height: clamp(56px, 9dvh, 78px);
+  margin: 0 auto 14px;
+  background: linear-gradient(115deg, #ffffff03, #ffffff09);
+  border-radius: 12px;
+  stroke: var(--ink, var(--gold));
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+  fill: none;
+}
+dialog#instructions .gesture :is(.touch, text) {
+  stroke: none;
+  fill: var(--ink, var(--gold));
+  font: 600 12px system-ui;
+  text-anchor: middle;
+}
+@media (max-height: 600px) {
+  dialog#instructions .gesture {
+    display: none;
+  }
+  dialog#instructions dl div {
+    grid-template-columns: 5em 1fr;
+    padding: 7px 0;
+  }
+  dialog#instructions p {
+    margin: 10px 0;
+  }
+}
+/* The heading receives focus for screen readers, but is not interactive. */
+dialog#instructions h2[tabindex="-1"]:focus {
+  outline: none;
+}
+@media (max-width: 360px), (max-height: 730px) {
+  dialog#instructions dl div {
+    grid-template-columns: 5em 1fr;
+    gap: 6px;
+    padding: 8px 0;
+  }
+  dialog#instructions p {
+    margin: 10px 0;
+  }
+  dialog#instructions form button {
+    padding: 8px 10px;
+  }
+}

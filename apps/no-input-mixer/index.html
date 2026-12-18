@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" />
+  <link rel="icon" href="data:," />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Feedback Keys · No-Input Mixer</title>
+  <link rel="stylesheet" href="console.css" />
+  <link rel="stylesheet" href="hardware.css" />
+  <body>
+    <main>
+      <div id="studio">
+        <section class="desk">
+          <header>
+            <div id="patches" aria-label="Presets"></div>
+            <div class="brand">
+              <div><strong>R–03</strong> <em>RELET</em><small>3 CH FEEDBACK MIXER</small></div>
+              <button id="power">Power on</button>
+            </div>
+          </header>
+          <div class="panel">
+            <div class="tracks"></div>
+            <section class="monitor">
+              <div class="screen" title="Drag sideways for pitch and vertically for feedback">
+                <small>OUTPUT</small>
+                <canvas width="640" height="380"></canvas>
+                <div class="bars" aria-hidden="true"><i></i><i></i><i></i></div>
+                <output id="level">Idle</output>
+              </div>
+              <div class="controls"></div>
+              <button id="push" title="Press and hold or use Space to boost feedback">Boost</button>
+              <button id="cut" disabled title="Esc Cut feedback">Cut</button>
+              <button id="reset">Reset</button>
+            </section>
+          </div>
+        </section>
+        <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button><button id="view">Top ↓</button
+        ><output id="reading"></output>
+      </div>
+      <div class="guide">
+        <span id="hint">Start at low volume. Press Power on, then slowly raise one fader.</span>
+      </div>
+      <details id="routing">
+        <summary>Patch bay</summary>
+        <div id="wires">
+          <div>OUT</div>
+          <div>RETURN</div>
+          <svg viewBox="0 0 100 120" aria-hidden="true"></svg>
+        </div>
+        <small>Pick an output, then a return.</small>
+        <button id="ring">Ring</button> <button id="direct">Straight</button> <a href="lab.html" target="_blank" rel="noopener">Open lab ↗</a>
+      </details>
+    </main>
+    <dialog id="instructions" aria-labelledby="instrument-name">
+      <div class="intro">
+        <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+          <path
+            d="M8 30 V19 M8 12 V5 M4 13 H12 V18 H4 Z M25 30 V25 M25 19 V5 M21 20 H29 V24 H21 Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <div>
+          <span>How to play</span>
+          <h2 id="instrument-name">No-Input Mixer</h2>
+        </div>
+      </div>
+      <p>Start at low volume. This mixer feeds sound back into itself.</p>
+      <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+        <path d="M98 9v32 m-14 6h28v12h-28Z" />
+        <rect x="89" y="13" width="18" height="8" rx="2" />
+        <g opacity=".36">
+          <path d="M160 9v32 m-14 6h28v12h-28Z" />
+          <rect x="151" y="20" width="18" height="8" rx="2" />
+        </g>
+        <g opacity=".36">
+          <path d="M222 9v32 m-14 6h28v12h-28Z" />
+          <rect x="213" y="27" width="18" height="8" rx="2" />
+        </g>
+        <path d="M75 40V13L70 19M75 13L80 19" />
+        <g opacity=".36"><circle cx="98" cy="53" r="11" /></g>
+        <circle cx="98" cy="53" r="7" />
+        <g class="touch"><circle cx="98" cy="53" r="3" /></g>
+      </svg>
+      <dl>
+        <div>
+          <dt>Strike</dt>
+          <dd>Tap Low, Mid or High along the bottom to start a note.</dd>
+        </div>
+        <div>
+          <dt>Shape</dt>
+          <dd>Slowly raise the slider above that key to make the note last longer.</dd>
+        </div>
+        <div>
+          <dt>Stop</dt>
+          <dd>Press Cut or Esc to stop feedback. Restore reconnects the loop.</dd>
+        </div>
+      </dl>
+      <form method="dialog">
+        <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+      </form>
+    </dialog>
+    <script type="module" src="./src/guide.js"></script>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

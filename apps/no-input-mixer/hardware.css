@@ -1,0 +1,202 @@
+#view,
+#reading {
+  display: none;
+}
+.hardware {
+  background: radial-gradient(ellipse at 35% 15%, #f5f7f6, #d8e0e2 74%, #bac9cd);
+  color: #172e40;
+}
+.hardware main {
+  display: block;
+  padding: 0;
+  min-height: 0;
+}
+.hardware #studio {
+  height: calc(100dvh - 42px);
+  min-height: 400px;
+  position: relative;
+}
+.hardware #studio > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hardware .desk {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  container-type: normal;
+  min-width: 0;
+  aspect-ratio: auto;
+  width: auto;
+  box-shadow: none;
+}
+.hardware :is(.panel, .tracks, .channel, .rail, .slider, .knob, .travel, .dials, .controls, .monitor, .brand, header, #patches) {
+  display: contents;
+}
+.hardware .desk :is(input, button, .screen) {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: auto;
+  transform-origin: 0 0;
+  translate: none;
+  touch-action: none;
+}
+.hardware .desk :is(output, span, small, b, strong, em) {
+  display: none;
+}
+.hardware .desk input {
+  z-index: 2;
+}
+.hardware #view {
+  display: block;
+  position: absolute;
+  top: 14px;
+  right: 15px;
+  padding: 6px 12px;
+  font: 600 13px system-ui;
+  background: #f8fcfbba;
+  color: #153447;
+  border: 1px solid #93a5ab;
+  box-shadow: none;
+  border-radius: 6px;
+}
+.hardware #reading:not(:empty) {
+  display: block;
+  position: absolute;
+  bottom: 10px;
+  left: 14px;
+  color: #cbffef;
+  background: #142c40ec;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font: 600 14px system-ui;
+  pointer-events: none;
+}
+.hardware .guide {
+  margin: auto;
+  color: #354751;
+}
+@media (max-width: 549px) {
+  .hardware #view {
+    top: 4px;
+    right: 6px;
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+  .hardware #studio {
+    height: calc(100dvh - 52px);
+  }
+  .hardware #reading:not(:empty) {
+    bottom: auto;
+    top: 5px;
+  }
+}
+/* Keep the native controls usable when WebGL is unavailable. */
+body:not(.hardware) #studio {
+  width: min(92vw, 66dvh, 585px);
+  min-width: min(92vw, 324px);
+}
+body:not(.hardware) .desk {
+  background: linear-gradient(115deg, #314b63, #102337);
+  color: #eef6f6;
+}
+body:not(.hardware) header {
+  background: #192e45;
+}
+body:not(.hardware) :is(#push, #power, #patches .on) {
+  background: #75efc9;
+  color: #122e37;
+  box-shadow: 0 2px #256957;
+}
+body:not(.hardware) .knob:first-child {
+  --ring: #61d7ad;
+  --cap: #92fbdb;
+  --side: #269478;
+  --pointer: #152938;
+}
+body:not(.hardware) .slider .travel {
+  background:
+    linear-gradient(90deg, transparent 46%, #061423 46% 54%, transparent 54%),
+    linear-gradient(transparent 49.5%, #a1bbcb 49.5% 50.5%, transparent 50.5%);
+}
+body:not(.hardware) .slider output {
+  color: #d8f3f5;
+}
+body:not(.hardware) .screen {
+  color: #81ebcf;
+  background: #041923;
+}
+body:not(.hardware) .bars i {
+  background: repeating-linear-gradient(to top, #72efc6 0 0.8cqw, #16363a 0.8cqw 1.1cqw);
+}
+body:not(.hardware) .bay[aria-pressed="true"]:before {
+  background: #72efc6;
+  box-shadow: 0 0 0.8cqw #72efc6;
+}
+body:not(.hardware) :is(.key, #reset) {
+  color: #132635;
+}
+
+#routing {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  border-radius: 10px;
+  background: linear-gradient(125deg, #324a60, #102231);
+  color: #f1fafb;
+  font: 600 13px system-ui;
+  padding: 8px 12px;
+  box-shadow: 0 4px 10px #10213132;
+}
+#routing summary {
+  cursor: pointer;
+}
+#routing button {
+  font: 600 12px system-ui;
+  background: #0e1f2c;
+  color: white;
+  padding: 6px;
+  border-radius: 6px;
+  box-shadow: 0 1px 0 #ffffff2b;
+  border: 1px solid #061522;
+}
+#routing button[aria-pressed="true"] {
+  border-color: #88ffdc;
+}
+#routing small {
+  display: block;
+  margin: 6px 0 10px;
+  color: #c2d7e2;
+}
+#wires {
+  display: grid;
+  grid-template-columns: 48px 48px;
+  grid-template-rows: 24px repeat(3, 40px);
+  gap: 0 100px;
+  align-items: center;
+  text-align: center;
+  font: 11px monospace;
+  position: relative;
+  margin-top: 6px;
+}
+#wires svg {
+  position: absolute;
+  left: 48px;
+  top: 24px;
+  width: 100px;
+  height: 120px;
+  overflow: visible;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  #routing {
+    top: 4px;
+    left: 5px;
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+}

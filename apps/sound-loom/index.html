@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" translate="no">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <link rel="icon" href="data:," />
+  <title>Sound Loom</title>
+  <main>
+    <article>
+      <div id="main">
+        <section>
+          <div class="identity">
+            <svg viewBox="0 0 36 36" width="29" height="29" aria-hidden="true">
+              <path
+                d="M18 3 A15 15 0 1 0 33 18 M21 18 A3 3 0 1 0 15 18 A3 3 0 1 0 21 18 M32 3 L22 13 M26 4 H32 V10 M9 20 Q10 26 17 27"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <h1 id="title">Sound Loom</h1>
+          </div>
+          <aside>
+            <button type="button" id="how" aria-haspopup="dialog" aria-controls="instructions">How to play</button>
+            <button id="film" title="Clean view" aria-label="Clean view">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+                <path d="M3 8V3H8M12 3H17V8M17 12V17H12M8 17H3V12" />
+              </svg>
+            </button>
+            <button id="play">▶ Start</button>
+          </aside>
+        </section>
+        <div id="frame">
+          <canvas width="2000" height="1000" id="stage"></canvas><button id="leave" aria-label="Exit clean view">Exit view</button>
+        </div>
+        <p id="tips" aria-live="polite"></p>
+        <footer>
+          <div id="extra"></div>
+          <details id="settings">
+            <summary>Take & textile</summary>
+            <div id="options"></div>
+            <button id="reset">Reset session</button>
+          </details>
+          <div class="readout"><output id="info"></output></div>
+        </footer>
+
+        <p id="notice" role="status"></p>
+      </div>
+    </article>
+  </main>
+  <dialog id="instructions" aria-labelledby="instrument-name">
+    <div class="intro">
+      <svg viewBox="0 0 36 36" width="38" height="38" aria-hidden="true">
+        <path
+          d="M18 3 A15 15 0 1 0 33 18 M21 18 A3 3 0 1 0 15 18 A3 3 0 1 0 21 18 M32 3 L22 13 M26 4 H32 V10 M9 20 Q10 26 17 27"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <div>
+        <span>How to play</span>
+        <h2 id="instrument-name">Sound Loom</h2>
+      </div>
+    </div>
+    <p>Scratch a record to knit a pattern from sound.</p>
+    <svg class="gesture" viewBox="0 0 320 68" aria-hidden="true">
+      <g opacity=".36">
+        <circle cx="160" cy="34" r="26" />
+        <circle cx="160" cy="34" r="21" />
+        <circle cx="160" cy="34" r="17" />
+      </g>
+      <circle cx="160" cy="34" r="9" />
+      <path d="M121 52Q106 30 126 12L117 13 M126 12L126 21 M199 16Q214 38 194 56L203 55 M194 56L194 47 M224 9L183 39" />
+      <g opacity=".36"><circle cx="144" cy="47" r="11" /></g>
+      <circle cx="144" cy="47" r="7" />
+      <g class="touch"><circle cx="144" cy="47" r="3" /></g>
+    </svg>
+    <dl>
+      <div>
+        <dt>Scratch</dt>
+        <dd>Drag the record back and forth or hold ← or → to scratch faster.</dd>
+      </div>
+      <div>
+        <dt>Yarn</dt>
+        <dd>Tap a spool to change the sound and thread color.</dd>
+      </div>
+      <div>
+        <dt>Keep</dt>
+        <dd>Open Take &amp; textile to replay your scratch or save the audio and cloth.</dd>
+      </div>
+    </dl>
+    <form method="dialog">
+      <span>Press <kbd>H</kbd> for help</span><button autofocus>Got it</button>
+    </form>
+  </dialog>
+  <script type="module" src="./src/guide.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</html>

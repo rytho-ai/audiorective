@@ -1,3 +1,4 @@
+import { installGuide } from "../../../play-guide";
 import * as T from "three";
 import { StudioAudio } from "./audio";
 import { createGuitar } from "./guitar";
@@ -11,8 +12,8 @@ const views = ["Studio", "Guitar", "Pedals", "Amp", "Follow Sound"];
 $("root").innerHTML = `
 <canvas aria-label="Playable guitar, amplifier and pedals"></canvas>
 <header><strong>Guitar Studio</strong>
-<nav>${views.map((name) => "<button>" + name + "</button>").join("")}</nav>
-<div class="tools"><button id="guide" title="How to play" aria-label="How to play">?</button><button id="controls" aria-expanded="false" title="Playing controls">☷</button><button id="demo">Play demo</button></div></header>
+<nav><select aria-label="Camera" id="camera">${views.map((name) => "<option>" + name + "</option>").join("")}</select></nav>
+<div class="tools"><button id="how" aria-haspopup="dialog" aria-controls="instructions" title="How to play" aria-label="How to play">How to play</button><button id="controls" aria-expanded="false" title="Playing controls">Controls</button><button id="demo">Play demo</button></div></header>
 <footer hidden><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
   chords,
 )
@@ -21,11 +22,13 @@ $("root").innerHTML = `
 <span id="hint"></span><div id="options"></div>
 <div class="tools"><button id="clean">Clean view</button><button id="game">Rhythm</button><button id="loop">● Loop</button></div></footer>
 <div hidden id="tip"></div><div hidden id="cue"><span></span><meter max="1"></meter></div>
-<dialog><h2>Play the room</h2>
-<p><b>Play</b> · Tap strings or press 1–6, low to high. Open ☷ to choose a chord and press Space to strum. Drag along a fret to slide, up to bend. Hold V for vibrato or M to palm mute. X stops playback.</p>
-<p><b>Shape</b> · Select Guitar to move the pickup or change your picking point. Drag knobs vertically, click switches and drag pedal bodies to swap order. In Amp, drag the mic sideways for tone and vertically for distance.</p>
-<p><b>Explore</b> · Press Loop, play, then press again to repeat. Press Rhythm and strum on the beat. Follow Sound tracks your next note. H hides or restores controls. Double-click to return to Studio.</p>
-<button id="back">Play guitar</button><a href="?classic">Classic Rig &amp; live input ↗</a></dialog>`;
+<dialog id="instructions" aria-labelledby="play-title"><h2 id="play-title">How to play Guitar Studio</h2>
+<svg class="gesture" viewBox="0 0 320 68" aria-hidden="true"><g opacity=".36"><path d="M55 14H265"/></g><g opacity=".36"><path d="M55 22H265"/></g><g opacity=".36"><path d="M55 30H265"/></g><g opacity=".36"><path d="M55 38H265"/></g><g opacity=".36"><path d="M55 46H265"/></g><g opacity=".36"><path d="M55 54H265"/></g><g opacity=".36"><path d="M78 10V58 M114 10V58 M150 10V58 M186 10V58 M222 10V58"/></g><path d="M55 38Q111 38 132 44Q151 38 265 38 M148 28H215L207 21 M215 28L207 35"/><g opacity=".36"><circle cx="132" cy="44" r="11"/></g><circle cx="132" cy="44" r="7"/><g class="touch"><circle cx="132" cy="44" r="3"/></g></svg>
+<p><b>Pick</b> · Tap a string or press 1–6. Slide along the neck to change the note.</p>
+<p><b>Strum</b> · Open Controls, choose a chord, then press Strum or Space.</p>
+<p><b>Shape</b> · Tap a pedal to switch it on. Drag a knob up or down to change the sound.</p>
+<form method="dialog"><span>Press ? for help</span><button autofocus>Got it</button></form>
+<a href="?classic">Classic Rig &amp; live input ↗</a></dialog>`;
 const canvas = document.querySelector("canvas")!;
 const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: false });
 renderer.transmissionResolutionScale = 0.5;
@@ -80,8 +83,7 @@ $("controls").onclick = () => {
   footer.hidden = !footer.hidden;
   $("controls").setAttribute("aria-expanded", String(!footer.hidden));
 };
-$("guide").onclick = () => dialog.showModal();
-$("back").onclick = () => dialog.close();
+installGuide("guitar-studio", "#demo", "Play demo");
 $("clean").onclick = () => document.body.classList.toggle("clean");
 const resetView = () => {
   document.body.classList.remove("clean");
@@ -104,12 +106,12 @@ function view(n: number) {
   footer.hidden = n === 0 || n === 4;
   $("controls").setAttribute("aria-expanded", String(!footer.hidden));
   follow = undefined;
-  document.querySelectorAll("nav button").forEach((button, i) => button.classList.toggle("active", n === i));
+  cameraMenu.selectedIndex = n;
   $("hint").textContent = [
-    "1–6  Pick a string   ·   Space  Strum   ·   Click gear for a closer look",
-    "",
+    "Choose a tone and chord, then Strum. Press 1–6 to pick.",
+    "Slide along a string to change fret. Drag up to bend.",
     "Drag a pedal to reorder   ·   Drag knobs up or down   ·   Click a switch",
-    "",
+    "Drag the mic sideways for tone or up and down for distance.",
     "Pick a string to follow its sound",
   ][n];
   $("options").replaceChildren();
@@ -131,7 +133,11 @@ function view(n: number) {
     $("options").append(b);
   }
 }
-document.querySelectorAll<HTMLButtonElement>("nav button").forEach((b, i) => (b.onclick = () => view(i)));
+const cameraMenu = $("camera") as HTMLSelectElement;
+cameraMenu.onchange = () => {
+  view(cameraMenu.selectedIndex);
+  cameraMenu.blur();
+};
 type Pose = [number, number, number, number, number];
 const poses: Pose[] = [
   [0, 2.32, 0, 17.45, 15],
@@ -293,7 +299,9 @@ window.addEventListener("keyup", (e) => {
   if (e.code === "KeyM") set("mute", 0);
 });
 window.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || dialog.open || e.repeat) return;
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.target instanceof HTMLSelectElement) return;
+
+  if (dialog.open) return;
   if (e.code === "KeyH") {
     $("clean").click();
     return;

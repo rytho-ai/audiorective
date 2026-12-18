@@ -38,6 +38,7 @@ export const app: Messages<typeof zh> = {
   "start.subtitle": "New projects, recipes and recent projects are all here.",
   "start.action.new": "New project (blank)",
   "start.action.new.sub": "Start from nothing",
+  "start.action.guided": "Guided demo",
   "start.action.demo": "Demo song",
   "start.action.file": "Open file…",
   "start.filter": "Filter",
