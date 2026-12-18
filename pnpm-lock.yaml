@@ -607,6 +607,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/recorder':
+        specifier: workspace:^
+        version: link:../../packages/recorder
     devDependencies:
       vite:
         specifier: ^8.1.3

@@ -1,11 +1,13 @@
+import { RollingAudioBuffer } from "@audiorective/recorder";
+
 // Retain the rendered signal, including reversals, in a bounded circular buffer.
 class Platter extends AudioWorkletProcessor {
   constructor({ processorOptions }) {
     super();
     this.song = processorOptions.samples;
     this.ratio = processorOptions.rate / sampleRate;
-    this.tape = new Float32Array(sampleRate * 60);
-    this.written = this.pos = this.speed = this.target = this.tick = this.travel = this.amplitude = 0;
+    this.tape = new RollingAudioBuffer({ channels: 1, capacityFrames: sampleRate * 60 });
+    this.pos = this.speed = this.target = this.tick = this.travel = this.amplitude = 0;
     this.run = this.touch = false;
     this.yarn = 0;
     this.needle = 0;
@@ -37,13 +39,11 @@ class Platter extends AudioWorkletProcessor {
       }
       if (d.type === "drag") this.target += d.delta;
       if (d.type === "clear") {
-        this.written = 0;
+        this.tape.clear();
         this.travel = 0;
       }
       if (d.type === "take") {
-        const n = Math.min(this.written, this.tape.length);
-        const audio = new Float32Array(n);
-        for (let i = 0; i < n; i++) audio[i] = this.tape[(this.written - n + i) % this.tape.length];
+        const [audio] = this.tape.latest(sampleRate * 60);
         this.port.postMessage({ audio, action: d.action }, [audio.buffer]);
       }
     };
@@ -95,6 +95,7 @@ class Platter extends AudioWorkletProcessor {
   process(_, outputs) {
     const out = outputs[0][0],
       song = this.song;
+    let captured = out.length;
     for (let i = 0; i < out.length; i++) {
       let desired = Number(this.run);
       if (this.touch) desired = Math.max(-6, Math.min(6, (this.target - this.pos) / (sampleRate * 0.014 * this.ratio)));
@@ -106,7 +107,8 @@ class Platter extends AudioWorkletProcessor {
       this.speed += (desired - this.speed) * 0.006;
       if (!this.run && !this.touch && Math.abs(this.speed) < 0.001) {
         this.speed = 0;
-        continue;
+        captured = i;
+        break;
       }
       this.pos += this.speed * this.ratio;
       this.travel += Math.abs(this.speed) * this.ratio;
@@ -115,8 +117,9 @@ class Platter extends AudioWorkletProcessor {
       const a = song[j] + (song[(j + 1) % song.length] - song[j]) * (p - j);
       out[i] = this.effect(this.texture(a * 0.84 * Math.min(1, Math.abs(this.speed) * 12)));
       this.amplitude = Math.max(this.amplitude, Math.abs(out[i]));
-      this.tape[this.written++ % this.tape.length] = out[i];
     }
+    // A stop can finish partway through the block. Leave paused frames out of the take.
+    if (captured) this.tape.write(captured === out.length ? out : out.subarray(0, captured));
     this.tick += out.length;
     if (this.tick >= sampleRate / 40) {
       this.port.postMessage({
@@ -125,7 +128,7 @@ class Platter extends AudioWorkletProcessor {
         pos: this.pos,
         speed: this.speed,
         travel: this.travel,
-        written: this.written,
+        written: this.tape.endFrame,
         amp: this.amplitude,
       });
       this.tick = this.amplitude = 0;

@@ -44,7 +44,7 @@ import {
 } from "./stage.js";
 import { textile, brass, engraving, workshopPaper, workshopTools } from "./paper.js";
 import { registerWorklet, encodeWavBytes } from "@audiorective/core";
-import platterSource from "./platter.js?raw";
+import platterUrl from "./platter.js?worker&url";
 // Analyse the unprocessed source once. Looking up a groove works at any
 // platter speed and makes a reversed phrase retrace the same musical events.
 function loomScore(samples, sr) {
@@ -486,7 +486,7 @@ function scratchLoom() {
     if (node) node.port.postMessage({ type, ...data });
     else pending.push({ type, ...data });
   }
-  registerWorklet(context, "platter", platterSource)
+  registerWorklet(context, "platter", `import ${JSON.stringify(new URL(platterUrl, document.baseURI).href)};`)
     .then(() => {
       if (rev !== token) return;
       node = new AudioWorkletNode(context, "platter", { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { samples: pcm, rate: sr } });
