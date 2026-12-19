@@ -15,6 +15,7 @@ import {
   keyExt,
   marksExt,
   readOperation,
+  proposeKeyAndMeterOperation,
   setKey,
   setKeyOperation,
   setDynamicsMode,
@@ -45,6 +46,7 @@ import {
 } from "./score/meter";
 import { DURATIONS, clearSpan, pitchForLetter, pitchName, spell, type SourceNote, type Spelling } from "./score/notation";
 import { MAJOR_KEYS, keyLabel, signatureText, tonicName } from "./score/key";
+import type { KeyAndMeterProposal } from "./score/analysis";
 import { onStaff, staffMiddle } from "./score/staff";
 import { withNoteMark, type DynamicsMode } from "./score/marks";
 import { TEMPLATES, createScore } from "./templates";
@@ -71,6 +73,7 @@ project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
 project.operations.register(setKeyOperation());
+project.operations.register(proposeKeyAndMeterOperation());
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -110,7 +113,19 @@ const tabOf = (part: number, staff: number) => {
   const spec = INSTRUMENTS[parts()[part].instrument].staves[staff];
   return spec && isTab(spec) ? spec.tab : undefined;
 };
-const noteLength = () => DURATIONS[duration] * (dotted ? 1.5 : 1);
+/**
+ * A triplet being entered: the cursor fills `unit` ticks at a time until `end`, then the value the person had comes back
+ * (Ctrl+3, as in MuseScore). While it runs, `duration` shows the unit's note (an eighth for an eighth triplet).
+ */
+let tripletRun: { end: number; unit: number; restore: { duration: string; dotted: boolean } } | null = null;
+/** Length in beats of the next entry: the triplet's unit while one is being entered, otherwise the palette value. */
+const noteLength = () => (tripletRun ? tripletRun.unit / TICKS_PER_BEAT : DURATIONS[duration] * (dotted ? 1.5 : 1));
+/** Stop entering a triplet and bring the palette value back. */
+function endTriplet() {
+  if (!tripletRun) return;
+  ({ duration, dotted } = tripletRun.restore);
+  tripletRun = null;
+}
 
 // ---------------------------------------------------------------- agent
 type Message = { who: "you" | "agent"; text: string; actions?: boolean };
@@ -283,7 +298,7 @@ function noteName(part: number, pitch: number, id: string) {
 }
 function renderStatus() {
   const el = $("#selinfo");
-  const valueName = `${dotted ? "附點" : ""}${DUR_NAME[duration]}`;
+  const valueName = `${dotted ? "附點" : ""}${DUR_NAME[duration]}${tripletRun ? "三連音" : ""}`;
   if (input && tabOf(input.part, input.staff))
     el.textContent = `輸入模式 · ${where(input.part, input.pos)} · 第 ${input.string} 弦 · ${valueName} · 數字鍵輸入格數，↑↓ 換弦，+ 變短、− 變長`;
   else if (input) el.textContent = `輸入模式 · ${where(input.part, input.pos)} · ${valueName} · 按 A–G 輸入`;
@@ -298,6 +313,7 @@ function renderStatus() {
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
   document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === duration)));
   $("#dotBtn").setAttribute("aria-pressed", String(dotted));
+  $("#tripletBtn").setAttribute("aria-pressed", String(!!tripletRun));
   const marks = selection?.kind === "notes" ? marksCell.value.notes[selection.ids[0]] : undefined;
   const guitarSelected = selection?.kind === "notes" && !!INSTRUMENTS[parts()[selection.part].instrument].staves.find(isTab);
   document.querySelectorAll<HTMLButtonElement>("[data-tech]").forEach((b) => {
@@ -425,6 +441,7 @@ function insertAt(part: number, staff: number, pos: number, pitch: number | null
     audition(part, [pitch]);
   }
   if (input) input = { ...input, pos: Math.min(toTicks(end) - 1, pos + toTicks(length)) };
+  if (tripletRun && (!input || input.pos >= tripletRun.end)) endTriplet();
   scheduleRender();
 }
 
@@ -481,7 +498,9 @@ function changeDuration() {
   if (!notes.length) return;
   const start = notes[0].start;
   const end = map().totalBeats;
-  const length = Math.min(noteLength(), end - start);
+  // A member of a triplet keeps its two-thirds scale: an eighth key on a triplet note gives an eighth triplet.
+  const inTriplet = !!layout?.hits.some((h) => h.part === sel.part && h.tuplet && h.noteIds.some((id) => sel.ids.includes(id)));
+  const length = Math.min(noteLength() * (inTriplet ? 2 / 3 : 1), end - start);
   project.edit(
     "改時值",
     () => {
@@ -614,6 +633,7 @@ function moveString(dir: 1 | -1) {
 function toggleInput() {
   if (input) {
     input = null;
+    endTriplet();
   } else if (selection) {
     const sel = selection;
     let pos: number;
@@ -627,6 +647,67 @@ function toggleInput() {
   } else input = { part: 0, staff: 0, pos: 0, string: 1 };
   const p = input && parts()[input.part];
   mine.point(input && p ? { trackId: p.trackId, beat: toBeats(input.pos) } : null);
+  scheduleRender();
+}
+
+const TRIPLET_UNIT: Readonly<Record<number, { unit: number; code: string }>> = {
+  6: { unit: 2, code: "16" },
+  12: { unit: 4, code: "8" },
+  24: { unit: 8, code: "q" },
+};
+
+/**
+ * Ctrl+3: turn a value into a triplet of the next shorter unit filling the same span (an eighth into sixteenth triplets,
+ * a quarter into eighth triplets, a half into quarter triplets). A selected note keeps its pitch on the first unit and
+ * becomes one undo step; the cursor then waits on the second unit and the next two entries fill the rest. A selected
+ * rest, or the input cursor, starts the triplet with the palette value as the span. After the last unit the value the
+ * person had comes back.
+ */
+function makeTriplet() {
+  if (tripletRun) return toast("三連音輸入中：再輸入幾個音就會回到原本的音值");
+  let where: { part: number; staff: number; pos: number };
+  let span: number;
+  const notes = selectedNotes();
+  if (input) {
+    where = input;
+    span = toTicks(DURATIONS[duration] * (dotted ? 1.5 : 1));
+  } else if (notes) {
+    where = { part: notes.sel.part, staff: notes.sel.staff, pos: toTicks(notes.notes[0].start) };
+    span = toTicks(notes.notes[0].duration);
+  } else if (selection?.kind === "rest") {
+    where = { part: selection.part, staff: selection.staff, pos: selection.start };
+    span = toTicks(DURATIONS[duration] * (dotted ? 1.5 : 1));
+  } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3");
+  const triplet = TRIPLET_UNIT[span];
+  if (!triplet) return toast(span === 3 ? "十六分音符沒有更短的三連音可以寫" : "三連音從八分、四分或二分音符開始，不附點");
+  const bar = measureAtTick(map(), where.pos);
+  if (!bar || bar.compound) return toast("複合拍子（6/8、9/8、12/8）的八分音符本來就是一拍的三分之一，不需要三連音");
+  if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks)
+    return toast("三連音要從拍點開始，而且整組要放得進這一小節");
+  const restore = { duration, dotted };
+  const first = where.pos + (notes && !input ? triplet.unit : 0);
+  if (notes && !input) {
+    const { clip } = partClip(notes.sel.part);
+    const ids = notes.notes.map((n) => n.id);
+    project.edit(
+      "三連音",
+      () => {
+        clip.midi.edit((draft) => {
+          for (const n of draft) if (ids.includes(n.id!)) n.duration = triplet.unit / TICKS_PER_BEAT;
+        });
+        syncSound(notes.sel.part);
+      },
+      { author: YOU },
+    );
+    afterHumanEdit(notes.sel.part, [notes.notes[0].start]);
+    lastPitch.set(`${where.part}:${where.staff}`, notes.notes[0].pitch + shiftOf(where.part));
+  }
+  tripletRun = { end: where.pos + span, unit: triplet.unit, restore };
+  duration = triplet.code;
+  dotted = false;
+  input = { part: where.part, staff: where.staff, pos: first, string: input?.string ?? 1 };
+  const p = parts()[where.part];
+  mine.point({ trackId: p.trackId, beat: toBeats(first) });
   scheduleRender();
 }
 
@@ -877,6 +958,7 @@ function openChordEditor() {
 
 // ---------------------------------------------------------------- undo
 function undoMine() {
+  endTriplet();
   const r = project.undo({ author: YOU });
   if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一顆音，或同一類記號。先撤回 Agent 那一步，或直接改回來。");
   else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
@@ -1020,7 +1102,10 @@ async function changeInstrument(part: number, id: InstrumentId) {
     selection = null;
     syncMine(null, []);
   }
-  if (input?.part === part) input = null;
+  if (input?.part === part) {
+    input = null;
+    endTriplet();
+  }
   toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}`);
   scheduleRender();
   renderPanel();
@@ -1119,6 +1204,7 @@ function renderDynMenu() {
 }
 
 // ---------------------------------------------------------------- time signature
+const ANALYSIS_ITEM = `<button class="analysisitem" role="menuitem" data-analysis>從分析結果提議…</button>`;
 const METERS: readonly [number, number][] = [
   [2, 4],
   [3, 4],
@@ -1157,6 +1243,7 @@ function renderMeterMenu() {
   const inForce = (n: number, d: number) =>
     meterScope === "from" && here !== undefined ? bar.numerator === n && bar.denominator === d : isThroughout(map(), n, d);
   $("#meterMenu").innerHTML =
+    ANALYSIS_ITEM +
     `<p class="menuhead">套用範圍</p>` +
     `<button role="menuitemradio" data-meter-scope="all" aria-checked="${meterScope === "all"}">整首</button>` +
     `<button role="menuitemradio" data-meter-scope="from" aria-checked="${meterScope === "from"}"${here === undefined ? " disabled" : ""}>從選取的小節開始<span class="where">${here === undefined ? "先選一個小節" : `第 ${here + 1} 小節`}</span></button>` +
@@ -1184,9 +1271,18 @@ function changeMeter(numerator: number, denominator: number) {
   } catch (error) {
     return toast((error as Error).message);
   }
+  afterMeterChange(fitBefore);
+  toast(
+    fromMeasure ? `從第 ${fromMeasure} 小節起改成 ${signatureName(numerator, denominator)}` : `整首改成 ${signatureName(numerator, denominator)}`,
+  );
+}
+
+/** What follows any change of meter: the loop, the person's selection and the agent's scripts, which are written for 4/4. */
+function afterMeterChange(fitBefore: boolean) {
   workspace?.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
   selection = null;
   input = null;
+  endTriplet();
   syncMine(null, []);
   mine.point(null);
   if (fitBefore !== scriptsFit())
@@ -1196,9 +1292,6 @@ function changeMeter(numerator: number, denominator: number) {
         ? "又是 4/4 了，我的劇本回來了。"
         : "拍號不是 4/4 了，我的劇本是照 4/4 寫的，先收起來。你可以自己寫，或請我用 score.setTimeSignature 改拍號。",
     });
-  toast(
-    fromMeasure ? `從第 ${fromMeasure} 小節起改成 ${signatureName(numerator, denominator)}` : `整首改成 ${signatureName(numerator, denominator)}`,
-  );
   renderChat();
   renderPanel();
   scheduleRender();
@@ -1209,6 +1302,7 @@ function renderKeyMenu() {
   const key = keyCell.value;
   $("#keyLabel").textContent = tonicName(key.fifths, key.mode) + (key.mode === "minor" ? "m" : "");
   $("#keyMenu").innerHTML =
+    ANALYSIS_ITEM +
     `<p class="menuhead">調號 <span>整首，${keyLabel(key)}</span></p>` +
     MAJOR_KEYS.map(
       (f) =>
@@ -1224,6 +1318,158 @@ function changeKey(fifths: number) {
   toast(`調號改成 ${keyLabel({ fifths, mode: "major" })}`);
   scheduleRender();
 }
+
+// ---------------------------------------------------------------- proposals from analysis results
+const analysisModal = $("#analysisModal");
+const analysisText = $("#analysisText") as HTMLTextAreaElement;
+let analysisProposal: KeyAndMeterProposal | null = null;
+
+const REFUSALS: Record<string, (d: Record<string, number>) => string> = {
+  "low-confidence": (d) => `調性分析不夠有把握（${d.confidence.toFixed(2)}，至少要 ${d.least}），所以不提議。`,
+  "unknown-tonic": () => "看不懂主音，需要 C、C#、D … B 其中之一。",
+  "few-beats": (d) => `只有 ${d.beats} 拍，至少要 ${d.least} 拍才能判斷拍號和速度。`,
+  "not-increasing": () => "拍點的時間不是由小到大。",
+  uneven: (d) => `拍點間隔不均：${d.percent}% 的相鄰間隔相差超過 ${d.jump}%（上限 ${d.most}%），數不出拍號。`,
+  "bars-disagree": (d) => `各小節的拍數不一致：只有 ${d.percent}% 是 ${d.perBar} 拍（至少要 ${d.least}%）。`,
+  "bar-length": (d) => `每小節 ${d.perBar} 拍不是會提議的拍號（2、3、4、5、6、7、9 或 12 拍）。`,
+  unreadable: () => "格式看不懂：要有調性 { tonic, mode, confidence }，或節拍 { beats, downbeats }。",
+};
+const KEY_NOTES: Record<string, string> = {
+  "flat-spelling": "分析結果用升記號命名主音，這裡改用降記號的簡單調號。",
+  "six-accidentals": "六個升記號和六個降記號聽起來一樣；依分析結果用升記號。",
+  weak: "把握度偏低，請對照音符確認。",
+};
+const METER_NOTES: Record<string, string> = {
+  "no-downbeats": "結果裡沒有小節起點，先假設最常見的 4/4。",
+  pulse: "每小節有多個快速脈衝、三個一組：判讀為複合拍子，速度以四分音符計。",
+  two: "每小節兩拍：2/4。也可能是以附點四分音符數的 6/8，結果裡沒有細分拍可以分辨。",
+  three: "每小節三拍：3/4。也可能是以附點四分音符數的 9/8，結果裡沒有細分拍可以分辨。",
+  four: "每小節四拍：4/4。",
+  "six-slow": "每小節六個慢拍：6/4。也可能是 3/4 或 6/8，結果裡沒有細分拍可以分辨。",
+  irregular: "不規則拍號，請確認小節怎麼分組。",
+};
+
+/** The text box's JSON as the arguments of `score.proposeKeyAndMeter`: `{ key, beats }`, or a bare key or beats result. */
+function analysisArgs(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const o = raw as Record<string, unknown>;
+  if ("key" in o || (o.beats !== undefined && !Array.isArray(o.beats)))
+    return { ...("key" in o ? { key: o.key } : {}), ...("beats" in o ? { beats: o.beats } : {}) };
+  if ("tonic" in o) return { key: o };
+  if (Array.isArray(o.beats)) return { beats: o };
+  return {};
+}
+
+function renderAnalysis() {
+  const out = $("#analysisResult");
+  const accept = $("#analysisAccept") as HTMLButtonElement;
+  analysisProposal = null;
+  const row = (label: string, body: string, no = false) => `<div class="row${no ? " no" : ""}"><b>${label}</b><div>${body}</div></div>`;
+  const text = analysisText.value.trim();
+  if (!text) {
+    out.innerHTML = `<p class="empty">還沒有內容。</p>`;
+    accept.disabled = true;
+    return;
+  }
+  let result: KeyAndMeterProposal;
+  try {
+    const args = analysisArgs(JSON.parse(text));
+    if (!Object.keys(args).length) throw new SyntaxError("empty");
+    result = project.operations.call("score.proposeKeyAndMeter", args) as KeyAndMeterProposal;
+  } catch (error) {
+    out.innerHTML = row(
+      "格式",
+      error instanceof SyntaxError ? "這不是看得懂的 JSON，或裡面沒有 key / beats。" : `分析結果的欄位不對：${(error as Error).message}`,
+      true,
+    );
+    accept.disabled = true;
+    return;
+  }
+  const rows: string[] = [];
+  const refusal = (r: { code: string; detail?: Record<string, number> }) => (REFUSALS[r.code] ?? REFUSALS.unreadable)(r.detail ?? {});
+  if (result.key) {
+    const k = result.key;
+    if (k.ok) {
+      const notes = [
+        `把握度 ${Math.round(k.confidence * 100)}%`,
+        ...k.codes.map((c) => (c === "runner-up" ? `第二可能是 ${k.runnerUp}。` : KEY_NOTES[c])).filter(Boolean),
+      ];
+      rows.push(row("調號", `<p class="big">${keyLabel(k)}（${signatureText(k.fifths)}）</p><p class="why">${notes.join(" ")}</p>`));
+    } else rows.push(row("調號", refusal(k), true));
+  }
+  if (result.meter) {
+    const m = result.meter;
+    if (m.ok) {
+      const notes = m.codes
+        .map((c) => (c === "drift" ? `速度有漂移（${m.drift!.from} 到 ${m.drift!.to}），取中位數。` : METER_NOTES[c]))
+        .filter(Boolean);
+      rows.push(
+        row(
+          "拍號",
+          `<p class="big">${signatureName(m.numerator, m.denominator)}</p><p class="why">${m.bars ? `看了 ${m.bars} 個小節，${Math.round(m.confidence * 100)}% 的小節一致。` : "把握度低。"} ${notes.join(" ")}</p>`,
+        ),
+        row("速度", `<p class="big">♩ = ${m.bpm}</p><p class="why">只列出來給你參考，目前不會改動速度。</p>`),
+      );
+    } else rows.push(row("拍號", refusal(m), true));
+  }
+  out.innerHTML = rows.join("");
+  analysisProposal = result;
+  accept.disabled = !result.apply.length;
+}
+
+function openAnalysis() {
+  closePops();
+  analysisModal.hidden = false;
+  renderAnalysis();
+  analysisText.focus();
+}
+function closeAnalysis() {
+  analysisModal.hidden = true;
+}
+
+/** Write the proposal through score.setKey and score.setTimeSignature, as one undo step by the person. */
+function acceptAnalysis() {
+  const proposal = analysisProposal;
+  if (!proposal?.apply.length) return;
+  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再套用分析結果");
+  const fitBefore = scriptsFit();
+  const meter = proposal.apply.some((a) => a.operation === "score.setTimeSignature");
+  try {
+    project.edit("套用分析結果", () => void proposal.apply.forEach((a) => project.operations.call(a.operation, a.args)), { author: YOU });
+  } catch (error) {
+    return toast((error as Error).message);
+  }
+  closeAnalysis();
+  if (meter) afterMeterChange(fitBefore);
+  toast(`已套用：${proposal.apply.map((a) => (a.operation === "score.setKey" ? "調號" : "拍號")).join("、")}`);
+  scheduleRender();
+}
+
+analysisText.addEventListener("input", renderAnalysis);
+analysisText.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    ev.stopPropagation();
+    closeAnalysis();
+  }
+});
+analysisText.addEventListener("dragover", (ev) => {
+  ev.preventDefault();
+  analysisText.classList.add("drop");
+});
+analysisText.addEventListener("dragleave", () => analysisText.classList.remove("drop"));
+analysisText.addEventListener("drop", (ev) => {
+  ev.preventDefault();
+  analysisText.classList.remove("drop");
+  const file = ev.dataTransfer?.files[0];
+  if (file)
+    void file.text().then((t) => {
+      analysisText.value = t;
+      renderAnalysis();
+    });
+});
+analysisModal.addEventListener("pointerdown", (ev) => {
+  if (ev.target === analysisModal) closeAnalysis();
+});
 
 // ---------------------------------------------------------------- events
 wrap.addEventListener("pointerdown", (ev) => {
@@ -1281,6 +1527,7 @@ wrap.addEventListener("pointerdown", (ev) => {
     const target = rowParts.length > 1 && y > (box.top + box.bottom) / 2 ? rowParts[1] : rowParts[0];
     const tuning = tabOf(target.part, target.staff);
     const string = tuning ? Math.max(1, Math.min(tuning.length, Math.round(((y - box.top) / (box.bottom - box.top)) * (tuning.length - 1)) + 1)) : 1;
+    endTriplet();
     input = { part: target.part, staff: target.staff, pos: col ? col.start : map().measures[box.measure].startTick, string };
     mine.point({ trackId: parts()[target.part].trackId, beat: toBeats(input.pos) });
     scheduleRender();
@@ -1351,6 +1598,11 @@ document.addEventListener("keydown", (ev) => {
     openChordEditor();
     return;
   }
+  if (mod && !ev.shiftKey && !ev.altKey && k === "3") {
+    ev.preventDefault();
+    makeTriplet();
+    return;
+  }
   if (mod || ev.altKey) return;
   if (ev.shiftKey && SHIFT_KEYS[k.toUpperCase()]) {
     ev.preventDefault();
@@ -1399,12 +1651,14 @@ function stepDuration(dir: 1 | -1) {
   setDuration(ORDER[i]);
 }
 function setDuration(code: string) {
+  endTriplet();
   duration = code;
   if (code === "w" || code === "16") dotted = false;
   if (!input && selection?.kind === "notes") changeDuration();
   renderStatus();
 }
 function toggleDot() {
+  endTriplet();
   if (duration === "w" || duration === "16") return;
   dotted = !dotted;
   if (!input && selection?.kind === "notes") changeDuration();
@@ -1428,8 +1682,12 @@ document.addEventListener("click", (ev) => {
   }
   if (!btn) return;
   const d = btn.dataset;
-  if (d.dur) setDuration(d.dur);
+  if (d.analysis !== undefined) openAnalysis();
+  else if (btn.id === "analysisCancel") closeAnalysis();
+  else if (btn.id === "analysisAccept") acceptAnalysis();
+  else if (d.dur) setDuration(d.dur);
   else if (btn.id === "dotBtn") toggleDot();
+  else if (btn.id === "tripletBtn") makeTriplet();
   else if (btn.id === "newBtn") {
     const menu = $("#tplMenu");
     menu.classList.toggle("on");

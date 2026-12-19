@@ -69,6 +69,12 @@
           <button class="tool" data-dur="h" title="二分音符（6）"><span class="smufl">&#xE1D3;</span></button>
           <button class="tool" data-dur="w" title="全音符（7）"><span class="smufl">&#xE1D2;</span></button>
           <button class="tool" id="dotBtn" title="附點（.）"><span class="smufl dotglyph">&#xE1E7;</span></button>
+          <button class="tool" id="tripletBtn" aria-pressed="false" title="三連音（Ctrl 3）：把選取的音值換成下一個較短的三連音" aria-label="三連音">
+            <svg width="22" height="16" viewBox="0 0 22 16">
+              <path d="M2 13V7h6M20 13V7h-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+              <text x="11" y="11" text-anchor="middle" font-size="10" font-style="italic" font-family="Georgia, serif" fill="currentColor">3</text>
+            </svg>
+          </button>
           <button class="tool" id="restBtn" title="休止符（0）／刪除"><span class="smufl">&#xE4E5;</span></button>
           <span class="sep"></span>
           <button class="tool" data-acc="1" title="升記號（↑）"><span class="smufl">&#xE262;</span></button>
@@ -207,6 +213,25 @@
         </div>
       </aside>
     </main>
+    <div class="modal" id="analysisModal" hidden>
+      <div class="modalcard" role="dialog" aria-modal="true" aria-labelledby="analysisTitle">
+        <h3 id="analysisTitle">從分析結果提議調號與拍號</h3>
+        <p class="modalhint">
+          貼上或把檔案拖進來：調性（key）和節拍（beats）的分析結果 JSON。這裡不會執行任何分析；按「接受」之前，樂譜不會有任何改動。
+        </p>
+        <textarea
+          id="analysisText"
+          spellcheck="false"
+          aria-label="分析結果 JSON"
+          placeholder='{ "key": { "tonic": "D", "mode": "major", "confidence": 0.8 }, "beats": { "beats": [0, 0.5, 1, …], "downbeats": [0, 1.5, …] } }'
+        ></textarea>
+        <div class="proposal" id="analysisResult" aria-live="polite"></div>
+        <div class="modalbtns">
+          <button class="ghostbtn" id="analysisCancel">取消</button>
+          <button class="prim" id="analysisAccept" disabled>接受</button>
+        </div>
+      </div>
+    </div>
     <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
