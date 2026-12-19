@@ -480,6 +480,9 @@ importers:
       vite:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
 
   apps/singing-garden:
     dependencies:
@@ -9922,7 +9925,7 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.10.0
-      '@vitest/browser-playwright': 4.0.18(playwright@1.58.2)(vite@6.4.1(@types/node@24.10.0)(jiti@2.6.1)(lightningcss@1.32.0)(yaml@2.8.1))(vitest@4.0.18)
+      '@vitest/browser-playwright': 4.0.18(playwright@1.58.2)(vite@8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1))(vitest@4.0.18)
       jsdom: 28.1.0(canvas@3.2.1)
     transitivePeerDependencies:
       - jiti
