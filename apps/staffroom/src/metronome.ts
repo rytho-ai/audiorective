@@ -34,8 +34,6 @@ const ATTACK = 0.002;
 const LENGTH = 0.045;
 /** A click this much older than the audio clock is dropped instead of sounding late. */
 const STALE = 0.03;
-/** Two clicks closer than this are one (no real pulse is that short: a sixteenth at 240 bpm is 62 ms). */
-const NEAR = 0.01;
 /** How far ahead of now a count-in starts its first click, in seconds. */
 const COUNT_IN_LEAD = 0.1;
 
@@ -161,23 +159,15 @@ export class Metronome {
     return this.ticker(click.when, kind);
   }
 
-  /** The audio times of the clicks queued and not retracted. */
-  private readonly queued = new Set<number>();
-
   private schedule(window: SchedulerWindow) {
     if (!this.on) return;
     const now = this.now();
     for (const click of this.transport.clicks(window, { pulse: "beat" })) {
       if (click.when < now - STALE) continue;
-      // A window that begins a hair before a loop wrap can hand out the wrap's downbeat twice, a rounding error apart: one click sounds.
-      if ([...this.queued].some((when) => Math.abs(when - click.when) < NEAR)) continue;
       const handle = this.tick(click, false);
-      this.queued.add(click.when);
-      for (const when of this.queued) if (when < now - 1) this.queued.delete(when);
       const ended: Array<() => void> = [];
       const event: CancellableEvent = {
         cancel: (time) => {
-          this.queued.delete(click.when);
           handle.cancel(time);
           ended.splice(0).forEach((listener) => listener());
         },

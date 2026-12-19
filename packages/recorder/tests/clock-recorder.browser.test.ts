@@ -13,9 +13,9 @@ const audioElapsed = async (context: AudioContext, seconds: number) => {
   await vi.waitFor(() => expect(context.currentTime - from).toBeGreaterThanOrEqual(seconds), { timeout: 5000 });
 };
 
-async function rig(bpm: number) {
+async function rig(bpm: number, meterChanges?: ConstructorParameters<typeof Clock>[0]["meterChanges"]) {
   const context = new AudioContext();
-  const clock = new Clock({ audioContext: context, bpm });
+  const clock = new Clock({ audioContext: context, bpm, ...(meterChanges ? { meterChanges } : {}) });
   const recorder = new AudioRecorder(context, { channels: 1 });
   disposers.push(
     () => recorder.dispose(),
@@ -53,6 +53,43 @@ test("record({ quantize: '1m', length: '1m' }) starts on a bar line and lasts on
   expect(take.channels[0]).toHaveLength(take.endFrame - take.startFrame);
   expect(take.channels[0][take.channels[0].length - 1]).toBeCloseTo(0.25, 6);
   expect(recorder.cells.state.value).toBe("idle");
+});
+
+test("record({ quantize: '1m', length: '1m' }) follows the clock's bar lines through a signature change", async () => {
+  // 240 bpm: a beat is a quarter of a second. Bars: [0, 4) in 4/4, then 3/4 from beat 4: lines at 4, 7, 10.
+  const { context, clock, recorder } = await rig(240, [{ beat: 4, numerator: 3, denominator: 4 }]);
+  clock.start();
+  await audioElapsed(context, 1.2); // beat 4.8 or later: the next line is 7, not the 8 a 4/4 bar would give
+  const nowBeat = clock.timeline.timeToBeat(context.currentTime);
+  expect(nowBeat).toBeGreaterThan(4.5);
+  expect(nowBeat).toBeLessThan(6);
+  const take = await recorder.record({ quantize: "1m", length: "1m" });
+  const rate = context.sampleRate;
+  expect(take.startFrame).toBe(Math.ceil(clock.timeline.beatToTime(7) * rate));
+  expect(take.startBeat).toBeCloseTo(7, 3);
+  expect(take.endFrame - take.startFrame).toBe(Math.round(0.75 * rate)); // the bar from 7 is a 3/4 bar: three beats, three quarters of a second
+});
+
+test("a take's bar length is counted from where it starts", async () => {
+  const { context, clock, recorder } = await rig(240, [{ beat: 4, numerator: 3, denominator: 4 }]);
+  clock.start();
+  await audioElapsed(context, 0.12);
+  const first = await recorder.record({ quantize: "1m", length: "2m" }); // from beat 4: two 3/4 bars, six beats, a second and a half
+  expect(first.startBeat).toBeCloseTo(4, 3);
+  expect(first.endFrame - first.startFrame).toBe(Math.round(1.5 * context.sampleRate));
+});
+
+test("a transport that reports no bar lines is measured in bars of its starting meter, as before", async () => {
+  const { context, clock, recorder, detach } = await rig(240, [{ beat: 4, numerator: 3, denominator: 4 }]);
+  detach();
+  clock.start();
+  await audioElapsed(context, 0.12);
+  const transport = { timeline: clock.timeline, state: clock.state, meter: clock.meter, detach() {} };
+  const off = recorder.attached(transport);
+  const take = await recorder.record({ quantize: "1m", length: "1m" });
+  off();
+  expect(take.startBeat).toBeCloseTo(4, 3); // the first 4/4 bar line either way
+  expect(take.endFrame - take.startFrame).toBe(context.sampleRate); // four beats at 240 bpm, not the three of the 3/4 bar that follows
 });
 
 test("a note-value quantize follows the beat, and a stopped clock rejects quantize", async () => {

@@ -329,6 +329,42 @@ describe("Clock: the bars of a transport", () => {
     h.clock.dispose();
   });
 
+  test("a window that starts a rounding error before a loop wrap hands the wrap's downbeat out once", () => {
+    // Two 4/4 bars (eight beats) repeat: transport beats 8, 16, 24 are wraps. At 120 bpm with a tick every 0.1 s some windows start a hair short of a wrap
+    // (15.999999999999979 is measured below); the clock used to read that beat as a third bar and then the wrap's own downbeat.
+    const cycle: SongFold = {
+      segments(from, to) {
+        const out = [];
+        let at = from;
+        while (at < to - 1e-12) {
+          const cycleStart = Math.floor(at / 8) * 8;
+          const end = Math.min(to, cycleStart + 8);
+          out.push({ transportStart: at, transportEnd: end, beatStart: at - cycleStart, beatEnd: end - cycleStart });
+          at = end;
+        }
+        return out;
+      },
+    };
+    for (const step of [0.1, 0.05, 0.02, 0.025]) {
+      const h = harness({ fold: () => cycle });
+      h.clock.start(0);
+      advance(h, 13, step);
+      const beats = h.clicks.map((c) => c.beat);
+      expect(
+        beats.every((b, i) => i === 0 || b - beats[i - 1] > 0.5),
+        `step ${step}`,
+      ).toBe(true);
+      const downbeats = h.clicks.filter((c) => c.downbeat);
+      expect(
+        downbeats.map((c) => Math.round(c.beat)),
+        `step ${step}`,
+      ).toEqual([0, 4, 8, 12, 16, 20, 24].filter((b) => b < beats[beats.length - 1] + 1));
+      // bars alternate 0, 1 through the loop; a bar number past the loop is the misread
+      expect(new Set(h.clicks.map((c) => c.bar)), `step ${step}`).toEqual(new Set([0, 1]));
+      h.clock.dispose();
+    }
+  });
+
   test("a clock with one signature is the fixed arithmetic", () => {
     const h = harness();
     h.clock.start(0);

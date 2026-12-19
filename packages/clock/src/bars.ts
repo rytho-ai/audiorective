@@ -146,16 +146,21 @@ export function foldBars(lines: BarLines, fold: () => SongFold | undefined): Bar
   return {
     barAt(beat) {
       const folded = fold();
-      const first = folded?.segments(beat, beat + 1)[0];
+      const segments = folded?.segments(beat, beat + 1);
+      let first = segments?.[0];
       if (!folded || !first) return lines.barAt(beat);
+      // A beat a rounding error short of a wrap is the wrap: read the segment after it. Otherwise the last song beat before the loop end rounds up
+      // to a bar line past it, and the wrap's downbeat is counted twice, once at `beat` and once at the wrap itself.
+      if (segments![1] && first.transportEnd - beat < EPS) first = segments![1];
+      const at = Math.max(beat, first.transportStart);
       const song = first.beatStart;
       const reading = lines.barAt(song);
       const length = reading.barEnd - song;
-      const cut = folded.segments(beat, beat + length)[0];
+      const cut = folded.segments(at, at + length)[0];
       return {
         ...reading,
-        barStart: beat - reading.beatInBar,
-        barEnd: cut && cut.transportEnd < beat + length ? cut.transportEnd : beat + length,
+        barStart: at - reading.beatInBar,
+        barEnd: cut && cut.transportEnd < at + length ? cut.transportEnd : at + length,
       };
     },
     ceilToBar(beat, every = 1) {

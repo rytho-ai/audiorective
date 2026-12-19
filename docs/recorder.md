@@ -351,13 +351,13 @@ interface RecordedAudioChunk {
 | `startFrame` | First captured sample frame per channel on the absolute AudioContext clock.       |
 | `channels`   | Planar linear PCM, one Float32Array per channel; arrays cover equal frame counts. |
 
-"none" starts at once; otherwise the next boundary of an attached playing clock: "1m" a bar of its meter (4 beats in 4/4), "2m" two bars, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one.
+"none" starts at once; otherwise the next boundary of an attached playing clock: "1m" the next bar line of the clock (a bar of its meter, 4 beats in 4/4, through every signature change it has), "2m" every second bar, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one.
 
 ```typescript fragment: generated from the declarations
 type Quantize = "none" | `${number}m` | `${number}n`;
 ```
 
-A length measured at the clock's tempo from the take's start: "4m" four bars, "4n" one beat.
+A length measured at the clock's tempo from the take's start: "4m" four bars (counted from where the take starts, through the clock's signature changes), "4n" one beat.
 
 ```typescript fragment: generated from the declarations
 type NoteLength = Exclude<Quantize, "none">;
@@ -495,16 +495,21 @@ type RecorderTransport = Readonly<{
   meter: Readonly<{
     value: readonly [number, number];
   }>;
+  bars?: Readonly<{
+    ceilToBar(beat: number, every?: number): number;
+    advanceBars(beat: number, bars: number): number;
+  }>;
   detach(): void;
 }>;
 ```
 
-| Member     | What it does                                                                   |
-| ---------- | ------------------------------------------------------------------------------ |
-| `timeline` | Borrowed mapping between quarter-note beats and absolute AudioContext seconds. |
-| `state`    | Borrowed transport-state reader used to follow recording boundaries.           |
-| `meter`    | Borrowed meter reader retained as recording metadata.                          |
-| `detach`   | Stops following the transport and unregisters this recorder's attachment.      |
+| Member     | What it does                                                                                                                                                                                                               |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeline` | Borrowed mapping between quarter-note beats and absolute AudioContext seconds.                                                                                                                                             |
+| `state`    | Borrowed transport-state reader used to follow recording boundaries.                                                                                                                                                       |
+| `meter`    | Borrowed meter reader retained as recording metadata.                                                                                                                                                                      |
+| `bars`     | Optional bar lines of the transport (a clock's `bars`): when present, a bar quantize or length ("1m", "2m") follows every signature change instead of the starting `meter`. Without it, bars are `meter` bars from beat 0. |
+| `detach`   | Stops following the transport and unregisters this recorder's attachment.                                                                                                                                                  |
 
 Why a clock resets its schedulers: it started, stopped, paused or jumped, or the scheduler is leaving.
 

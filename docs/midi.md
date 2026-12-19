@@ -873,7 +873,7 @@ type NoteHit = Readonly<{
 | `duration`      | Seconds.                                                                                                                                                       |
 | `loop`          | The loop pass the note plays in (0 when the clip does not loop).                                                                                               |
 
-A clip length in beats, or a note value of the clock's meter: "2m" two bars, "4n" one beat.
+A clip length in beats, or a note value of the clock's meter: "2m" two bars (counted from beat 0 through the clock's signature changes), "4n" one beat.
 
 ```typescript fragment: generated from the declarations
 type ClipLength = number | `${number}m` | `${number}n`;

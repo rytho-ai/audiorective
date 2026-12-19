@@ -16,9 +16,9 @@ export * from "./MicrophoneInput";
 export * from "./placement";
 export * from "./recording/RollingAudioBuffer";
 
-/** "none" starts at once; otherwise the next boundary of an attached playing clock: "1m" a bar of its meter (4 beats in 4/4), "2m" two bars, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one. */
+/** "none" starts at once; otherwise the next boundary of an attached playing clock: "1m" the next bar line of the clock (a bar of its meter, 4 beats in 4/4, through every signature change it has), "2m" every second bar, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one. */
 export type Quantize = "none" | `${number}m` | `${number}n`;
-/** A length measured at the clock's tempo from the take's start: "4m" four bars, "4n" one beat. */
+/** A length measured at the clock's tempo from the take's start: "4m" four bars (counted from where the take starts, through the clock's signature changes), "4n" one beat. */
 export type NoteLength = Exclude<Quantize, "none">;
 /** The part of a clock's `SchedulerHandle` a recorder reads; `clock.attach(recorder)` supplies it. */
 export type RecorderTransport = Readonly<{
@@ -33,6 +33,16 @@ export type RecorderTransport = Readonly<{
   meter: Readonly<{
     /** Meter tuple [numerator, denominator]; [4, 4] means four quarter notes per bar. */
     value: readonly [number, number];
+  }>;
+  /**
+   * Optional bar lines of the transport (a clock's `bars`): when present, a bar quantize or length ("1m", "2m") follows every signature change
+   * instead of the starting `meter`. Without it, bars are `meter` bars from beat 0.
+   */
+  bars?: Readonly<{
+    /** The first bar line at or after `beat`; with `every` above 1, only a line that starts a bar whose number is a multiple of it. */
+    ceilToBar(beat: number, every?: number): number;
+    /** The beat `bars` whole bars after `beat`, keeping its place in the bar. */
+    advanceBars(beat: number, bars: number): number;
   }>;
   /** Stops following the transport and unregisters this recorder's attachment. */
   detach(): void;
@@ -391,8 +401,22 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
     const [n, d] = untracked(() => clock.meter.value);
     return (n * 4) / d;
   }
+  /** The whole number of bars a note value names ("2m" is 2), or null for a beat value or a fraction of a bar. */
+  private wholeBars(value: string): number | null {
+    const m = /^(\d+)m$/.exec(value);
+    return m && Number(m[1]) >= 1 ? Number(m[1]) : null;
+  }
   /** Exactly on a boundary starts there, like the launcher; otherwise the first boundary at least QUANTIZE_LEAD ahead. */
   private quantizedBeat(clock: RecorderTransport, quantize: Exclude<Quantize, "none">): number {
+    const bars = clock.bars;
+    const every = this.wholeBars(quantize);
+    if (bars && every !== null) {
+      // A whole number of bars is a bar line of the clock, wherever its signature changes.
+      const now = clock.timeline.timeToBeat(this.context.currentTime);
+      const line = untracked(() => bars.ceilToBar(now, every));
+      if (Math.abs(line - now) < EPS) return line;
+      return untracked(() => bars.ceilToBar(clock.timeline.timeToBeat(this.context.currentTime + QUANTIZE_LEAD), every));
+    }
     const size = noteBeats(quantize, this.barBeats(clock));
     const nowBeat = clock.timeline.timeToBeat(this.context.currentTime);
     if (Math.abs(nowBeat / size - Math.round(nowBeat / size)) < EPS) return Math.round(nowBeat / size) * size;
@@ -473,7 +497,14 @@ export class AudioRecorder extends AudioProcessor<{}, AudioRecorderCells> {
         if (typeof session.length === "number") lengthFrames = Math.max(1, Math.round(session.length * this.context.sampleRate));
         else {
           if (startBeat === null) throw new DOMException("AudioRecorder length needs a playing clock.", "InvalidStateError");
-          const end = clock!.timeline.beatToTime(startBeat + noteBeats(session.length, this.barBeats(clock!)));
+          const bars = clock!.bars;
+          const every = this.wholeBars(session.length);
+          // Bars are counted from where the take starts, through the clock's signature changes.
+          const lengthBeats =
+            bars && every !== null
+              ? untracked(() => bars.advanceBars(startBeat, every)) - startBeat
+              : noteBeats(session.length, this.barBeats(clock!));
+          const end = clock!.timeline.beatToTime(startBeat + lengthBeats);
           lengthFrames = Math.round((end - clock!.timeline.beatToTime(startBeat)) * this.context.sampleRate);
           if (lengthFrames < 1) throw new RangeError("AudioRecorder stop must follow its start time.");
         }

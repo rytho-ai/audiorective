@@ -186,7 +186,6 @@ describe("the click scheduler", () => {
     h.advance(10.6); // 21 beats
     const all = h.heard();
     expect(round(all.at(-1)!.when * 2)).toBeGreaterThanOrEqual(20);
-    // (a window that starts a hair before the wrap makes the clock hand out beat 16 twice; one click sounds)
     expect(all.filter((t) => t.kind === "accent").map((t) => Math.round(t.when * 2))).toEqual([0, 4, 8, 12, 16, 20]);
     h.clock.dispose();
   });
