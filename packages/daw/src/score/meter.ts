@@ -75,8 +75,9 @@ export function setTimeSignatureOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetTimeSignatureArgs, SetTimeSignatureResult>({
     name: "score.setTimeSignature",
     description:
-      "Set the time signature of the piece, or from a measure to the end. Parts are resized to whole measures, notes stay at their beats and are laid out again in the new bars. Supported: 2/4, 3/4, 4/4, 2/2, 6/8, 9/8, 12/8 and other numerators over 1, 2, 4, 8 or 16.",
+      'Set the time signature of the piece, or from a measure to the end: { "numerator": 3, "denominator": 4, "fromMeasure": 5 }. Parts are resized to whole measures, notes stay at their beats and are laid out again in the new bars. Supported: 2/4, 3/4, 4/4, 2/2, 6/8, 12/8 and other numerators over 1, 2, 4, 8 or 16.',
     label: options.label ?? "Time signature",
+    example: { numerator: 3, denominator: 4, fromMeasure: 5 },
     input: {
       type: "object",
       properties: {

@@ -106,6 +106,12 @@ export function setTempoOperation(env: () => ScoreEnv, options: ScoreOperationOp
     description:
       'Set the tempo (quarter notes per minute, 30 to 240); notes stay at their beats. { "bpm": 66 } sets the starting tempo and keeps later changes. { "bpm": 60, "measure": 16, "beat": 2 } sets 60 from measure 16, two beats in. { "changes": [{ "measure": 1, "bpm": 66 }, { "measure": 16, "bpm": 60 }] } replaces every change. score.read lists them.',
     label: options.label ?? "Tempo",
+    example: {
+      changes: [
+        { measure: 1, bpm: 66 },
+        { measure: 16, bpm: 60 },
+      ],
+    },
     input: {
       type: "object",
       properties: {

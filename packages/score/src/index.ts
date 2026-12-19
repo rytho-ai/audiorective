@@ -24,7 +24,18 @@ export { curveHash, evalAt, fitToDuration, layerClip } from "./layers";
 export type { Layer, LayerInput, LayerNote, LayerResult, Layers } from "./layers";
 export { LYRIC_MARK, lineOf, lyricStep, lyricTargets, syllablesOf, verseCount, withLine } from "./lyrics";
 export type { LyricCursor, LyricData, LyricKey, LyricLine } from "./lyrics";
-export { defineMark, emptyMarks, instancesIn, playbackOf, soundOf, sweepMarks, validateData, withNoteMark, withRangeMark } from "./marks";
+export {
+  defineMark,
+  describeMarkData,
+  emptyMarks,
+  instancesIn,
+  playbackOf,
+  soundOf,
+  sweepMarks,
+  validateData,
+  withNoteMark,
+  withRangeMark,
+} from "./marks";
 export type {
   DynamicsMode,
   Expression,

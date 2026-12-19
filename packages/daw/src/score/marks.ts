@@ -1,6 +1,6 @@
 /** The agent-facing operations on marks: `score.setMark` writes one, `score.read` reads the score as text. */
 import { defineOperation, type Project } from "../project";
-import { type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
+import { describeMarkData, type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
 import { keyExt, marksExt, repeatsExt, spellingExt } from "./extensions";
 import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
@@ -42,10 +42,14 @@ export function setMark(project: Project, clips: readonly MidiProjectClip[], env
     );
   const data = args.clear ? null : (args.data ?? {});
   if (data) {
-    const problem = validateData(def.data, data);
-    if (problem) throw new RangeError(`Mark "${def.id}": ${problem}.`);
-    const rule = def.check?.(data);
-    if (rule) throw new RangeError(`Mark "${def.id}": ${rule}.`);
+    const problem = validateData(def.data, data) ?? def.check?.(data);
+    if (problem) {
+      const help = describeMarkData(def);
+      const shape = def.attachTo === "range" ? { range: { from: "<noteId>", to: "<noteId>" } } : { noteIds: ["<noteId>"] };
+      throw new RangeError(
+        `Mark "${def.id}": ${problem}. It accepts ${help.accepted}. Example: ${JSON.stringify({ mark: def.id, ...shape, ...(Object.keys(help.example).length ? { data: help.example } : {}) })}.`,
+      );
+    }
   }
   const cell = project.extension(marksExt);
   let touched: MidiProjectClip[];
@@ -82,12 +86,13 @@ export function setMarkOperation(clipsOf: (project: Project) => MidiProjectClip[
   const known = (registry: MarkRegistry) =>
     registry
       .list()
-      .map((d) => `${d.id} (${d.attachTo})`)
+      .map((d) => d.id)
       .join(", ");
   return defineOperation<SetMarkArgs, { marked: number }>({
     name: "score.setMark",
-    description: `Set or clear a mark by id: on notes (noteIds) for a note mark, between two notes of one part (range) for a range mark. Marks: ${known(env().registry)}. Read the score with score.read to get note IDs.`,
+    description: `Set or clear a mark. A note mark takes noteIds, a range mark takes range { from, to } and sometimes data. Examples: { "mark": "staccato", "noteIds": ["note-3"] } and { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } }. Marks: ${known(env().registry)}. Note IDs follow "@" in score.read.`,
     label: options.label ?? "Mark",
+    example: { mark: "hairpin", range: { from: "note-3", to: "note-9" }, data: { direction: "crescendo" } },
     input: {
       type: "object",
       properties: {

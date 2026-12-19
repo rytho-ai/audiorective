@@ -427,24 +427,26 @@ Every name below is exported by the entry named in its heading, and nothing else
 ### `@audiorective/score`
 
 ```text
-values: DRUM_CELLS, DRUM_PATTERNS, DRUM_RING_SECONDS, DURATIONS, GM_DRUMS, INSTRUMENTS, KEY_NAMES, LEVELS, LEVEL_FACTOR,
-  LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, TICKS_PER_BEAT, alterText, asciiName,
-  beatOfPosition, beatsOf, bpmText, buildMeasureMap, buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks,
-  clampBpm, clearSpan, commandApplies, curveHash, defineMark, describeMeter, describeTempo, drawDrumEvent, drumForKey,
-  emptyMarks, evalAt, finger, firstPlayedBeat, fitToDuration, instancesIn, isKit, isTab, isThroughout, jumpText,
-  keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff, layoutStaff, lineOf, locate, lyricStep, lyricTargets,
-  marksAt, measureAtBeat, measureAtTick, measureSpan, meterText, neighbourKey, onStaff, parseDrumPattern,
-  parseSpelledName, pitchForLetter, pitchName, pitchOfName, planDrumEntry, planRange, playbackOrder, positionOfBeat,
-  proposeKeyAndMeter, readScore, resolveSpelling, signatureName, signatureText, soundOf, spell, spellingFits,
-  spellingOf, spellingsOf, staffMiddle, supportedSignature, sweepMarks, sweepRecords, syllablesOf, toBeats, toTicks,
-  tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan, validFifths, validateData, verseCount, withLine,
-  withMeasureMarks, withNoteMark, withRangeMark, writtenAt, writtenKey
-types: BeatsAnalysis, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression, Fret, Instrument, InstrumentId, JumpKind,
-  KeyAndMeterProposal, KeyData, KeyMode, Layer, LayerInput, LayerNote, LayerResult, Layers, LyricCursor, LyricData,
-  LyricKey, LyricLine, MarkRegistry, MarksData, Measure, MeasureMap, MeasureMarks, MeasurePosition, NoteLike,
-  PatternOptions, PlaybackResult, Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks,
-  ScoreSettings, Signature, SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec,
-  TempoPoint, UnrollPlan, WantedNote, WrittenEvent
+values: ACCEL_TARGET, DRUM_CELLS, DRUM_PATTERNS, DRUM_RING_SECONDS, DURATIONS, FERMATA_HOLD, GM_DRUMS, INSTRUMENTS,
+  KEY_NAMES, LEVELS, LEVEL_FACTOR, LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, PEDAL_LIFT_BEATS,
+  RAMP_STEP_BEATS, RIT_TARGET, SUSTAIN_CONTROLLER, TICKS_PER_BEAT, alterText, asciiName, beatOfPosition, beatsOf,
+  bpmText, buildMeasureMap, buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan,
+  commandApplies, controllerPoints, curveHash, defineMark, describeMarkData, describeMeter, describeTempo,
+  drawDrumEvent, drumForKey, emptyMarks, evalAt, finger, firstPlayedBeat, fitToDuration, instancesIn, isKit, isTab,
+  isThroughout, jumpText, keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff, layoutStaff, lineOf, locate,
+  lyricStep, lyricTargets, marksAt, measureAtBeat, measureAtTick, measureSpan, meterText, neighbourKey, onStaff,
+  parseDrumPattern, parseSpelledName, pitchForLetter, pitchName, pitchOfName, planDrumEntry, planRange, playbackOf,
+  playbackOrder, playedTempo, positionOfBeat, proposeKeyAndMeter, readScore, resolveSpelling, signatureName,
+  signatureText, soundOf, spell, spellingFits, spellingOf, spellingsOf, staffMiddle, supportedSignature, sweepMarks,
+  sweepRecords, syllablesOf, toBeats, toTicks, tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan, validFifths,
+  validateData, verseCount, withLine, withMeasureMarks, withNoteMark, withRangeMark, writtenAt, writtenKey
+types: BeatsAnalysis, ControllerEvent, ControllerPoint, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression, Fret,
+  Instrument, InstrumentId, JumpKind, KeyAndMeterProposal, KeyData, KeyMode, Layer, LayerInput, LayerNote, LayerResult,
+  Layers, LyricCursor, LyricData, LyricKey, LyricLine, MarkInstance, MarkRegistry, MarksData, Measure, MeasureMap,
+  MeasureMarks, MeasurePosition, NoteLike, PatternOptions, PlaybackContext, PlaybackEvent, PlaybackResult, Point,
+  Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks, ScoreSettings, Signature,
+  SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec, TempoDipEvent,
+  TempoPoint, TempoRampEvent, TempoResetEvent, UnrollPlan, WantedNote, WrittenEvent
 ```
 
 ### `@audiorective/score/musicxml`

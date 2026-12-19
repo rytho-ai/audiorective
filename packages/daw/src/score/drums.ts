@@ -30,6 +30,7 @@ export function writeDrumPatternOperation(env: () => ScoreEnv, options: ScoreOpe
     name: "score.writeDrumPattern",
     description: `Write a drum part from a one-line pattern into the measures from \`fromMeasure\`, replacing the hits there. Pattern: lanes separated by "|", each "<piece>: <cells>" with x a hit and . no hit, spaces ignored, e.g. "hh: xxxxxxxx | sd: ..x...x. | bd: x...x..." (one 4/4 bar of eighths). Pieces: ${GM_DRUMS.map((d) => d.id).join(" ")}. Cells run on across bars, so 16 eighth cells are two bars. cell is "8" (default), "16", "8t" or "16t" (triplets). repeat writes the pattern that many times in a row (default 1).`,
     label: options.label ?? "Write drum pattern",
+    example: { clipId: "clip3", fromMeasure: 1, pattern: "hh: xxxxxxxx | sd: ..x...x. | bd: x...x...", repeat: 4 },
     input: {
       type: "object",
       properties: {

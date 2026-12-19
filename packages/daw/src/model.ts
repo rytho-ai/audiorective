@@ -56,7 +56,7 @@ import { compileMidiPlaybackEvents, controllerStateKey, MidiClip as MidiNotes, s
 import type { MidiNote, MidiPlaybackEvent, MidiTake, NoteInit } from "@audiorective/midi";
 import { AudioMedia } from "./media";
 import {
-  checkArguments,
+  checkOperationArguments,
   freezeJson,
   thawJson,
   type ExtensionDefinition,
@@ -1695,15 +1695,15 @@ export class Project {
       },
       list: () =>
         Object.freeze(
-          [...table.values()].map(({ name, description, input, readOnly }) =>
-            Object.freeze({ name, description, input, readOnly: readOnly === true }),
+          [...table.values()].map(({ name, description, input, readOnly, example }) =>
+            Object.freeze({ name, description, input, readOnly: readOnly === true, ...(example !== undefined ? { example } : {}) }),
           ),
         ),
       call: <Result = unknown>(name: string, args: object = {}, options: Readonly<{ author?: string }> = {}): Result => {
         assertProjectActive(this);
         const operation = table.get(name) as ProjectOperation<object, Result> | undefined;
         if (!operation) throw new Error(`Project has no operation named "${name}".`);
-        checkArguments(name, operation.input, args);
+        checkOperationArguments(operation, args);
         if (operation.readOnly === true) return this.runQuery(name, () => operation.run(this, args));
         return this.edit(operation.label ?? operation.description, () => operation.run(this, args), options);
       },

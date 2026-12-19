@@ -2,7 +2,7 @@ import { encode } from "@toon-format/toon";
 import { encodeWavBytes, untracked, type PCMData } from "@audiorective/core";
 import { saveWorkspace } from "./compose";
 import { PROJECT_EDIT_TYPES, type ProjectEditOperation, type ProjectEditRequest, type ProjectVersion } from "./project-edits";
-import { checkArguments } from "./extensions";
+import { checkOperationArguments } from "./extensions";
 import { midiPasses } from "./clip-loop";
 import { findSlotClip } from "./session-state";
 import { renderMixRange } from "./mix-range";
@@ -1720,7 +1720,8 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         const operations = untracked(() => project.operations.list());
         const known = operations.map((operation) => operation.name);
         if (!known.includes(name)) return fail(`No operation named "${name}". Available: ${known.length ? known.join(", ") : "none"}.`);
-        const { input, readOnly } = operations.find((operation) => operation.name === name)!;
+        const found = operations.find((operation) => operation.name === name)!;
+        const { input, readOnly } = found;
         const refusal = operationRefusal(allowed, readOnly === true, name);
         if (refusal) return fail(refusal);
         if (!readOnly && args.expectedVersion !== undefined && args.expectedVersion !== current)
@@ -1734,9 +1735,11 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             true,
           );
         try {
-          checkArguments(name, input, args.args ?? {});
+          checkOperationArguments(found, args.args ?? {});
         } catch (error) {
-          return fail(`${error instanceof Error ? error.message : String(error)} Input schema: ${JSON.stringify(input)}`);
+          return fail(
+            `${error instanceof Error ? error.message : String(error)}${found.example === undefined ? ` Input schema: ${JSON.stringify(input)}` : ""}`,
+          );
         }
         const result = project.operations.call(name, args.args ?? {}, { author });
         if (readOnly) return json({ status: "read", result: result ?? null, version: untracked(() => project.cells.version.value) });

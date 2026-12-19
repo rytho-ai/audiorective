@@ -65,8 +65,9 @@ export function setRepeatOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetRepeatArgs, SetRepeatResult>({
     name: "score.setRepeat",
     description:
-      'Set or clear the repeat marks of one measure (counting from 1); the marks replace what the measure had. Marks: startRepeat, endRepeat { times }, volta { passes: [1], measures } (an ending that starts here), segno, coda, fine, toCoda, jump ("dc", "dcAlFine", "dcAlCoda", "ds", "dsAlFine", "dsAlCoda"). The answer lists problems of the whole structure (such as a D.S. with no Segno); playback ignores the broken part. score.read shows the marks and the order the measures play in.',
+      'Set or clear the repeat marks of one measure (counting from 1); the marks replace what the measure had. Example: { "measure": 8, "marks": { "endRepeat": { "times": 2 } } }. Marks: startRepeat, endRepeat { times }, volta { passes: [1], measures }, segno, coda, fine, toCoda, jump ("dc", "dcAlFine", "dcAlCoda", "ds", "dsAlFine", "dsAlCoda"). The answer lists problems of the whole structure; playback ignores the broken part. score.read shows the marks and the play order.',
     label: options.label ?? "Repeat marks",
+    example: { measure: 8, marks: { endRepeat: { times: 2 } } },
     input: {
       type: "object",
       properties: {

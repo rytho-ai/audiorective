@@ -33,8 +33,9 @@ export function setKeyOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetKeyArgs, { key: string }>({
     name: "score.setKey",
     description:
-      "Set the key signature of the whole piece: fifths is the number of sharps (positive) or flats (negative), from -7 to 7 (0 is C major, 2 is D major, -3 is E flat major). Notes are spelled in the key and transposing parts show their own signature; sound does not change.",
+      'Set the key signature of the whole piece: fifths is the number of sharps (positive) or flats (negative), from -7 to 7. Example: { "fifths": -3, "mode": "major" } is E flat major. Notes are spelled in the key and transposing parts show their own signature; sound does not change.',
     label: options.label ?? "Key",
+    example: { fifths: -3, mode: "major" },
     input: {
       type: "object",
       properties: {

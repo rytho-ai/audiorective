@@ -61,6 +61,7 @@ export function setMeasureCountOperation(options: ScoreOperationOptions = {}) {
     description:
       'Set how many measures the piece has, from 1 to 512, for every part at once: { "count": 24 }. New measures are empty and keep the last time signature; a shorter piece loses its last measures, and repeat marks past the end go with them.',
     label: options.label ?? "Measure count",
+    example: { count: 24 },
     input: {
       type: "object",
       properties: { count: { type: "integer", minimum: 1, maximum: MAX_MEASURES, description: "The number of measures the piece should have." } },

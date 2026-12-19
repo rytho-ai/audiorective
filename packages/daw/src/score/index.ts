@@ -18,7 +18,7 @@ export type { ScoreOperationOptions } from "./options";
 export { measureCount, measureMapOf, midiClip, readParts } from "./parts";
 export type { MidiProjectClip, Part } from "./parts";
 export { createPlayback } from "./playback";
-export type { PlaybackMirror } from "./playback";
+export type { PlaybackMirror, PlaybackOptions } from "./playback";
 export { writeRange, writeRangeOperation } from "./range";
 export type { WriteRangeResult, WrittenNote } from "./range";
 export { setSpelling, setSpellingOperation } from "./spelling";
@@ -27,5 +27,7 @@ export { readRepeats, setRepeat, setRepeatOperation, trimRepeatMarks } from "./r
 export type { SetRepeatArgs, SetRepeatResult } from "./repeats";
 export { editNotes, midiClipsOf, syncScore } from "./sync";
 export type { ScoreEnv } from "./sync";
+export { readTitle, setTitle, setTitleOperation } from "./title";
+export type { SetTitleArgs } from "./title";
 export { readTempo, readTempoChanges, setTempo, setTempoOperation } from "./tempo";
 export type { SetTempoArgs, SetTempoResult, TempoChangeArg } from "./tempo";

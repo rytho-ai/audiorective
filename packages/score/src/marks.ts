@@ -254,6 +254,33 @@ export function validateData(schema: DataSchema, value: unknown): string | null 
   return null;
 }
 
+/** A value the property accepts: the first choice, the smallest allowed number, or a placeholder of the right type. */
+function sampleOf(spec: PropertySchema): unknown {
+  if (spec.enum) return spec.enum[0];
+  if (spec.type === "string") return "text";
+  if (spec.type === "boolean") return true;
+  if (spec.type === "array") return [];
+  return spec.minimum !== undefined && spec.minimum > 0 ? spec.minimum : 1;
+}
+
+/**
+ * What a caller needs to correct a wrong data object for `def`: the properties it accepts (each with its type, choices and whether it is required)
+ * and one valid data object. Pure; the binding appends it to the errors of `score.setMark`.
+ */
+export function describeMarkData(def: MarkDefinition): { accepted: string; example: Record<string, unknown> } {
+  const props = Object.entries(def.data.properties ?? {});
+  if (!props.length) return { accepted: "no data (leave data out)", example: {} };
+  const required = new Set(def.data.required ?? []);
+  const accepted = props
+    .map(
+      ([name, spec]) =>
+        `${name} (${[spec.enum ? `one of ${spec.enum.join(", ")}` : spec.type, required.has(name) ? "required" : "optional"].join("; ")})`,
+    )
+    .join(", ");
+  const example = Object.fromEntries(props.filter(([name]) => required.has(name)).map(([name, spec]) => [name, sampleOf(spec)]));
+  return { accepted, example };
+}
+
 // ---------------------------------------------------------------- the song's mark data
 
 export type RangeMark = Readonly<{ mark: string; from: string; to: string; data: Readonly<Record<string, unknown>> }>;

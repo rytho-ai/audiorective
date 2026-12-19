@@ -65,6 +65,7 @@ export function setSpellingOperation(options: ScoreOperationOptions = {}) {
     description:
       'Choose how notes are written (the sound does not change): { "spellings": { "<noteId>": "Cb" } }. Values: a name such as "Cb", "B#", "E#", "F##" (octave optional), "sharp" or "flat" for a black key, or null to go back to the key\'s spelling. A name must be the note\'s pitch. Note IDs follow "@" in score.read.',
     label: options.label ?? "Spelling",
+    example: { spellings: { "note-5": "Cb" } },
     input: {
       type: "object",
       properties: {
