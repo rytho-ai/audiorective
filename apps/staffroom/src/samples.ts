@@ -1,5 +1,6 @@
 import type { SamplerZoneInput } from "@audiorective/daw/project";
-import { INSTRUMENTS, type InstrumentId } from "./score/instruments";
+import { GM_DRUMS, drumForKey, type DrumMap } from "./score/drums";
+import { INSTRUMENTS, isKit, type InstrumentId } from "./score/instruments";
 
 /** One recorded note of a sample set: where it plays unshifted and, for a sustained sound, the loop that holds it. */
 type ManifestZone = { root: number; loopStart?: number; loopEnd?: number; cents?: number };
@@ -61,6 +62,68 @@ export async function buildZones(
   return out;
 }
 
+/** One velocity layer of a kit piece: its FLAC under `public/samples/drums/` and the velocities (0 to 1) it answers to. */
+type KitLayer = { file: string; lowVelocity: number; highVelocity: number };
+/** `public/samples/drums/manifest.json`: which piece each GM key plays, the layers of each piece and the choke groups. */
+export type KitManifest = {
+  chokeGroups: Record<string, { members: number[] }>;
+  keys: Record<string, { gmName: string; piece: string; chokeGroup: string | null }>;
+  pieces: Record<string, { layers: KitLayer[] }>;
+};
+
+/** The release of a hi-hat zone: short, because the choke group ends an open hi-hat by releasing it with this. */
+export const KIT_HIHAT_RELEASE = 0.015;
+/** The release of every other drum: what a stop or an all-notes-off fades over. */
+export const KIT_RELEASE = 0.25;
+
+/**
+ * The sampler zones of a drum kit: one zone per GM key and velocity layer, each on its own key (`lowNote` = `highNote` = `rootNote`, so a
+ * drum is never repitched), played once from the start (no loop) and given the hi-hat choke group where the manifest says. A key the drum
+ * map sounds with a piece but the manifest has no file for (35, 40, 57) gets the same layers as the key it shares a piece with.
+ * `load` gets a path under `public/samples/drums`; the zones of a file share one decoded buffer.
+ */
+export async function buildKitZones(
+  kit: KitManifest,
+  set: Readonly<{ name: string }>,
+  load: (path: string) => Promise<Decoded>,
+  drums: DrumMap = GM_DRUMS,
+): Promise<SamplerZoneInput[]> {
+  const decoded = new Map<string, Promise<{ sampleRate: number; channels: Float32Array[] }>>();
+  const audioOf = (file: string) => {
+    let a = decoded.get(file);
+    if (!a) decoded.set(file, (a = load(file).then((d) => ({ sampleRate: d.sampleRate, channels: [d.data] }))));
+    return a;
+  };
+  // Every key that sounds, with the manifest key whose layers it uses.
+  const wanted = new Map<number, number>(Object.keys(kit.keys).map((k) => [Number(k), Number(k)]));
+  for (const piece of drums) {
+    const own = piece.keys.find((k) => wanted.get(k) === k);
+    if (own !== undefined) for (const key of piece.keys) if (!wanted.has(key)) wanted.set(key, own);
+  }
+  const out: SamplerZoneInput[] = [];
+  for (const [key, from] of [...wanted].sort((a, b) => a[0] - b[0])) {
+    const entry = kit.keys[String(from)];
+    const choke = entry.chokeGroup ?? undefined;
+    for (const layer of kit.pieces[entry.piece].layers) {
+      const name = /_([a-z]+)\.flac$/.exec(layer.file)?.[1] ?? "main";
+      out.push({
+        id: `drums-${key}-${name}`,
+        name: `${set.name} ${drumForKey(key, drums)?.name.en ?? entry.gmName} ${name}`,
+        audio: await audioOf(layer.file),
+        rootNote: key,
+        lowNote: key,
+        highNote: key,
+        release: choke ? KIT_HIHAT_RELEASE : KIT_RELEASE,
+        volume: 1,
+        lowVelocity: layer.lowVelocity,
+        highVelocity: layer.highVelocity,
+        ...(choke ? { chokeGroup: choke } : {}),
+      });
+    }
+  }
+  return out;
+}
+
 /** Decode an instrument's sample set into sampler zones. `base` is where `samples/` is served (the page's own by default). */
 export function loadZones(context: BaseAudioContext, id: InstrumentId, base = "./samples"): Promise<SamplerZoneInput[]> {
   const { sample, release, name } = INSTRUMENTS[id];
@@ -68,6 +131,13 @@ export function loadZones(context: BaseAudioContext, id: InstrumentId, base = ".
   let zones = zoneCache.get(key);
   if (!zones) {
     zones = (async () => {
+      if (isKit(id)) {
+        const kit = (await (await fetch(`${base}/${sample}/manifest.json`)).json()) as KitManifest;
+        return buildKitZones(kit, { name }, async (path) => {
+          const buffer = await context.decodeAudioData(await (await fetch(`${base}/${sample}/${path}`)).arrayBuffer());
+          return { sampleRate: buffer.sampleRate, data: buffer.getChannelData(0) };
+        });
+      }
       if (!manifests.has(base))
         manifests.set(
           base,

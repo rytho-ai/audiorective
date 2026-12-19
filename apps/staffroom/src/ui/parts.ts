@@ -7,10 +7,11 @@
 import { $ } from "../app/dom";
 import { context, map, marksCell, measures, parts, partsCell, project, syncMine, syncSound } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { YOU, roomAmount, setRoom, trimRepeatMarks } from "../binding";
+import { YOU, midiClip, roomAmount, setRoom, trimRepeatMarks } from "../binding";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
-import { INSTRUMENTS, type InstrumentId } from "../score/instruments";
+import { drumForKey } from "../score/drums";
+import { INSTRUMENTS, isKit, type InstrumentId } from "../score/instruments";
 import { beatsOf, toTicks } from "../score/meter";
 import { meterWords } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
@@ -48,6 +49,21 @@ export function renderSound() {
   $("#vibBtn").setAttribute("aria-pressed", String(marksCell.value.settings.naturalVibrato !== false));
 }
 
+/**
+ * What a switch between a pitched instrument and a drum kit does to the notes, in words for the toast: nothing is rewritten, each note keeps
+ * its MIDI number, which the kit reads as a drum (key 38 is the snare) and a pitched staff reads as a pitch.
+ */
+function keptAsKeysNote(clipId: string, from: InstrumentId, to: InstrumentId): string {
+  if (isKit(from) === isKit(to)) return "";
+  const notes = midiClip(project, clipId)?.midi.notes.value ?? [];
+  if (!notes.length) return "";
+  if (isKit(to)) {
+    const lost = notes.filter((n) => !drumForKey(n.pitch)).length;
+    return lost ? `。音符照原本的 MIDI 音鍵留著，${lost} 個不是鼓件，會畫在譜中間那條線上` : "。音符照原本的 MIDI 音鍵留著，每個音鍵就是一件鼓";
+  }
+  return "。音符照原本的 MIDI 音鍵留著，現在當成音高來讀（鼓的音鍵都在低音域）";
+}
+
 export async function changeInstrument(part: number, id: InstrumentId) {
   const p = parts()[part];
   if (p.instrument === id) return renderMixer(); // the menu was closed in state: draw it closed
@@ -72,7 +88,7 @@ export async function changeInstrument(part: number, id: InstrumentId) {
     state.input = null;
     endTriplet();
   }
-  toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}`);
+  toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}${keptAsKeysNote(p.clipId, p.instrument, id)}`);
   scheduleRender();
   refreshPanel();
 }

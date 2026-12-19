@@ -103,6 +103,13 @@ export const GM_DRUMS: DrumMap = [
   { id: "cr", keys: [49, 57], name: { en: "Crash", zh: "碎音鈸" }, position: "a/5", notehead: "x", voice: "up", shortcut: "E" },
 ];
 
+/**
+ * How long a drum hit is let ring when it is played, in seconds: the longest sample of the kit (the crash) is 4 s. A drum is struck and
+ * rings by itself, so the length a hit is written with never shortens its sound; playback holds every hit at least this long and the
+ * hi-hat choke group (see `samples.ts`) is what stops an open hi-hat.
+ */
+export const DRUM_RING_SECONDS = 4.5;
+
 /** Where an unknown MIDI key is written: the middle line, an ordinary notehead. */
 export const UNKNOWN_POSITION = "b/4";
 export const UNKNOWN_PIECE = "unknown";

@@ -9,10 +9,13 @@
  * mirror hears an edit on its next pass and an untouched mixer is not rewritten.
  */
 import { Project, type ProjectTrack, type TimeSignatureChange } from "@audiorective/daw/project";
+import { DRUM_RING_SECONDS } from "../score/drums";
+import { isKit } from "../score/instruments";
 import { buildMeasureMapFor } from "../score/meter";
 import { playbackOrder, unrollNotes } from "../score/repeats";
 import { firstPlayedBeat, unrollPlan, type UnrollPlan } from "../score/unroll";
 import { repeatsExt } from "./extensions";
+import { readParts } from "./parts";
 
 type WrittenClip = Extract<ProjectTrack["clips"][number], { kind: "midi" }>;
 type NoteOut = Parameters<WrittenClip["midi"]["setNotes"]>[0][number];
@@ -96,24 +99,30 @@ export function createPlayback(written: Project): PlaybackMirror {
     });
     mirror.setTempoChanges([{ beat: 0, bpm: written.tempoMap.initialBpm }, ...tempo]);
 
+    // A drum hit rings by itself (the written length does not shorten it), so a drum part plays every hit at least a ring long.
+    const kitClips = new Set(readParts(written).flatMap((p) => (isKit(p.instrument) ? [p.clipId] : [])));
+    const ringBeats = (DRUM_RING_SECONDS * Math.max(written.tempoMap.initialBpm, ...written.tempoMap.changes.map((c) => c.bpm))) / 60;
+
     // Parts: the notes in playback order. A note that plays again gets a new ID for each pass after the first.
     for (const w of tracks) {
       for (const clip of midiClips(w)) {
         const passes = new Map<string, number>();
         // A note that starts past the last measure never sounds when repeats are unrolled (it belongs to no measure).
         const end = plan.starts.length ? plan.starts[plan.starts.length - 1] + plan.lastBeats : 0;
-        const notes: NoteOut[] = plan.straight
-          ? clip.midi.notes.value.map((n) => ({ ...n }))
-          : unrollNotes(
-              clip.midi.notes.value.filter((n) => n.start < end - 1e-9),
-              plan.order,
-              plan.lastBeats,
-              plan.starts,
-            ).map((n) => {
-              const pass = (passes.get(n.id) ?? 0) + 1;
-              passes.set(n.id, pass);
-              return pass > 1 ? { ...n, id: `${n.id}~${pass}` } : { ...n };
-            });
+        const notes: NoteOut[] = (
+          plan.straight
+            ? clip.midi.notes.value.map((n) => ({ ...n }))
+            : unrollNotes(
+                clip.midi.notes.value.filter((n) => n.start < end - 1e-9),
+                plan.order,
+                plan.lastBeats,
+                plan.starts,
+              ).map((n) => {
+                const pass = (passes.get(n.id) ?? 0) + 1;
+                passes.set(n.id, pass);
+                return pass > 1 ? { ...n, id: `${n.id}~${pass}` } : { ...n };
+              })
+        ).map((n) => (kitClips.has(clip.id) && n.duration < ringBeats ? { ...n, duration: ringBeats } : n));
         const key = JSON.stringify(notes);
         let m = mirror.tracks.find((t) => t.id === w.id)!.clips.find((c) => c.id === clip.id);
         if (!m) m = mirror.addMidiClip(w.id, { duration: plan.totalBeats, notes }, 0, { id: clip.id, name: "playback" });

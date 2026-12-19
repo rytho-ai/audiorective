@@ -1,0 +1,555 @@
+{
+  "name": "Acoustic drum kit v1",
+  "sampleRate": 44100,
+  "channels": 1,
+  "format": "flac",
+  "velocity": "layer chosen by lowVelocity <= velocity < highVelocity (0-1); the loudest layer also takes velocity 1.0. Staffroom splits: three-layer pieces 0-0.5 soft, 0.5-0.88 medium, 0.88-1 loud (an unmarked note, 0.8, is medium; an accent, about 0.96, and f or ff are loud); clap, cowbell and tambourine have two layers split at 0.6. No gain scaling is baked in between layers beyond the file levels.",
+  "chokeGroups": {
+    "hihat": {
+      "members": [42, 44, 46],
+      "rule": "a note-on of any member stops any ringing voice of the group (short release, 10-20 ms suggested)"
+    }
+  },
+  "keys": {
+    "36": {
+      "gmName": "Bass Drum 1",
+      "piece": "kick",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "37": {
+      "gmName": "Side Stick",
+      "piece": "sidestick",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "38": {
+      "gmName": "Acoustic Snare",
+      "piece": "snare",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "39": {
+      "gmName": "Hand Clap",
+      "piece": "clap",
+      "optional": true,
+      "chokeGroup": null
+    },
+    "41": {
+      "gmName": "Low Floor Tom",
+      "piece": "tom_low",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "42": {
+      "gmName": "Closed Hi-Hat",
+      "piece": "hh_closed",
+      "optional": false,
+      "chokeGroup": "hihat"
+    },
+    "43": {
+      "gmName": "High Floor Tom",
+      "piece": "tom_low",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "44": {
+      "gmName": "Pedal Hi-Hat",
+      "piece": "hh_pedal",
+      "optional": false,
+      "chokeGroup": "hihat"
+    },
+    "45": {
+      "gmName": "Low Tom",
+      "piece": "tom_mid",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "46": {
+      "gmName": "Open Hi-Hat",
+      "piece": "hh_open",
+      "optional": false,
+      "chokeGroup": "hihat"
+    },
+    "47": {
+      "gmName": "Low-Mid Tom",
+      "piece": "tom_mid",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "48": {
+      "gmName": "Hi-Mid Tom",
+      "piece": "tom_high",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "49": {
+      "gmName": "Crash Cymbal 1",
+      "piece": "crash",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "50": {
+      "gmName": "High Tom",
+      "piece": "tom_high",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "51": {
+      "gmName": "Ride Cymbal 1",
+      "piece": "ride",
+      "optional": false,
+      "chokeGroup": null
+    },
+    "53": {
+      "gmName": "Ride Bell",
+      "piece": "ride_bell",
+      "optional": true,
+      "chokeGroup": null
+    },
+    "54": {
+      "gmName": "Tambourine",
+      "piece": "tambourine",
+      "optional": true,
+      "chokeGroup": null
+    },
+    "56": {
+      "gmName": "Cowbell",
+      "piece": "cowbell",
+      "optional": true,
+      "chokeGroup": null
+    }
+  },
+  "pieces": {
+    "kick": {
+      "source": "Virtuosity Drums, kick (snares on), mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "kick/kick_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.8,
+          "bytes": 47138
+        },
+        {
+          "file": "kick/kick_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.8,
+          "bytes": 30888
+        },
+        {
+          "file": "kick/kick_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.8,
+          "bytes": 33528
+        }
+      ]
+    },
+    "snare": {
+      "source": "Virtuosity Drums, snare center hit, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "snare/snare_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.4,
+          "bytes": 26146
+        },
+        {
+          "file": "snare/snare_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.4,
+          "bytes": 28359
+        },
+        {
+          "file": "snare/snare_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.4,
+          "bytes": 29820
+        }
+      ]
+    },
+    "sidestick": {
+      "source": "Virtuosity Drums, snare cross-stick, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "sidestick/sidestick_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.0,
+          "bytes": 30578
+        },
+        {
+          "file": "sidestick/sidestick_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.0,
+          "bytes": 27645
+        },
+        {
+          "file": "sidestick/sidestick_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.0,
+          "bytes": 27164
+        }
+      ]
+    },
+    "hh_closed": {
+      "source": "Virtuosity Drums, hi-hat closed hit, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "hh_closed/hh_closed_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 0.6,
+          "bytes": 21890
+        },
+        {
+          "file": "hh_closed/hh_closed_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 0.6,
+          "bytes": 22777
+        },
+        {
+          "file": "hh_closed/hh_closed_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 0.6,
+          "bytes": 25174
+        }
+      ]
+    },
+    "hh_pedal": {
+      "source": "Virtuosity Drums, hi-hat pedal (foot chick), mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "hh_pedal/hh_pedal_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 0.7,
+          "bytes": 20266
+        },
+        {
+          "file": "hh_pedal/hh_pedal_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 0.7,
+          "bytes": 21324
+        },
+        {
+          "file": "hh_pedal/hh_pedal_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 0.7,
+          "bytes": 21327
+        }
+      ]
+    },
+    "hh_open": {
+      "source": "Virtuosity Drums, hi-hat open hit, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "hh_open/hh_open_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.5,
+          "bytes": 51819
+        },
+        {
+          "file": "hh_open/hh_open_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.5,
+          "bytes": 57194
+        },
+        {
+          "file": "hh_open/hh_open_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.5,
+          "bytes": 66018
+        }
+      ]
+    },
+    "tom_low": {
+      "source": "Virtuosity Drums, low tom center hit, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "tom_low/tom_low_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.8,
+          "bytes": 29559
+        },
+        {
+          "file": "tom_low/tom_low_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.8,
+          "bytes": 28397
+        },
+        {
+          "file": "tom_low/tom_low_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.8,
+          "bytes": 30430
+        }
+      ]
+    },
+    "tom_high": {
+      "source": "Virtuosity Drums, high tom center hit, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "tom_high/tom_high_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.8,
+          "bytes": 29624
+        },
+        {
+          "file": "tom_high/tom_high_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.614,
+          "bytes": 26202
+        },
+        {
+          "file": "tom_high/tom_high_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.8,
+          "bytes": 31682
+        }
+      ]
+    },
+    "tom_mid": {
+      "source": "DERIVED: Virtuosity Drums low tom resampled +4.1 semitones (ratio 1.265)",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": true,
+      "derivedNote": "resampled from the low tom, +4.1 semitones (ratio 1.265); not a recording of a third tom",
+      "layers": [
+        {
+          "file": "tom_mid/tom_mid_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 1.8,
+          "bytes": 29052
+        },
+        {
+          "file": "tom_mid/tom_mid_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 1.8,
+          "bytes": 28335
+        },
+        {
+          "file": "tom_mid/tom_mid_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.8,
+          "bytes": 30426
+        }
+      ]
+    },
+    "crash": {
+      "source": "Virtuosity Drums, crash, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "crash/crash_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 4.0,
+          "bytes": 101997
+        },
+        {
+          "file": "crash/crash_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 4.0,
+          "bytes": 117815
+        },
+        {
+          "file": "crash/crash_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 4.0,
+          "bytes": 133828
+        }
+      ]
+    },
+    "ride": {
+      "source": "Virtuosity Drums, ride, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "ride/ride_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 3.5,
+          "bytes": 110044
+        },
+        {
+          "file": "ride/ride_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 3.5,
+          "bytes": 123265
+        },
+        {
+          "file": "ride/ride_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 3.5,
+          "bytes": 140347
+        }
+      ]
+    },
+    "ride_bell": {
+      "source": "Virtuosity Drums, ride bell, mid mic",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "ride_bell/ride_bell_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.5,
+          "lengthSeconds": 2.5,
+          "bytes": 74057
+        },
+        {
+          "file": "ride_bell/ride_bell_medium.flac",
+          "lowVelocity": 0.5,
+          "highVelocity": 0.88,
+          "lengthSeconds": 2.5,
+          "bytes": 81072
+        },
+        {
+          "file": "ride_bell/ride_bell_loud.flac",
+          "lowVelocity": 0.88,
+          "highVelocity": 1.0,
+          "lengthSeconds": 2.5,
+          "bytes": 101210
+        }
+      ]
+    },
+    "cowbell": {
+      "source": "VCSL Cowbell 1 normal hit (v2, v3)",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sgossner/VCSL",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "cowbell/cowbell_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.6,
+          "lengthSeconds": 0.983,
+          "bytes": 20082
+        },
+        {
+          "file": "cowbell/cowbell_loud.flac",
+          "lowVelocity": 0.6,
+          "highVelocity": 1.0,
+          "lengthSeconds": 0.931,
+          "bytes": 21964
+        }
+      ]
+    },
+    "clap": {
+      "source": "VCSL SoloClap (vl1, vl3)",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sgossner/VCSL",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "clap/clap_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.6,
+          "lengthSeconds": 0.277,
+          "bytes": 5897
+        },
+        {
+          "file": "clap/clap_loud.flac",
+          "lowVelocity": 0.6,
+          "highVelocity": 1.0,
+          "lengthSeconds": 0.5,
+          "bytes": 10698
+        }
+      ]
+    },
+    "tambourine": {
+      "source": "VCSL Tambourine 1 hit (v1, v2)",
+      "licence": "CC0-1.0",
+      "repository": "https://github.com/sgossner/VCSL",
+      "derived": false,
+      "derivedNote": null,
+      "layers": [
+        {
+          "file": "tambourine/tambourine_soft.flac",
+          "lowVelocity": 0.0,
+          "highVelocity": 0.6,
+          "lengthSeconds": 1.2,
+          "bytes": 33921
+        },
+        {
+          "file": "tambourine/tambourine_loud.flac",
+          "lowVelocity": 0.6,
+          "highVelocity": 1.0,
+          "lengthSeconds": 1.2,
+          "bytes": 36190
+        }
+      ]
+    }
+  },
+  "totalBytes": 1965149
+}
