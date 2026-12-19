@@ -12,6 +12,7 @@ import { Metronome } from "../metronome";
 import { xAt } from "../render";
 import { locate, TICKS_PER_BEAT, writtenAt } from "@audiorective/score";
 import { toast } from "./toast";
+import { renderTempoValue } from "./tempo";
 
 /** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */
 export function metronome(): Metronome | undefined {
@@ -84,6 +85,7 @@ export function frame() {
     const b = written ?? 0;
     const here = locate(map(), b);
     pos.textContent = here ? `${here.measure.index + 1}.${Math.floor(here.meterBeat + 1e-9) + 1}` : "1.1";
+    renderTempoValue();
     const running = state.workspace.transport.state.value === "playing";
     const playing = running || !!state.metronome?.counting; // the button shows "pause" during a count-in; the playhead waits
     $("#playBtn").setAttribute("aria-label", playing ? "暫停" : "播放");

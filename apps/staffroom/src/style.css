@@ -199,6 +199,14 @@ h3 {
   background: var(--hover);
   color: var(--ink);
 }
+.tempomore {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--muted);
+  font-size: 10.5px;
+}
 .tempoedit {
   width: 54px;
   height: 24px;

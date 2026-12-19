@@ -40,7 +40,7 @@ describe("the tempo", () => {
   it("score.setTempo writes the Project's tempo as one undo step and undo takes it back", () => {
     const project = setup();
     expect(readTempo(project)).toBe(88);
-    expect(call(project, 120)).toEqual({ bpm: 120 });
+    expect(call(project, 120)).toEqual({ bpm: 120, changes: [] });
     expect(project.tempoMap.initialBpm).toBe(120);
     expect(project.cells.historyEntries.value.filter((e) => e.side === "undo" && e.author === "you")).toHaveLength(1);
     expect(project.undo({ author: "you" }).status).toBe("applied");
