@@ -1,42 +1,10 @@
-import { defineExtension } from "@audiorective/daw";
-import { Project, type ProjectClip } from "@audiorective/daw/project";
-import { INSTRUMENTS, SPLIT_PITCH, isTab, type InstrumentId } from "./instruments";
-import { BEATS_PER_MEASURE, type Spelling } from "./notation";
+import { Project } from "@audiorective/daw/project";
+import { fretsExt, partsExt, techniquesExt } from "./binding";
+import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
+import { BEATS_PER_MEASURE } from "./score/notation";
+import type { Technique } from "./score/technique";
 
 export type NoteInit = { pitch: number; velocity: number; start: number; duration: number };
-export type MidiProjectClip = Extract<ProjectClip, { kind: "midi" }>;
-
-export const YOU = "you";
-export const AGENT = "agent";
-
-/** Which instrument each MIDI track is, saved in the song so undo and reopen keep it. */
-export const partsExt = defineExtension({
-  id: "score.parts",
-  version: 1,
-  defaultValue: (): Record<string, InstrumentId> => ({}),
-});
-/** Enharmonic choices by note ID (only where a note differs from the default spelling). */
-export const spellingExt = defineExtension({
-  id: "score.spelling",
-  version: 1,
-  defaultValue: (): Record<string, Spelling> => ({}),
-});
-/** String (1 = highest) and fret by note ID, where a player chose them; other notes are fingered automatically. */
-export const fretsExt = defineExtension({
-  id: "score.frets",
-  version: 1,
-  defaultValue: (): Record<string, { string: number; fret: number }> => ({}),
-});
-
-/** Guitar technique on one note: a bend of a half (1) or whole (2) tone, a slide or hammer-on/pull-off into the next note, palm mute, vibrato. */
-export type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
-export const techniquesExt = defineExtension({
-  id: "score.techniques",
-  version: 1,
-  defaultValue: (): Record<string, Technique> => ({}),
-});
-
-export type Part = Readonly<{ trackId: string; clipId: string; instrument: InstrumentId }>;
 
 const n = (name: string): number => {
   const m = /^([A-G])(#|b)?(\d)$/.exec(name)!;
@@ -242,7 +210,7 @@ export function createScore(templateId: string): { project: Project; template: T
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
   const project = new Project({ title: template.title, bpm: template.bpm, signature: [4, 4] });
   const map: Record<string, InstrumentId> = {};
-  const frets: Record<string, { string: number; fret: number }> = {};
+  const frets: Record<string, Fret> = {};
   const techniques: Record<string, Technique> = {};
   for (const seed of template.parts) {
     const inst = INSTRUMENTS[seed.instrument];
@@ -267,42 +235,4 @@ export function createScore(templateId: string): { project: Project; template: T
   project.extension(techniquesExt).set(techniques);
   project.clearHistory();
   return { project, template };
-}
-
-export function midiClip(project: Project, clipId: string): MidiProjectClip | undefined {
-  for (const track of project.tracks) {
-    const clip = track.clips.find((c) => c.id === clipId);
-    if (clip && clip.kind === "midi") return clip;
-  }
-  return undefined;
-}
-
-/** The parts in track order, with the instrument the song says each one is. */
-export function readParts(project: Project): Part[] {
-  const map = project.extension(partsExt).value;
-  return project.tracks
-    .filter((t) => t.kind === "midi" && t.clips.length)
-    .map((t) => ({ trackId: t.id, clipId: t.clips[0].id, instrument: map[t.id] ?? "piano" }));
-}
-
-export function measureCount(project: Project, parts: readonly Part[]): number {
-  const clip = parts.length ? midiClip(project, parts[0].clipId) : undefined;
-  return clip ? Math.max(1, Math.round(clip.duration / BEATS_PER_MEASURE)) : 8;
-}
-
-/** Does this note belong on the given staff of its part? Only split instruments divide their notes. */
-export function onStaff(instrument: InstrumentId, staff: number, pitch: number): boolean {
-  const inst = INSTRUMENTS[instrument];
-  if (!inst.split) return true;
-  return staff === 0 ? pitch >= SPLIT_PITCH : pitch < SPLIT_PITCH;
-}
-
-/** A sensible written pitch to start typing on a staff. */
-const VOICE_START: Partial<Record<InstrumentId, number>> = { soprano: 72, alto: 64, tenor: 57, bass: 48 };
-export function staffMiddle(instrument: InstrumentId, staff: number): number {
-  const voice = VOICE_START[instrument];
-  if (voice !== undefined) return voice;
-  const spec = INSTRUMENTS[instrument].staves[staff];
-  if (isTab(spec)) return spec.tab[Math.floor(spec.tab.length / 2)] + INSTRUMENTS[instrument].transpose;
-  return spec.clef === "treble" ? 71 : spec.clef === "alto" ? 60 : 50;
 }

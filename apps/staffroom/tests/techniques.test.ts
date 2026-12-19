@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Project } from "@audiorective/daw/project";
-import { techniquesExt, type MidiProjectClip } from "../src/score";
-import { expressionFor, syncExpressions, techniqueOperation } from "../src/techniques";
+import { syncExpressions, techniqueOperation, techniquesExt, type MidiProjectClip } from "../src/binding";
+import { expressionFor } from "../src/score/technique";
 
 const BPS = 84 / 60;
 const n = (pitch: number, start: number, duration: number) => ({ id: `${pitch}@${start}`, pitch, start, duration });

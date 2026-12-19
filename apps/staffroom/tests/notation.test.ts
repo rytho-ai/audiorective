@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearSpan, keyAlter, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/notation";
+import { clearSpan, keyAlter, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/score/notation";
 
 let next = 0;
 const note = (pitch: number, start: number, duration: number): SourceNote => ({ id: `n${next++}`, pitch, start, duration });

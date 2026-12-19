@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { TASKS } from "../src/agent";
-import { TEMPLATES, createScore, fretsExt, measureCount, midiClip, onStaff, readParts, techniquesExt } from "../src/score";
+import { fretsExt, measureCount, midiClip, readParts, techniquesExt } from "../src/binding";
+import { onStaff } from "../src/score/staff";
+import { TEMPLATES, createScore } from "../src/templates";
 
 describe("templates", () => {
   it.each(TEMPLATES.map((t) => [t.id]))("%s opens as a Project with one MIDI clip per part and 8 bars", (id) => {

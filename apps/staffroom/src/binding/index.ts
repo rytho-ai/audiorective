@@ -1,0 +1,4 @@
+/** Everything that touches the song's Project: extensions, readers, and the edits and operations built on them. */
+export * from "./extensions";
+export * from "./parts";
+export * from "./techniques";

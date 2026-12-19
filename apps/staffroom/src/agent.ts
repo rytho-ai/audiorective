@@ -4,9 +4,10 @@
  */
 import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
-import type { InstrumentId } from "./instruments";
-import { BEATS_PER_MEASURE } from "./notation";
-import { AGENT, YOU, midiClip, phrase, type NoteInit, type Part } from "./score";
+import { AGENT, YOU, midiClip, type Part } from "./binding";
+import type { InstrumentId } from "./score/instruments";
+import { BEATS_PER_MEASURE } from "./score/notation";
+import { phrase, type NoteInit } from "./templates";
 
 export type AgentMode = "live" | "propose";
 /** One measure the agent writes; `instrument` targets another part than the task's own. */

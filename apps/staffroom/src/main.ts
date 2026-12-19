@@ -3,7 +3,21 @@ import { effect } from "@audiorective/core";
 import { Workspace } from "@audiorective/daw/runtime";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { ScriptedAgent, TASKS, matchTask, type AgentMode } from "./agent";
-import { INSTRUMENTS, isTab, loadZones, type InstrumentId } from "./instruments";
+import {
+  AGENT,
+  YOU,
+  fretsExt,
+  measureCount,
+  midiClip,
+  partsExt,
+  readParts,
+  spellingExt,
+  syncExpressions,
+  techniqueOperation,
+  techniquesExt,
+} from "./binding";
+import { loadZones } from "./samples";
+import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
 import {
   BEATS_PER_MEASURE,
   DURATIONS,
@@ -15,25 +29,11 @@ import {
   spell,
   type SourceNote,
   type Spelling,
-} from "./notation";
-import { syncExpressions, techniqueOperation } from "./techniques";
+} from "./score/notation";
+import { onStaff, staffMiddle } from "./score/staff";
+import type { Technique } from "./score/technique";
+import { TEMPLATES, createScore } from "./templates";
 import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } from "./render";
-import {
-  AGENT,
-  TEMPLATES,
-  YOU,
-  createScore,
-  fretsExt,
-  measureCount,
-  midiClip,
-  onStaff,
-  partsExt,
-  readParts,
-  spellingExt,
-  staffMiddle,
-  techniquesExt,
-  type Technique,
-} from "./score";
 
 // ---------------------------------------------------------------- model
 const templateId = new URLSearchParams(location.search).get("t") ?? "demo";

@@ -25,9 +25,10 @@ import {
   type StemmableNote,
   type Tickable,
 } from "vexflow/bravura";
-import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./instruments";
-import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./notation";
-import { onStaff, type Technique } from "./score";
+import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
+import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
+import { onStaff } from "./score/staff";
+import type { Technique } from "./score/technique";
 
 export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
