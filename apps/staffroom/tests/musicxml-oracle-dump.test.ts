@@ -10,6 +10,9 @@ import { describe, it } from "vitest";
 import { INSTRUMENTS, writtenKey } from "../src/score/instruments";
 import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "../src/score/musicxml";
 import { playbackOrder } from "../src/score/repeats";
+import { appRegistry } from "../src/app-marks";
+import { readScoreDoc, syncScore } from "../src/binding";
+import { TEMPLATES, createScore } from "../src/templates";
 import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const dir = process.env.MUSICXML_DUMP_DIR;
@@ -91,6 +94,12 @@ describe.skipIf(!dir)("oracle dump", () => {
     cases.push(["repeats-without-jumps", withoutJumps(loadFixture("repeats").doc), {}]);
     cases.push(["rich-without-jumps", withoutJumps(richDoc()), {}]);
     for (let seed = 1; seed <= 24; seed++) cases.push([`random-${seed}`, randomDoc(seed), {}]);
+    // Every template as the app exports it: Project, then ScoreDoc, then XML.
+    for (const t of TEMPLATES) {
+      const { project } = createScore(t.id);
+      syncScore(project, { registry: appRegistry(), beatsPerSecond: project.tempoMap.initialBpm / 60 });
+      cases.push([`template-${t.id}`, readScoreDoc(project), {}]);
+    }
     const bar = (i: number) => note(`n${i}`, 60 + i, i * 4, 4);
     const jumps = (marks: ScoreDoc["repeats"]) =>
       doc({ measureCount: 5, parts: [part("P1", "Violin", "violin", [0, 1, 2, 3, 4].map(bar))], repeats: marks });

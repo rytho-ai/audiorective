@@ -11,3 +11,4 @@ export * from "./meter";
 export * from "./key";
 export * from "./tempo";
 export * from "./analysis";
+export * from "./musicxml";
