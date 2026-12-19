@@ -124,7 +124,7 @@ function harmonyXml(symbol: string, staff: number | undefined): string | undefin
 
 // ---------------------------------------------------------------- pitch and values
 
-const TYPE: Record<string, string> = { w: "whole", h: "half", q: "quarter", "8": "eighth", "16": "16th" };
+const TYPE: Record<string, string> = { w: "whole", h: "half", q: "quarter", "8": "eighth", "16": "16th", "32": "32nd", "64": "64th" };
 
 function pitchXml(k: WrittenKey): string {
   const m = /^([a-g])(#|b)?\/(-?\d+)$/.exec(k.key);

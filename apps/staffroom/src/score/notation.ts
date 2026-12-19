@@ -1,7 +1,7 @@
 /**
  * Notation recipe: turn a part's MIDI notes (beats) into measures of written events, and back.
- * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a sixteenth grid,
- * or on a triplet grid where a beat calls for one (see `tuplets.ts`).
+ * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a 64th-note grid
+ * (whole to 64th notes, dotted down to the 32nd), or on a triplet grid where a beat calls for one (see `tuplets.ts`).
  */
 import { LETTERS, LETTER_PC, keyAlter } from "./key";
 import { GRID, TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
@@ -31,7 +31,7 @@ export type WrittenEvent = Readonly<{
   start: number;
   /** Length in ticks. */
   length: number;
-  /** VexFlow duration code without the rest suffix: "w", "h", "q", "8", "16", optionally dotted ("hd"). */
+  /** VexFlow duration code without the rest suffix: "w", "h", "q", "8", "16", "32", "64", optionally dotted ("hd"). */
   duration: string;
   dots: number;
   rest: boolean;
@@ -105,7 +105,11 @@ const VALUES: readonly { length: number; code: string; dots: number }[] = [
   { length: 48, code: "q", dots: 0 },
   { length: 36, code: "8", dots: 1 },
   { length: 24, code: "8", dots: 0 },
+  { length: 18, code: "16", dots: 1 },
   { length: 12, code: "16", dots: 0 },
+  { length: 9, code: "32", dots: 1 },
+  { length: 6, code: "32", dots: 0 },
+  { length: 3, code: "64", dots: 0 },
 ];
 
 /**
@@ -126,6 +130,10 @@ const VALUES: readonly { length: number; code: string; dots: number }[] = [
  * are allowed: a half note, a dotted quarter or a tied value never hides beat 2 or 3. In 2/4 the half note is the
  * whole bar. In 2/2 the beat is the half note: half notes sit on the beats, a quarter or a dotted quarter stays
  * inside one of them, and only the whole note starts the bar.
+ *
+ * A dotted value shorter than a dotted eighth (a dotted sixteenth or 32nd) stays inside one beat, so the beat still
+ * shows, and is written only where it fills the span exactly (see `splitValues`). Undotted values of a sixteenth or
+ * less cannot cross a beat given the alignment rule.
  *
  * Compound meters (6/8, 9/8, 12/8) count the dotted quarter as the beat. A value is either smaller than the beat and
  * inside one beat (eighth, quarter, dotted eighth, sixteenth), or a whole number of beats starting on a beat: a
@@ -151,6 +159,7 @@ function allowed(measure: Measure, offset: number, v: { length: number; dots: nu
   }
   const base = v.dots ? (v.length / 3) * 2 : v.length;
   if (offset % base !== 0) return false;
+  if (v.dots && v.length < 36 && (offset % beat) + v.length > beat) return false;
   const legacy = measure.numerator === 4 && measure.denominator === 4;
   const limit = legacy ? measure.ticks / 2 : beat;
   const crosses = Math.floor(offset / limit) !== Math.floor((offset + v.length - 1) / limit);
@@ -164,7 +173,10 @@ function splitValues(measure: Measure, start: number, length: number, rest = fal
   let left = length;
   while (left > 0) {
     const offset = pos - measure.startTick;
-    const value = VALUES.find((v) => v.length <= left && allowed(measure, offset, v, rest)) ?? VALUES[VALUES.length - 1];
+    // A dotted sixteenth or 32nd is written only when it fills what is left, so a long span is not chopped into a chain of them.
+    const value =
+      VALUES.find((v) => v.length <= left && allowed(measure, offset, v, rest) && (!v.dots || v.length >= 36 || v.length === left)) ??
+      VALUES[VALUES.length - 1];
     out.push({ start: pos, length: value.length, code: value.code, dots: value.dots });
     pos += value.length;
     left -= value.length;
@@ -190,8 +202,8 @@ function groupValues(group: TupletGroup, start: number, length: number) {
 }
 
 /**
- * Lay out one staff. Notes are quantized to sixteenths, or to a triplet grid where a beat calls for one (see
- * `findGroups`: eighth triplets in a beat, quarter triplets in a half note, sixteenth triplets in an eighth); notes
+ * Lay out one staff. Notes are quantized to 64th notes, or to a triplet grid where a beat calls for one (see
+ * `findGroups`: eighth triplets in a beat, quarter triplets in a half note, sixteenth triplets in an eighth, 32nd triplets in a sixteenth); notes
  * sharing a start form a chord with the shortest of their lengths; a note is cut at the next onset and at the edges of a
  * triplet group, and split at bar lines with ties.
  */
@@ -216,7 +228,7 @@ export function layoutStaff(
     const rawEnd = (n.start + n.duration) * TICKS_PER_BEAT;
     const g = groupAt(groups, start);
     if (g) return Math.max(g.unit, snapTick(rawEnd, groups) - start);
-    return insideGroup(groups, rawEnd) ? Math.max(1, snapTick(rawEnd, groups) - start) : Math.max(1, q(n.duration));
+    return insideGroup(groups, rawEnd) ? Math.max(1, snapTick(rawEnd, groups) - start) : Math.max(GRID, q(n.duration));
   };
   const byStart = new Map<number, SourceNote[]>();
   notes.forEach((n, i) => {
@@ -352,4 +364,4 @@ export function clearSpan<T extends { start: number; duration: number }>(
 }
 
 /** Duration in beats of a palette value. */
-export const DURATIONS: Record<string, number> = { "16": 0.25, "8": 0.5, q: 1, h: 2, w: 4 };
+export const DURATIONS: Record<string, number> = { "64": 0.0625, "32": 0.125, "16": 0.25, "8": 0.5, q: 1, h: 2, w: 4 };

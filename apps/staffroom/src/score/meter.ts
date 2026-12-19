@@ -2,7 +2,7 @@
  * Measures and positions. Pure functions, no audio and no VexFlow.
  *
  * Notes are stored in beats (quarter notes). The score places things in ticks: 48 per quarter note, so a sixteenth is
- * 12 ticks, a 64th note 3, and every triplet down to the 32nd triplet (4 ticks) falls on whole ticks too. A tick position counts from the start of the
+ * 12 ticks, a 32nd 6, a 64th note 3, and every triplet down to the 32nd triplet (4 ticks) falls on whole ticks too. A tick position counts from the start of the
  * piece, not from the start of a measure.
  *
  * A measure map lists every measure with its start, length and time signature. It is built from the signature the
@@ -13,8 +13,8 @@
 /** Ticks in one quarter note. */
 export const TICKS_PER_BEAT = 48;
 
-/** Ticks in the finest value the score writes: a sixteenth note. */
-export const GRID = TICKS_PER_BEAT / 4;
+/** Ticks in the finest value the score writes: a 64th note. Notes from outside snap to this grid (or a triplet one). */
+export const GRID = TICKS_PER_BEAT / 16;
 
 export type Signature = readonly [numerator: number, denominator: number];
 /** A time signature that starts at a beat; beat 0 sets the signature the piece starts in. */

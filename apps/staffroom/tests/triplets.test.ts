@@ -142,10 +142,10 @@ describe("triplet quantization rule", () => {
       uniformMap(sig, 2),
       [...starts, ...ends].map((b) => b * 48),
     );
-  it("marks only points within 1.4 ticks of a triplet lattice and nearer to it than to the sixteenth grid", () => {
+  it("marks only points within 1.4 ticks of a triplet lattice and nearer to it than to the 64th grid", () => {
     expect(groups([0, T])).toEqual([{ start: 0, end: 48, unit: 16 }]);
-    // 0.1 beat is 4.8 ticks: nearest to the straight grid, 3.2 ticks from a triplet point
-    expect(groups([0.1, 0.5])).toEqual([]);
+    // 0.11 beat is 5.28 ticks: nearest to the straight grid (tick 6), 1.28 ticks from a 32nd-triplet point
+    expect(groups([0.11, 0.5])).toEqual([]);
     // a human a little off a third still reads as a triplet
     expect(groups([0, T + 0.02])).toEqual([{ start: 0, end: 48, unit: 16 }]);
     expect(groups([0, T + 0.1])).toEqual([]);
@@ -158,9 +158,9 @@ describe("triplet quantization rule", () => {
   it("falls to sixteenth triplets only in the eighths that hold a marked point", () => {
     expect(groups([0, 0.5, 0.5 + 1 / 6, 0.5 + 2 / 6], [1])).toEqual([{ start: 24, end: 48, unit: 8 }]);
   });
-  it("snaps straight points off any triplet to the sixteenth grid", () => {
-    const list = events([note(0.1, 0.9)]);
-    expect(list[0]).toMatchObject({ start: 0, length: 48, rest: false });
+  it("snaps straight points off any triplet to the 64th grid", () => {
+    const list = events([note(0.11, 0.89)]);
+    expect(list[1]).toMatchObject({ start: 6, length: 6, rest: false });
     expect(list.some((e) => e.tuplet)).toBe(false);
   });
   it("writes no triplet in a compound meter", () => {

@@ -1454,3 +1454,8 @@ h3 {
   min-width: 32px;
   padding: 0 6px;
 }
+/* seven note values (64th to whole) still fit the row */
+.palette > .tool[data-dur] {
+  min-width: 26px;
+  padding: 0 2px;
+}

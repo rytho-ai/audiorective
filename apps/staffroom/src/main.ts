@@ -316,7 +316,15 @@ function renderOverlay() {
   overlay.innerHTML = html.join("");
 }
 
-const DUR_NAME: Record<string, string> = { "16": "十六分音符", "8": "八分音符", q: "四分音符", h: "二分音符", w: "全音符" };
+const DUR_NAME: Record<string, string> = {
+  "64": "六十四分音符",
+  "32": "三十二分音符",
+  "16": "十六分音符",
+  "8": "八分音符",
+  q: "四分音符",
+  h: "二分音符",
+  w: "全音符",
+};
 /** "Flute · bar 3 beat 2" for a tick position; beats count in the meter's own unit (dotted quarters in 6/8). */
 function where(part: number, ticks: number) {
   const bar = measureAtTick(map(), ticks) ?? map().measures[0];
@@ -693,6 +701,7 @@ function toggleInput() {
 }
 
 const TRIPLET_UNIT: Readonly<Record<number, { unit: number; code: string }>> = {
+  12: { unit: 4, code: "32" },
   24: { unit: 8, code: "16" },
   48: { unit: 16, code: "8" },
   96: { unit: 32, code: "q" },
@@ -721,7 +730,7 @@ function makeTriplet() {
     span = toTicks(DURATIONS[duration] * (dotted ? 1.5 : 1));
   } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3 或 Alt 3");
   const triplet = TRIPLET_UNIT[span];
-  if (!triplet) return toast(span === 12 ? "十六分音符沒有更短的三連音可以寫" : "三連音從八分、四分或二分音符開始，不附點");
+  if (!triplet) return toast(span === 6 || span === 3 ? "三十二分音符沒有更短的三連音可以寫" : "三連音從十六分、八分、四分或二分音符開始，不附點");
   const bar = measureAtTick(map(), where.pos);
   if (!bar || bar.compound) return toast("複合拍子（6/8、9/8、12/8）的八分音符本來就是一拍的三分之一，不需要三連音");
   if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks)
@@ -2214,7 +2223,7 @@ document.addEventListener("keydown", (ev) => {
   else if (input && tabOf(input.part, input.staff) && (k === "+" || k === "=" || k === "-")) stepDuration(k === "-" ? 1 : -1);
   else if (/^[a-gA-G]$/.test(k)) enterLetter(k);
   else if (k === "0" && input) insertAt(input.part, input.staff, input.pos, null);
-  else if (k >= "3" && k <= "7") setDuration({ "3": "16", "4": "8", "5": "q", "6": "h", "7": "w" }[k]!);
+  else if (k >= "1" && k <= "7") setDuration({ "1": "64", "2": "32", "3": "16", "4": "8", "5": "q", "6": "h", "7": "w" }[k]!);
   else if (k === ".") toggleDot();
   else if (k === "j" || k === "J") respell();
   else if (k === "Delete" || k === "Backspace") {
@@ -2223,7 +2232,9 @@ document.addEventListener("keydown", (ev) => {
   } else return;
 });
 
-const ORDER = ["16", "8", "q", "h", "w"];
+/** A dot makes a value half as long again; the score writes it from the 32nd (a dotted 64th is not a whole tick) to the half note. */
+const canDot = (code: string) => code !== "w" && code !== "64";
+const ORDER = ["64", "32", "16", "8", "q", "h", "w"];
 /** Shorter (-1) or longer (+1) palette value, for tab input where digits are frets. */
 function stepDuration(dir: 1 | -1) {
   const i = Math.max(0, Math.min(ORDER.length - 1, ORDER.indexOf(duration) + dir));
@@ -2232,13 +2243,13 @@ function stepDuration(dir: 1 | -1) {
 function setDuration(code: string) {
   endTriplet();
   duration = code;
-  if (code === "w" || code === "16") dotted = false;
+  if (!canDot(code)) dotted = false;
   if (!input && selection?.kind === "notes") changeDuration();
   renderStatus();
 }
 function toggleDot() {
   endTriplet();
-  if (duration === "w" || duration === "16") return;
+  if (!canDot(duration)) return;
   dotted = !dotted;
   if (!input && selection?.kind === "notes") changeDuration();
   renderStatus();

@@ -143,8 +143,9 @@ describe("layout rules by meter", () => {
     });
   });
 
-  it("quantizes to the sixteenth grid, as it did with sixteenth positions", () => {
-    expect(show([note(A, 0.1, 0.9)], [4, 4])).toEqual(["a/4:q r:q r:h"]);
+  it("quantizes to the 64th-note grid", () => {
+    // 0.11 beat is 5.28 ticks: the nearest 64th point is tick 6, a 32nd after the beat
+    expect(show([note(A, 0.11, 0.89)], [4, 4])).toEqual(["r:32 a/4:32~ a/4:16~ a/4:8 r:q r:h"]);
   });
 });
 
