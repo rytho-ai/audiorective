@@ -96,7 +96,7 @@ Linked clips share notes, so an edit reaches every placement.
 
 `project.edit(label, () => { ... })` groups synchronous calls into one edit and rolls them all back if the callback throws. Mixer value setters called directly, outside an edit, make no Undo step and no new `project.cells.version`.
 
-`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. Passing `expectedVersion` makes any later change a conflict.
+`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed (for notes and extension keys, only the ones it changed; see [Several writers on one song](#several-writers-on-one-song)). Passing `expectedVersion` makes any later change a conflict.
 
 ### Clip selector
 
@@ -193,6 +193,12 @@ type ProjectEditReceipt = Readonly<
 ## Several writers on one song
 
 Several people and agents can work on one `Project` in one page. Each names itself as an `author` on `project.edit`, `applyEdits`, `undo` and `redo`, so one writer takes back its own work without touching the others' later edits. `project.cells.historyEntries` lists the steps that can be undone and redone.
+
+An out-of-order undo judges notes and extension data in small units, so writers on one clip or one extension rarely block each other:
+
+- **Notes.** An edit's undo conflicts only when a later change touched a note that edit added, removed or changed. Undo restores just those notes, with their ids; other notes of the clip stay as they are now, and so do the notes of a clip linked to it.
+- **Extension data.** When the data is a plain JSON object, each top-level key is its own unit. A nested object or an array under a key is one value, and data that is not an object is compared whole.
+- **Still whole.** Everything else the edit changed is compared whole: a clip's position, length, name, loop and track, and a later note edit still conflicts with an edit that only replaced the clip (a loop or range change) or added or removed it.
 
 The scope is one `Project` in one page. There is no merging across machines and no locking.
 
