@@ -147,6 +147,21 @@ try {
   await page.locator(".transport").screenshot({ path: join(out, "tempo.png") });
 
   // ---- MusicXML out, and back in
+  const expectation = await page.evaluate(() => {
+    const s = window.__score;
+    const notes = s.project.tracks[0].clips[0].midi.notes.value;
+    const cb = s.project.operations.call("score.read", {}).match(/Cb\d@?/g) ?? [];
+    return {
+      notes: notes.map((n) => ({ start: n.start, pitch: n.pitch, duration: n.duration })),
+      tempo: [{ beat: 0, bpm: s.project.tempoMap.initialBpm }, ...s.project.tempoMap.changes],
+      // the notes set as C-flat are the B naturals of bars 15 and 22
+      cflat: notes
+        .filter((n) => n.pitch % 12 === 11 && [15, 22].includes(Math.floor(n.start / 4) + 1))
+        .map((n) => ({ start: n.start, pitch: n.pitch })),
+      cflatPrinted: cb.length,
+    };
+  });
+  writeFileSync(join(out, "expect.json"), JSON.stringify(expectation));
   const xml = await page.evaluate(() => window.__score.exportXml());
   writeFileSync(join(out, "piece.musicxml"), xml);
   const before = await page.evaluate(() => {
