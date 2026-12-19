@@ -700,9 +700,10 @@ export type SetTrackTuningEdit = Readonly<{
   tuning: Tuning | null;
 }>;
 /**
- * Give a MIDI track a sampler saved in the song, or remove it with `null`. `sampler` is `{ zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }] }`, 1 to 128 zones;
+ * Give a MIDI track a sampler saved in the song, or remove it with `null`. `sampler` is `{ zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity? }] }`, 1 to 128 zones;
  * `audio` is `{ sampleRate, channels: number[][] }` (planar samples, -1 to 1; a long sample is better set through `project.setTrackSampler`). A zone whose `id` the track already has may leave `audio` out
- * and keeps its sample. A note sounds every zone whose `lowNote`..`highNote` holds it; a drum kit is one zone per key.
+ * and keeps its sample. A note sounds every zone whose `lowNote`..`highNote` holds its key and whose `lowVelocity`..`highVelocity` (0 to 1, default 0 and 1) holds its velocity; a drum kit is one zone per key.
+ * `loopStart` and `loopEnd` together (seconds into the sample, `0 <= loopStart < loopEnd <=` its length) make the zone hold for the whole note by repeating that region.
  */
 export type SetTrackSamplerEdit = Readonly<{
   type: "setTrackSampler";
@@ -710,7 +711,7 @@ export type SetTrackSamplerEdit = Readonly<{
   trackId: EditTrackRef;
   /** The zones, or `null` to remove the track's sampler. */
   sampler: Readonly<{
-    /** The zones, each `{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }`; a zone may leave `audio` out when the track has a zone of that `id`. */
+    /** The zones, each `{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity? }`; a zone may leave `audio` out when the track has a zone of that `id`. */
     zones: readonly Readonly<Record<string, unknown>>[];
   }> | null;
 }>;
@@ -2451,7 +2452,7 @@ const RUNNERS: Runners = {
     if (!isRec(op.sampler) || !Array.isArray(op.sampler.zones))
       fail(
         "invalid-operation",
-        "setTrackSampler needs sampler as { zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }] } or null.",
+        "setTrackSampler needs sampler as { zones: [{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity? }] } or null.",
       );
     onlyFields(op.sampler, ["zones"], "setTrackSampler sampler");
     const zones = op.sampler.zones.map((zone, index) => {
