@@ -93,7 +93,7 @@ export function bindToolbar() {
     } else if (d.tech) toggleTechnique(d.tech as TechKey);
     else if (d.mark) toggleNoteMark(d.mark);
     else if (d.range) {
-      if (d.range === "slur") toggleRangeMark("slur");
+      if (d.range === "slur" || d.range === "pedal" || d.range === "rit" || d.range === "accel") toggleRangeMark(d.range);
       else toggleRangeMark("hairpin", { direction: d.range }, HAIRPIN_NAMES[d.range as keyof typeof HAIRPIN_NAMES]);
     } else if (btn.id === "chordBtn") openChordEditor();
     else if (btn.id === "lyricBtn") startLyric();

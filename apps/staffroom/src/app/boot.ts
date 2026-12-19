@@ -4,7 +4,7 @@
  * Reads: the whole app.
  */
 
-import { createPlayback, readParts } from "@audiorective/daw/score";
+import { createPlayback, exportScore, importScore, readParts } from "@audiorective/daw/score";
 import { roomExt } from "../room";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
@@ -28,7 +28,9 @@ import {
   parts,
   partsCell,
   project,
+  registry,
   repeatsCell,
+  scoreEnv,
   scriptsFit,
   spellingCell,
   syncSound,
@@ -118,7 +120,7 @@ export function startApp() {
       ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
       ps.forEach((_, i) => syncSound(i));
       project.clearHistory();
-      state.playback = createPlayback(project);
+      state.playback = createPlayback(project, { registry });
       state.workspace = await Workspace.create(context, state.playback.project, { destination: context.destination });
       syncLoop();
       state.workspace.loop.setEnabled(true);
@@ -166,6 +168,9 @@ export function exposeDebugHandle() {
         return { writtenBeat: beat, measure: here ? here.measure.index + 1 : undefined, shown: document.getElementById("pos")?.textContent };
       },
       measuresPerSystem,
+      /** MusicXML of the piece, and a file's text read back into it (as the person's open-file does); the import returns what the file could not hold. */
+      exportXml: () => exportScore(project).xml,
+      importXml: (text: string) => importScore(project, text, { env: scoreEnv() }),
       /** The metronome: its switches, the clicks it scheduled (`log`), and how the last count-in met the transport start. */
       get metronome() {
         const m = state.metronome;

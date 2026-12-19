@@ -157,7 +157,14 @@
           <button class="tool" data-acc="1" title="升記號（↑）"><span class="smufl">&#xE262;</span></button>
           <button class="tool" data-acc="-1" title="降記號（↓）"><span class="smufl">&#xE260;</span></button>
           <button class="tool" data-acc="0" title="還原記號"><span class="smufl">&#xE261;</span></button>
-          <button class="tool" id="respellBtn" title="換寫法（J）：升記號與降記號互換" aria-label="換寫法">♯⇄♭</button>
+          <button
+            class="tool"
+            id="respellBtn"
+            title="換寫法（J）：在這個音的幾種寫法之間輪流換（升記號、降記號，也包括 C♭、B♯ 這類）"
+            aria-label="換寫法"
+          >
+            ♯⇄♭
+          </button>
           <span class="sep"></span>
           <div class="pick dynpick">
             <button
@@ -198,6 +205,16 @@
                   <path d="M17 7L3 2.5M17 7L3 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg
                 >漸弱<kbd>&gt;</kbd>
               </button>
+              <p class="menuhead">踏板與速度</p>
+              <button class="tool row" role="menuitem" data-range="pedal" title="延音踏板：選一段後按（踩下的音會延續到放開）">延音踏板</button>
+              <button class="tool row" role="menuitem" data-mark="fermata" title="延長記號：這個音（和同時響的音）拉長約 1.8 倍，寫的速度不變">
+                延長記號
+              </button>
+              <button class="tool row" role="menuitem" data-range="rit" title="漸慢 rit.：選一段後按，播放時速度漸漸變慢到 80%">漸慢 rit.</button>
+              <button class="tool row" role="menuitem" data-range="accel" title="漸快 accel.：選一段後按，播放時速度漸漸變快到 125%">
+                漸快 accel.
+              </button>
+              <button class="tool row" role="menuitem" data-mark="atempo" title="回原速 a tempo：從這個音起回到寫的速度">回原速 a tempo</button>
               <p class="menuhead">文字</p>
               <button class="tool row" role="menuitem" id="chordBtn" title="和弦記號（Ctrl K）">和弦記號<kbd>Ctrl K</kbd></button>
               <button

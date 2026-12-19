@@ -80,6 +80,11 @@ const MARK_NAMES: Record<string, string> = {
   slur: "圓滑線",
   hairpin: "漸強漸弱",
   dynamic: "力度",
+  pedal: "延音踏板",
+  fermata: "延長記號",
+  rit: "漸慢",
+  accel: "漸快",
+  atempo: "回原速",
   [CHORD_MARK]: "和弦記號",
 };
 export const HAIRPIN_NAMES = { crescendo: "漸強", diminuendo: "漸弱" } as const;
