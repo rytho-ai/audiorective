@@ -66,8 +66,43 @@ describe("the drum map", () => {
     expect(staffStep("d/4")).toBe(-1);
   });
 
+  it("matches MuseScore's standard drumset: position, notehead and voice of every piece", () => {
+    // MuseScore share/instruments/instruments.xml (id "drumset"), line n = step 8 - n; see the comment on GM_DRUMS.
+    const expected: Record<string, [string, string, string]> = {
+      hhp: ["d/4", "x", "down"],
+      bd: ["f/4", "normal", "down"],
+      lft: ["g/4", "normal", "up"],
+      hft: ["a/4", "normal", "up"],
+      lt: ["b/4", "normal", "up"],
+      sd: ["c/5", "normal", "up"],
+      ss: ["c/5", "x", "up"],
+      lmt: ["d/5", "normal", "up"],
+      hmt: ["e/5", "normal", "up"],
+      tb: ["e/5", "diamond", "up"],
+      cb: ["e/5", "triangle", "up"],
+      ht: ["f/5", "normal", "up"],
+      rd: ["f/5", "x", "up"],
+      rb: ["f/5", "diamond", "up"],
+      hh: ["g/5", "x", "up"],
+      hho: ["g/5", "x", "up"],
+      cl: ["a/5", "triangle", "up"],
+      cr: ["a/5", "x", "up"],
+    };
+    expect(Object.fromEntries(GM_DRUMS.map((p) => [p.id, [p.position, p.notehead, p.voice]]))).toEqual(expected);
+    // The map is in staff order from the bottom, which is the order the arrow keys step through.
+    const steps = GM_DRUMS.map((p) => staffStep(p.position));
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  });
+
+  it("uses MuseScore's drum input letters where it has them", () => {
+    const letter = (id: string) => GM_DRUMS.find((p) => p.id === id)!.shortcut;
+    expect(["bd", "sd", "hh", "hho", "cr", "rd", "hmt", "hft"].map(letter)).toEqual(["A", "B", "C", "D", "E", "F", "G", "H"]);
+    // Letters the app already gives another job stay free of drum pieces.
+    for (const taken of ["N", "S", "J", "R", "V", "Q", "O"]) expect(GM_DRUMS.map((p) => p.shortcut)).not.toContain(taken);
+  });
+
   it("puts hands in the up voice and feet in the down voice, with names in both languages", () => {
-    expect(GM_DRUMS.filter((p) => p.voice === "down").map((p) => p.id)).toEqual(["bd", "hhp"]);
+    expect(GM_DRUMS.filter((p) => p.voice === "down").map((p) => p.id)).toEqual(["hhp", "bd"]);
     for (const p of GM_DRUMS) {
       expect(p.name.en).not.toBe("");
       expect(p.name.zh).not.toBe("");
@@ -78,9 +113,9 @@ describe("the drum map", () => {
   it("has unique shortcuts and finds a key by letter, in either case", () => {
     const letters = GM_DRUMS.map((p) => p.shortcut);
     expect(new Set(letters).size).toBe(letters.length);
-    expect(keyForShortcut("B")).toBe(BD);
-    expect(keyForShortcut("a")).toBe(SD);
-    expect(keyForShortcut("g")).toBe(HH);
+    expect(keyForShortcut("A")).toBe(BD);
+    expect(keyForShortcut("b")).toBe(SD);
+    expect(keyForShortcut("c")).toBe(HH);
     expect(keyForShortcut("1")).toBeUndefined();
   });
 
@@ -177,7 +212,7 @@ describe("fills, triplets and other meters", () => {
     const fillKeys = lay(fill.notes, [4, 4], 1)
       .measures[0].up.slice(-4)
       .map((e) => e.keys[0].key);
-    expect(fillKeys).toEqual(["e/5", "d/5", "b/4", "a/4"]);
+    expect(fillKeys).toEqual(["f/5", "e/5", "d/5", "b/4"]);
   });
 
   it("writes eighth triplets with the triplet marker and one group per beat", () => {

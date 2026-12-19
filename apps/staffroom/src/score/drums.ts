@@ -15,9 +15,10 @@
  * (ride bell), `triangle` (hand clap, cowbell). A renderer maps them to its own glyphs. An open hi-hat is the hi-hat's
  * `x` plus `articulation: "open"` (a small circle above).
  *
- * The map follows MuseScore's standard drumset and the Percussive Arts Society guide for the common pieces (bass drum
- * F4, snare C5, closed hi-hat G5 x, pedal hi-hat D4 x, ride F5 x, crash A5 x, high tom E5). The five toms below the high
- * tom, hand clap, cowbell and tambourine have no single convention, so they use free positions chosen here (see `GM_DRUMS`).
+ * The map follows MuseScore's standard drumset (the `drumset` instrument of its `share/instruments/instruments.xml`, positions
+ * read as `step = 8 - line`, line 0 being the top staff line) and, for the common pieces, the Percussive Arts Society guide
+ * (bass drum F4, snare C5, closed hi-hat G5 x, pedal hi-hat D4 x, ride F5 x, crash A5 x). See `GM_DRUMS` for the sources
+ * and the places where this map chooses for itself.
  */
 import { TICKS_PER_BEAT, beatsOf, measureAtTick, type Measure, type MeasureMap, type Signature } from "./meter";
 import { layoutStaff, type SourceNote, type WrittenEvent } from "./notation";
@@ -46,19 +47,48 @@ export type DrumPiece = Readonly<{
 export type DrumMap = readonly DrumPiece[];
 
 /**
- * The default map. Shortcuts: A B C D E F G follow MuseScore's drum input palette as recalled (A snare, B bass drum,
- * C crash, D ride, E high tom, F low floor tom, G closed hi-hat); this was NOT checked against a MuseScore install, so
- * treat those seven as unverified. Every other letter is chosen here: S side stick, P pedal hi-hat, O open hi-hat,
- * V high floor tom, L low tom, M low-mid tom, H high-mid tom, W ride bell, T tambourine, K cowbell, Y hand clap.
- * Free positions (no shared convention): toms e/4 g/4 a/4 b/4 d/5 e/5 from low floor to high, hand clap c/5 and cowbell
- * d/5 as triangles, tambourine b/5 as an x.
+ * The default map, in staff order from the lowest position up (the up and down arrow keys step through it in this order).
+ *
+ * Sources, checked 2026-12-19:
+ * - MuseScore's standard drumset, `share/instruments/instruments.xml` (instrument id `drumset`) and the General MIDI table in
+ *   `src/engraving/dom/drumset.cpp`, https://github.com/musescore/MuseScore (handbook page:
+ *   https://handbook.musescore.org/idiomatic-notation/percussion/inputting-percussion-notation).
+ *   Positions (MuseScore line n is step 8 - n here): bass drum 36 line 7 voice 2 stem down; snare 38 line 3; side stick 37 line 3
+ *   (slashed head); closed hi-hat 42 line -1 (cross); pedal hi-hat 44 line 9 voice 2 stem down (cross); open hi-hat 46 line -1
+ *   (cross in a circle); low floor tom 41 line 6; high floor tom 43 line 5; low tom 45 line 4; low-mid tom 47 line 2; high-mid tom 48
+ *   line 1; high tom 50 line 0; crash 49 line -2 (cross); ride 51 line 0 (cross); ride bell 53 line 0 (diamond); tambourine 54 line 1
+ *   (diamond); cowbell 56 triangle (line 1 in the standard drumset, line 0 in the GM table); hand clap 39 line -2 (plus head, GM table only).
+ *   Everything but the pedal hi-hat and the bass drum is voice 1, stems up.
+ * - Percussive Arts Society, "Guide to Standardized Drumset Notation" (Norman Weinberg; a printed book, not read here), as summarised by
+ *   https://en.wikipedia.org/wiki/Percussion_notation : x heads for cymbals and hi-hats, a small "o" above the x for an open hi-hat,
+ *   an x on the snare line for a cross stick. The open hi-hat is drawn as that "o" over the hi-hat's x (MuseScore uses a circled x).
+ *
+ * Where this map differs from MuseScore on purpose: the notehead set is small (`normal`, `x`, `diamond`, `triangle`), so the side stick
+ * is an x (PAS cross stick) rather than a slashed head, the hand clap a triangle rather than a plus, and the cowbell an up triangle at
+ * the tambourine's space (e/5, as in the standard drumset) because the set has one triangle. The crash piece also sounds key 57.
+ *
+ * Shortcuts: A bass drum, B snare, C closed hi-hat, D open hi-hat, E crash, F ride, G high-mid tom and H high floor tom are the
+ * letters MuseScore's drumset assigns (instruments.xml `<shortcut>`; the five-piece set there uses G for its one tom and H for
+ * the floor tom). Every other letter is chosen here and avoids the keys the app already uses (N input, S slur, J respell, R, V, Q,
+ * O): X side stick, Y hand clap, P pedal hi-hat, L low floor tom, U low tom, M low-mid tom, T high tom, W ride bell, Z tambourine,
+ * K cowbell.
  */
 export const GM_DRUMS: DrumMap = [
-  { id: "bd", keys: [36, 35], name: { en: "Bass drum", zh: "大鼓" }, position: "f/4", notehead: "normal", voice: "down", shortcut: "B" },
-  { id: "sd", keys: [38, 40], name: { en: "Snare", zh: "小鼓" }, position: "c/5", notehead: "normal", voice: "up", shortcut: "A" },
-  { id: "ss", keys: [37], name: { en: "Side stick", zh: "邊擊" }, position: "c/5", notehead: "x", voice: "up", shortcut: "S" },
-  { id: "cl", keys: [39], name: { en: "Hand clap", zh: "拍手" }, position: "c/5", notehead: "triangle", voice: "up", shortcut: "Y" },
-  { id: "hh", keys: [42], name: { en: "Closed hi-hat", zh: "閉合腳踏鈸" }, position: "g/5", notehead: "x", voice: "up", shortcut: "G" },
+  { id: "hhp", keys: [44], name: { en: "Pedal hi-hat", zh: "踏板腳踏鈸" }, position: "d/4", notehead: "x", voice: "down", shortcut: "P" },
+  { id: "bd", keys: [36, 35], name: { en: "Bass drum", zh: "大鼓" }, position: "f/4", notehead: "normal", voice: "down", shortcut: "A" },
+  { id: "lft", keys: [41], name: { en: "Low floor tom", zh: "低落地通通" }, position: "g/4", notehead: "normal", voice: "up", shortcut: "L" },
+  { id: "hft", keys: [43], name: { en: "High floor tom", zh: "高落地通通" }, position: "a/4", notehead: "normal", voice: "up", shortcut: "H" },
+  { id: "lt", keys: [45], name: { en: "Low tom", zh: "低音通通" }, position: "b/4", notehead: "normal", voice: "up", shortcut: "U" },
+  { id: "sd", keys: [38, 40], name: { en: "Snare", zh: "小鼓" }, position: "c/5", notehead: "normal", voice: "up", shortcut: "B" },
+  { id: "ss", keys: [37], name: { en: "Side stick", zh: "邊擊" }, position: "c/5", notehead: "x", voice: "up", shortcut: "X" },
+  { id: "lmt", keys: [47], name: { en: "Low-mid tom", zh: "中低音通通" }, position: "d/5", notehead: "normal", voice: "up", shortcut: "M" },
+  { id: "hmt", keys: [48], name: { en: "High-mid tom", zh: "中高音通通" }, position: "e/5", notehead: "normal", voice: "up", shortcut: "G" },
+  { id: "tb", keys: [54], name: { en: "Tambourine", zh: "鈴鼓" }, position: "e/5", notehead: "diamond", voice: "up", shortcut: "Z" },
+  { id: "cb", keys: [56], name: { en: "Cowbell", zh: "牛鈴" }, position: "e/5", notehead: "triangle", voice: "up", shortcut: "K" },
+  { id: "ht", keys: [50], name: { en: "High tom", zh: "高音通通" }, position: "f/5", notehead: "normal", voice: "up", shortcut: "T" },
+  { id: "rd", keys: [51], name: { en: "Ride", zh: "叮叮鈸" }, position: "f/5", notehead: "x", voice: "up", shortcut: "F" },
+  { id: "rb", keys: [53], name: { en: "Ride bell", zh: "叮叮鈸鈴" }, position: "f/5", notehead: "diamond", voice: "up", shortcut: "W" },
+  { id: "hh", keys: [42], name: { en: "Closed hi-hat", zh: "閉合腳踏鈸" }, position: "g/5", notehead: "x", voice: "up", shortcut: "C" },
   {
     id: "hho",
     keys: [46],
@@ -67,20 +97,10 @@ export const GM_DRUMS: DrumMap = [
     notehead: "x",
     articulation: "open",
     voice: "up",
-    shortcut: "O",
+    shortcut: "D",
   },
-  { id: "hhp", keys: [44], name: { en: "Pedal hi-hat", zh: "踏板腳踏鈸" }, position: "d/4", notehead: "x", voice: "down", shortcut: "P" },
-  { id: "lft", keys: [41], name: { en: "Low floor tom", zh: "低落地通通" }, position: "e/4", notehead: "normal", voice: "up", shortcut: "F" },
-  { id: "hft", keys: [43], name: { en: "High floor tom", zh: "高落地通通" }, position: "g/4", notehead: "normal", voice: "up", shortcut: "V" },
-  { id: "lt", keys: [45], name: { en: "Low tom", zh: "低音通通" }, position: "a/4", notehead: "normal", voice: "up", shortcut: "L" },
-  { id: "lmt", keys: [47], name: { en: "Low-mid tom", zh: "中低音通通" }, position: "b/4", notehead: "normal", voice: "up", shortcut: "M" },
-  { id: "hmt", keys: [48], name: { en: "High-mid tom", zh: "中高音通通" }, position: "d/5", notehead: "normal", voice: "up", shortcut: "H" },
-  { id: "ht", keys: [50], name: { en: "High tom", zh: "高音通通" }, position: "e/5", notehead: "normal", voice: "up", shortcut: "E" },
-  { id: "rd", keys: [51], name: { en: "Ride", zh: "叮叮鈸" }, position: "f/5", notehead: "x", voice: "up", shortcut: "D" },
-  { id: "rb", keys: [53], name: { en: "Ride bell", zh: "叮叮鈸鈴" }, position: "f/5", notehead: "diamond", voice: "up", shortcut: "W" },
-  { id: "cr", keys: [49, 57], name: { en: "Crash", zh: "碎音鈸" }, position: "a/5", notehead: "x", voice: "up", shortcut: "C" },
-  { id: "tb", keys: [54], name: { en: "Tambourine", zh: "鈴鼓" }, position: "b/5", notehead: "x", voice: "up", shortcut: "T" },
-  { id: "cb", keys: [56], name: { en: "Cowbell", zh: "牛鈴" }, position: "d/5", notehead: "triangle", voice: "up", shortcut: "K" },
+  { id: "cl", keys: [39], name: { en: "Hand clap", zh: "拍手" }, position: "a/5", notehead: "triangle", voice: "up", shortcut: "Y" },
+  { id: "cr", keys: [49, 57], name: { en: "Crash", zh: "碎音鈸" }, position: "a/5", notehead: "x", voice: "up", shortcut: "E" },
 ];
 
 /** Where an unknown MIDI key is written: the middle line, an ordinary notehead. */
