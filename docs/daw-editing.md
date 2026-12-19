@@ -202,6 +202,8 @@ The scope is one `Project` in one page. There is no merging across machines and 
 
 **One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"`, with the same API. `selectionsOf(project)` is a tracked cell of every writer's state, and `releaseSelection(project, "ann")` removes a writer. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
 
+**Notes across clips.** `state.notes` is the selected notes as `{ clipId, noteId }` pairs, so a score or a multi-track piano roll can select notes in several MIDI clips at once. Set it with `selectClipNotes(notes)` or `toggleClipNote(note)`; a missing clip, an audio clip or a missing note throws and changes nothing. `state.noteIds` stays as before: it is always the entries of `notes` that sit in `openClipId`, so `openClip` and `selectNotes` work unchanged (`selectNotes` replaces only the open clip's entries, and opening a different clip clears every selected note).
+
 **A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing, in the same `state`, so every subscriber can draw it. `point` does not throttle; an app that calls it on every mouse move may throttle itself.
 
 ```ts fragment: app event wiring, with the app's own hit test and drawing
