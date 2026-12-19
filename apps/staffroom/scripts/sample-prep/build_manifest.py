@@ -29,7 +29,7 @@ for inst in insts:
             "lowVelocity": low,
             "highVelocity": high,
             "zones": [
-                {"root": f["rootNote"], "cents": round(f["cents"], 1), "loopStart": round(f["ls"] / SR, 6), "loopEnd": round(f["le"] / SR, 6)}
+                {"root": f["rootNote"], **({"cents": round(f["cents"], 1)} if inst in SPLITS else {}), "loopStart": round(f["ls"] / SR, 6), "loopEnd": round(f["le"] / SR, 6)}
                 for f in files
             ],
         })

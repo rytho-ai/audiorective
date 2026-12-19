@@ -1,14 +1,24 @@
-"""Prepare looped FLAC samples from VSCO-2-CE wavs. usage: process.py <src_dir> <out_dir> <inst> """
+"""Prepare looped FLAC samples. usage: uv run --python 3.12 python process.py <src_dir> <out_dir> <inst>
+
+clarinet, trumpet: VSCO-2-CE wavs (<src_dir>/*.wav, named like DCClar_susLong_D2_v1_rr1_sum.wav), several dynamics.
+flute, violin, viola, cello, choir: the held FluidR3 notes of render_fluid.py (<src_dir>/<midi>.wav), one layer, and every
+note is only levelled against the other notes of its instrument (the instrument keeps the level FluidR3 gave it).
+Both go through the same steps: trim the lead-in, measure the pitch, search a loop of whole cycles whose two ends match
+in level, spectrum and phase, bake a 40 ms crossfade, write 16-bit mono FLAC and <out_dir>/<inst>_meta.json.
+"""
 import sys,glob,re,json,os,numpy as np,soundfile as sf
 from scipy.signal import butter,sosfiltfilt
 sys.path.insert(0,os.path.dirname(__file__)); from lib import *
 SR=44100; XF=int(0.040*SR); TAIL=0.30; FADE=0.20
 src,out,inst=sys.argv[1:4]
+FLUID=('flute','violin','viola','cello','choir')
+# the velocity ranges written here only name the layers in the meta file; build_manifest.py sets the ones the app uses
 LAYERS={'clarinet':{'1':('soft',0.0,0.34),'2':('medium',0.34,0.67),'3':('loud',0.67,1.0)},
-        'trumpet':{'1':('soft',0.0,0.6),'3':('loud',0.6,1.0)}}[inst]
-FR={'clarinet':(100,1500),'trumpet':(100,1500)}[inst]
+        'trumpet':{'1':('soft',0.0,0.6),'3':('loud',0.6,1.0)},
+        **{k:{'1':('main',0.0,1.0)} for k in FLUID}}[inst]
 def label_midi(n): return name_to_midi(n)-12  # VSCO labels C3=60 -> name_to_midi uses C4=60, so label octave maps +1
 def lab(n):
+    if n.isdigit(): return int(n)  # a FluidR3 note is named by its MIDI number
     m=re.match(r'([A-G])(#?)(\d)',n); return NOTE[m[1]]+(m[2]=='#')+12*(int(m[3])+2)
 def rms(x): return np.sqrt(np.mean(x**2)+1e-20)
 def db(v): return 20*np.log10(v+1e-12)
@@ -26,6 +36,7 @@ def spec_diff(a,b):
     return float(np.sqrt(np.mean(np.square(d))))
 files={}
 for f in glob.glob(src+'/*.wav'):
+    if inst in FLUID: files[('1',os.path.basename(f)[:-4])]=f; continue
     m=re.search(r'_([A-G]#?\d)_v(\d)_',f); 
     if m and m[2] in LAYERS: files[(m[2],m[1])]=f
 res=[]
@@ -48,10 +59,11 @@ for (v,nm),f in sorted(files.items(),key=lambda kv:(kv[0][0],lab(kv[0][1]))):
     sos=butter(2,[f0*0.6,f0*1.6],btype='band',fs=SR,output='sos'); y=sosfiltfilt(sos,x)
     zc=xzero(y)
     lsmin=int(0.45*SR); lsmax=int(1.2*SR); lemax=int(min(2.65,n/SR-TAIL-0.05)*SR)
-    cand_ls=zc[(zc>=lsmin)&(zc<=lsmax)][::max(1,int(len(zc[(zc>=lsmin)&(zc<=lsmax)])//40))]
+    cand_ls=zc[(zc>=lsmin)&(zc<=lsmax)][::max(1,int(len(zc[(zc>=lsmin)&(zc<=lsmax)])//(80 if inst in FLUID else 40)))]
     win=int(0.040*SR); best=None
+    LSTEP=0.025 if inst in FLUID else 0.1  # FluidR3 notes carry a slow amplitude wobble; a finer length grid lets the loop span whole wobbles
     for ls in cand_ls:
-        for L in np.arange(0.7,1.6,0.1)*SR:
+        for L in np.arange(0.7,1.6,LSTEP)*SR:
             N=max(1,round(L/T)); le0=ls+N*T
             for le in zc[(zc>le0-0.6*T)&(zc<le0+0.6*T)]:
                 if le>lemax or le-ls<0.6*SR: continue
@@ -105,7 +117,8 @@ gains={}
 def peak_after(scale):
     return max(r['peak']*scale*nat[r['v']]/r['rms_loop'] for r in res)
 loud=max(lay,key=lambda k:nat[k])
-scale=min(10**(-18/20)/nat[loud],0.891/peak_after(1.0))  # loud layer median loop RMS -> -18 dBFS unless a peak would exceed -1 dBFS
+if inst in FLUID: scale=min(1.0,0.891/peak_after(1.0))  # keep the level FluidR3 gave the instrument, unless a peak would exceed -1 dBFS
+else: scale=min(10**(-18/20)/nat[loud],0.891/peak_after(1.0))  # loud layer median loop RMS -> -18 dBFS unless a peak would exceed -1 dBFS
 for r in res:
     g=scale*nat[r['v']]/r['rms_loop']; r['gain_db']=float(db(g)); r['y']=r['y']*g
 os.makedirs(out,exist_ok=True)

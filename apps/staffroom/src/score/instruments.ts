@@ -2,7 +2,7 @@ export type Clef = "treble" | "bass" | "alto";
 /** One staff of an instrument: a five-line staff with a clef, or a tablature staff with a tuning. */
 export type StaffSpec = Readonly<{ clef: Clef; octave?: "8vb"; tab?: undefined } | { clef?: undefined; tab: readonly number[] }>;
 
-/** One instrument the score offers: its staves, how it is written and the FluidR3 samples it plays. */
+/** One instrument the score offers: its staves, how it is written and the sample set it plays. */
 export type Instrument = Readonly<{
   id: InstrumentId;
   name: string;
@@ -14,7 +14,7 @@ export type Instrument = Readonly<{
   transpose: number;
   /** Written as the second voice on the previous part's staff (SATB alto and bass). */
   sharesStaff?: boolean;
-  /** Sample set rendered by scripts/render-samples.py. */
+  /** The set in public/samples (scripts/render-samples.py for one-shots, scripts/sample-prep/ for looped sets). */
   sample: string;
   release: number;
 }>;

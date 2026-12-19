@@ -57,11 +57,11 @@ Imports point one way and have no cycles. The one upward call, "redraw", goes th
 
 The instrument sounds are in `public/samples/`, with a `manifest.json` that says how each set is built; [src/samples.ts](./src/samples.ts) turns it into sampler zones. A set is one of two kinds:
 
-- A list of roots: one mono MP3 every four semitones (`<set>/<root>.mp3`) that plays once. These are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path.
-- Layers: mono FLACs (`<set>/<layer>/<root>.flac`) with a sustain loop per zone (`loopStart`, `loopEnd`) and one set of zones per dynamic (`lowVelocity`, `highVelocity`). The clarinet and trumpet are recordings from VSCO-2 CE (CC0; credits and licence note in `public/samples/vsco-credits.md`). How they are made, and how to redo them, is in [scripts/sample-prep/](./scripts/sample-prep/README.md).
+- A list of roots (piano, the guitars, bass guitar: notes that die away by themselves): one mono MP3 every four semitones (`<set>/<root>.mp3`) that plays once. These are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path.
+- Layers: mono FLACs (`<set>/<layer>/<root>.flac`) with a sustain loop per zone (`loopStart`, `loopEnd`) and one set of zones per dynamic (`lowVelocity`, `highVelocity`). The clarinet and trumpet are recordings from VSCO-2 CE (CC0; credits and licence note in `public/samples/vsco-credits.md`); the flute, violin, viola, cello and choir are FluidR3 notes held 5.2 s and looped with the same method (one layer, `main`). How they are made, and how to redo them, is in [scripts/sample-prep/](./scripts/sample-prep/README.md). `public/samples/` is about 14.7 MB.
 
 ```sh
-python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all one-shot instruments
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all one-shot instruments (piano, guitars, bass guitar)
 python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 piano    # one
 ```
 
