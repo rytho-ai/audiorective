@@ -27,6 +27,7 @@ export function asciiName(pitch: number, spelling?: Spelling, key = 0): string {
   return `${LETTERS[s.letter]}${s.alter > 0 ? "#" : s.alter < 0 ? "b" : ""}${s.octave}`;
 }
 
+/** The score as text for an agent: one line per measure per part, with the marks on each note and the note IDs `score.setMark` takes. See the module comment for the tokens. */
 export function readScore(input: {
   parts: readonly ReadPart[];
   /** The measures of the piece. */

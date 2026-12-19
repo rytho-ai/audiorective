@@ -6,7 +6,16 @@ import { writeRange, type WriteRangeResult } from "./range";
 import type { ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
-export type WriteDrumPatternResult = WriteRangeResult & { measures: { from: number; to: number } };
+/** What `score.writeDrumPattern` answers: the range counts, and the measures it wrote (counting from 1). */
+export type WriteDrumPatternResult = WriteRangeResult & {
+  /** The first and last measure written, counting from 1. */
+  measures: {
+    /** The first measure written. */
+    from: number;
+    /** The last measure written. */
+    to: number;
+  };
+};
 
 /**
  * `score.writeDrumPattern`: replace the hits of a drum part in some measures with a pattern. The pattern syntax is the one of `parseDrumPattern`

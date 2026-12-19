@@ -195,6 +195,7 @@ const orderDynamic = 3;
 
 // ---------------------------------------------------------------- the export
 
+/** A `ScoreDoc` as MusicXML 4.0 (score-partwise) text. What the format cannot hold is left out; `exportMusicXmlReport` lists it. */
 export function exportMusicXml(doc: ScoreDoc, options: ExportOptions = {}): string {
   return exportMusicXmlReport(doc, options).xml;
 }

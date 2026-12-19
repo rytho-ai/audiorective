@@ -86,6 +86,7 @@ export function compose(base: Curves | null | undefined, marks: Curves | undefin
 /**
  * The curve cut to a note's length: a curve may only have points from 0 to the note's duration. Points past the end
  * are dropped and the value the curve has at the end is kept. Returns the same object when it already fits.
+ * `duration` is the note's length in beats.
  */
 export function fitToDuration<T extends Curves | undefined>(expression: T, duration: number): T {
   if (!expression) return expression;

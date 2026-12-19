@@ -4,8 +4,16 @@ import { checkBpm } from "@audiorective/score";
 import { syncScore, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
-export type SetTempoArgs = { bpm: number };
-export type SetTempoResult = { bpm: number };
+/** What `score.setTempo` takes. */
+export type SetTempoArgs = {
+  /** Quarter notes per minute, from 30 to 240. */
+  bpm: number;
+};
+/** What `score.setTempo` answers. */
+export type SetTempoResult = {
+  /** The tempo now, in quarter notes per minute. */
+  bpm: number;
+};
 
 /** The tempo the piece starts at, in quarter notes per minute. */
 export const readTempo = (project: Project): number => project.tempoMap.initialBpm;

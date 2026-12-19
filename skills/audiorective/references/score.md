@@ -1,0 +1,1 @@
+../../../docs/score.md

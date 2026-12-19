@@ -12,6 +12,7 @@
  */
 import { defineMark, type Contribution, type MarkDefinition, type MarkInstance, type NoteLike, type SoundContext } from "./marks";
 
+/** The dynamic levels a `dynamic` mark takes, from softest to loudest. */
 export const LEVELS = ["pp", "p", "mp", "mf", "f", "ff"] as const;
 export type Level = (typeof LEVELS)[number];
 /**

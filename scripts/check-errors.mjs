@@ -44,6 +44,12 @@ export const ALLOWLIST = {
     "bridge failures (page left, no answer) built from fixed texts; documented in docs/mcp.md Common errors",
   "packages/effects/src/stretch/signalsmith.ts::dynamic:missingMessage":
     "the missing-peer install hint passed in by its two callers (PitchShift stretch engine, TimeStretch); each literal is documented in docs/effects.md",
+  "packages/score/src/musicxml/doc.ts::dynamic:message":
+    "base constructor of MusicXmlError; its call-site messages are listed by hand in docs/score.md Common errors",
+  "packages/daw/src/score/musicxml.ts::dynamic:problem":
+    "the sentence `checkBpm` of @audiorective/score returns for a tempo outside its range; documented in docs/daw-score.md Common errors",
+  "packages/daw/src/score/tempo.ts::dynamic:problem":
+    "the sentence `checkBpm` of @audiorective/score returns for a tempo outside its range; documented in docs/daw-score.md Common errors",
   "packages/effects/src/TimeStretch.ts::dynamic:event.data.error": "relays the worker's own message; documented under TimeStretch worker failures",
 };
 

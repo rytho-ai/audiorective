@@ -9,7 +9,9 @@ export type KeyMode = "major" | "minor";
 /** The key of a piece: its signature, and whether it is read as major or minor (the signature is the same). */
 export type KeyData = Readonly<{ fifths: number; mode?: KeyMode }>;
 
+/** The most flats a key signature has (seven). */
 export const MIN_FIFTHS = -7;
+/** The most sharps a key signature has (seven). */
 export const MAX_FIFTHS = 7;
 
 export const LETTERS = ["c", "d", "e", "f", "g", "a", "b"] as const;
@@ -19,6 +21,7 @@ export const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
 const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
 const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
 
+/** Whether `fifths` is a whole number from -7 (seven flats) to 7 (seven sharps). */
 export const validFifths = (fifths: number): boolean => Number.isInteger(fifths) && fifths >= MIN_FIFTHS && fifths <= MAX_FIFTHS;
 
 /** Alteration a key signature gives a letter (0 = C ... 6 = B): +1, -1 or 0. */

@@ -14,7 +14,17 @@ export type SetRepeatArgs = {
   /** True to remove every repeat mark of the measure. */
   clear?: boolean;
 };
-export type SetRepeatResult = { measure: number; marks: MeasureMarks; order: number; problems: string[] };
+/** What `score.setRepeat` answers. */
+export type SetRepeatResult = {
+  /** The measure, counting from 1. */
+  measure: number;
+  /** The marks the measure has now. */
+  marks: MeasureMarks;
+  /** How many measures the piece plays in all. */
+  order: number;
+  /** What is wrong with the structure, as problem codes. */
+  problems: string[];
+};
 
 /** The marks, the order the measures play in (written measure numbers from 0) and what is wrong with the structure. */
 export function readRepeats(project: Project): { marks: RepeatMarks } & PlaybackResult {

@@ -5,12 +5,22 @@ import { measureMapOf, readParts } from "./parts";
 import type { ScoreOperationOptions } from "./options";
 
 export type SetTimeSignatureArgs = {
+  /** Beats per measure, such as 3 in 3/4. */
   numerator: number;
+  /** The note value of a beat: 1, 2, 4, 8 or 16. */
   denominator: number;
   /** First measure the new signature applies to, counting from 1. The whole piece when absent. */
   fromMeasure?: number;
 };
-export type SetTimeSignatureResult = { measures: number; endBeat: number; meter: string };
+/** What `score.setTimeSignature` answers. */
+export type SetTimeSignatureResult = {
+  /** The number of measures after the change. */
+  measures: number;
+  /** The length of the parts after the change, in beats. */
+  endBeat: number;
+  /** The meter in words, as `score.read` prints it. */
+  meter: string;
+};
 
 /** The signature the piece starts in and where it changes, as the Project holds them. */
 export function readMeter(project: Project): { initial: readonly [number, number]; changes: SignatureChange[]; text: string } {

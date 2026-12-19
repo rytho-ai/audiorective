@@ -78,6 +78,7 @@ Start with `core`. Then add a package when your app needs what its "Use it for" 
 |                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation              | Drum machines and step grids              |
 |                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes           | Live, loop-based performance              |
 |                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording       | Apps that play, edit or record notes      |
+|                  | [`score`](./packages/score)         | Staff layout, keys, marks, repeats and MusicXML as rules   | Notation editors and score readers        |
 | **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing      | Apps that process or mix sound            |
 |                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules           | Synthesizers built from parts             |
 |                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                 | Drum pads and one-shot instruments        |
@@ -90,11 +91,11 @@ Start with `core`. Then add a package when your app needs what its "Use it for" 
 
 ### 3 · App layer
 
-| Package                         | What it gives you                                                      | Use it for                                |
-| ------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------- |
-| [`widgets`](./packages/widgets) | Waveform, piano-roll and player views                                  | Ready-made audio UI without a framework   |
-| [`daw`](./packages/daw)         | Audio/MIDI projects, the DAWproject format, a browser playback runtime | DAW-style editors and `.dawproject` files |
-| [`mcp`](./packages/mcp)         | An MCP bridge between an AI agent and your page                        | Letting an agent control your app         |
+| Package                         | What it gives you                                                                                          | Use it for                                |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| [`widgets`](./packages/widgets) | Waveform, piano-roll and player views                                                                      | Ready-made audio UI without a framework   |
+| [`daw`](./packages/daw)         | Audio/MIDI projects, the DAWproject format, a browser playback runtime, score data in a song (`daw/score`) | DAW-style editors and `.dawproject` files |
+| [`mcp`](./packages/mcp)         | An MCP bridge between an AI agent and your page                                                            | Letting an agent control your app         |
 
 ### Beside core: bindings and tooling
 

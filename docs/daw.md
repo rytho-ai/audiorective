@@ -2,15 +2,16 @@
 title: DAW project, runtime and DAWproject
 ---
 
-`@audiorective/daw` owns a small audio/MIDI project and stores it as a `.dawproject` ZIP. It has four entries and a convenience root:
+`@audiorective/daw` owns a small audio/MIDI project and stores it as a `.dawproject` ZIP. It has four core entries, two optional entries (`mcp`, `score`) and a convenience root:
 
-| Entry                          | Owns                                                                                                                                                                                                | Environment                            |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `@audiorective/daw/project`    | `Project`, `MidiClip`, `sessionFor` (the Session grid), tempo map, `AudioMedia`, clip envelope (`ClipEnvelope`, `normalizeClipEnvelope`, `unityClipEnvelope`, `clipGainAt`) and `ClipStretchAnchor` | Node.js and browser, no `AudioContext` |
-| `@audiorective/daw/selection`  | `selectionFor`, `selectionsOf`, `releaseSelection`, `ProjectSelection`: the shared selection and one per named writer. Pure, outside the file and undo                                              |
-| `@audiorective/daw/dawproject` | The `.dawproject` codec: `openDawProject`, `openDawProjectBlob`, `saveDawProject`, `saveDawProjectTo`                                                                                               | Node.js and browser, no `AudioContext` |
-| `@audiorective/daw/runtime`    | `Workspace`, `scheduleClipEnvelope`; borrows a caller-owned `AudioContext`, schedules the project through Clock and hosts WebCLAP devices. It does not import the codec                             | Browser                                |
-| `@audiorective/daw`            | Re-exports all four and adds `openWorkspace`, `saveWorkspace`, `saveWorkspaceTo`                                                                                                                    | Browser                                |
+| Entry                          | Owns                                                                                                                                                                                                                      | Environment                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `@audiorective/daw/project`    | `Project`, `MidiClip`, `sessionFor` (the Session grid), tempo map, `AudioMedia`, clip envelope (`ClipEnvelope`, `normalizeClipEnvelope`, `unityClipEnvelope`, `clipGainAt`) and `ClipStretchAnchor`                       | Node.js and browser, no `AudioContext` |
+| `@audiorective/daw/selection`  | `selectionFor`, `selectionsOf`, `releaseSelection`, `ProjectSelection`: the shared selection and one per named writer. Pure, outside the file and undo                                                                    |
+| `@audiorective/daw/dawproject` | The `.dawproject` codec: `openDawProject`, `openDawProjectBlob`, `saveDawProject`, `saveDawProjectTo`                                                                                                                     | Node.js and browser, no `AudioContext` |
+| `@audiorective/daw/score`      | The notation data of a song: extensions, operations for agents, marks and sound in one edit, the playback project for repeats, MusicXML. Rules come from [`@audiorective/score`](./score.md). Not re-exported by the root | Node.js and browser, no `AudioContext` |
+| `@audiorective/daw/runtime`    | `Workspace`, `scheduleClipEnvelope`; borrows a caller-owned `AudioContext`, schedules the project through Clock and hosts WebCLAP devices. It does not import the codec                                                   | Browser                                |
+| `@audiorective/daw`            | Re-exports all four and adds `openWorkspace`, `saveWorkspace`, `saveWorkspaceTo`                                                                                                                                          | Browser                                |
 
 A project-file tool imports only `daw/project` and `daw/dawproject`; it loads no runtime, clock or host. Headless playback of a `Project` the caller already holds imports `daw/runtime` and never loads the codec. The root entry joins the two for apps that open and save files around a running `Workspace`. Widgets render the project and recorders capture takes; `daw` and `widgets` never import each other, so the app wires them.
 
@@ -24,6 +25,7 @@ A project-file tool imports only `daw/project` and `daw/dawproject`; it loads no
 | [The Live Workspace](./daw-workspace.md)          | Playback in the browser, live edits, levels, instruments, plug-ins, warnings        |
 | [Mixing, Effects and Automation](./daw-mixing.md) | Buses and sends, effects, patches, automation, modulators, generated tracks         |
 | [Session and Clip Launcher](./daw-session.md)     | Scenes, clip slots and launching on the beat                                        |
+| [Score in a Song](./daw-score.md)                 | Notation data, marks, repeats and MusicXML inside a project (`daw/score`)           |
 | [Reference](./daw-reference.md)                   | Every signature, generated from the declarations                                    |
 
 ## Find a method by job
@@ -170,6 +172,20 @@ types: AudioFallbackOptions, AudioFileInput, AuditionPosition, EffectModulationR
 ```text
 values: EDIT_OP_SPECS, MCP_TOOL_CATEGORIES, mcpTools, opSchema
 types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
+```
+
+### `@audiorective/daw/score`
+
+```text
+values: applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, exportScore, fretsExt, importScore,
+  instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf, partsExt,
+  proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc, readTempo,
+  repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setNaturalVibrato,
+  setRepeat, setRepeatOperation, setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, spellingExt,
+  syncScore, trimRepeatMarks, writeDrumPatternOperation, writeRange, writeRangeOperation
+types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, ProposeKeyAndMeterArgs, ScoreEnv,
+  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetRepeatArgs, SetRepeatResult, SetTempoArgs, SetTempoResult,
+  SetTimeSignatureArgs, SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult
 ```
 
 ## Common errors

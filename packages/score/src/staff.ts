@@ -31,8 +31,8 @@ export function commandApplies(instrument: InstrumentId, command: StaffCommand |
   return !(inst.kit && KIT_REFUSES.has(command));
 }
 
-/** A sensible written pitch to start typing on a staff. */
 const VOICE_START: Partial<Record<InstrumentId, number>> = { soprano: 72, alto: 64, tenor: 57, bass: 48 };
+/** A sensible written pitch to start typing on a staff of `instrument` (staff 0 is the first). */
 export function staffMiddle(instrument: InstrumentId, staff: number): number {
   const voice = VOICE_START[instrument];
   if (voice !== undefined) return voice;

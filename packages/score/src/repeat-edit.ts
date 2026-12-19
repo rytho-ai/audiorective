@@ -82,6 +82,7 @@ const JUMP_TEXT: Record<JumpKind, string> = {
   dsAlFine: "D.S. al Fine",
   dsAlCoda: "D.S. al Coda",
 };
+/** The text printed for a jump: `D.C. al Fine`, `D.S.`. */
 export const jumpText = (kind: JumpKind): string => JUMP_TEXT[kind];
 
 /** One measure's marks in words, for `score.read`: `start repeat, ending 1 (2 measures), D.S. al Coda`. */

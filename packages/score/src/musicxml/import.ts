@@ -199,6 +199,7 @@ type PartBuild = {
   measures: number;
 };
 
+/** Read MusicXML (score-partwise, uncompressed) into a `ScoreDoc`. What the model cannot hold is counted in `dropped`. Throws a `MusicXmlError` for text that is not MusicXML this reader accepts. */
 export function importMusicXml(text: string): ImportResult {
   if (typeof text !== "string" || !text.trim()) throw new MusicXmlError("Empty input: expected a MusicXML document.");
   if (text.startsWith("PK")) throw new MusicXmlError("This looks like a compressed .mxl archive; unzip it and pass the XML inside.");

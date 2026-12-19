@@ -10,6 +10,7 @@ import { playedToWritten, type Problem, type WrittenPosition } from "./repeats";
 export type UnrollPlan = Readonly<{
   /** Written measure indexes in the order they play. */
   order: readonly number[];
+  /** What is wrong with the structure; playback ignores the broken part. */
   problems: readonly Problem[];
   /** Start beat of each written measure. */
   starts: readonly number[];
@@ -17,14 +18,17 @@ export type UnrollPlan = Readonly<{
   lastBeats: number;
   /** The time signature the unrolled piece starts in, and where it changes along the order. */
   initial: readonly [number, number];
+  /** The signature changes along the playback order. */
   changes: readonly SignatureChange[];
   /** Played start beat of each slot of the order, and the whole played length in beats. */
   playedStarts: readonly number[];
+  /** The whole played length in beats. */
   totalBeats: number;
   /** Every measure plays once, in written order: playback is the score as written. */
   straight: boolean;
 }>;
 
+/** Plan how a piece with repeats plays: the order of its measures, where each starts when played, and the time signatures along that order. */
 export function unrollPlan(map: MeasureMap, order: readonly number[], problems: readonly Problem[] = []): UnrollPlan {
   const bars = map.measures;
   const starts = bars.map((m) => m.startBeat);

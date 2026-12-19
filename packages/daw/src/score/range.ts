@@ -6,7 +6,17 @@ import { midiClip, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
-export type WriteRangeResult = { kept: number; added: number; removed: number; touched: string[] };
+/** What `score.writeRange` answers. */
+export type WriteRangeResult = {
+  /** Notes that stay the same notes (their marks stay attached), changed or not. */
+  kept: number;
+  /** Notes added. */
+  added: number;
+  /** Notes removed (their marks go with them). */
+  removed: number;
+  /** The IDs of the notes that were changed or added. */
+  touched: string[];
+};
 
 /**
  * Call inside `project.edit` or an operation. Notes that stay are changed where they are; only notes that are
@@ -111,7 +121,7 @@ export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperation
     run(project, { clipId, from, to, notes }) {
       const clip = midiClip(project, clipId);
       if (!clip) throw new RangeError(`No MIDI clip "${clipId}".`);
-      if (!(to > from)) throw new RangeError("`to` must be after `from`.");
+      if (!(to > from)) throw new RangeError("The range is empty: to must be after from.");
       if (notes.some((n) => !(n.duration > 0) || n.start < from - 1e-9 || n.start >= to - 1e-9))
         throw new RangeError("Every note needs a duration above 0 and a start inside [from, to).");
       return writeRange(project, clip, from, to, notes, env());

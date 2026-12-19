@@ -37,7 +37,10 @@ export type MeasureMarks = {
   /** A start-repeat bar at the left edge of this measure. */
   startRepeat?: boolean;
   /** An end-repeat bar at the right edge of this measure. `times` is the total number of plays, default 2. */
-  endRepeat?: { times?: number };
+  endRepeat?: {
+    /** The total number of plays; default 2. */
+    times?: number;
+  };
   /** An ending bracket that starts at this measure. */
   volta?: Volta;
   /** A Segno sign: the target of D.S. */
@@ -90,7 +93,15 @@ export type ProblemCode =
   | "fine-before-target"
   | "loop-cap";
 
-export type Problem = { measure: number; code: ProblemCode; message: string };
+/** Something wrong with a repeat structure. */
+export type Problem = {
+  /** The written measure it is about, counting from 0. */
+  measure: number;
+  /** A stable code an app can translate. */
+  code: ProblemCode;
+  /** An English sentence. */
+  message: string;
+};
 
 export type PlaybackResult = {
   /** Written measure indexes in the order they play. */
@@ -416,7 +427,7 @@ export function playedToWritten(
  * Lay a part's notes out in playback order. A note belongs to the measure it starts in. Notes in measures that never
  * play are dropped, a measure played twice gives its notes twice, and the rest of each note is kept as it was. A note
  * that would run on across a jump is cut at the end of its measure; a note that runs into a measure that plays next
- * in the written order keeps its length. The result is in playback order.
+ * in the written order keeps its length. The result is in playback order. `start` and `duration` are in beats.
  */
 export function unrollNotes<N extends { start: number; duration: number }>(
   notes: readonly N[],

@@ -4,8 +4,17 @@ import { buildMeasureMap, buildMeasureMapFor, type InstrumentId, type MeasureMap
 import { partsExt } from "./extensions";
 
 export type MidiProjectClip = Extract<ProjectClip, { kind: "midi" }>;
-export type Part = Readonly<{ trackId: string; clipId: string; instrument: InstrumentId }>;
+/** One part of the piece: a MIDI track, its first clip and the instrument the song says it is. */
+export type Part = Readonly<{
+  /** The ID of the track. */
+  trackId: string;
+  /** The ID of the track's first clip, which holds the part's notes. */
+  clipId: string;
+  /** The instrument saved for the track (`partsExt`); piano when none is saved. */
+  instrument: InstrumentId;
+}>;
 
+/** The MIDI clip with this ID, in any track. */
 export function midiClip(project: Project, clipId: string): MidiProjectClip | undefined {
   for (const track of project.tracks) {
     const clip = track.clips.find((c) => c.id === clipId);
@@ -29,6 +38,7 @@ export function measureMapOf(project: Project, parts: readonly Part[] = readPart
   return clip ? buildMeasureMapFor(initial, changes, clip.duration) : buildMeasureMap(initial, changes, 8);
 }
 
+/** The number of measures in the piece. */
 export function measureCount(project: Project, parts: readonly Part[] = readParts(project)): number {
   return measureMapOf(project, parts).measures.length;
 }

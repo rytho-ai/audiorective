@@ -18,6 +18,7 @@ export type ScoreNote = {
   pitch: number;
   /** Beats (quarter notes) from the start of the piece. */
   start: number;
+  /** Length in beats (quarter notes). */
   duration: number;
   /** 0 to 1. */
   velocity: number;

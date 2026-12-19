@@ -50,11 +50,12 @@ Writing style:
 ├── sequencer    # Headless lane-based step sequencer: StepSequencer (notation and sounds)
 ├── launcher     # Headless clip launcher: ClipLauncher (tracks of clips on quantized boundaries of a clock)
 ├── midi         # MIDI note data and event projection (root); browser take recording (`/web`), `MidiToCv`
+├── score        # Notation rules as pure functions (staff layout, meters, keys, marks, repeats, drums); `/musicxml` import and export. Imports no `@audiorective/*` package
 ├── synth        # Ready-made modules in the MidiToCv signal convention: Vco, Lfo, Env, Vca, Noise
 ├── rack         # `Patch` JSON and `createRack` (a live module graph kept equal to it, also under a host that owns the patch), `AudioIn` and `AudioOut`; `/mcp` `rackTools`
 ├── host         # Browser WebCLAP plug-in host (`/webclap`)
 ├── widgets      # Browser waveform, player, piano-roll and arrangement views
-├── daw          # `/project` model, `/selection` shared selection, `/dawproject` codec (all pure), `/runtime` browser Workspace, `/mcp` MCP tools for a Workspace; root joins them
+├── daw          # `/project` model, `/selection` shared selection, `/dawproject` codec (all pure), `/runtime` browser Workspace, `/mcp` MCP tools for a Workspace, `/score` notation data in a song; root joins the first four
 ├── mcp          # Node MCP stdio server relaying agent tool calls to a page over WebSocket, and `/page`, the browser-safe page side (`connectMcpBridge`); imports no audiorective package
 ├── react        # React bindings
 ├── threejs      # Three.js bindings (engine glue, scene transform sync)
@@ -69,8 +70,8 @@ Four layers; an import points down, never up, and never sideways inside layer 2 
 
 ```
 4  apps          apps/web and standalone apps under apps/
-3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project)
-2  capabilities  clock, midi, effects, synth, rack, host, player, recorder, samples, pads, analysis, sequencer, launcher
+3  widgets ∥ daw (daw/runtime, daw/dawproject, daw/selection, daw/project, daw/score)
+2  capabilities  clock, midi, score, effects, synth, rack, host, player, recorder, samples, pads, analysis, sequencer, launcher
 1  core
    side          react, threejs, playcanvas, devtools: import core only
 ```
@@ -78,6 +79,7 @@ Four layers; an import points down, never up, and never sideways inside layer 2 
 - `widgets` and `daw` are parallel and never import each other; the app wires them. `widgets` takes local structural contracts, the pure `midi` root and type-only `player` imports, not capability runtime classes.
 - A capability module imports only `core`, never another capability module or layer 3. Each capability is its own package with a root entry. A module is _standalone_ (works given an `AudioContext`) or _borrowing_ (`sequencer`, `launcher` need a `BeatTiming` or transport from the caller). Cross-module contracts such as `CancellableEvent` and `BeatTiming` live in `core`. Importing a sibling capability module is an exception that needs a written reason.
 - `daw/project` imports `core`, the `midi` root, pure `effects/equalizer-bands` validation and the `rack` root (patch validation, for a rack insert, a patch instrument and a track's modulators); its effects-preset data lives inside `daw`. It takes PCM as core `PCMData`, not recorder types. `daw/dawproject` imports `daw/project` and `core`. `daw/runtime` imports `daw/project`, `core` and the capability modules it needs (listed with a reason in `DAW_RUNTIME_CAPABILITIES` of `scripts/check-layers.mjs`; `analysis` gives the renders their loudness measurement), and does not import `daw/dawproject` or `widgets`. Browser-storage helpers (`createOpfsAudioMediaWriter`) and the audio-fallback export (`exportAudioFallbackTo(workspace, …)`) live in `daw/runtime`; `portabilityReport(project)` lives in `daw/dawproject`. `daw/selection` imports only `daw/project` and `core`. `daw/mcp` (`mcpTools`) imports `daw/project`, `daw/runtime`, the root's `saveWorkspace`, `core` and `@toon-format/toon`, never `daw/dawproject` or `widgets`, and it takes no dependency on `@audiorective/mcp`: its `McpTool` is a structurally identical type, and `packages/daw/tests/mcp-contract.test.ts` keeps it assignable to `@audiorective/mcp/page`'s. `rack/mcp` (`rackTools`) imports only `rack` and `core`, and takes no dependency on `@audiorective/mcp`, like `daw/mcp`: its `McpTool` is structurally identical and `packages/rack/tests/mcp-contract.test.ts` keeps it assignable to `@audiorective/mcp/page`'s. `mcp/page`, its `param-tools` file and the protocol file it shares with the server import nothing else (no `ws`, MCP SDK or `node:*`); `pnpm check:mcp-page` proves the built entry is browser-safe. The `daw` root re-exports the four entries and adds `openWorkspace`, `saveWorkspace` and `saveWorkspaceTo`; WAV encoding (`encodeWav`, `encodeWavBytes`) comes from `core` only.
+- `score` is a headless package beside `midi` and `analysis` that only computes: it imports no `@audiorective/*` package (its note type is structural, the same shape as a `MidiClip` note), and no instrument or mark name in it is in any one language: display names are English and keyed by id, and an app supplies its own words. `daw/score` imports `daw/project` files and `@audiorective/score` (never the runtime, the codec, `mcp` or another package) and is the only place that writes: the rules take plain data and return new marks and the notes to change, the entry applies them inside `project.edit` and registers the operations an agent calls. The dependency runs `daw` → `score`, never the other way, and the `daw` root does not re-export `daw/score`. App data an agent may write goes through `defineOperation`, not through `Project.extension` directly.
 - `pnpm check:layers` enforces these edges over the import graph; run it after adding an import between packages or entries.
 
 Pure entries stay separate from browser-runtime entries so Node and server code can import them: `core/peaks` (the core root also imports in plain Node, so `encodeWav`, `resamplePCM` and `PCMData` come from the root), `core/automation`, `effects/equalizer-bands`, `daw/project`, `daw/selection`, `daw/dawproject` and the `midi` root have no DOM or `AudioContext` dependency, while `midi/web`, `host/webclap`, `daw/runtime` and the widget entries are browser-only. `widgets/waveform` is a DOM view, not a pure entry.
@@ -203,10 +205,11 @@ Runtime `dependencies` from each `package.json`:
 - `devtools`: `core`
 - `player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer`, `launcher`: `core` each
 - `midi`: `core`
+- `score`: none (a `check:layers` rule: no `@audiorective/*` import at all)
 - `synth`, `rack`: `core` each (dev: `midi`, `synth`, `mcp` for their tests and the tool-shape contract)
 - `host`: `core`
 - `widgets`: `core`, `player`, `midi`
-- `daw`: `core`, `launcher`, `player`, `recorder`, `clock`, `effects`, `host`, `midi`, `analysis`, `rack`, `@xmldom/xmldom`, `fflate`
+- `daw`: `core`, `launcher`, `player`, `recorder`, `clock`, `effects`, `host`, `midi`, `analysis`, `rack`, `score`, `@xmldom/xmldom`, `fflate`
 - `react`: `core`, `alien-signals`; peer-depends on `react`
 - `threejs`: `core`; peer-depends on `three`
 - `playcanvas`: `core`; peer-depends on `playcanvas`

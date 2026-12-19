@@ -18,7 +18,14 @@ export const GRID = TICKS_PER_BEAT / 16;
 
 export type Signature = readonly [numerator: number, denominator: number];
 /** A time signature that starts at a beat; beat 0 sets the signature the piece starts in. */
-export type SignatureChange = Readonly<{ beat: number; numerator: number; denominator: number }>;
+export type SignatureChange = Readonly<{
+  /** Where it starts, in beats. */
+  beat: number;
+  /** Beats per measure. */
+  numerator: number;
+  /** The note value of a beat: 1, 2, 4, 8 or 16. */
+  denominator: number;
+}>;
 
 export type Measure = Readonly<{
   index: number;
@@ -41,7 +48,9 @@ const EPS = 1e-9;
 /** Denominators whose measure length is a whole number of ticks. */
 const DENOMINATORS = [1, 2, 4, 8, 16];
 
+/** Beats as whole ticks (48 to a quarter note); a fraction of a tick rounds. */
 export const toTicks = (beats: number): number => Math.round(beats * TICKS_PER_BEAT);
+/** Ticks as beats (the inverse of `toTicks`). */
 export const toBeats = (ticks: number): number => ticks / TICKS_PER_BEAT;
 
 /** Does the score lay out this signature? A positive numerator and a denominator of 1, 2, 4, 8 or 16. */

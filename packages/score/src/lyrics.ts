@@ -15,6 +15,7 @@ export type Syllabic = "single" | "begin" | "middle" | "end";
 export type LyricLine = Readonly<{ text: string; syllabic?: Syllabic }> | null;
 export type LyricData = Readonly<{ lines: readonly LyricLine[] }>;
 
+/** The ID of the built-in note mark that holds a note's lyric verses. */
 export const LYRIC_MARK = "lyric";
 const SYLLABIC: readonly Syllabic[] = ["single", "begin", "middle", "end"];
 /** Verses a note can carry. */

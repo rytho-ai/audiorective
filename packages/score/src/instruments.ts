@@ -46,6 +46,7 @@ export type InstrumentId =
 const GUITAR = [64, 59, 55, 50, 45, 40]; // strings 1-6, high E to low E (sounding)
 const BASS = [43, 38, 33, 28];
 
+/** Every instrument the score offers, by ID: its staves, transposition, default vibrato and English name. */
 export const INSTRUMENTS: Record<InstrumentId, Instrument> = {
   flute: {
     id: "flute",
@@ -177,6 +178,7 @@ export const SPLIT_PITCH = 60;
 /** String (1 = highest) and fret a player chose for a note. */
 export type Fret = Readonly<{ string: number; fret: number }>;
 
+/** Whether a staff is a tablature staff (the guitars) rather than a five-line staff. */
 export const isTab = (s: StaffSpec): s is { tab: readonly number[] } => !!s.tab;
 
 /**

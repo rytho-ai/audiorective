@@ -1,5 +1,7 @@
 /** The tempo the score offers: quarter notes per minute. Pure. */
+/** The slowest tempo score accepts, in quarter notes per minute. */
 export const MIN_BPM = 30;
+/** The fastest tempo score accepts, in quarter notes per minute. */
 export const MAX_BPM = 240;
 
 /** Why `bpm` is not a tempo the score takes, or null. */

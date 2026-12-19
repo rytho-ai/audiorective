@@ -14,6 +14,7 @@ import {
 import { fretsExt, layersExt, marksExt, spellingExt } from "./extensions";
 import { readParts, type MidiProjectClip } from "./parts";
 
+/** Every MIDI clip of the Project, in track order. */
 export const midiClipsOf = (project: Project): MidiProjectClip[] =>
   project.tracks.flatMap((t) => t.clips.filter((c): c is MidiProjectClip => c.kind === "midi"));
 
@@ -21,7 +22,14 @@ export const midiClipsOf = (project: Project): MidiProjectClip[] =>
  * What score needs to turn marks into sound: the marks a song may use and the tempo. `instrumentName` is the name an app shows for an
  * instrument (the part names a MusicXML import creates and the `Part` lines of `score.read`); without it the English names of `INSTRUMENTS` are used.
  */
-export type ScoreEnv = Readonly<{ registry: MarkRegistry; beatsPerSecond: number; instrumentName?: (id: InstrumentId) => string }>;
+export type ScoreEnv = Readonly<{
+  /** The marks the song may use. */
+  registry: MarkRegistry;
+  /** The tempo in beats per second (`bpm / 60`), for marks that sound in time. */
+  beatsPerSecond: number;
+  /** The name to show for an instrument; default: its English name in `INSTRUMENTS`. */
+  instrumentName?: (id: InstrumentId) => string;
+}>;
 
 /** The vibrato the clip's instrument plays by itself on long notes, unless the song turned natural vibrato off. */
 export function vibratoOf(project: Project, clip: MidiProjectClip) {

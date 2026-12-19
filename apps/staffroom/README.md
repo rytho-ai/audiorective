@@ -46,7 +46,7 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 
 ## What an agent can do
 
-Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [binding/](./src/binding/):
+Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [`@audiorective/daw/score`](../../packages/daw/src/score/):
 
 | Operation                  | What it does                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -67,7 +67,7 @@ The built-in agent calls them with `project.operations.call`. An outside agent r
 
 **Project with score data → pure rules → drawn staff and playback**
 
-The notes are an ordinary MIDI clip per part. What a score needs beyond notes (instruments, spelling, marks, lyrics, frets, key, repeats) lives in Project extensions, and each part's sound is derived from its marks. The rules that decide what a score looks like and what the marks mean are pure functions in [score/](./src/score/); [binding/](./src/binding/) applies them to the Project inside one edit; the files in [src/](./src/) are the screen. [DEVELOPMENT.md](./DEVELOPMENT.md) explains the boundary.
+The notes are an ordinary MIDI clip per part. What a score needs beyond notes (instruments, spelling, marks, lyrics, frets, key, repeats) lives in Project extensions, and each part's sound is derived from its marks. The rules that decide what a score looks like and what the marks mean are pure functions in [`@audiorective/score`](../../packages/score/src/); [`@audiorective/daw/score`](../../packages/daw/src/score/) applies them to the Project inside one edit; the files in [src/](./src/) are the screen. [DEVELOPMENT.md](./DEVELOPMENT.md) explains the boundary.
 
 A score with repeats sounds in a different order than it is written, and the transport has no jumps. Staffroom keeps a second, playback-only Project with the repeats unrolled and plays that one, mapping the playhead back to the written measure. Nothing is ever written back to the written Project.
 
@@ -77,7 +77,7 @@ A score with repeats sounds in a different order than it is written, and the tra
 
 `score.writeRange` compares the notes you ask for with the notes that are there, and keeps a note (and its marks) when its start and pitch match or only its length changes. An agent can rewrite a bar without deleting the guitar bend you placed.
 
-[Extensions and operations](../../docs/daw-editing.md#extensions) · [`writeRange()`](./src/binding/range.ts)
+[Extensions and operations](../../docs/daw-editing.md#extensions) · [`writeRange()`](../../packages/daw/src/score/range.ts)
 
 ### Let two writers share one score
 
@@ -89,7 +89,7 @@ The person's edits and the agent's carry different authors. Undo for one writer 
 
 Unroll the written score into a second Project for playback, keep note IDs stable across passes, and map the playhead back to the written measure.
 
-[`createPlayback()`](./src/binding/playback.ts) · [`unrollPlan()`](./src/score/unroll.ts)
+[`createPlayback()`](../../packages/daw/src/score/playback.ts) · [`unrollPlan()`](../../packages/score/src/unroll.ts)
 
 ## Run locally
 

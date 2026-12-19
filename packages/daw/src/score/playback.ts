@@ -37,6 +37,7 @@ export type PlaybackMirror = Readonly<{
 
 const midiClips = (track: ProjectTrack): WrittenClip[] => track.clips.filter((c): c is WrittenClip => c.kind === "midi");
 
+/** Build the playback mirror of a written Project and fill it. Call `refresh()` after edits and `dispose()` when done. */
 export function createPlayback(written: Project): PlaybackMirror {
   const mirror = new Project({ title: "playback", bpm: written.tempoMap.initialBpm, signature: written.meterMap.initial });
   const lastSampler = new Map<string, ProjectTrack["sampler"]>();

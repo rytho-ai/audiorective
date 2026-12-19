@@ -4,7 +4,13 @@ import { type KeyData, type KeyMode, keyName, MAX_FIFTHS, MIN_FIFTHS, validFifth
 import { keyExt } from "./extensions";
 import type { ScoreOperationOptions } from "./options";
 
-export type SetKeyArgs = { fifths: number; mode?: KeyMode };
+/** What `score.setKey` takes. */
+export type SetKeyArgs = {
+  /** Sharps (positive) or flats (negative) in the signature, from -7 to 7. */
+  fifths: number;
+  /** How the key is named; the signature is the same. Omit for major. */
+  mode?: KeyMode;
+};
 
 /** The piece's key; C major when none was set. */
 export const readKey = (project: Project): KeyData => project.extension(keyExt).value;

@@ -5,12 +5,25 @@
  */
 import { TICKS_PER_BEAT } from "./meter";
 
+/** A note already in the range: `pitch` is a MIDI note number, `start` and `duration` are in beats, `velocity` is 0 to 1. */
 export type RangeNote = Readonly<{ id: string; pitch: number; start: number; duration: number; velocity?: number }>;
+/** A note the caller wants in a range: `pitch` is a MIDI note number, `start` and `duration` are in beats, `velocity` is 0 to 1. */
 export type WantedNote = Readonly<{ pitch: number; start: number; duration: number; velocity?: number }>;
 
 export type RangePlan = Readonly<{
   /** Old notes that stay, with the values they should have; `changed` is false when nothing differs. */
-  keep: readonly Readonly<{ id: string; pitch: number; duration: number; velocity?: number; changed: boolean }>[];
+  keep: readonly Readonly<{
+    /** The ID of the note that stays. */
+    id: string;
+    /** The pitch it should have, a MIDI note number. */
+    pitch: number;
+    /** The length it should have, in beats. */
+    duration: number;
+    /** The velocity it should have, 0 to 1. */
+    velocity?: number;
+    /** Whether any value differs from the stored note. */
+    changed: boolean;
+  }>[];
   add: readonly WantedNote[];
   remove: readonly string[];
 }>;

@@ -12,6 +12,7 @@ export type { Tuplet, TupletGroup } from "./tuplets";
 export { GRID };
 
 export type Spelling = "sharp" | "flat";
+/** A note as the layout reads it: `pitch` is a MIDI note number, `start` and `duration` are in beats. */
 export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
 
 export type WrittenKey = Readonly<{
@@ -79,6 +80,7 @@ export function spell(pitch: number, choice?: Spelling, key = 0): Spelled {
   return mode === "sharp" ? spelled(pitch, LETTER_PC.indexOf(pc - 1), 1) : spelled(pitch, LETTER_PC.indexOf(pc + 1), -1);
 }
 
+/** The pitch as text, spelled like the score (`F♯4`, `B♭3`): `choice` picks the spelling of a black key, `key` is the key signature in fifths. */
 export function pitchName(pitch: number, choice?: Spelling, key = 0): string {
   const s = spell(pitch, choice, key);
   return LETTERS[s.letter].toUpperCase() + (s.alter > 0 ? "♯" : s.alter < 0 ? "♭" : "") + s.octave;

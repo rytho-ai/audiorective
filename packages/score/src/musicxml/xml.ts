@@ -16,10 +16,13 @@ export type XmlElement = {
   pos: number;
 };
 
-/** A malformed document. `offset` is 0-based; `line` and `column` are 1-based. */
+/** A malformed document. `offset` is a 0-based character index into the text; `line` and `column` are 1-based. */
 export class XmlError extends Error {
+  /** Where the problem is, as a 0-based character index into the text. */
   readonly offset: number;
+  /** The line of the problem, counting from 1. */
   readonly line: number;
+  /** The column of the problem, counting from 1. */
   readonly column: number;
   constructor(message: string, source: string, offset: number) {
     const before = source.slice(0, offset);

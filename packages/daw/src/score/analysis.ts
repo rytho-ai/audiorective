@@ -2,7 +2,13 @@
 import { defineOperation } from "../project";
 import { type KeyAndMeterProposal, proposeKeyAndMeter } from "@audiorective/score";
 
-export type ProposeKeyAndMeterArgs = { key?: Record<string, unknown>; beats?: Record<string, unknown> };
+/** What `score.proposeKeyAndMeter` takes: either or both analysis results. */
+export type ProposeKeyAndMeterArgs = {
+  /** A key analysis result: `{ tonic, mode, confidence }`. */
+  key?: Record<string, unknown>;
+  /** A beats analysis result: `{ beats, downbeats }` in seconds. */
+  beats?: Record<string, unknown>;
+};
 
 /**
  * The operation agents call (MCP `run_operation` or `project.operations.call`) to turn analysis results into a key and a

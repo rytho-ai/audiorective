@@ -6,11 +6,22 @@ import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts
 import { syncScore, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
+/** What `score.setMark` takes: a note mark names `noteIds`, a range mark names `range`. */
 export type SetMarkArgs = {
+  /** The mark's ID, such as `staccato`, `dynamic` or `guitar.bend`. */
   mark: string;
+  /** For a note mark: the notes to mark. */
   noteIds?: string[];
-  range?: { from: string; to: string };
+  /** For a range mark: its first and last note, in one part. */
+  range?: {
+    /** The first note. */
+    from: string;
+    /** The last note. */
+    to: string;
+  };
+  /** The mark's data, checked against its schema; omit for a mark without data. */
   data?: Record<string, unknown>;
+  /** True to remove the mark instead of setting it. */
   clear?: boolean;
 };
 

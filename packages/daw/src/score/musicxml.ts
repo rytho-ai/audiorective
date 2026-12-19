@@ -79,7 +79,9 @@ export function exportScore(project: Project, options: ExportOptions = {}): { xm
 /** Every instrument a doc plays, so the caller can load their samplers before the edit. */
 export const instrumentsOf = (doc: ScoreDoc): InstrumentId[] => [...new Set(doc.parts.map((p) => p.instrument))];
 
+/** What `applyScoreDoc` and `importScore` take. */
 export type ApplyScoreOptions = {
+  /** The marks the song may use, the tempo, and the instrument names for the tracks it creates. */
   env: ScoreEnv;
   /** The sampler zones of each instrument. An instrument without an entry gets a track without a sampler (tests). */
   zones?: ReadonlyMap<InstrumentId, readonly SamplerZoneInput[]>;
@@ -100,7 +102,7 @@ export type ApplyScoreOptions = {
  * Throws a RangeError for a doc with no part or a time signature, key or tempo the score cannot hold.
  */
 export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplyScoreOptions): void {
-  if (!doc.parts.length) throw new RangeError("The file has no pitched part to import (drum parts are not supported).");
+  if (!doc.parts.length) throw new RangeError("The file has no part to import.");
   for (const s of doc.timeSignatures)
     if (!supportedSignature(s.numerator, s.denominator))
       throw new RangeError(`Time signature ${s.numerator}/${s.denominator} is not supported (measure ${s.measure + 1}).`);

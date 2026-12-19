@@ -10,5 +10,13 @@
   {
     "pattern": "player/StretchConfigureOptions.blockMs#ms-unit",
     "reason": "Mirrors Signalsmith Stretch's configure({ blockMs, intervalMs }); the engine takes milliseconds and the call forwards them unchanged."
+  },
+  {
+    "pattern": "score/XmlError.offset#unit-doc",
+    "reason": "A 0-based character index into the XML text, not a time or a position on the timeline."
+  },
+  {
+    "pattern": "score/XmlError(offset)#unit-doc",
+    "reason": "The same character index, passed to the constructor."
   }
 ]

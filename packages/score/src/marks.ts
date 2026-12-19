@@ -9,15 +9,33 @@
  */
 
 /** One point of a curve: `time` in beats from the note's start. */
-export type Point = { time: number; value: number };
+/** One point of a curve. */
+export type Point = {
+  /** Where the point sits, in beats from the note's start. */
+  time: number;
+  /** The curve's value there: cents for a pitch curve, a multiplier for a gain curve. */
+  value: number;
+};
 export type Expression = { pitch?: Point[]; gain?: Point[] };
+/** The note data marks and layering read: what a note needs for its sound, structurally the same as a `MidiClip` note. */
 export type NoteLike = {
+  /** The note's ID; marks and layer records are keyed by it. */
   id: string;
+  /** MIDI note number. */
   pitch: number;
+  /** Start, in beats. */
   start: number;
+  /** Length, in beats. */
   duration: number;
+  /** Velocity from 0 to 1; 0.8 when a note has none. */
   velocity?: number;
-  expression?: Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[] }>;
+  /** The note's own curves over its length: `pitch` in cents and `gain` as a multiplier, `time` in beats from the note's start. */
+  expression?: Readonly<{
+    /** The pitch curve, in cents. */
+    pitch?: readonly Point[];
+    /** The gain curve, as a multiplier. */
+    gain?: readonly Point[];
+  }>;
 };
 
 /** How dynamics sound. Unset is the default: velocity for steps and hairpins across notes, a gain curve for a hairpin on one note. */
@@ -26,24 +44,59 @@ export type DynamicsMode = "velocity" | "gain" | "both";
  * Song-wide settings that marks may read when they sound. Stored with the marks.
  * `naturalVibrato: false` turns off the vibrato instruments play by themselves on long notes (see `score/vibrato.ts`); unset is on.
  */
-export type ScoreSettings = { dynamicsMode?: DynamicsMode; naturalVibrato?: boolean };
+export type ScoreSettings = {
+  /** How dynamics sound; unset is the default described on `DynamicsMode`. */
+  dynamicsMode?: DynamicsMode;
+  /** `false` turns off the vibrato instruments play by themselves on long notes; unset is on. */
+  naturalVibrato?: boolean;
+};
 
+/** One property of a mark's data. */
 export type PropertySchema = Readonly<{
+  /** The JSON type the value must have; `array` is checked only for being a list. */
   type: "string" | "integer" | "number" | "boolean" | "array";
+  /** The values allowed, when the property is a choice. */
   enum?: readonly (string | number)[];
+  /** The smallest number allowed. */
   minimum?: number;
+  /** The largest number allowed. */
   maximum?: number;
+  /** The most characters a string may have. */
   maxLength?: number;
+  /** What the property means, for agents reading the schema. */
   description?: string;
 }>;
 /** A small JSON-schema-like description of a mark's data: an object of flat properties (an `array` property is checked for being a list; see `MarkDefinition.check` for its items). Unknown properties are rejected. */
-export type DataSchema = Readonly<{ type: "object"; properties?: Readonly<Record<string, PropertySchema>>; required?: readonly string[] }>;
+export type DataSchema = Readonly<{
+  /** Always `"object"`: a mark's data is one flat object. */
+  type: "object";
+  /** The properties the data may have, by name; any other name is rejected. */
+  properties?: Readonly<Record<string, PropertySchema>>;
+  /** The names of the properties that must be present. */
+  required?: readonly string[];
+}>;
 
 /** A mark as written on the score. A note mark has only `note`; a range mark runs from `note` to `to`. */
-export type MarkInstance<D = Record<string, unknown>> = Readonly<{ mark: string; note: string; to?: string; data: D }>;
+export type MarkInstance<D = Record<string, unknown>> = Readonly<{
+  /** The ID of the mark's definition. */
+  mark: string;
+  /** The note the mark sits on, or where a range mark starts. */
+  note: string;
+  /** Where a range mark ends; absent for a note mark. */
+  to?: string;
+  /** The mark's data, checked against its definition's schema. */
+  data: D;
+}>;
 
 /** What one mark does to one note's sound. `velocity` is a multiplier. */
-export type Contribution = Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[]; velocity?: number }>;
+export type Contribution = Readonly<{
+  /** A pitch curve in cents; contributions of several marks add. */
+  pitch?: readonly Point[];
+  /** A gain curve as a multiplier; contributions of several marks multiply. */
+  gain?: readonly Point[];
+  /** A multiplier for the note's velocity; contributions of several marks multiply. */
+  velocity?: number;
+}>;
 
 export type SoundContext<D> = Readonly<{
   /** The part's notes in time order (earlier start first; at one start, higher pitch first). */
@@ -52,7 +105,9 @@ export type SoundContext<D> = Readonly<{
   instances: readonly MarkInstance<D>[];
   /** Every mark instance in this part, for marks that only make sense together (a hairpin needs the dynamics). */
   all: readonly MarkInstance[];
+  /** The tempo, for marks that sound in time (a vibrato's speed). */
   beatsPerSecond: number;
+  /** The song's settings. */
   settings: ScoreSettings;
 }>;
 
@@ -60,6 +115,7 @@ export type MarkDefinition<D = any> = Readonly<{
   id: string;
   /** `"note"`: keyed by one note. `"range"`: from one note to another in the same part. */
   attachTo: "note" | "range";
+  /** The shape of the mark's data. */
   data: DataSchema;
   /** A rule the schema cannot say, such as the shape of a list's items: the reason the data does not fit, or null. Runs after the schema check. */
   check?: (data: D) => string | null;
@@ -69,6 +125,7 @@ export type MarkDefinition<D = any> = Readonly<{
   describe: (data: D) => string;
 }>;
 
+/** Describe a mark for a registry: where it attaches, what data it takes, how it sounds and how to say it in words. Returns the definition unchanged, typed. */
 export function defineMark<D = any>(definition: MarkDefinition<D>): MarkDefinition<D> {
   if (!/^[a-z][\w.-]*$/i.test(definition.id)) throw new RangeError(`Mark id "${definition.id}" must be a word such as "staccato" or "app.chord".`);
   if (definition.attachTo !== "note" && definition.attachTo !== "range")
@@ -80,7 +137,9 @@ export function defineMark<D = any>(definition: MarkDefinition<D>): MarkDefiniti
 
 /** The marks a song may use. A value, so an app adds its own without touching module state. */
 export type MarkRegistry = Readonly<{
+  /** The definition with this ID, if the registry has it. */
   get(id: string): MarkDefinition | undefined;
+  /** Every definition, in the order they were added. */
   list(): readonly MarkDefinition[];
   /** A new registry that also holds these marks. */
   with(...definitions: readonly MarkDefinition[]): MarkRegistry;
@@ -139,6 +198,7 @@ export type MarksData = Readonly<{
   settings: ScoreSettings;
 }>;
 
+/** A song's marks with nothing on it. */
 export const emptyMarks = (): MarksData => ({ notes: {}, ranges: [], settings: {} });
 
 /** Set (`data`) or clear (`null`) a note mark on several notes. */
