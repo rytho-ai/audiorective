@@ -1,0 +1,71 @@
+/**
+ * The result of a MusicXML import: plain, serialisable score data with no tie to any storage. The shapes of
+ * `marks`, `spelling`, `frets` and `repeats` are the ones Staffroom stores (`score.marks`, `score.spelling`,
+ * `score.frets` and the repeat marks), keyed by the importer's local note keys.
+ */
+import type { InstrumentId, Fret } from "../instruments";
+import type { MarkInstance, MarksData } from "../marks";
+import type { Spelling } from "../notation";
+import type { RepeatMarks } from "../repeats";
+
+export type ScoreNote = {
+  /** A stable local id such as "p0n12": part index, then the note's index in time order. */
+  key: string;
+  /** Sounding MIDI pitch (transposing parts are already converted). */
+  pitch: number;
+  /** Beats (quarter notes) from the start of the piece. */
+  start: number;
+  duration: number;
+  /** 0 to 1. */
+  velocity: number;
+};
+
+export type ScorePart = {
+  /** The id in the source file (`P1`). */
+  id: string;
+  name: string;
+  instrument: InstrumentId;
+  /** Number of staves in the source file, tablature staves included. */
+  staves: number;
+  /** Written pitch minus sounding pitch, as the source file says (B♭ clarinet 2). */
+  transpose: number;
+  notes: ScoreNote[];
+};
+
+export type ScoreDoc = {
+  title: string;
+  /** Beats per minute in quarter notes. The first tempo of the piece, 120 when there is none. */
+  tempo: number;
+  /** The first key signature, in concert pitch. `fifths` is -7..7 (negative = flats). */
+  key: { fifths: number; mode?: string };
+  /** Time signature changes; the first entry is at measure 0 (4/4 when the file has none). `measure` is 0-based. */
+  timeSignatures: { measure: number; numerator: number; denominator: number }[];
+  measureCount: number;
+  parts: ScorePart[];
+  /**
+   * Note marks by note key then mark id, range marks (slurs, hairpins), and settings: the shape of the `score.marks`
+   * extension. Holds the first lyric verse of each note; all verses are in `lyrics`.
+   */
+  marks: MarksData;
+  /** Every lyric syllable as a `lyric` note mark. A note holds one mark per id in `marks`, so extra verses live here. */
+  lyrics: MarkInstance<{ text: string; verse?: number; syllabic?: "single" | "begin" | "middle" | "end" }>[];
+  /** Enharmonic choices by note key, only where the written note differs from the default spelling. */
+  spelling: Record<string, Spelling>;
+  /** String and fret by note key, from tablature staves. */
+  frets: Record<string, Fret>;
+  /** Repeat marks by 0-based measure index. */
+  repeats: RepeatMarks;
+};
+
+/** Something the model cannot hold, counted so that nothing is lost silently. */
+export type Dropped = { what: string; where: string; count: number };
+
+export type ImportResult = { doc: ScoreDoc; dropped: Dropped[] };
+
+/** The file is not MusicXML this importer reads (not XML, not partwise, or empty). */
+export class MusicXmlError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "MusicXmlError";
+  }
+}

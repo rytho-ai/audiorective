@@ -1,0 +1,994 @@
+/**
+ * MusicXML (score-partwise) to plain score data. Pure: text in, `{ doc, dropped }` out.
+ *
+ * Time: every note keeps its measure and its offset in beats inside that measure, from `<duration>` and
+ * `<divisions>` (so tuplets are exact). Measure lengths come from the time signature, grown to fit the content, or
+ * the content alone for a pickup (`implicit="yes"`); the longest part decides. Notes then get absolute beats.
+ *
+ * Everything the model cannot hold is counted in `dropped` (what, where, count) and never silently lost.
+ */
+import { writtenKey } from "../instruments";
+import { emptyMarks, type MarksData, type RangeMark } from "../marks";
+import { spell, type Spelling } from "../notation";
+import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
+import { MusicXmlError, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
+import { chooseInstrument } from "./instrument";
+import { child, childNumber, childText, childrenNamed, parseXml, XmlError, type XmlElement } from "./xml";
+
+const EPS = 1e-6;
+const r9 = (x: number) => Math.round(x * 1e9) / 1e9;
+const STEP_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const NATURAL_PC = new Set([0, 2, 4, 5, 7, 9, 11]);
+const UNIT_BEATS: Record<string, number> = {
+  maxima: 32,
+  long: 16,
+  breve: 8,
+  whole: 4,
+  half: 2,
+  quarter: 1,
+  eighth: 0.5,
+  "16th": 0.25,
+  "32nd": 0.125,
+  "64th": 0.0625,
+  "128th": 0.03125,
+};
+const LEVELS: Record<string, string> = {
+  pp: "pp",
+  p: "p",
+  mp: "mp",
+  mf: "mf",
+  f: "f",
+  ff: "ff",
+  ppp: "pp",
+  pppp: "pp",
+  ppppp: "pp",
+  pppppp: "pp",
+  fff: "ff",
+  ffff: "ff",
+  fffff: "ff",
+  ffffff: "ff",
+  sf: "f",
+  sfz: "f",
+  sffz: "ff",
+  fz: "f",
+  rf: "f",
+  rfz: "f",
+  sfp: "f",
+  sfpp: "f",
+  fp: "f",
+  pf: "mp",
+  n: "pp",
+};
+/** Names counted as lost wherever they appear in a part. */
+const GENERIC_DROPS: Record<string, string> = {
+  stem: "stem direction",
+  beam: "beaming",
+  notehead: "notehead shape",
+  "notehead-text": "notehead text",
+  "figured-bass": "figured bass",
+  harmony: "chord symbol",
+  frame: "harmony frame",
+  print: "page and system layout",
+  fermata: "fermata",
+  arpeggiate: "arpeggio",
+  "non-arpeggiate": "arpeggio",
+  tremolo: "tremolo",
+  "octave-shift": "octave shift",
+  pedal: "pedal mark",
+  rehearsal: "rehearsal mark",
+  "measure-style": "measure style (multi-rest, slashes)",
+  "accordion-registration": "accordion registration",
+  "other-direction": "other direction",
+  grouping: "grouping",
+  "part-symbol": "part symbol",
+  "instrument-change": "instrument change",
+};
+const KNOWN_MEASURE = new Set([
+  "attributes",
+  "note",
+  "backup",
+  "forward",
+  "direction",
+  "barline",
+  "sound",
+  "print",
+  "harmony",
+  "figured-bass",
+  "grouping",
+  "link",
+  "bookmark",
+]);
+const KNOWN_NOTE = new Set([
+  "grace",
+  "chord",
+  "cue",
+  "pitch",
+  "unpitched",
+  "rest",
+  "duration",
+  "tie",
+  "instrument",
+  "footnote",
+  "level",
+  "voice",
+  "type",
+  "dot",
+  "accidental",
+  "time-modification",
+  "stem",
+  "notehead",
+  "notehead-text",
+  "staff",
+  "beam",
+  "notations",
+  "lyric",
+  "play",
+  "listen",
+]);
+const KNOWN_ATTRIBUTES = new Set([
+  "footnote",
+  "level",
+  "divisions",
+  "key",
+  "time",
+  "staves",
+  "part-symbol",
+  "instruments",
+  "clef",
+  "staff-details",
+  "transpose",
+  "for-part",
+  "directive",
+  "measure-style",
+]);
+const ARTICULATIONS = new Set(["staccato", "tenuto", "accent"]);
+
+type Rec = Record<string, unknown>;
+type Raw = {
+  m: number;
+  /** Beats from the start of its measure. */
+  off: number;
+  dur: number;
+  written: number;
+  pitch: number;
+  vel: number;
+  staff: number;
+  voice: string;
+  marks: Record<string, Rec>;
+  lyrics: { text: string; verse?: number; syllabic?: "single" | "begin" | "middle" | "end" }[];
+  fret?: { string: number; fret: number };
+  spelling?: Spelling;
+  alias?: Raw;
+  abs: number;
+  order: number;
+};
+type Dir =
+  | { kind: "next"; mark: string; data: Rec; m: number; off: number; staff?: number }
+  | { kind: "wedge"; type: string; number: string; m: number; off: number; staff?: number }
+  | { kind: "pm"; type: "start" | "stop"; m: number; off: number }
+  | { kind: "pmNext"; m: number; off: number };
+type RawRange = { mark: string; from: Raw; to: Raw; data: Rec };
+
+type PartBuild = {
+  id: string;
+  name: string;
+  instrumentNames: string[];
+  soundIds: string[];
+  midiPrograms: number[];
+  clefs: Map<number, string>;
+  staves: number;
+  tabStaves: Set<number>;
+  tabStrings: number;
+  transpose: number;
+  raws: Raw[];
+  ranges: RawRange[];
+  dirs: Dir[];
+  pmDashes: Set<string>;
+  tabNotes: { m: number; off: number; written: number; fret: { string: number; fret: number } }[];
+  unpitched: number;
+  content: number[];
+  implicit: boolean[];
+  measures: number;
+};
+
+export function importMusicXml(text: string): ImportResult {
+  if (typeof text !== "string" || !text.trim()) throw new MusicXmlError("Empty input: expected a MusicXML document.");
+  if (text.startsWith("PK")) throw new MusicXmlError("This looks like a compressed .mxl archive; unzip it and pass the XML inside.");
+  let root: XmlElement;
+  try {
+    root = parseXml(text);
+  } catch (e) {
+    if (e instanceof XmlError) throw new MusicXmlError(`Not valid XML: ${e.message}`);
+    throw e;
+  }
+  if (root.name === "score-timewise") throw new MusicXmlError("score-timewise MusicXML is not supported; only score-partwise is read.");
+  if (root.name !== "score-partwise") throw new MusicXmlError(`Not MusicXML: the root element is <${root.name}>, expected <score-partwise>.`);
+
+  const dropped = new Map<string, Dropped>();
+  const drop = (what: string, where: string, count = 1) => {
+    const k = `${what}\u0000${where}`;
+    const d = dropped.get(k);
+    if (d) d.count += count;
+    else dropped.set(k, { what, where, count });
+  };
+
+  // ---- score level
+  const title = childText(child(root, "work"), "work-title") || childText(root, "movement-title") || "";
+  if (child(root, "defaults")) drop("page layout, scaling and fonts", "score");
+  const credits = childrenNamed(root, "credit").length;
+  if (credits) drop("credit text", "score", credits);
+  if (child(root, "identification")) drop("identification (composer, encoding)", "score");
+  const partList = child(root, "part-list");
+  const groups = partList?.children.filter((c) => c.name === "part-group" && c.attrs.type === "start").length ?? 0;
+  if (groups) drop("part group (brackets)", "score", groups);
+  const scoreParts = new Map<string, XmlElement>();
+  for (const sp of childrenNamed(partList, "score-part")) if (sp.attrs.id) scoreParts.set(sp.attrs.id, sp);
+
+  // ---- parts
+  const tempos = new Map<string, { m: number; off: number; bpm: number }>();
+  const times = new Map<number, { numerator: number; denominator: number }>();
+  const repeats: Record<number, MeasureMarks> = {};
+  const marksOf = (m: number): MeasureMarks => (repeats[m] ??= {});
+  let firstKey: { fifths: number; mode?: string; transpose: number } | undefined;
+  const parts: PartBuild[] = [];
+
+  for (const partEl of childrenNamed(root, "part")) {
+    const id = partEl.attrs.id ?? `P${parts.length + 1}`;
+    const where = `part ${id}`;
+    const sp = scoreParts.get(id);
+    const p: PartBuild = {
+      id,
+      name: childText(sp, "part-name") || childText(sp, "part-abbreviation") || id,
+      instrumentNames: childrenNamed(sp, "score-instrument")
+        .map((s) => childText(s, "instrument-name") ?? "")
+        .filter(Boolean),
+      soundIds: childrenNamed(sp, "score-instrument")
+        .map((s) => childText(s, "instrument-sound") ?? "")
+        .filter(Boolean),
+      midiPrograms: childrenNamed(sp, "midi-instrument")
+        .map((s) => childNumber(s, "midi-program"))
+        .filter((x): x is number => x !== undefined),
+      clefs: new Map(),
+      staves: 1,
+      tabStaves: new Set(),
+      tabStrings: 0,
+      transpose: 0,
+      raws: [],
+      ranges: [],
+      dirs: [],
+      pmDashes: new Set(),
+      tabNotes: [],
+      unpitched: 0,
+      content: [],
+      implicit: [],
+      measures: 0,
+    };
+    parts.push(p);
+    readPart(partEl, p, where);
+  }
+  if (!parts.length) throw new MusicXmlError("The document has no <part>.");
+
+  function readPart(partEl: XmlElement, p: PartBuild, where: string) {
+    // generic losses anywhere in the part
+    const walk = (el: XmlElement) => {
+      for (const c of el.children) {
+        if (GENERIC_DROPS[c.name]) drop(GENERIC_DROPS[c.name], where);
+        if (c.name !== "print") walk(c);
+      }
+    };
+    walk(partEl);
+
+    let divisions = 1;
+    let cursor = 0; // divisions
+    let keyFifths: number | undefined;
+    let order = 0;
+    let prevStart = 0;
+    let prevDur = 0;
+    const openTies = new Map<string, Raw>();
+    const openSlurs = new Map<string, Raw>();
+    let openEnding: { m: number; passes: number[] } | undefined;
+    const clefSeen = new Set<number>();
+    const bar = (div: number) => r9(div / divisions);
+
+    partEl.children
+      .filter((e) => e.name === "measure")
+      .forEach((meas, m) => {
+        p.measures = m + 1;
+        cursor = 0;
+        let contentBeats = 0;
+        const track = () => {
+          contentBeats = Math.max(contentBeats, r9(cursor / divisions));
+        };
+        p.implicit[m] = meas.attrs.implicit === "yes";
+        for (const el of meas.children) {
+          if (!KNOWN_MEASURE.has(el.name)) drop(`unknown element ${el.name}`, where);
+          switch (el.name) {
+            case "attributes": {
+              for (const c of el.children) if (!KNOWN_ATTRIBUTES.has(c.name)) drop(`unknown element ${c.name}`, where);
+              const d = childNumber(el, "divisions");
+              if (d && d > 0) {
+                if (d !== divisions) cursor = Math.round((cursor / divisions) * d);
+                divisions = d;
+              }
+              const stv = childNumber(el, "staves");
+              if (stv) p.staves = Math.max(p.staves, stv);
+              const tr = child(el, "transpose");
+              if (tr) p.transpose = -((childNumber(tr, "chromatic") ?? 0) + 12 * (childNumber(tr, "octave-change") ?? 0));
+              for (const sd of childrenNamed(el, "staff-details")) {
+                const tuning = childrenNamed(sd, "staff-tuning").length;
+                if (tuning) {
+                  p.tabStaves.add(Number(sd.attrs.number ?? 1));
+                  p.tabStrings = Math.max(p.tabStrings, tuning);
+                }
+              }
+              for (const clef of childrenNamed(el, "clef")) {
+                const staff = Number(clef.attrs.number ?? 1);
+                const sign = childText(clef, "sign") ?? "G";
+                if (sign === "TAB") {
+                  p.tabStaves.add(staff);
+                  if (!p.tabStrings) p.tabStrings = 6;
+                }
+                if (!clefSeen.has(staff)) {
+                  clefSeen.add(staff);
+                  p.clefs.set(staff, sign);
+                } else if (m > 0 || el.pos > 0) drop("mid-piece clef change", where);
+              }
+              const key = child(el, "key");
+              if (key) {
+                const fifths = childNumber(key, "fifths") ?? 0;
+                const mode = childText(key, "mode");
+                if (keyFifths !== undefined && fifths !== keyFifths) drop("mid-piece key change", where);
+                if (keyFifths === undefined) {
+                  keyFifths = fifths;
+                  if (!firstKey) firstKey = { fifths, mode, transpose: p.transpose };
+                }
+                keyFifths = fifths;
+              }
+              const time = child(el, "time");
+              if (time) {
+                const beats = childrenNamed(time, "beats")
+                  .flatMap((b) => b.text.split("+"))
+                  .map((s) => Number(s.trim()));
+                const type = childNumber(time, "beat-type");
+                const num = beats.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+                if (num > 0 && type && type > 0) {
+                  const prev = times.get(m);
+                  if (!prev) times.set(m, { numerator: num, denominator: type });
+                } else drop("unreadable time signature", where);
+              }
+              break;
+            }
+            case "backup":
+              cursor -= childNumber(el, "duration") ?? 0;
+              if (cursor < 0) cursor = 0;
+              break;
+            case "forward":
+              cursor += childNumber(el, "duration") ?? 0;
+              track();
+              break;
+            case "note": {
+              for (const c of el.children) if (!KNOWN_NOTE.has(c.name)) drop(`unknown element ${c.name}`, where);
+              const grace = !!child(el, "grace");
+              const cue = !!child(el, "cue");
+              const isChord = !!child(el, "chord");
+              const rest = !!child(el, "rest");
+              const pitchEl = child(el, "pitch");
+              let dur = childNumber(el, "duration");
+              if (grace) {
+                drop("grace note", where);
+                break;
+              }
+              if (dur === undefined) {
+                const unit = UNIT_BEATS[childText(el, "type") ?? ""];
+                const dots = childrenNamed(el, "dot").length;
+                const tm = child(el, "time-modification");
+                const factor = tm ? (childNumber(tm, "normal-notes") ?? 1) / (childNumber(tm, "actual-notes") ?? 1) : 1;
+                dur = unit === undefined ? 0 : unit * (2 - 0.5 ** dots) * factor * divisions;
+              }
+              const startDiv = isChord ? prevStart : cursor;
+              const durDiv = isChord ? prevDur : dur;
+              if (!isChord) {
+                prevStart = cursor;
+                prevDur = dur;
+                cursor += dur;
+                track();
+              }
+              if (rest) break;
+              if (cue) {
+                drop("cue note", where);
+                break;
+              }
+              if (child(el, "unpitched")) {
+                p.unpitched++;
+                break;
+              }
+              if (!pitchEl) break;
+              const step = childText(pitchEl, "step") ?? "C";
+              const alterRaw = childNumber(pitchEl, "alter") ?? 0;
+              const alter = Math.round(alterRaw);
+              if (alter !== alterRaw) drop("microtonal alteration", where);
+              const octave = childNumber(pitchEl, "octave") ?? 4;
+              const written = (octave + 1) * 12 + (STEP_PC[step] ?? 0) + alter;
+              const staff = childNumber(el, "staff") ?? 1;
+              const voice = childText(el, "voice") ?? "1";
+              const dynAttr = el.attrs.dynamics ? Number(el.attrs.dynamics) : NaN;
+              const raw: Raw = {
+                m,
+                off: bar(startDiv),
+                dur: bar(durDiv),
+                written,
+                pitch: written - p.transpose,
+                vel: Number.isFinite(dynAttr) ? Math.min(1, Math.max(0.01, r9((dynAttr / 100) * (90 / 127)))) : 0.8,
+                staff,
+                voice,
+                marks: {},
+                lyrics: [],
+                abs: 0,
+                order: order++,
+              };
+              const natural = NATURAL_PC.has(((written % 12) + 12) % 12);
+              if (alter !== 0 && !natural) raw.spelling = alter > 0 ? "sharp" : "flat";
+              const notations = childrenNamed(el, "notations");
+              const fret = readNotations(notations, raw, p, where, openSlurs, drop);
+              // tab staff duplicating a five-line staff: keep only its string and fret
+              const hasPlain = p.staves > p.tabStaves.size;
+              if (p.tabStaves.has(staff) && hasPlain) {
+                const tieStop = childrenNamed(el, "tie").some((t) => t.attrs.type === "stop");
+                if (fret && !tieStop) p.tabNotes.push({ m, off: raw.off, written, fret });
+                break;
+              }
+              if (fret) raw.fret = fret;
+              for (const ly of childrenNamed(el, "lyric")) {
+                let t = "";
+                for (const part of ly.children) {
+                  if (part.name === "text") t += part.text;
+                  else if (part.name === "elision") t += part.text.trim() && part.text.trim() !== "_" ? part.text : " ";
+                }
+                t = t.trim();
+                if (!t) continue;
+                const digits = /\d+/.exec(ly.attrs.number ?? ly.attrs.name ?? "");
+                const syl = childText(ly, "syllabic");
+                raw.lyrics.push({
+                  text: t,
+                  ...(digits ? { verse: Number(digits[0]) } : {}),
+                  ...(syl === "single" || syl === "begin" || syl === "middle" || syl === "end" ? { syllabic: syl } : {}),
+                });
+              }
+              // ties merge into one note
+              const types = childrenNamed(el, "tie").map((t) => t.attrs.type);
+              if (!types.length) for (const t of childrenNamed(child(el, "notations"), "tied")) types.push(t.attrs.type);
+              const tieKey = `${staff}|${voice}|${raw.pitch}`;
+              const stop = types.includes("stop");
+              const start = types.includes("start");
+              const head = stop ? openTies.get(tieKey) : undefined;
+              if (head) {
+                head.dur = r9(head.dur + raw.dur);
+                raw.alias = head;
+                if (!start) openTies.delete(tieKey);
+                const own = Object.keys(raw.marks).length;
+                if (own) drop("mark on a tied continuation note", where, own);
+              } else if (start) openTies.set(tieKey, raw);
+              p.raws.push(raw);
+              break;
+            }
+            case "direction":
+              readDirection(el, m, bar(cursor), bar(childNumber(el, "offset") ?? 0), p, where, tempos, marksOf, drop);
+              break;
+            case "sound":
+              applySound(el, "", false, m, bar(cursor), where, tempos, marksOf, drop);
+              break;
+            case "barline": {
+              const loc = el.attrs.location ?? "right";
+              const rep = child(el, "repeat");
+              if (rep) {
+                if (rep.attrs.direction === "forward") marksOf(loc === "right" ? m + 1 : m).startRepeat = true;
+                else if (rep.attrs.direction === "backward") {
+                  const at = loc === "left" ? Math.max(0, m - 1) : m;
+                  const times = rep.attrs.times ? Number(rep.attrs.times) : undefined;
+                  marksOf(at).endRepeat = times && times > 0 ? { times } : {};
+                }
+              }
+              const ending = child(el, "ending");
+              if (ending) {
+                const type = ending.attrs.type;
+                const passes = (ending.attrs.number ?? "1")
+                  .split(/[,\s]+/)
+                  .map((s) => parseInt(s, 10))
+                  .filter((x) => Number.isInteger(x) && x > 0);
+                if (type === "start") {
+                  if (openEnding) closeEnding(openEnding, m, p, where, marksOf, drop, true);
+                  openEnding = { m, passes: passes.length ? passes : [1] };
+                } else if ((type === "stop" || type === "discontinue") && openEnding) {
+                  closeEnding(openEnding, m + 1, p, where, marksOf, drop, false);
+                  openEnding = undefined;
+                }
+              }
+              break;
+            }
+            default:
+              break;
+          }
+        }
+        p.content[m] = contentBeats;
+      });
+    if (openEnding) closeEnding(openEnding, p.measures, p, where, marksOf, drop, true);
+    if (openSlurs.size) drop("slur without an end", where, openSlurs.size);
+  }
+
+  // ---- measure grid
+  const measureCount = Math.max(...parts.map((p) => p.measures));
+  const length: number[] = [];
+  let beatsNow = 4;
+  for (let m = 0; m < measureCount; m++) {
+    let pickup = false;
+    let content = 0;
+    const sig = times.get(m);
+    if (sig) beatsNow = (sig.numerator * 4) / sig.denominator;
+    const nominal = beatsNow;
+    for (const p of parts) {
+      if (m >= p.measures) continue;
+      pickup ||= p.implicit[m];
+      content = Math.max(content, p.content[m]);
+    }
+    length[m] = r9(pickup && content > 0 ? content : Math.max(nominal, content));
+  }
+  const mStart: number[] = [];
+  let acc = 0;
+  for (let m = 0; m < measureCount; m++) {
+    mStart[m] = acc;
+    acc = r9(acc + length[m]);
+  }
+  const absOf = (m: number, off: number) => r9((mStart[m] ?? acc) + off);
+
+  // ---- tempo
+  const tempoList = [...tempos.values()].sort((a, b) => a.m - b.m || a.off - b.off);
+  const tempo = tempoList[0]?.bpm ?? 120;
+  if (tempoList.length > 1) drop("tempo change", "score", tempoList.length - 1);
+
+  // ---- time signatures
+  const timeSignatures: ScoreDoc["timeSignatures"] = [];
+  for (const m of [...times.keys()].sort((a, b) => a - b)) {
+    const t = times.get(m)!;
+    const last = timeSignatures[timeSignatures.length - 1];
+    if (!last || last.numerator !== t.numerator || last.denominator !== t.denominator) timeSignatures.push({ measure: m, ...t });
+  }
+  if (!timeSignatures.length || timeSignatures[0].measure !== 0) timeSignatures.unshift({ measure: 0, numerator: 4, denominator: 4 });
+
+  // ---- key (concert pitch)
+  const concertFifths = firstKey ? normKey(firstKey.fifths - keyShift(firstKey.transpose)) : 0;
+  const key: ScoreDoc["key"] = { fifths: concertFifths, ...(firstKey?.mode ? { mode: firstKey.mode } : {}) };
+
+  // ---- parts to notes and marks
+  const outParts: ScorePart[] = [];
+  const spelling: Record<string, Spelling> = {};
+  const frets: ScoreDoc["frets"] = {};
+  const noteMarks: Record<string, Record<string, Rec>> = {};
+  const ranges: RangeMark[] = [];
+  const lyrics: ScoreDoc["lyrics"] = [];
+
+  for (const p of parts) {
+    const where = `part ${p.id}`;
+    const plainStaves = Math.max(1, p.staves - p.tabStaves.size);
+    const percussion = [...p.clefs.values()].includes("percussion") || (p.unpitched > 0 && !p.raws.length);
+    if (percussion) {
+      drop("percussion part", where);
+      if (p.unpitched) drop("unpitched note", where, p.unpitched);
+      continue;
+    }
+    if (p.unpitched) drop("unpitched note", where, p.unpitched);
+    for (const r of p.raws) r.abs = absOf(r.m, r.off);
+
+    // frets from the tab staff
+    if (p.tabNotes.length) {
+      const index = new Map<string, Raw[]>();
+      for (const r of p.raws) {
+        if (r.alias) continue;
+        const k = `${r.m}|${Math.round(r.off * 1e6)}|${r.written}`;
+        index.set(k, [...(index.get(k) ?? []), r]);
+      }
+      for (const t of p.tabNotes) {
+        const hit = index.get(`${t.m}|${Math.round(t.off * 1e6)}|${t.written}`)?.find((r) => !r.fret);
+        if (hit) hit.fret = t.fret;
+        else drop("tab note without a matching staff note", where);
+      }
+    }
+
+    const live = p.raws.filter((r) => !r.alias);
+    // identical simultaneous unisons collapse into one note
+    const seen = new Map<string, Raw>();
+    for (const r of live.slice().sort((a, b) => a.order - b.order)) {
+      const k = `${r.pitch}|${Math.round(r.abs * 1e6)}`;
+      const keep = seen.get(k);
+      if (keep) {
+        keep.dur = Math.max(keep.dur, r.dur);
+        r.alias = keep;
+        drop("doubled unison note merged", where);
+        const own = Object.keys(r.marks).length;
+        if (own) drop("mark on a merged unison note", where, own);
+      } else seen.set(k, r);
+    }
+    const notes = p.raws.filter((r) => !r.alias).sort((a, b) => a.abs - b.abs || b.pitch - a.pitch || a.order - b.order);
+    const pi = outParts.length;
+    const keys = new Map<Raw, string>();
+    notes.forEach((r, i) => keys.set(r, `p${pi}n${i}`));
+    const head = (r: Raw): Raw => {
+      let x = r;
+      while (x.alias) x = x.alias;
+      return x;
+    };
+
+    const wkey = writtenKey(concertFifths, p.transpose);
+    for (const r of notes) {
+      const k = keys.get(r)!;
+      if (r.spelling) {
+        const def = spell(r.written, undefined, wkey).alter > 0 ? "sharp" : "flat";
+        if (def !== r.spelling) spelling[k] = r.spelling;
+      }
+      if (r.fret) frets[k] = r.fret;
+      if (Object.keys(r.marks).length) noteMarks[k] = { ...r.marks };
+    }
+    // lyrics, also from tied continuations
+    for (const r of p.raws) {
+      if (!r.lyrics.length) continue;
+      const h = head(r);
+      const k = keys.get(h);
+      if (!k) continue;
+      for (const ly of r.lyrics) {
+        if (h !== r && lyrics.some((l) => l.note === k && l.data.verse === ly.verse)) {
+          drop("lyric on a tied continuation note", where);
+          continue;
+        }
+        lyrics.push({ mark: "lyric", note: k, data: ly });
+      }
+    }
+    // slurs
+    for (const rg of p.ranges) {
+      const from = head(rg.from);
+      const to = head(rg.to);
+      if (from === to) {
+        drop("slur within one note", where);
+        continue;
+      }
+      const a = keys.get(from);
+      const b = keys.get(to);
+      if (a && b) ranges.push({ mark: rg.mark, from: a, to: b, data: rg.data });
+    }
+    // dynamics, hairpins, palm mute spans
+    const sorted = notes.slice();
+    const pool = (staff?: number) => {
+      const own = staff !== undefined ? sorted.filter((r) => r.staff === staff) : [];
+      return own.length ? own : sorted;
+    };
+    const nextAtOrAfter = (abs: number, staff?: number) => pool(staff).find((r) => r.abs >= abs - EPS);
+    const open = new Map<string, { type: string; abs: number; staff?: number }>();
+    let pm: number | undefined;
+    const addMark = (r: Raw, id: string, data: Rec) => {
+      const k = keys.get(r)!;
+      (noteMarks[k] ??= {})[id] = data;
+    };
+    for (const ev of p.dirs) {
+      const abs = Math.max(0, absOf(ev.m, ev.off));
+      if (ev.kind === "next") {
+        const r = nextAtOrAfter(abs, ev.staff);
+        if (r) addMark(r, ev.mark, ev.data);
+        else drop(`${ev.mark} with no following note`, where);
+      } else if (ev.kind === "wedge") {
+        if (ev.type === "crescendo" || ev.type === "diminuendo") open.set(ev.number, { type: ev.type, abs, staff: ev.staff });
+        else if (ev.type === "stop") {
+          const w = open.get(ev.number);
+          if (!w) {
+            drop("hairpin end without a start", where);
+            continue;
+          }
+          open.delete(ev.number);
+          const list = pool(w.staff);
+          const from = list.find((r) => r.abs >= w.abs - EPS);
+          const lastStart = Math.max(-1, ...list.filter((r) => r.abs <= abs + EPS).map((r) => r.abs));
+          const to = list.find((r) => r.abs === lastStart);
+          if (from && to && to.abs >= from.abs - EPS) {
+            ranges.push({ mark: "hairpin", from: keys.get(from)!, to: keys.get(to)!, data: { direction: w.type } });
+          } else drop("hairpin with no notes under it", where);
+        }
+      } else if (ev.kind === "pmNext") {
+        const r = nextAtOrAfter(abs);
+        if (r) addMark(r, "guitar.pm", {});
+        else drop("palm mute with no following note", where);
+      } else if (ev.type === "start") pm = abs;
+      else if (pm !== undefined) {
+        for (const r of sorted) if (r.abs >= pm - EPS && r.abs < abs - EPS) addMark(r, "guitar.pm", {});
+        pm = undefined;
+      }
+    }
+    if (open.size) drop("hairpin without an end", where, open.size);
+    if (pm !== undefined) drop("palm mute span without an end", where);
+
+    // instrument
+    const instrument = chooseInstrument({
+      name: p.name,
+      instrumentNames: p.instrumentNames,
+      soundIds: p.soundIds,
+      midiPrograms: p.midiPrograms,
+      clefs: [...p.clefs.entries()].filter(([s]) => !p.tabStaves.has(s)).map(([, c]) => c),
+      staffCount: plainStaves,
+      hasTab: p.tabStaves.size > 0,
+      tabStrings: p.tabStrings,
+      transpose: p.transpose,
+    });
+    outParts.push({
+      id: p.id,
+      name: p.name,
+      instrument,
+      staves: p.staves,
+      transpose: p.transpose,
+      notes: notes.map((r) => ({ key: keys.get(r)!, pitch: r.pitch, start: r.abs, duration: r.dur, velocity: r.vel }) satisfies ScoreNote),
+    });
+  }
+
+  // lyrics: the lowest verse of each note also goes into the marks
+  const lyricByNote = new Map<string, (typeof lyrics)[number]>();
+  for (const l of lyrics) {
+    const cur = lyricByNote.get(l.note);
+    if (!cur || (l.data.verse ?? 1) < (cur.data.verse ?? 1)) lyricByNote.set(l.note, l);
+  }
+  for (const [k, l] of lyricByNote) (noteMarks[k] ??= {}).lyric = { ...l.data };
+
+  const marks: MarksData = { ...emptyMarks(), notes: noteMarks, ranges };
+  const repeatMarks: RepeatMarks = Object.fromEntries(Object.entries(repeats).filter(([, v]) => Object.keys(v).length));
+  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, lyrics, spelling, frets, repeats: repeatMarks };
+  const list = [...dropped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where));
+  return { doc, dropped: list };
+}
+
+// ---------------------------------------------------------------- pieces
+
+const keyShift = (transpose: number) => (((transpose * 7) % 12) + 12) % 12;
+const normKey = (k: number) => (k > 6 ? k - 12 : k < -6 ? k + 12 : k);
+
+type DropFn = (what: string, where: string, count?: number) => void;
+
+function closeEnding(
+  open: { m: number; passes: number[] },
+  endExclusive: number,
+  _p: PartBuild,
+  where: string,
+  marksOf: (m: number) => MeasureMarks,
+  drop: DropFn,
+  unterminated: boolean,
+) {
+  if (unterminated) drop("ending bracket without a stop", where);
+  marksOf(open.m).volta = { passes: open.passes, measures: Math.max(1, endExclusive - open.m) };
+}
+
+/** Reads `<notations>` of one note: marks on the note, ranges, fret. Returns string and fret when the note has them. */
+function readNotations(
+  notations: XmlElement[],
+  raw: Raw,
+  p: PartBuild,
+  where: string,
+  openSlurs: Map<string, Raw>,
+  drop: DropFn,
+): { string: number; fret: number } | undefined {
+  let fret: { string: number; fret: number } | undefined;
+  const dropWhat = (what: string) => drop(what, where);
+  for (const n of notations) {
+    for (const c of n.children) {
+      switch (c.name) {
+        case "slur": {
+          const number = c.attrs.number ?? "1";
+          if (c.attrs.type === "start") {
+            if (openSlurs.has(number)) dropWhat("slur without an end");
+            openSlurs.set(number, raw);
+          } else if (c.attrs.type === "stop") {
+            const from = openSlurs.get(number);
+            if (from) {
+              p.ranges.push({ mark: "slur", from, to: raw, data: {} });
+              openSlurs.delete(number);
+            } else dropWhat("slur without a start");
+          }
+          break;
+        }
+        case "articulations":
+          for (const a of c.children) {
+            if (ARTICULATIONS.has(a.name)) raw.marks[a.name] = {};
+            else if (a.name === "staccatissimo") {
+              raw.marks.staccato = {};
+              dropWhat("staccatissimo (kept as staccato)");
+            } else dropWhat(`articulation ${a.name}`);
+          }
+          break;
+        case "technical":
+          for (const t of c.children) {
+            if (t.name === "string" || t.name === "fret") {
+              const s = childNumber(c, "string");
+              const f = childNumber(c, "fret");
+              if (s !== undefined && f !== undefined && s >= 1 && f >= 0) fret = { string: s, fret: f };
+            } else if (t.name === "bend") {
+              const alter = Math.abs(childNumber(t, "bend-alter") ?? 1);
+              raw.marks["guitar.bend"] = { semitones: alter >= 1.5 ? 2 : 1 };
+              if (alter !== 1 && alter !== 2) dropWhat("bend amount rounded to a half or whole tone");
+            } else if (t.name === "hammer-on" || t.name === "pull-off") {
+              if (t.attrs.type === "start") raw.marks["guitar.legato"] = {};
+            } else if (t.name === "other-technical") {
+              if (/vibrato/i.test(t.text)) raw.marks["guitar.vibrato"] = {};
+              else if (/palm\s*mute|^p\.?m\.?$/i.test(t.text.trim())) raw.marks["guitar.pm"] = {};
+              else dropWhat(`technical ${t.text.trim() || "other"}`);
+            } else dropWhat(`technical ${t.name}`);
+          }
+          break;
+        case "ornaments": {
+          const trill = c.children.some((o) => o.name === "trill-mark");
+          for (const o of c.children) {
+            if (o.name === "wavy-line" && !trill) {
+              if (o.attrs.type === "start") raw.marks["guitar.vibrato"] = {};
+            } else if (o.name === "wavy-line") {
+              /* the trill line itself is counted with the trill */
+            } else dropWhat(`ornament ${o.name}`);
+          }
+          break;
+        }
+        case "glissando":
+        case "slide":
+          if (c.attrs.type === "start") raw.marks["guitar.slide"] = {};
+          break;
+        case "tied":
+        case "tuplet":
+        case "fermata":
+        case "arpeggiate":
+        case "non-arpeggiate":
+          break;
+        default:
+          dropWhat(`notation ${c.name}`);
+      }
+    }
+  }
+  return fret;
+}
+
+type Tempos = Map<string, { m: number; off: number; bpm: number }>;
+
+/** Beats per quarter of a metronome beat unit, dots included. */
+function metronomeBpm(met: XmlElement): number | undefined {
+  const unit = UNIT_BEATS[childText(met, "beat-unit") ?? ""];
+  const perMinute = parseFloat(childText(met, "per-minute") ?? "");
+  if (unit === undefined || !(perMinute > 0)) return undefined;
+  const dots = childrenNamed(met, "beat-unit-dot").length;
+  return r9(perMinute * unit * (2 - 0.5 ** dots));
+}
+
+const SOUND_HANDLED = new Set(["tempo", "segno", "coda", "tocoda", "dalsegno", "dacapo", "fine"]);
+
+/**
+ * A `<sound>` element (a measure child or inside a direction) together with the words of its direction:
+ * tempo, signs, Fine, To Coda and the D.C./D.S. jumps. `signCoda` says a `<coda/>` sign sits in the direction.
+ */
+function applySound(
+  sound: XmlElement | undefined,
+  words: string,
+  signCoda: boolean,
+  m: number,
+  off: number,
+  where: string,
+  tempos: Tempos,
+  marksOf: (m: number) => MeasureMarks,
+  drop: DropFn,
+  signSegno = false,
+): boolean {
+  const a = sound?.attrs ?? {};
+  for (const name of Object.keys(a)) if (!SOUND_HANDLED.has(name)) drop(`sound attribute ${name}`, where);
+  const w = words;
+  const dc = a.dacapo === "yes" || /\bd\.?\s?c\b|da capo/i.test(w);
+  const ds = a.dalsegno !== undefined || /\bd\.?\s?s\b|dal segno|del segno/i.test(w);
+  const alFine = /al\s+fine/i.test(w);
+  const alCoda = /al\s+(coda|[\u2295\u2666\u{1D10C}])/iu.test(w);
+  const target = marksOf(m);
+  let usedWords = false;
+  let toCoda = a.tocoda !== undefined;
+  if (dc || ds) {
+    const base = ds ? "ds" : "dc";
+    target.jump = (base + (alFine ? "AlFine" : alCoda ? "AlCoda" : "")) as JumpKind;
+    usedWords = true;
+  } else {
+    if (a.fine !== undefined || /^\s*fine\s*$/i.test(w)) {
+      target.fine = true;
+      usedWords = true;
+    }
+    if (toCoda || /to\s+(coda|[\u2295\u{1D10C}])/iu.test(w)) {
+      toCoda = true;
+      target.toCoda = true;
+      usedWords = true;
+    }
+  }
+  if (a.segno !== undefined || signSegno || /^\s*segno\s*$/i.test(w)) {
+    target.segno = true;
+    if (/^\s*segno\s*$/i.test(w)) usedWords = true;
+  }
+  if ((a.coda !== undefined || signCoda || /^\s*coda\s*$/i.test(w)) && !toCoda && !(dc || ds)) {
+    target.coda = true;
+    if (/^\s*coda\s*$/i.test(w)) usedWords = true;
+  }
+  const tempo = a.tempo !== undefined ? Number(a.tempo) : NaN;
+  if (tempo > 0) tempos.set(`${m}|${off}`, { m, off, bpm: r9(tempo) });
+  return usedWords;
+}
+
+function readDirection(
+  el: XmlElement,
+  m: number,
+  cursor: number,
+  offset: number,
+  p: PartBuild,
+  where: string,
+  tempos: Tempos,
+  marksOf: (m: number) => MeasureMarks,
+  drop: DropFn,
+) {
+  const off = Math.max(0, r9(cursor + offset));
+  const staff = childNumber(el, "staff");
+  const types = childrenNamed(el, "direction-type");
+  const words = types
+    .flatMap((t) => childrenNamed(t, "words"))
+    .map((w) => w.text.trim())
+    .filter(Boolean)
+    .join(" ");
+  const sound = child(el, "sound");
+  const hasDashesStart = types.some((t) => childrenNamed(t, "dashes").some((d) => d.attrs.type === "start"));
+  let signSegno = false;
+  let signCoda = false;
+  let metBpm: number | undefined;
+  for (const t of types) {
+    for (const c of t.children) {
+      switch (c.name) {
+        case "dynamics":
+          for (const d of c.children) {
+            const level = LEVELS[d.name];
+            if (!level) drop(`dynamic ${d.name === "other-dynamics" ? d.text.trim() : d.name}`, where);
+            else {
+              if (level !== d.name) drop(`dynamic ${d.name} (kept as ${level})`, where);
+              p.dirs.push({ kind: "next", mark: "dynamic", data: { level }, m, off, staff });
+            }
+          }
+          break;
+        case "wedge":
+          if (c.attrs.type !== "continue") p.dirs.push({ kind: "wedge", type: c.attrs.type, number: c.attrs.number ?? "1", m, off, staff });
+          break;
+        case "metronome":
+          metBpm ??= metronomeBpm(c);
+          if (metBpm === undefined) drop("unreadable metronome mark", where);
+          break;
+        case "segno":
+          signSegno = true;
+          break;
+        case "coda":
+          signCoda = true;
+          break;
+        case "words":
+          break;
+        case "dashes": {
+          const n = c.attrs.number ?? "1";
+          if (c.attrs.type === "stop" && p.pmDashes.has(n)) {
+            p.pmDashes.delete(n);
+            p.dirs.push({ kind: "pm", type: "stop", m, off });
+          } else if (c.attrs.type === "start" && !PM.test(words)) drop("dashed line", where);
+          else if (c.attrs.type === "stop") drop("dashed line", where);
+          if (c.attrs.type === "start" && PM.test(words)) {
+            p.pmDashes.add(n);
+            p.dirs.push({ kind: "pm", type: "start", m, off });
+          }
+          break;
+        }
+        default:
+          if (!GENERIC_DROPS[c.name]) drop(`direction ${c.name}`, where);
+      }
+    }
+  }
+  const usedWords = applySound(sound, words, signCoda, m, off, where, tempos, marksOf, drop, signSegno);
+  if (metBpm !== undefined && !tempos.has(`${m}|${off}`)) tempos.set(`${m}|${off}`, { m, off, bpm: metBpm });
+  if (words && !usedWords) {
+    if (PM.test(words)) {
+      if (!hasDashesStart) p.dirs.push({ kind: "pmNext", m, off });
+    } else if (/^\s*(vibrato|vib\.?)\s*$/i.test(words)) p.dirs.push({ kind: "next", mark: "guitar.vibrato", data: {}, m, off, staff });
+    else drop("text direction", where);
+  }
+}
+
+const PM = /^\s*(p\.?\s?m\.?(\s*-+\s*\|?)?|palm[\s-]*mute\.?)\s*$/i;
