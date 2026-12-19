@@ -48,15 +48,15 @@ console.log(readParts(project)); // [{ trackId, clipId, instrument: "violin" }]
 
 The entry defines seven extensions, saved in the song file as `extensions/<id>/data.json`. Other programs ignore them; a file saved once through Bitwig loses them.
 
-| Extension     | Id               | Holds                                                                        |
-| ------------- | ---------------- | ---------------------------------------------------------------------------- |
-| `partsExt`    | `score.parts`    | The instrument of each MIDI track                                            |
-| `spellingExt` | `score.spelling` | Sharp or flat for the notes where a person chose                             |
-| `fretsExt`    | `score.frets`    | String and fret for the notes where a person chose                           |
-| `marksExt`    | `score.marks`    | Marks on notes and between notes, and the song's mark settings               |
-| `layersExt`   | `score.layers`   | What score wrote onto each note (curve and velocity), so it can give it back |
-| `keyExt`      | `score.key`      | The key signature                                                            |
-| `repeatsExt`  | `score.repeats`  | Repeat marks by measure                                                      |
+| Extension     | Id               | Holds                                                                                  |
+| ------------- | ---------------- | -------------------------------------------------------------------------------------- |
+| `partsExt`    | `score.parts`    | The instrument of each MIDI track                                                      |
+| `spellingExt` | `score.spelling` | How a note is written (`"sharp"`, `"flat"` or a name like `"Cb"`) where a person chose |
+| `fretsExt`    | `score.frets`    | String and fret for the notes where a person chose                                     |
+| `marksExt`    | `score.marks`    | Marks on notes and between notes, and the song's mark settings                         |
+| `layersExt`   | `score.layers`   | What score wrote onto each note (curve and velocity), so it can give it back           |
+| `keyExt`      | `score.key`      | The key signature                                                                      |
+| `repeatsExt`  | `score.repeats`  | Repeat marks by measure                                                                |
 
 Notes are never stored twice. A mark names a note by its id and the note stays in the clip.
 
@@ -90,6 +90,7 @@ An agent edits a song through `apply_edits`, which offers the `Project` methods.
 | `score.setTempo`           | Sets the starting tempo and re-lays the marks that sound in time         |
 | `score.setTimeSignature`   | Sets the meter from a measure on and resizes the parts                   |
 | `score.setKey`             | Sets the key signature                                                   |
+| `score.setSpelling`        | Chooses how notes are written (`"Cb"`, `"B#"`, `"sharp"`), or clears it  |
 | `score.setRepeat`          | Sets or clears the repeat marks of one measure                           |
 | `score.proposeKeyAndMeter` | Turns analysis results into a proposal (read-only; nothing is written)   |
 | `score.exportMusicXml`     | Reads the score as MusicXML text (read-only)                             |
@@ -394,7 +395,7 @@ function writeRange(
   clip: MidiProjectClip,
   from: number,
   to: number,
-  wanted: readonly WantedNote[],
+  asked: readonly WrittenNote[],
   env: ScoreEnv,
 ): WriteRangeResult;
 ```
@@ -517,7 +518,7 @@ function writeRangeOperation(
     clipId: string;
     from: number;
     to: number;
-    notes: WantedNote[];
+    notes: WrittenNote[];
   },
   WriteRangeResult
 >;
@@ -719,19 +720,23 @@ instrumentsOf: (doc: ScoreDoc) => InstrumentId[]
 
 ## Common errors
 
-| Message                                                                                                                                 | Cause                                                              | Fix                                                                                         |
-| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `No part with clip "…".`                                                                                                                | `score.read` or `score.writeDrumPattern` got an id that is no part | Use a `clipId` from `readParts` or `score.read`.                                            |
-| `No MIDI clip "…".`                                                                                                                     | `score.writeRange` got an unknown clip id                          | Use a `clipId` from `score.read`.                                                           |
-| `The range is empty: to must be after from.`                                                                                            | an empty or backwards beat range                                   | Pass `to` greater than `from`.                                                              |
-| `Every note needs a duration above 0 and a start inside [from, to).`                                                                    | a wanted note with no length or outside the range                  | Fix the note; write meters apart, one call each.                                            |
-| `Mark "…" needs noteIds.` / `Mark "…" needs a range { from, to }.`                                                                      | a note mark with no notes, or a range mark with no range           | Give `noteIds` for a note mark and `range` for a range mark.                                |
-| `The piece has measures 1 to …; … is outside it.`                                                                                       | a measure number the piece does not have                           | Count measures from 1 up to the number in the message.                                      |
-| `Key signature … is outside … (seven flats) to … (seven sharps).`                                                                       | `score.setKey` got `fifths` outside -7 to 7                        | Use -7 to 7.                                                                                |
-| `Mode must be "major" or "minor".`                                                                                                      | an unknown mode                                                    | Pass `major`, `minor` or nothing.                                                           |
-| `The tempo must be a number from … to … quarter notes per minute, not ….`                                                               | a tempo outside 30 to 240                                          | Pass a tempo in range.                                                                      |
-| `repeat must be a whole number from 1.`                                                                                                 | `score.writeDrumPattern` got a bad `repeat`                        | Pass a whole number from 1.                                                                 |
-| `The pattern needs … measure… from measure … but the score ends at measure …. Shorten the pattern, repeat less, or add measures first.` | a drum pattern that runs past the last measure                     | Shorten it, repeat less, or add measures with `score.setTimeSignature`.                     |
-| `The file has no part to import.`                                                                                                       | `applyScoreDoc` got a doc with no parts                            | Import a file with at least one part.                                                       |
-| `Time signature …/… is not supported (measure …).`                                                                                      | a file with a meter the score cannot lay out                       | Change the meter in the source program; the supported ones are in `score.setTimeSignature`. |
-| `Key signature … is outside -7 to 7.`                                                                                                   | a file with a key beyond seven accidentals                         | Change the key in the source program.                                                       |
+| Message                                                                                                                                 | Cause                                                               | Fix                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `No part with clip "…".`                                                                                                                | `score.read` or `score.writeDrumPattern` got an id that is no part  | Use a `clipId` from `readParts` or `score.read`.                                            |
+| `No note "…".`                                                                                                                          | `score.setSpelling` got a note ID that is in no part                | Use an ID from `score.read` (after `@`).                                                    |
+| `Note "…" is a drum hit; a drum has no spelling.`                                                                                       | `score.setSpelling` named a note of a drum part                     | Leave drum notes out.                                                                       |
+| `"…" is not a written note name. …`                                                                                                     | a `name` in `score.writeRange` has no letter, accidental and octave | Write a name such as `"Cb6"`.                                                               |
+| `Note "…" is MIDI pitch …, but pitch … was also given; …`                                                                               | a note gave both `name` and a `pitch` that differ                   | Give `name` alone.                                                                          |
+| `No MIDI clip "…".`                                                                                                                     | `score.writeRange` got an unknown clip id                           | Use a `clipId` from `score.read`.                                                           |
+| `The range is empty: to must be after from.`                                                                                            | an empty or backwards beat range                                    | Pass `to` greater than `from`.                                                              |
+| `Every note needs a duration above 0 and a start inside [from, to).`                                                                    | a wanted note with no length or outside the range                   | Fix the note; write meters apart, one call each.                                            |
+| `Mark "…" needs noteIds.` / `Mark "…" needs a range { from, to }.`                                                                      | a note mark with no notes, or a range mark with no range            | Give `noteIds` for a note mark and `range` for a range mark.                                |
+| `The piece has measures 1 to …; … is outside it.`                                                                                       | a measure number the piece does not have                            | Count measures from 1 up to the number in the message.                                      |
+| `Key signature … is outside … (seven flats) to … (seven sharps).`                                                                       | `score.setKey` got `fifths` outside -7 to 7                         | Use -7 to 7.                                                                                |
+| `Mode must be "major" or "minor".`                                                                                                      | an unknown mode                                                     | Pass `major`, `minor` or nothing.                                                           |
+| `The tempo must be a number from … to … quarter notes per minute, not ….`                                                               | a tempo outside 30 to 240                                           | Pass a tempo in range.                                                                      |
+| `repeat must be a whole number from 1.`                                                                                                 | `score.writeDrumPattern` got a bad `repeat`                         | Pass a whole number from 1.                                                                 |
+| `The pattern needs … measure… from measure … but the score ends at measure …. Shorten the pattern, repeat less, or add measures first.` | a drum pattern that runs past the last measure                      | Shorten it, repeat less, or add measures with `score.setTimeSignature`.                     |
+| `The file has no part to import.`                                                                                                       | `applyScoreDoc` got a doc with no parts                             | Import a file with at least one part.                                                       |
+| `Time signature …/… is not supported (measure …).`                                                                                      | a file with a meter the score cannot lay out                        | Change the meter in the source program; the supported ones are in `score.setTimeSignature`. |
+| `Key signature … is outside -7 to 7.`                                                                                                   | a file with a key beyond seven accidentals                          | Change the key in the source program.                                                       |

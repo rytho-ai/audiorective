@@ -8,7 +8,7 @@ import type { Project } from "@audiorective/daw/project";
 import { selectionsOf } from "@audiorective/daw/selection";
 import { measureCount, measureMapOf, midiClip, readParts, type Part } from "@audiorective/daw/score";
 import { AGENT, YOU } from "../authors";
-import { measureAtBeat, meterText } from "@audiorective/score";
+import { INSTRUMENTS, measureAtBeat, meterText, pitchOfName } from "@audiorective/score";
 import { GUIDE } from "./guide";
 import type { AgentBridgeHost, AgentMode, ProposalResult, ProposedNote } from "./types";
 import { writtenWorkspace } from "./written-workspace";
@@ -126,10 +126,20 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
     const notes: ProposedNote[] = [];
     for (const [j, note] of entry.notes.entries()) {
       const at = `${where}.notes[${j}] (measure ${number})`;
-      if (!isRecord(note)) return `${at}: a note is { pitch, start, duration, velocity? }.`;
-      const { pitch, start, duration, velocity } = note;
+      if (!isRecord(note))
+        return `${at}: a note is { pitch, start, duration, velocity? } or { name, start, duration }; example: { "pitch": 60, "start": 0, "duration": 1 }.`;
+      const { start, duration, velocity, name } = note;
+      let pitch = note.pitch;
+      if (name !== undefined) {
+        const written = typeof name === "string" ? pitchOfName(name) : undefined;
+        if (written === undefined) return `${at}: "name" must be a written note with its octave, such as "Cb5", "F#4" or "Bb3".`;
+        const pitchOfPart = written - INSTRUMENTS[part.instrument].transpose;
+        if (pitch !== undefined && pitch !== pitchOfPart)
+          return `${at}: "${name}" is MIDI pitch ${pitchOfPart}, not ${String(pitch)}; give "name" alone, or a "pitch" that matches.`;
+        pitch = pitchOfPart;
+      }
       if (typeof pitch !== "number" || !Number.isInteger(pitch) || pitch < 0 || pitch > 127)
-        return `${at}: "pitch" must be a MIDI number from 0 to 127.`;
+        return `${at}: "pitch" must be a MIDI number from 0 to 127 (or give "name", such as "Cb5").`;
       if (typeof start !== "number" || !Number.isFinite(start) || typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0)
         return `${at}: "start" (beats from the measure's start) and "duration" (beats, above 0) must be numbers.`;
       if (velocity !== undefined && (typeof velocity !== "number" || !(velocity >= 0 && velocity <= 1)))
@@ -138,7 +148,13 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
         return `${at}: start ${start} is outside the measure. Measure ${number} is ${measure.numerator}/${measure.denominator}, ${measure.beats} beats long, so start is from 0 up to (not including) ${measure.beats}. "start" counts from the measure's own start, not from the piece.`;
       if (start + duration > measure.beats + EPS)
         return `${at}: the note runs to beat ${start + duration} but measure ${number} ends at beat ${measure.beats}. Shorten it, or split it into two notes across the barline (the second goes in measure ${number + 1}).`;
-      notes.push({ pitch, start: measure.startBeat + Math.max(0, start), duration, velocity: velocity === undefined ? 0.8 : (velocity as number) });
+      notes.push({
+        pitch,
+        start: measure.startBeat + Math.max(0, start),
+        duration,
+        velocity: velocity === undefined ? 0.8 : (velocity as number),
+        ...(typeof name === "string" ? { name } : {}),
+      });
     }
     items.push({ clipId: part.clipId, measureIndex: number - 1, notes });
   }
@@ -245,7 +261,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     name: "propose_measures",
     category: "edit",
     description:
-      "Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI), start (beats from the measure's own start), duration (beats), velocity? 0 to 1 }] }] (empty notes = rests), reason (one sentence). A note must start and end inside its measure. Afterwards call score_status to see the mode and what the person did.",
+      'Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI) or name (written, such as "Cb5", sets pitch and spelling), start (beats from the measure\'s own start), duration (beats), velocity? 0 to 1 }] }] (empty notes = rests), reason (one sentence). A note must start and end inside its measure. Afterwards call score_status to see the mode and what the person did.',
     inputSchema: {
       type: "object",
       properties: {
@@ -262,12 +278,16 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
                 items: {
                   type: "object",
                   properties: {
-                    pitch: { type: "integer", minimum: 0, maximum: 127 },
+                    pitch: { type: "integer", minimum: 0, maximum: 127, description: "MIDI note number. Give this or name." },
+                    name: {
+                      type: "string",
+                      description: 'How the note is written, with its octave, such as "Cb5"; sets the pitch and the spelling. Give this or pitch.',
+                    },
                     start: { type: "number", minimum: 0, description: "Beats from the start of this measure." },
                     duration: { type: "number", exclusiveMinimum: 0, description: "Length in beats." },
                     velocity: { type: "number", minimum: 0, maximum: 1 },
                   },
-                  required: ["pitch", "start", "duration"],
+                  required: ["start", "duration"],
                 },
               },
             },

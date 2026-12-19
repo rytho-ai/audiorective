@@ -1,10 +1,29 @@
 /** Rewriting a beat range of a part in place, so the marks of notes that stay keep their notes. */
 import { defineOperation, type Project } from "../project";
-import { fitToDuration, layerClip, planRange, type WantedNote } from "@audiorective/score";
-import { layersExt, marksExt } from "./extensions";
-import { midiClip, type MidiProjectClip } from "./parts";
+import {
+  fitToDuration,
+  INSTRUMENTS,
+  layerClip,
+  parseSpelledName,
+  pitchOfName,
+  planRange,
+  resolveSpelling,
+  spellingFits,
+  type Spelling,
+  type WantedNote,
+} from "@audiorective/score";
+import { layersExt, marksExt, spellingExt } from "./extensions";
+import { midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
+
+/** A note to write: `pitch` is a MIDI note number, or `name` is a written name with its octave (`"Cb6"`) that sets the pitch and how the note is written. */
+export type WrittenNote = Omit<WantedNote, "pitch"> & {
+  /** MIDI note number (sounding); give this or `name`. */
+  pitch?: number;
+  /** The note as written on its staff, such as `"Cb6"`, `"F#4"` or `"Bb3"`; for a transposing part the written pitch, so the sounding pitch is the name minus the transposition. */
+  name?: string;
+};
 
 /** What `score.writeRange` answers. */
 export type WriteRangeResult = {
@@ -18,6 +37,27 @@ export type WriteRangeResult = {
   touched: string[];
 };
 
+/** Store the written names the caller gave and drop a stored choice that no longer fits a note whose pitch changed. */
+function settleSpelling(
+  project: Project,
+  clip: MidiProjectClip,
+  wanted: readonly WantedNote[],
+  choices: ReadonlyMap<WantedNote, Spelling | undefined>,
+  shift: number,
+) {
+  const stored = project.extension(spellingExt).value;
+  const next = { ...stored };
+  for (const w of wanted) {
+    const n = clip.midi.notes.value.find((x) => x.pitch === w.pitch && Math.abs(x.start - w.start) < 1e-3);
+    if (!n) continue;
+    const choice = choices.get(w);
+    if (choice) next[n.id] = choice;
+    else if (next[n.id] && !spellingFits(n.pitch + shift, next[n.id])) delete next[n.id];
+  }
+  if (Object.keys(next).length !== Object.keys(stored).length || Object.keys(next).some((k) => next[k] !== stored[k]))
+    project.extension(spellingExt).set(next);
+}
+
 /**
  * Call inside `project.edit` or an operation. Notes that stay are changed where they are; only notes that are
  * really gone leave, and their marks and curve records go in the same sweep. Curves are layered again afterwards.
@@ -27,9 +67,31 @@ export function writeRange(
   clip: MidiProjectClip,
   from: number,
   to: number,
-  wanted: readonly WantedNote[],
+  asked: readonly WrittenNote[],
   env: ScoreEnv,
 ): WriteRangeResult {
+  const shift = INSTRUMENTS[readParts(project).find((p) => p.clipId === clip.id)?.instrument ?? "piano"].transpose;
+  const choices = new Map<WantedNote, Spelling | undefined>();
+  const wanted = asked.map((a): WantedNote => {
+    if (a.name === undefined) {
+      if (a.pitch === undefined)
+        throw new RangeError('A note needs "pitch" (MIDI number) or "name" (such as "Cb6"); example: { "name": "Cb6", "start": 0, "duration": 1 }.');
+      return a as WantedNote;
+    }
+    const written = pitchOfName(a.name);
+    if (written === undefined || !parseSpelledName(a.name))
+      throw new RangeError(
+        `"${a.name}" is not a written note name. Use a letter, an optional # / ## / b / bb and the octave, such as "Cb6", "F#4" or "Bb3".`,
+      );
+    const pitch = written - shift;
+    if (a.pitch !== undefined && a.pitch !== pitch)
+      throw new RangeError(
+        `Note "${a.name}" is MIDI pitch ${pitch}${shift ? " sounding" : ""}, but pitch ${a.pitch} was also given; give one of them, or the pitch that matches.`,
+      );
+    const note: WantedNote = { pitch, start: a.start, duration: a.duration, ...(a.velocity !== undefined ? { velocity: a.velocity } : {}) };
+    choices.set(note, resolveSpelling(written, a.name));
+    return note;
+  });
   // A note whose velocity score scaled is compared by the velocity its author gave (the base), so an agent that
   // writes the same velocity again does not count as changing it; a different one does and wins.
   const layers = project.extension(layersExt).value;
@@ -84,16 +146,17 @@ export function writeRange(
     });
   if (changes.size && layering.layers !== project.extension(layersExt).value) project.extension(layersExt).set({ ...layering.layers });
   syncScore(project, env, [clip]);
+  settleSpelling(project, clip, wanted, choices, shift);
   const added = clip.midi.notes.value.filter((n) => !before.has(n.id)).map((n) => n.id);
   return { kept: plan.keep.length, added: plan.add.length, removed: plan.remove.length, touched: [...changes.keys(), ...added] };
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to rewrite a range of a part. One Undo step under the caller's author. */
 export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperationOptions = {}) {
-  return defineOperation<{ clipId: string; from: number; to: number; notes: WantedNote[] }, WriteRangeResult>({
+  return defineOperation<{ clipId: string; from: number; to: number; notes: WrittenNote[] }, WriteRangeResult>({
     name: "score.writeRange",
     description:
-      "Replace the notes that start in a beat range of a part. Notes that keep their start and pitch, or only change pitch or length, stay the same notes, so their marks stay attached; only notes that are really gone lose their marks.",
+      'Replace the notes that start in a beat range of a part; marks stay on notes that keep or re-pitch. Example: { "clipId": "<clip>", "from": 0, "to": 4, "notes": [{ "pitch": 60, "start": 0, "duration": 1 }, { "name": "Cb5", "start": 1, "duration": 3 }] }. "name" sets pitch and written spelling together; "pitch" is a MIDI number.',
     label: options.label ?? "Rewrite measures",
     input: {
       type: "object",
@@ -107,12 +170,16 @@ export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperation
           items: {
             type: "object",
             properties: {
-              pitch: { type: "integer", minimum: 0, maximum: 127 },
+              pitch: { type: "integer", minimum: 0, maximum: 127, description: "MIDI note number. Give this or name." },
+              name: {
+                type: "string",
+                description: 'The written note with its octave, such as "Cb6" or "F#4"; sets the pitch and how it is written. Give this or pitch.',
+              },
               start: { type: "number", minimum: 0 },
               duration: { type: "number", minimum: 0, description: "Length in beats, above 0." },
               velocity: { type: "number", minimum: 0, maximum: 1 },
             },
-            required: ["pitch", "start", "duration"],
+            required: ["start", "duration"],
           },
         },
       },

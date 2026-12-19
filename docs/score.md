@@ -25,7 +25,7 @@ const measures = layoutStaff(notes, uniformMap([4, 4], 1), {});
 console.log(measures[0].map((event) => `${event.keys[0].key}:${event.duration}`));
 ```
 
-A pitch can be spelled two ways (C♯ or D♭). The default follows the key signature; the third argument holds the choices a person made, by note id. `pitchName(pitch, choice, key)` writes a pitch as text.
+A pitch can be spelled more than one way (C♯ or D♭, and B or C♭). The default follows the key signature; the third argument holds the choices a person made, by note id. A choice is `"sharp"` or `"flat"` for a black key, or a written name such as `"Cb"`, `"B#"` or `"F##"` for any pitch (the octave follows from the pitch). `spellingsOf(pitch)` lists the names a pitch has, `resolveSpelling(written, text)` checks a caller's text against a pitch, and `pitchName(pitch, choice, key)` writes a pitch as text.
 
 Positions in the score are ticks, 48 to a quarter note, so a sixteenth, a 32nd and a 32nd triplet are all whole ticks. `toTicks` and `toBeats` convert. An instrument's notation data (clefs, transposition, tablature tuning, the vibrato it plays by itself) is the `INSTRUMENTS` table; an app can read it or pass its own `StaffSpec`.
 
@@ -159,7 +159,7 @@ The pitch as text, spelled like the score (`F♯4`, `B♭3`): `choice` picks the
 function pitchName(pitch: number, choice?: Spelling, key?: number): string;
 ```
 
-Spell a pitch the way the key signature and the person's choices say: 1. A black key with an enharmonic `choice` takes it. 2. A note of the key's scale takes the scale's spelling, so F♯ major writes E♯ for F and G♭ major writes C♭ for B. 3. Another white key stays natural (and prints a natural sign against the signature). 4. Another black key takes sharps in a sharp key, flats in a flat key and, in C, the usual C♯ E♭ F♯ G♯ B♭.
+Spell a pitch the way the key signature and the person's choices say: 1. A `choice` that names a note (`"Cb"`) takes that name when it fits the pitch. 2. A black key with an enharmonic `choice` takes it. 3. A note of the key's scale takes the scale's spelling, so F♯ major writes E♯ for F and G♭ major writes C♭ for B. 4. Another white key stays natural (and prints a natural sign against the signature). 5. Another black key takes sharps in a sharp key, flats in a flat key and, in C, the usual C♯ E♭ F♯ G♯ B♭.
 
 ```typescript fragment: generated from the declarations
 function spell(pitch: number, choice?: Spelling, key?: number): Spelled;
@@ -409,20 +409,22 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: DRUM_CELLS, DRUM_PATTERNS, DRUM_RING_SECONDS, DURATIONS, GM_DRUMS, INSTRUMENTS, KEY_NAMES, LEVELS, LEVEL_FACTOR,
-  LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, TICKS_PER_BEAT, beatsOf, bpmText, buildMeasureMap,
-  buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan, commandApplies, curveHash,
-  defineMark, describeMeter, drawDrumEvent, drumForKey, emptyMarks, evalAt, finger, firstPlayedBeat, fitToDuration,
-  instancesIn, isKit, isTab, isThroughout, jumpText, keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff,
-  layoutStaff, lineOf, locate, lyricStep, lyricTargets, marksAt, measureAtBeat, measureAtTick, measureSpan, meterText,
-  neighbourKey, onStaff, parseDrumPattern, pitchForLetter, pitchName, planDrumEntry, planRange, playbackOrder,
-  proposeKeyAndMeter, readScore, signatureName, signatureText, soundOf, spell, staffMiddle, supportedSignature,
+  LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, TICKS_PER_BEAT, alterText, asciiName, beatsOf,
+  bpmText, buildMeasureMap, buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan,
+  commandApplies, curveHash, defineMark, describeMeter, drawDrumEvent, drumForKey, emptyMarks, evalAt, finger,
+  firstPlayedBeat, fitToDuration, instancesIn, isKit, isTab, isThroughout, jumpText, keyForShortcut, keyLabel, keyName,
+  layerClip, layoutDrumStaff, layoutStaff, lineOf, locate, lyricStep, lyricTargets, marksAt, measureAtBeat,
+  measureAtTick, measureSpan, meterText, neighbourKey, onStaff, parseDrumPattern, parseSpelledName, pitchForLetter,
+  pitchName, pitchOfName, planDrumEntry, planRange, playbackOrder, proposeKeyAndMeter, readScore, resolveSpelling,
+  signatureName, signatureText, soundOf, spell, spellingFits, spellingOf, spellingsOf, staffMiddle, supportedSignature,
   sweepMarks, sweepRecords, syllablesOf, toBeats, toTicks, tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan,
   validFifths, validateData, verseCount, withLine, withMeasureMarks, withNoteMark, withRangeMark, writtenAt, writtenKey
 types: BeatsAnalysis, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression, Fret, Instrument, InstrumentId, JumpKind,
   KeyAndMeterProposal, KeyData, KeyMode, Layer, LayerInput, LayerNote, LayerResult, Layers, LyricCursor, LyricData,
   LyricKey, LyricLine, MarkRegistry, MarksData, Measure, MeasureMap, MeasureMarks, NoteLike, PatternOptions,
   PlaybackResult, Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks, ScoreSettings,
-  Signature, SignatureChange, Sound, SourceNote, Spelling, StaffCommand, StaffSpec, UnrollPlan, WantedNote, WrittenEvent
+  Signature, SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec, UnrollPlan,
+  WantedNote, WrittenEvent
 ```
 
 ### `@audiorective/score/musicxml`
@@ -444,6 +446,7 @@ types: Dropped, ExportOptions, ExportResult, ImportResult, ScoreDoc, ScoreNote, 
 | `Not MusicXML: the root element is <…>, expected <score-partwise>.`            | the XML is another format                                                     | Pass a MusicXML file.                                                          |
 | `The document has no <part>.`                                                  | a score-partwise file with no parts                                           | Export a score with at least one staff.                                        |
 | `A MusicXML score needs at least one part.`                                    | `exportMusicXml` got a `ScoreDoc` with no parts                               | Give the doc a part.                                                           |
+| `"…" names octave …, but MIDI pitch … is written in octave ….`                 | `resolveSpelling` got a name whose octave does not match the pitch            | Use the octave the message gives, or leave the octave out.                     |
 | `Cannot write the key "…".`                                                    | the doc's key is outside seven flats to seven sharps                          | Use `fifths` from -7 to 7.                                                     |
 | `The score does not lay out …/….`                                              | a time signature with a numerator under 1 or a denominator not 1, 2, 4, 8, 16 | Check with `supportedSignature(numerator, denominator)` first.                 |
 | `No measure ….`                                                                | `measureSpan` was asked for a measure the map does not have                   | Use an index from 0 to `map.measures.length - 1`.                              |

@@ -181,11 +181,13 @@ values: applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, expor
   instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf, partsExt,
   proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc, readTempo,
   repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setNaturalVibrato,
-  setRepeat, setRepeatOperation, setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, spellingExt,
-  syncScore, trimRepeatMarks, writeDrumPatternOperation, writeRange, writeRangeOperation
+  setRepeat, setRepeatOperation, setSpelling, setSpellingOperation, setTempo, setTempoOperation, setTimeSignature,
+  setTimeSignatureOperation, spellingExt, syncScore, trimRepeatMarks, writeDrumPatternOperation, writeRange,
+  writeRangeOperation
 types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, ProposeKeyAndMeterArgs, ScoreEnv,
-  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetRepeatArgs, SetRepeatResult, SetTempoArgs, SetTempoResult,
-  SetTimeSignatureArgs, SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult
+  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetRepeatArgs, SetRepeatResult, SetSpellingArgs, SetSpellingResult,
+  SetTempoArgs, SetTempoResult, SetTimeSignatureArgs, SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult,
+  WrittenNote
 ```
 
 ## Common errors

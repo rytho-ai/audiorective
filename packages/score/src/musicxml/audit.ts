@@ -6,7 +6,7 @@
 import { layoutDrumStaff } from "../drums";
 import { INSTRUMENTS, isKit, isTab, type StaffSpec } from "../instruments";
 import { buildMeasureMapFor, TICKS_PER_BEAT, beatsOf, type MeasureMap, type SignatureChange } from "../meter";
-import { layoutStaff, type SourceNote, type WrittenEvent } from "../notation";
+import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "../notation";
 import { onStaff } from "../staff";
 import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
 
@@ -18,7 +18,7 @@ export type Event = WrittenEvent & Readonly<{ tuplet?: EventTuplet }>;
 export type Layout = (
   notes: readonly SourceNote[],
   map: MeasureMap,
-  spelling: Readonly<Record<string, "sharp" | "flat">>,
+  spelling: Readonly<Record<string, Spelling>>,
   key?: number,
   transpose?: number,
 ) => readonly (readonly Event[])[];
@@ -61,7 +61,7 @@ export function plainStaves(part: ScorePart): { specs: readonly StaffSpec[]; pla
 export function layoutVoices(
   part: ScorePart,
   map: MeasureMap,
-  spelling: Readonly<Record<string, "sharp" | "flat">>,
+  spelling: Readonly<Record<string, Spelling>>,
   layout: Layout,
   key = 0,
   transpose = 0,

@@ -39,6 +39,8 @@ import {
   pitchName,
   planDrumEntry,
   spell,
+  spellingOf,
+  spellingsOf,
   type Spelling,
   staffMiddle,
   toBeats,
@@ -337,13 +339,25 @@ export function respell() {
   if (kitPart(sel.part)) return toast("鼓組沒有升降記號");
   const { clip } = partClip(sel.part);
   const shift = shiftOf(sel.part);
-  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!) && isBlackKey(n.pitch + shift));
-  if (!notes.length) return toast("自然音沒有別的寫法");
+  const key = keyOf(sel.part);
+  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!));
+  if (!notes.length) return;
+  // Each note goes to the next name its pitch has (B, then C-flat, then back), counting up from the flats.
+  const next = new Map<string, Spelling>();
+  for (const n of notes) {
+    const names = spellingsOf(n.pitch + shift);
+    const now = spell(n.pitch + shift, spellingCell.value[n.id], key);
+    const at = names.findIndex((s) => s.letter === now.letter && s.alter === now.alter);
+    const to = names[(at + 1) % names.length];
+    const choice = to && spellingOf(n.pitch + shift, to.letter, to.alter);
+    if (names.length > 1 && choice) next.set(n.id, isBlackKey(n.pitch + shift) ? (to.alter > 0 ? "sharp" : "flat") : choice);
+  }
+  if (!next.size) return toast("這個音沒有別的寫法");
   project.edit(
     "換寫法",
     () =>
       spellingCell.update((d) => {
-        for (const n of notes) d[n.id] = spell(n.pitch + shift, d[n.id], keyOf(sel.part)).alter > 0 ? "flat" : "sharp";
+        for (const [id, choice] of next) d[id] = choice;
       }),
     { author: YOU },
   );

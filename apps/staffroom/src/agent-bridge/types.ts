@@ -4,7 +4,13 @@ import type { Project } from "@audiorective/daw/project";
 export type AgentMode = "live" | "propose";
 
 /** One note of a proposal. `start` counts beats from the start of the piece (the same beats `score.writeRange` takes), not from the measure. */
-export type ProposedNote = Readonly<{ pitch: number; start: number; duration: number; velocity: number }>;
+export type ProposedNote = Readonly<{
+  pitch: number;
+  start: number;
+  duration: number;
+  velocity: number;
+  /** How the note is written, such as `"Cb5"`, when the agent named it. */ name?: string;
+}>;
 
 /** Where `propose_measures` hands its notes. The host shows them in the score and lets the person accept or reject. */
 export interface ProposalSink {

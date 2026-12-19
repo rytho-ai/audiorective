@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { uniformMap } from "../src/meter";
 import { keyAlter } from "../src/key";
-import { clearSpan, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/notation";
+import {
+  clearSpan,
+  layoutStaff,
+  parseSpelledName,
+  pitchForLetter,
+  pitchName,
+  pitchOfName,
+  resolveSpelling,
+  spell,
+  spellingOf,
+  spellingsOf,
+  type SourceNote,
+} from "../src/notation";
 
 let next = 0;
 const note = (pitch: number, start: number, duration: number): SourceNote => ({ id: `n${next++}`, pitch, start, duration });
@@ -103,6 +115,59 @@ describe("pitch helpers", () => {
   });
 });
 
+describe("spelling chosen by name", () => {
+  it("writes a white key under another letter: B as C-flat, C as B-sharp, E as F-flat, F as E-sharp", () => {
+    expect(spell(59, "Cb")).toEqual({ letter: 0, alter: -1, octave: 4 });
+    expect(pitchName(59, "Cb")).toBe("C♭4");
+    expect(pitchName(60, "B#")).toBe("B♯3");
+    expect(pitchName(64, "Fb")).toBe("F♭4");
+    expect(pitchName(65, "E#")).toBe("E♯4");
+  });
+  it("takes double accidentals and a natural that cancels the key", () => {
+    expect(pitchName(60, "Dbb")).toBe("D♭♭4");
+    expect(pitchName(62, "C##")).toBe("C♯♯4");
+    expect(pitchName(65, "F", 6)).toBe("F4"); // E-sharp by the F-sharp major signature, F natural by choice
+  });
+  it("ignores a name that is not the pitch, and keeps the old sharp and flat choices", () => {
+    expect(spell(61, "D")).toEqual(spell(61));
+    expect(spell(60, "Cbbb" as never)).toEqual(spell(60));
+    expect(pitchName(61, "flat")).toBe("D♭4");
+    expect(pitchName(63, "sharp")).toBe("D♯4");
+  });
+  it("draws the chosen spelling with the right accidentals", () => {
+    const sp = { n0: "Cb", n1: "Dbb" } as const;
+    const a = { id: "n0", pitch: 59, start: 0, duration: 1 };
+    const b = { id: "n1", pitch: 60, start: 1, duration: 1 };
+    expect(show([a, b], 1, 0, 0, sp)[0]).toBe("cb/4b:q dbb/4bb:q r:h");
+  });
+  it("parses names and reads pitches", () => {
+    expect(parseSpelledName("Cb6")).toEqual({ letter: 0, alter: -1, octave: 6 });
+    expect(parseSpelledName("f##")).toEqual({ letter: 3, alter: 2 });
+    expect(parseSpelledName("H4")).toBeUndefined();
+    expect(parseSpelledName("Cbbb4")).toBeUndefined();
+    expect(pitchOfName("Cb6")).toBe(83);
+    expect(pitchOfName("B#3")).toBe(60);
+    expect(pitchOfName("C")).toBeUndefined();
+    expect(spellingOf(59, 0, -1)).toBe("Cb");
+    expect(spellingOf(60, 0, -1)).toBeUndefined();
+  });
+  it("lists the names a person cycles through, flats first", () => {
+    expect(spellingsOf(59).map((s) => [s.letter, s.alter])).toEqual([
+      [0, -1],
+      [6, 0],
+    ]);
+    expect(spellingsOf(61).map((s) => [s.letter, s.alter])).toEqual([
+      [1, -1],
+      [0, 1],
+    ]);
+    expect(spellingsOf(62, 2).map((s) => [s.letter, s.alter])).toEqual([
+      [2, -2],
+      [1, 0],
+      [0, 2],
+    ]);
+  });
+});
+
 describe("clearSpan", () => {
   it("removes notes starting inside the span and shortens one that runs into it, on the given staff only", () => {
     const draft = [
@@ -117,5 +182,19 @@ describe("clearSpan", () => {
       { start: 2, duration: 1, pitch: 40 },
       { start: 3, duration: 1, pitch: 64 },
     ]);
+  });
+});
+
+describe("resolveSpelling", () => {
+  it("accepts a name with or without its octave, and sharp or flat for a black key", () => {
+    expect(resolveSpelling(59, "Cb")).toBe("Cb");
+    expect(resolveSpelling(59, "Cb4")).toBe("Cb");
+    expect(resolveSpelling(61, "flat")).toBe("flat");
+    expect(resolveSpelling(61, "C#")).toBe("C#");
+  });
+  it("names what is accepted when the text does not fit", () => {
+    expect(() => resolveSpelling(60, "sharp")).toThrow(/Accepted: "Dbb", "C", "B#"/);
+    expect(() => resolveSpelling(59, "Cb5")).toThrow(/octave 5.*octave 4 as Cb4/);
+    expect(() => resolveSpelling(59, "D")).toThrow(/not a spelling of MIDI pitch 59/);
   });
 });

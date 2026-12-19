@@ -11,7 +11,14 @@ export type { Tuplet, TupletGroup } from "./tuplets";
 
 export { GRID };
 
-export type Spelling = "sharp" | "flat";
+/** A written note name without its octave: a letter A to G and up to two `#` or `b`, such as `"Cb"`, `"B#"`, `"F##"` or `"E"`. */
+export type SpelledName = `${"A" | "B" | "C" | "D" | "E" | "F" | "G"}${"" | "#" | "##" | "b" | "bb"}`;
+/**
+ * How one note is written. `"sharp"` and `"flat"` pick the sharp or flat name of a black key (the shape older songs
+ * hold); a `SpelledName` fixes the letter and the accidental of any pitch, white keys included (`"Cb"` for a B).
+ * A name that does not fit the note's pitch is ignored and the note is spelled from the key.
+ */
+export type Spelling = "sharp" | "flat" | SpelledName;
 /** A note as the layout reads it: `pitch` is a MIDI note number, `start` and `duration` are in beats. */
 export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
 
@@ -20,8 +27,8 @@ export type WrittenKey = Readonly<{
   pitch: number;
   /** VexFlow key such as "c#/4". */
   key: string;
-  /** Accidental to print: "#", "b", "n" or none. */
-  accidental?: "#" | "b" | "n";
+  /** Accidental to print: "#", "b", "##", "bb", "n" or none. */
+  accidental?: "#" | "b" | "##" | "bb" | "n";
 }>;
 
 export type WrittenEvent = Readonly<{
@@ -60,17 +67,99 @@ const spelled = (pitch: number, letter: number, alter: number): Spelled => ({
   octave: (pitch - alter - LETTER_PC[letter]) / 12 - 1,
 });
 
+const NAME = /^([A-Ga-g])(##|bb|#|b|♯♯|♭♭|♯|♭|x)?(-?\d+)?$/;
+
+/** The text of an alteration: `#`, `##`, `b`, `bb` or nothing. */
+export const alterText = (alter: number): string => (alter > 0 ? "#".repeat(alter) : alter < 0 ? "b".repeat(-alter) : "");
+
+/**
+ * Read a written note name such as `Cb6`, `F##3` or `bb` (letters in either case; `♯`, `♭` and `x` are accepted too):
+ * the letter (0 = C ... 6 = B), the alteration and the octave when given. Undefined for anything else, and for more than two accidentals.
+ */
+export function parseSpelledName(text: string): { letter: number; alter: number; octave?: number } | undefined {
+  const m = NAME.exec(text.trim());
+  if (!m) return undefined;
+  const acc = m[2] ?? "";
+  const alter =
+    acc === "x" ? 2 : acc.startsWith("#") || acc.startsWith("♯") ? acc.length : acc.startsWith("b") || acc.startsWith("♭") ? -acc.length : 0;
+  return { letter: LETTERS.indexOf(m[1].toLowerCase() as (typeof LETTERS)[number]), alter, ...(m[3] !== undefined ? { octave: Number(m[3]) } : {}) };
+}
+
+/** The MIDI pitch a written name with an octave stands for (`Cb4` is 59), or undefined when the text has no octave. */
+export function pitchOfName(text: string): number | undefined {
+  const n = parseSpelledName(text);
+  return n && n.octave !== undefined ? (n.octave + 1) * 12 + LETTER_PC[n.letter] + n.alter : undefined;
+}
+
+/** The `Spelling` that writes `pitch` as `letter` with `alter`, or undefined when that name is not the pitch or needs more than two accidentals. */
+export function spellingOf(pitch: number, letter: number, alter: number): Spelling | undefined {
+  if (Math.abs(alter) > 2 || (((LETTER_PC[letter] + alter - pitch) % 12) + 12) % 12 !== 0) return undefined;
+  return (LETTERS[letter].toUpperCase() + alterText(alter)) as SpelledName;
+}
+
+/** Whether a stored choice still writes this pitch: `"sharp"` and `"flat"` need a black key, a name needs to be one of the pitch's names. */
+export function spellingFits(written: number, spelling: Spelling): boolean {
+  if (spelling === "sharp" || spelling === "flat") return LETTER_PC.indexOf(((written % 12) + 12) % 12) < 0;
+  const n = parseSpelledName(spelling);
+  return !!n && spellingOf(written, n.letter, n.alter) !== undefined;
+}
+
+/**
+ * The `Spelling` a caller's text means for a note whose written pitch is `written`: `"sharp"` or `"flat"` (black keys only),
+ * a name such as `"Cb"`, or a name with the octave the note is written in (`"Cb5"` for MIDI 71). Throws a RangeError that lists the
+ * names the pitch has when the text is not one of them.
+ */
+export function resolveSpelling(written: number, text: string): Spelling {
+  const all = spellingsOf(written, 2);
+  const names = all.map((s) => LETTERS[s.letter].toUpperCase() + alterText(s.alter));
+  const black = LETTER_PC.indexOf(((written % 12) + 12) % 12) < 0;
+  if ((text === "sharp" || text === "flat") && black) return text;
+  const n = parseSpelledName(text);
+  const spelling = n && spellingOf(written, n.letter, n.alter);
+  const example = `"${names[0]}${all[0].octave}"`;
+  if (!n || !spelling)
+    throw new RangeError(
+      `"${text}" is not a spelling of MIDI pitch ${written}. Accepted: ${names.map((x) => `"${x}"`).join(", ")}${black ? ', "sharp", "flat"' : ""}, each with or without its octave, such as ${example}.`,
+    );
+  const octave = spelled(written, n.letter, n.alter).octave;
+  if (n.octave !== undefined && n.octave !== octave)
+    throw new RangeError(
+      `"${text}" names octave ${n.octave}, but MIDI pitch ${written} is written in octave ${octave} as ${text.replace(/-?\d+$/, "")}${octave}.`,
+    );
+  return spelling;
+}
+
+/**
+ * Every written name of a pitch with at most `maxAlter` accidentals (default 1), flats first: the choices a person cycles through.
+ * A black key lists its sharp and flat name; a white key lists itself and the neighbour's name (`B` is also `C♭`).
+ */
+export function spellingsOf(pitch: number, maxAlter = 1): Spelled[] {
+  const pc = ((pitch % 12) + 12) % 12;
+  const out: Spelled[] = [];
+  for (let letter = 0; letter < 7; letter++) {
+    let alter = (((pc - LETTER_PC[letter]) % 12) + 12) % 12;
+    if (alter > 6) alter -= 12;
+    if (Math.abs(alter) <= maxAlter) out.push(spelled(pitch, letter, alter));
+  }
+  return out.sort((a, b) => a.alter - b.alter);
+}
+
 /**
  * Spell a pitch the way the key signature and the person's choices say:
- * 1. A black key with an enharmonic `choice` takes it.
- * 2. A note of the key's scale takes the scale's spelling, so F♯ major writes E♯ for F and G♭ major writes C♭ for B.
- * 3. Another white key stays natural (and prints a natural sign against the signature).
- * 4. Another black key takes sharps in a sharp key, flats in a flat key and, in C, the usual C♯ E♭ F♯ G♯ B♭.
+ * 1. A `choice` that names a note (`"Cb"`) takes that name when it fits the pitch.
+ * 2. A black key with an enharmonic `choice` takes it.
+ * 3. A note of the key's scale takes the scale's spelling, so F♯ major writes E♯ for F and G♭ major writes C♭ for B.
+ * 4. Another white key stays natural (and prints a natural sign against the signature).
+ * 5. Another black key takes sharps in a sharp key, flats in a flat key and, in C, the usual C♯ E♭ F♯ G♯ B♭.
  */
 export function spell(pitch: number, choice?: Spelling, key = 0): Spelled {
   const pc = ((pitch % 12) + 12) % 12;
   const natural = LETTER_PC.indexOf(pc);
-  if (natural < 0 && choice) return choice === "sharp" ? spelled(pitch, LETTER_PC.indexOf(pc - 1), 1) : spelled(pitch, LETTER_PC.indexOf(pc + 1), -1);
+  if (choice && choice !== "sharp" && choice !== "flat") {
+    const n = parseSpelledName(choice);
+    if (n && spellingOf(pitch, n.letter, n.alter)) return spelled(pitch, n.letter, n.alter);
+  } else if (natural < 0 && choice)
+    return choice === "sharp" ? spelled(pitch, LETTER_PC.indexOf(pc - 1), 1) : spelled(pitch, LETTER_PC.indexOf(pc + 1), -1);
   for (let letter = 0; letter < 7; letter++) {
     const alter = keyAlter(letter, key);
     if ((LETTER_PC[letter] + alter + 12) % 12 === pc) return spelled(pitch, letter, alter);
@@ -83,7 +172,7 @@ export function spell(pitch: number, choice?: Spelling, key = 0): Spelled {
 /** The pitch as text, spelled like the score (`F♯4`, `B♭3`): `choice` picks the spelling of a black key, `key` is the key signature in fifths. */
 export function pitchName(pitch: number, choice?: Spelling, key = 0): string {
   const s = spell(pitch, choice, key);
-  return LETTERS[s.letter].toUpperCase() + (s.alter > 0 ? "♯" : s.alter < 0 ? "♭" : "") + s.octave;
+  return LETTERS[s.letter].toUpperCase() + "♯".repeat(Math.max(0, s.alter)) + "♭".repeat(Math.max(0, -s.alter)) + s.octave;
 }
 
 /** Nearest pitch with this letter (natural) to a reference pitch. */
@@ -338,9 +427,9 @@ export function layoutStaff(
         const slot = `${name}${s.octave}`;
         const current = state.get(slot) ?? keyAlter(s.letter, key);
         let accidental: WrittenKey["accidental"];
-        if (!ev.tiedFrom && current !== s.alter) accidental = s.alter > 0 ? "#" : s.alter < 0 ? "b" : "n";
+        if (!ev.tiedFrom && current !== s.alter) accidental = s.alter === 0 ? "n" : (alterText(s.alter) as "#" | "b" | "##" | "bb");
         state.set(slot, s.alter);
-        return { ...k, key: `${name}${s.alter > 0 ? "#" : s.alter < 0 ? "b" : ""}/${s.octave}`, ...(accidental ? { accidental } : {}) };
+        return { ...k, key: `${name}${alterText(s.alter)}/${s.octave}`, ...(accidental ? { accidental } : {}) };
       });
       measure[i] = { ...ev, keys };
     });

@@ -120,13 +120,13 @@ function harmonyXml(symbol: string, staff: number | undefined): string | undefin
 const TYPE: Record<string, string> = { w: "whole", h: "half", q: "quarter", "8": "eighth", "16": "16th", "32": "32nd", "64": "64th" };
 
 function pitchXml(k: WrittenKey): string {
-  const m = /^([a-g])(#|b)?\/(-?\d+)$/.exec(k.key);
+  const m = /^([a-g])(##|bb|#|b)?\/(-?\d+)$/.exec(k.key);
   if (!m) throw new RangeError(`Cannot write the key "${k.key}".`);
-  const alter = m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0;
+  const alter = m[2] ? (m[2][0] === "#" ? m[2].length : -m[2].length) : 0;
   return el("pitch", el("step", m[1].toUpperCase()) + (alter ? el("alter", String(alter)) : "") + el("octave", m[3]));
 }
 
-const ACCIDENTAL = { "#": "sharp", b: "flat", n: "natural" } as const;
+const ACCIDENTAL = { "#": "sharp", b: "flat", "##": "double-sharp", bb: "flat-flat", n: "natural" } as const;
 
 function clefXml(spec: { clef?: Clef; octave?: "8vb" }, number: number | undefined): string {
   if (spec.clef === "percussion") return el("clef", el("sign", "percussion") + el("line", "2"), { number });

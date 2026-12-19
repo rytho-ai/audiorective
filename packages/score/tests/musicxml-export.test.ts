@@ -304,3 +304,28 @@ describe("round trip of random docs", () => {
     });
   }
 });
+
+describe("spelling by name", () => {
+  const d = doc({
+    measureCount: 1,
+    parts: [part("P1", "Piano", "piano", [note("a", 59, 0, 1), note("b", 60, 1, 1), note("c", 65, 2, 1), note("d", 61, 3, 1), note("e", 60, 3, 1)])],
+    spelling: { a: "Cb", b: "B#", c: "E#", d: "flat", e: "Dbb" },
+  });
+  const xml = exportMusicXml(d);
+  it("writes the step and alter of the chosen name, with the accidental that shows it", () => {
+    expect(xml).toMatch(/<step>C<\/step><alter>-1<\/alter><octave>4<\/octave>/);
+    expect(xml).toMatch(/<step>B<\/step><alter>1<\/alter><octave>3<\/octave>/);
+    expect(xml).toMatch(/<step>E<\/step><alter>1<\/alter><octave>4<\/octave>/);
+    expect(xml).toMatch(/<step>D<\/step><alter>-2<\/alter><octave>4<\/octave>/);
+    expect(xml).toContain("<accidental>flat-flat</accidental>");
+  });
+  it("reads them back as the same names, and keeps the short form for a black key", () => {
+    const { doc: back } = importMusicXml(xml);
+    const by = (pitch: number, start: number) => back.parts[0].notes.find((n) => n.pitch === pitch && Math.abs(n.start - start) < 1e-6)!.key;
+    expect(back.spelling[by(59, 0)]).toBe("Cb");
+    expect(back.spelling[by(60, 1)]).toBe("B#");
+    expect(back.spelling[by(65, 2)]).toBe("E#");
+    expect(back.spelling[by(61, 3)]).toBe("flat");
+    expect(back.spelling[by(60, 3)]).toBe("Dbb");
+  });
+});

@@ -45,11 +45,25 @@ export {
   uniformMap,
 } from "./meter";
 export type { Measure, MeasureMap, Signature, SignatureChange } from "./meter";
-export { DURATIONS, clearSpan, layoutStaff, pitchForLetter, pitchName, spell } from "./notation";
-export type { SourceNote, Spelling, WrittenEvent } from "./notation";
+export {
+  DURATIONS,
+  alterText,
+  clearSpan,
+  layoutStaff,
+  parseSpelledName,
+  pitchForLetter,
+  pitchName,
+  pitchOfName,
+  resolveSpelling,
+  spell,
+  spellingFits,
+  spellingOf,
+  spellingsOf,
+} from "./notation";
+export type { SourceNote, Spelled, SpelledName, Spelling, WrittenEvent } from "./notation";
 export { planRange } from "./range";
 export type { RangeNote, RangePlan, WantedNote } from "./range";
-export { readScore } from "./read";
+export { asciiName, readScore } from "./read";
 export type { ReadPart } from "./read";
 export { checkMeasureMarks, jumpText, marksAt, trimRepeats, withMeasureMarks } from "./repeat-edit";
 export { playbackOrder, unrollNotes } from "./repeats";

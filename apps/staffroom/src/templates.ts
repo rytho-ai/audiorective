@@ -27,7 +27,8 @@ const techniqueMarks = (t: Technique): Record<string, Record<string, unknown>> =
   ...(t.vibrato ? { "guitar.vibrato": {} } : {}),
 });
 
-export type NoteInit = { pitch: number; velocity: number; start: number; duration: number };
+/** A note to place. `name` is how it is written (`"Cb5"`) when that is not the key's own spelling of `pitch`. */
+export type NoteInit = { pitch: number; velocity: number; start: number; duration: number; name?: string };
 
 const n = (name: string): number => {
   const m = /^([A-G])(#|b)?(\d)$/.exec(name)!;

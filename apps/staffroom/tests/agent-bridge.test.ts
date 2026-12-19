@@ -177,6 +177,35 @@ describe("propose_measures", () => {
     expect(sent[1]).toMatchObject({ measureIndex: 3, notes: [] });
   });
 
+  it("takes a written name in place of a pitch, and checks it against a pitch given too", async () => {
+    const { call, sent } = setup("propose");
+    const res = await call("propose_measures", {
+      part: 0,
+      reason: "r",
+      measures: [
+        {
+          measure: 1,
+          notes: [
+            { name: "Cb6", start: 0, duration: 1 },
+            { name: "C#5", pitch: 73, start: 1, duration: 1 },
+          ],
+        },
+      ],
+    });
+    expect(res.isError).toBeFalsy();
+    expect(sent[0].notes.map((n) => [n.pitch, n.name])).toEqual([
+      [83, "Cb6"],
+      [73, "C#5"],
+    ]);
+    const bad = await call("propose_measures", {
+      part: 0,
+      reason: "r",
+      measures: [{ measure: 1, notes: [{ name: "Cb6", pitch: 82, start: 0, duration: 1 }] }],
+    });
+    expect(bad.isError).toBe(true);
+    expect(bad.content).toMatch(/"Cb6" is MIDI pitch 83, not 82/);
+  });
+
   it("takes a clip ID for the part", async () => {
     const { call, sent, flute } = setup("propose");
     expect((await call("propose_measures", { part: flute, reason: "r", measures: [{ measure: 1, notes: [] }] })).isError).toBeFalsy();

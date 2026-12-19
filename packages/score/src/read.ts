@@ -12,7 +12,7 @@ import { keyName, type KeyData } from "./key";
 import type { RepeatMarks } from "./repeats";
 import { describeRepeats } from "./repeat-edit";
 import { meterText, type MeasureMap } from "./meter";
-import { layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
+import { alterText, layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
 import { onStaff } from "./staff";
 import { GM_DRUMS, layoutDrumStaff, readDrumStaff } from "./drums";
 
@@ -21,10 +21,10 @@ export type ReadPart = Readonly<{ clipId: string; instrument: InstrumentId; note
 const LETTERS = "CDEFGAB";
 const VALUE: Record<string, string> = { w: "w", h: "h", q: "q", "8": "e", "16": "s", "32": "32", "64": "64" };
 
-/** ASCII name of a pitch: `F#4`, `Bb3`. */
+/** ASCII name of a pitch: `F#4`, `Bb3`, `Cb4`. */
 export function asciiName(pitch: number, spelling?: Spelling, key = 0): string {
   const s = spell(pitch, spelling, key);
-  return `${LETTERS[s.letter]}${s.alter > 0 ? "#" : s.alter < 0 ? "b" : ""}${s.octave}`;
+  return `${LETTERS[s.letter]}${alterText(s.alter)}${s.octave}`;
 }
 
 /** The score as text for an agent: one line per measure per part, with the marks on each note and the note IDs `score.setMark` takes. See the module comment for the tokens. */

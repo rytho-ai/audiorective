@@ -10,7 +10,7 @@
 import { GM_DRUMS, drumForKey } from "../drums";
 import { writtenKey } from "../instruments";
 import { emptyMarks, type MarksData, type RangeMark } from "../marks";
-import { spell, type Spelling } from "../notation";
+import { spell, spellingOf, type Spelling } from "../notation";
 import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
 import { approximatedNotes } from "./audit";
 import { MusicXmlError, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
@@ -159,7 +159,8 @@ type Raw = {
   marks: Record<string, Rec>;
   lyrics: { text: string; verse?: number; syllabic?: "single" | "begin" | "middle" | "end" }[];
   fret?: { string: number; fret: number };
-  spelling?: Spelling;
+  /** The letter (0 = C) and alteration the file wrote the note with. */
+  name?: { letter: number; alter: number };
   alias?: Raw;
   /** An unpitched note: `pitch` is the MIDI key of a kit piece. */
   drum?: true;
@@ -460,8 +461,7 @@ export function importMusicXml(text: string): ImportResult {
                 abs: 0,
                 order: order++,
               };
-              const natural = NATURAL_PC.has(((written % 12) + 12) % 12);
-              if (drumKey === undefined && alter !== 0 && !natural) raw.spelling = alter > 0 ? "sharp" : "flat";
+              if (drumKey === undefined && step in STEP_PC) raw.name = { letter: Object.keys(STEP_PC).indexOf(step), alter };
               const notations = childrenNamed(el, "notations");
               const fret = readNotations(notations, raw, p, where, openSlurs, drop);
               // tab staff duplicating a five-line staff: keep only its string and fret
@@ -692,9 +692,15 @@ export function importMusicXml(text: string): ImportResult {
     const wkey = writtenKey(concertFifths, p.transpose);
     for (const r of notes) {
       const k = keys.get(r)!;
-      if (r.spelling) {
-        const def = spell(r.written, undefined, wkey).alter > 0 ? "sharp" : "flat";
-        if (def !== r.spelling) spelling[k] = r.spelling;
+      if (r.name) {
+        // Only a name that differs from what the key would give is stored; a black key keeps the short "sharp" / "flat" form.
+        const auto = spell(r.written, undefined, wkey);
+        if (auto.letter !== r.name.letter || auto.alter !== r.name.alter) {
+          const black = !NATURAL_PC.has(((r.written % 12) + 12) % 12);
+          const choice =
+            black && Math.abs(r.name.alter) === 1 ? (r.name.alter > 0 ? "sharp" : "flat") : spellingOf(r.written, r.name.letter, r.name.alter);
+          if (choice) spelling[k] = choice;
+        }
       }
       if (r.fret) frets[k] = r.fret;
       if (Object.keys(r.marks).length) noteMarks[k] = { ...r.marks };
