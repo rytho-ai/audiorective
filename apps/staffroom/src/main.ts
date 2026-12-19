@@ -35,8 +35,15 @@ import {
   setTempo,
   setTempoOperation,
   createPlayback,
+  applyScoreDoc,
+  exportScore,
+  exportMusicXmlOperation,
+  instrumentsOf,
   type PlaybackMirror,
 } from "./binding";
+import { readMusicXmlFile } from "./mxl";
+import { exportFileName, summarizeDropped } from "./import-report";
+import { importMusicXml, type ImportResult } from "./score/musicxml";
 import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
 import { problemText } from "./repeat-text";
@@ -93,6 +100,7 @@ project.operations.register(writeRangeOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
 project.operations.register(setKeyOperation());
 project.operations.register(proposeKeyAndMeterOperation());
+project.operations.register(exportMusicXmlOperation());
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -1124,7 +1132,9 @@ function applyLyric(key: LyricKey) {
 // ---------------------------------------------------------------- undo
 function undoMine() {
   endTriplet();
+  const fitBefore = scriptsFit();
   const r = project.undo({ author: YOU });
+  noteFitChange(fitBefore);
   if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一顆音，或同一類記號。先撤回 Agent 那一步，或直接改回來。");
   else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
   selection = null;
@@ -1132,7 +1142,9 @@ function undoMine() {
   scheduleRender();
 }
 function redoMine() {
+  const fitBefore = scriptsFit();
   const r = project.redo({ author: YOU });
+  noteFitChange(fitBefore);
   if (r.status === "conflict") toast("重做被擋住了：之後有人改過同一顆音，或同一類記號");
   scheduleRender();
 }
@@ -1531,16 +1543,22 @@ function afterMeterChange(fitBefore: boolean) {
   endTriplet();
   syncMine(null, []);
   mine.point(null);
-  if (fitBefore !== scriptsFit())
-    messages.push({
-      who: "agent",
-      text: scriptsFit()
-        ? "又是 4/4 了，我的劇本回來了。"
-        : "拍號不是 4/4 了，我的劇本是照 4/4 寫的，先收起來。你可以自己寫，或請我用 score.setTimeSignature 改拍號。",
-    });
+  noteFitChange(fitBefore);
   renderChat();
   renderPanel();
   scheduleRender();
+}
+
+/** Tell the person in the chat when the agent's scripts stopped or started fitting the piece. */
+function noteFitChange(fitBefore: boolean) {
+  if (fitBefore === scriptsFit()) return;
+  messages.push({
+    who: "agent",
+    text: scriptsFit()
+      ? "又是 4/4 了，我的劇本回來了。"
+      : "拍號不是 4/4 了，我的劇本是照 4/4 寫的，先收起來。你可以自己寫，或請我用 score.setTimeSignature 改拍號。",
+  });
+  renderChat();
 }
 
 // ---------------------------------------------------------------- repeats and jumps
@@ -1841,6 +1859,138 @@ analysisModal.addEventListener("pointerdown", (ev) => {
   if (ev.target === analysisModal) closeAnalysis();
 });
 
+// ---------------------------------------------------------------- MusicXML
+const importModal = $("#importModal");
+const xmlFile = $("#xmlFile") as HTMLInputElement;
+let importing = false;
+
+/** Download the score as `<title>.musicxml`. */
+function exportXml() {
+  closeTplMenu();
+  const { xml, skipped } = exportScore(project);
+  const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = exportFileName(project.title);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  const left = skipped.reduce((n, d) => n + d.count, 0);
+  toast(left ? `已匯出 ${link.download}（${left} 項記號檔案放不下，沒有寫進去）` : `已匯出 ${link.download}`);
+}
+
+type ImportOutcome = { name: string } & ({ error: string } | { doc: ImportResult["doc"]; dropped: ImportResult["dropped"] });
+
+/** The dialog after an import: what was dropped (counts by kind), or why the file was refused. */
+function showImport(outcome: ImportOutcome) {
+  const card = $("#importBody");
+  if ("error" in outcome) {
+    card.innerHTML = `<h3 id="importTitle">無法匯入</h3>
+      <p class="modalhint">${esc(outcome.name)} 不是 Staffroom 讀得懂的 MusicXML。樂譜沒有任何改動。</p>
+      <pre class="errtext">${esc(outcome.error)}</pre>`;
+  } else {
+    const rows = summarizeDropped(outcome.dropped);
+    const { doc } = outcome;
+    const notes = doc.parts.reduce((n, p) => n + p.notes.length, 0);
+    card.innerHTML = `<h3 id="importTitle">匯入完成</h3>
+      <p class="modalhint">${esc(outcome.name)} · ${doc.parts.length} 個聲部 · ${doc.measureCount} 小節 · ${notes} 個音。按 Ctrl Z 可以一次撤回整個匯入。</p>
+      ${
+        rows.length
+          ? `<p class="dropnote">下列內容 Staffroom 沒有保留：</p><ul class="droplist">${rows
+              .map((r) => `<li><span title="${esc(r.raw)}">${esc(r.label)}</span><b>${r.count}</b></li>`)
+              .join("")}</ul>`
+          : `<p class="dropnote none">檔案裡的東西都留下來了，沒有任何東西被丟掉。</p>`
+      }`;
+  }
+  $("#toast").classList.remove("on");
+  importModal.hidden = false;
+  ($("#importOk") as HTMLButtonElement).focus();
+}
+const closeImport = () => {
+  importModal.hidden = true;
+};
+const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+/** Read a MusicXML or .mxl file and replace the score with it, as one edit by the person. */
+async function importFile(file: File) {
+  closeTplMenu();
+  if (importing) return;
+  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再匯入樂譜");
+  importing = true;
+  try {
+    let result: ImportResult;
+    try {
+      result = importMusicXml(readMusicXmlFile(new Uint8Array(await file.arrayBuffer())));
+    } catch (error) {
+      return showImport({ name: file.name, error: (error as Error).message });
+    }
+    toast("載入音色…");
+    const zones = new Map(await Promise.all(instrumentsOf(result.doc).map(async (id) => [id, await loadZones(context, id)] as const)));
+    stopPlay();
+    const fitBefore = scriptsFit();
+    try {
+      applyScoreDoc(
+        project,
+        { ...result.doc, title: result.doc.title.trim() || file.name.replace(/\.(musicxml|xml|mxl)$/i, "") },
+        { env: scoreEnv(), zones },
+      );
+    } catch (error) {
+      return showImport({ name: file.name, error: (error as Error).message });
+    }
+    afterMeterChange(fitBefore);
+    if (lyricEntry) endLyric();
+    closeChordEditor();
+    showImport({ name: file.name, doc: result.doc, dropped: result.dropped });
+  } catch (error) {
+    toast(`匯入失敗：${(error as Error).message}`);
+  } finally {
+    importing = false;
+  }
+}
+
+const hasFiles = (ev: DragEvent) => !!ev.dataTransfer && [...ev.dataTransfer.types].includes("Files");
+wrap.addEventListener("dragover", (ev) => {
+  if (!hasFiles(ev)) return;
+  ev.preventDefault();
+  wrap.classList.add("dropping");
+});
+wrap.addEventListener("dragleave", (ev) => {
+  if (!wrap.contains(ev.relatedTarget as Node | null)) wrap.classList.remove("dropping");
+});
+wrap.addEventListener("drop", (ev) => {
+  if (!hasFiles(ev)) return;
+  ev.preventDefault();
+  wrap.classList.remove("dropping");
+  const file = ev.dataTransfer?.files[0];
+  if (file) void importFile(file);
+});
+// A file dropped anywhere else must not make the browser leave the page.
+for (const type of ["dragover", "drop"] as const)
+  document.addEventListener(type, (ev) => {
+    if (hasFiles(ev) && !(ev.target as HTMLElement).closest("#analysisText, #wrap")) ev.preventDefault();
+  });
+xmlFile.addEventListener("change", () => {
+  const file = xmlFile.files?.[0];
+  xmlFile.value = "";
+  if (file) void importFile(file);
+});
+importModal.addEventListener("pointerdown", (ev) => {
+  if (ev.target === importModal) closeImport();
+});
+document.addEventListener(
+  "keydown",
+  (ev) => {
+    if (importModal.hidden) return;
+    ev.stopPropagation();
+    if (ev.key === "Escape" || ev.key === "Enter") {
+      ev.preventDefault();
+      closeImport();
+    }
+  },
+  true,
+);
+
 // ---------------------------------------------------------------- events
 wrap.addEventListener("pointerdown", (ev) => {
   const t = ev.target as HTMLElement;
@@ -2040,13 +2190,14 @@ function toggleDot() {
   renderStatus();
 }
 
+function closeTplMenu() {
+  $("#tplMenu").classList.remove("on");
+  $("#newBtn").setAttribute("aria-expanded", "false");
+}
 document.addEventListener("click", (ev) => {
   const t = ev.target as HTMLElement;
   const btn = t.closest<HTMLElement>("button, [data-pick]");
-  if (!t.closest(".tplwrap")) {
-    $("#tplMenu").classList.remove("on");
-    $("#newBtn").setAttribute("aria-expanded", "false");
-  }
+  if (!t.closest(".tplwrap")) closeTplMenu();
   if (!t.closest(".dynpick")) closePops();
   if (!t.closest(".chordedit") && !t.closest("#chordBtn")) closeChordEditor();
   if (!t.closest(".pick")) {
@@ -2060,6 +2211,9 @@ document.addEventListener("click", (ev) => {
   if (d.analysis !== undefined) openAnalysis();
   else if (btn.id === "analysisCancel") closeAnalysis();
   else if (btn.id === "analysisAccept") acceptAnalysis();
+  else if (btn.id === "importOk") closeImport();
+  else if (d.file === "import") xmlFile.click();
+  else if (d.file === "export") exportXml();
   else if (d.dur) setDuration(d.dur);
   else if (btn.id === "dotBtn") toggleDot();
   else if (btn.id === "tripletBtn") makeTriplet();
@@ -2241,12 +2395,25 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRe
 $("#tplMenu").innerHTML =
   TEMPLATES.map(
     (t) => `<button role="menuitem" data-tpl="${t.id}" aria-checked="${t.id === template.id}"><b>${t.name}</b><span>${t.hint}</span></button>`,
-  ).join("") + `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>`;
-$(".title").textContent = template.title;
-document.title = `${template.title} · Staffroom`;
-$("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
-const hasGuitar = parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
-document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
+  ).join("") +
+  `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>
+  <div class="menusep"></div>
+  <button role="menuitem" class="fileitem" data-file="import"><b>匯入 MusicXML…</b><span>.musicxml、.xml 或 .mxl；也可以把檔案拖到譜上。Ctrl Z 可以撤回</span></button>
+  <button role="menuitem" class="fileitem" data-file="export"><b>匯出 MusicXML</b><span>下載成「標題.musicxml」，可以用其他記譜軟體開啟</span></button>`;
+// The parts of the top bar that depend on what the score holds, kept in step through an import, an undo and a redo.
+effect(() => {
+  const title = project.title;
+  const ps = readParts(project);
+  void partsCell.value;
+  untracked(() => {
+    $(".title").textContent = title;
+    document.title = `${title} · Staffroom`;
+    $("#concertBtn").hidden = !ps.some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
+    const hasGuitar = ps.some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
+    document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
+    renderChips();
+  });
+});
 renderChips();
 if (![...document.querySelectorAll<HTMLButtonElement>(".chips button")].some((b) => !b.hidden))
   messages.push({
@@ -2281,6 +2448,17 @@ requestAnimationFrame(frame);
     workspace = await Workspace.create(context, playback.project, { destination: context.destination });
     syncLoop();
     workspace.loop.setEnabled(true);
+    // A new set of tracks (an import, or its undo) needs the playing graph rebuilt, which also stops playback.
+    const playing = workspace;
+    effect(() => {
+      if (playing.cells.needsSync.value)
+        untracked(() => {
+          void playing
+            .sync()
+            .then(syncLoop)
+            .catch((error: Error) => toast(`播放設定失敗：${error.message}`));
+        });
+    });
     status.textContent = "";
     status.hidden = true;
   } catch (error) {
