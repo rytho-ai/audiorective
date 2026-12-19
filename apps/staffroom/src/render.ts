@@ -354,18 +354,32 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         return { ...r, s0: Math.min(a, b), s1: Math.max(a, b) };
       });
   const rangesByPart = parts.map((_, i) => rangesOf(i));
-  type Span = { range: (typeof rangesByPart)[number][number]; first: StaveNote; last: StaveNote; system: number; above: boolean };
+  /** `continued`: the mark came from the system before, so its piece starts at the left of the staff. */
+  type Span = { range: (typeof rangesByPart)[number][number]; first: StaveNote; last: StaveNote; system: number; above: boolean; continued: boolean };
   const spans = new Map<string, Span>();
-  const finishSpan = (span: Span) => {
+  /** The staff each range mark is drawn on: the one that holds its first note to be reached (a piano's mark stays on the staff its notes are on). */
+  const rangeStaff = new Map<string, number>();
+  /**
+   * Draw the part of a slur or hairpin that lies in one system. `continues` says the mark goes on in the next system, so this
+   * piece runs to the right end of the staff; a piece that `continued` from the system before starts at its left end.
+   */
+  const finishSpan = (span: Span, continues = false) => {
     const { range, first, last } = span;
     if (range.mark === "slur") {
-      if (first !== last) extras.push(new Curve(first, last, {}));
+      const from = span.continued ? undefined : first;
+      const to = continues ? undefined : last;
+      if (from === undefined && to === undefined) return;
+      if (from === to) return; // a slur on one note
+      extras.push(new Curve(from, to, {}));
       return;
     }
     const type = range.data.direction === "diminuendo" ? StaveHairpin.type.DECRESC : StaveHairpin.type.CRESC;
+    const stave = last.getStave();
+    const right = continues && stave ? stave.getX() + stave.getWidth() - 10 - last.getAbsoluteX() : first === last ? 44 : 6;
+    const left = span.continued && stave ? stave.getNoteStartX() - first.getAbsoluteX() + 4 : -2;
     const hairpin = new StaveHairpin({ firstNote: first, lastNote: last }, type)
       .setPosition(span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW)
-      .setRenderOptions({ height: 10, yShift: 0, leftShiftPx: -2, rightShiftPx: first === last ? 44 : 6 });
+      .setRenderOptions({ height: 10, yShift: 0, leftShiftPx: left, rightShiftPx: Math.max(6, right) });
     extras.push(hairpin);
   };
   /** The text of the marks on a note that this file does not draw: what `describe` says. */
@@ -653,13 +667,20 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             }
             rangesByPart[part].forEach((range, ri) => {
               if (ev.start < range.s0 || ev.start > range.s1) return;
+              const home = rangeStaff.get(`${part}:${ri}`);
+              if (home === undefined) {
+                if (!ev.keys.some((key) => key.noteId === range.from || key.noteId === range.to)) return;
+                rangeStaff.set(`${part}:${ri}`, staff);
+              } else if (home !== staff) return;
               const key = `${k}:${v}:${range.mark}:${range.from}:${range.to}:${ri}`;
               let span = spans.get(key);
+              let continued = false;
               if (span && span.system !== system) {
-                finishSpan(span);
+                finishSpan(span, true);
                 span = undefined;
+                continued = true;
               }
-              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above }));
+              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above, continued }));
               else span.last = note;
               if (ev.start === range.s1) {
                 finishSpan(span);
