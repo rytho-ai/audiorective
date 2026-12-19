@@ -66,7 +66,6 @@ const GENERIC_DROPS: Record<string, string> = {
   notehead: "notehead shape",
   "notehead-text": "notehead text",
   "figured-bass": "figured bass",
-  harmony: "chord symbol",
   frame: "harmony frame",
   print: "page and system layout",
   fermata: "fermata",
@@ -475,6 +474,21 @@ export function importMusicXml(text: string): ImportResult {
             case "direction":
               readDirection(el, m, bar(cursor), bar(childNumber(el, "offset") ?? 0), p, where, tempos, marksOf, drop);
               break;
+            case "harmony": {
+              const symbol = harmonySymbol(el);
+              if (symbol === undefined) drop("chord symbol", where);
+              else
+                p.dirs.push({
+                  kind: "next",
+                  mark: CHORD_MARK,
+                  data: { symbol: symbol.slice(0, CHORD_MAX) },
+                  m,
+                  off: Math.max(0, r9(bar(cursor) + bar(childNumber(el, "offset") ?? 0))),
+                  staff: childNumber(el, "staff"),
+                });
+              if (symbol !== undefined && symbol.length > CHORD_MAX) drop(`chord symbol longer than ${CHORD_MAX} characters (cut)`, where);
+              break;
+            }
             case "sound":
               applySound(el, "", false, m, bar(cursor), where, tempos, marksOf, drop);
               break;
@@ -981,11 +995,56 @@ function readDirection(
   const usedWords = applySound(sound, words, signCoda, m, off, where, tempos, marksOf, drop, signSegno);
   if (metBpm !== undefined && !tempos.has(`${m}|${off}`)) tempos.set(`${m}|${off}`, { m, off, bpm: metBpm });
   if (words && !usedWords) {
-    if (PM.test(words)) {
+    if (el.attrs.id?.startsWith("chord-"))
+      p.dirs.push({ kind: "next", mark: CHORD_MARK, data: { symbol: words.slice(0, CHORD_MAX) }, m, off, staff });
+    else if (PM.test(words)) {
       if (!hasDashesStart) p.dirs.push({ kind: "pmNext", m, off });
     } else if (/^\s*(vibrato|vib\.?)\s*$/i.test(words)) p.dirs.push({ kind: "next", mark: "guitar.vibrato", data: {}, m, off, staff });
     else drop("text direction", where);
   }
+}
+
+const CHORD_MARK = "app.chord";
+const CHORD_MAX = 12;
+const KIND_SUFFIX: Record<string, string> = {
+  major: "",
+  minor: "m",
+  dominant: "7",
+  "major-seventh": "maj7",
+  "minor-seventh": "m7",
+  diminished: "dim",
+  "diminished-seventh": "dim7",
+  "half-diminished": "m7b5",
+  augmented: "aug",
+  "augmented-seventh": "aug7",
+  "suspended-fourth": "sus4",
+  "suspended-second": "sus2",
+  "major-sixth": "6",
+  "minor-sixth": "m6",
+  "dominant-ninth": "9",
+  "major-ninth": "maj9",
+  "minor-ninth": "m9",
+  "dominant-11th": "11",
+  "dominant-13th": "13",
+  power: "5",
+  "major-minor": "mM7",
+  none: "N.C.",
+};
+
+/** A `<harmony>` as the symbol the chord mark holds ("Bb/D", "F#m7"); undefined when it has no root. */
+function harmonySymbol(el: XmlElement): string | undefined {
+  const name = (side: XmlElement | undefined, tag: string) => {
+    const step = childText(side, `${tag}-step`);
+    if (!step) return undefined;
+    const alter = Math.round(childNumber(side, `${tag}-alter`) ?? 0);
+    return step + (alter > 0 ? "#".repeat(alter) : alter < 0 ? "b".repeat(-alter) : "");
+  };
+  const root = name(child(el, "root"), "root");
+  if (!root) return undefined;
+  const kind = child(el, "kind");
+  const suffix = kind?.attrs.text ?? KIND_SUFFIX[kind?.text.trim() ?? ""] ?? kind?.text.trim() ?? "";
+  const bass = name(child(el, "bass"), "bass");
+  return root + suffix + (bass ? `/${bass}` : "");
 }
 
 const PM = /^\s*(p\.?\s?m\.?(\s*-+\s*\|?)?|palm[\s-]*mute\.?)\s*$/i;

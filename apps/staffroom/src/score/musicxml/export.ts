@@ -1,0 +1,799 @@
+/**
+ * Score data to MusicXML (score-partwise 4.0). Pure: a `ScoreDoc` in, text out.
+ *
+ * Notes are written the way the app writes them: the layout (`layoutStaff`) decides rests, dotted values, ties,
+ * chords and accidentals per measure, and the instrument decides the staves (a piano splits at middle C, a guitar
+ * gets a tab staff). One thing is added on top: where notes of one staff overlap in time, the layout would cut the
+ * earlier one, so the overlapping notes go to a further voice of the same staff and keep their length.
+ *
+ * Time: `<divisions>` is the score's own tick (12 per quarter note), so every written value, a triplet included, is a
+ * whole number of divisions. Pitches are written at written pitch; the part's `<transpose>` brings them back.
+ *
+ * What the model does not hold is not written (the tempo is one value, the key is one signature, there are no
+ * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
+ * counted in `skipped`.
+ */
+import { INSTRUMENTS, finger, isTab, writtenKey, type Fret, type StaffSpec } from "../instruments";
+import type { MarksData } from "../marks";
+import { buildMeasureMapFor, TICKS_PER_BEAT, beatsOf, type Measure, type MeasureMap, type SignatureChange } from "../meter";
+import { layoutStaff, type SourceNote, type WrittenEvent, type WrittenKey } from "../notation";
+import type { MeasureMarks, RepeatMarks } from "../repeats";
+import { onStaff } from "../staff";
+import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
+import { MXML_INSTRUMENT } from "./instrument";
+
+/** Divisions per quarter note: the score's tick, so no written value needs a fraction. */
+export const DIVISIONS = TICKS_PER_BEAT;
+
+/** The tuplet of a written event; the layout adds it to events of a triplet (see the layout contract). */
+export type EventTuplet = Readonly<{ actual: number; normal: number; id: string }>;
+type Event = WrittenEvent & Readonly<{ tuplet?: EventTuplet }>;
+type Layout = (
+  notes: readonly SourceNote[],
+  map: MeasureMap,
+  spelling: Readonly<Record<string, "sharp" | "flat">>,
+  key?: number,
+  transpose?: number,
+) => readonly (readonly Event[])[];
+
+export type ExportOptions = {
+  /**
+   * String and fret on a tab staff. "auto" (default) writes the doc's choices and picks the rest the way the app does;
+   * "explicit" writes only the choices the doc holds, so an import of the result gets back the same `frets`.
+   */
+  fingering?: "auto" | "explicit";
+  /** Replaces `layoutStaff`; for tests that need events the layout does not make yet. */
+  layout?: Layout;
+};
+
+export type ExportResult = { xml: string; skipped: Dropped[] };
+
+const EPS = 1e-6;
+const MAX_NUMBER = 16;
+
+// ---------------------------------------------------------------- xml text
+
+const BAD_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
+const esc = (s: string): string => s.replace(BAD_CHARS, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const attr = (s: string): string => esc(s).replace(/"/g, "&quot;");
+const num = (x: number): string => String(Math.round(x * 1e6) / 1e6);
+const el = (name: string, content = "", attrs: Record<string, string | number | undefined> = {}): string => {
+  const a = Object.entries(attrs)
+    .filter(([, v]) => v !== undefined)
+    .map(([k, v]) => ` ${k}="${attr(String(v))}"`)
+    .join("");
+  return content === "" ? `<${name}${a}/>` : `<${name}${a}>${content}</${name}>`;
+};
+
+// ---------------------------------------------------------------- chord symbols
+
+const KINDS: readonly (readonly [kind: string, suffixes: readonly string[]])[] = [
+  ["major", ["", "maj", "M"]],
+  ["minor", ["m", "min", "-"]],
+  ["dominant", ["7"]],
+  ["major-seventh", ["maj7", "M7", "ma7", "Δ", "Δ7"]],
+  ["minor-seventh", ["m7", "min7", "-7"]],
+  ["diminished", ["dim", "°", "o"]],
+  ["diminished-seventh", ["dim7", "°7", "o7"]],
+  ["half-diminished", ["m7b5", "min7b5", "m7♭5", "ø", "ø7"]],
+  ["augmented", ["aug", "+"]],
+  ["augmented-seventh", ["aug7", "+7", "7#5"]],
+  ["suspended-fourth", ["sus4", "sus"]],
+  ["suspended-second", ["sus2"]],
+  ["major-sixth", ["6"]],
+  ["minor-sixth", ["m6"]],
+  ["dominant-ninth", ["9"]],
+  ["major-ninth", ["maj9", "M9"]],
+  ["minor-ninth", ["m9"]],
+  ["dominant-11th", ["11"]],
+  ["dominant-13th", ["13"]],
+  ["power", ["5"]],
+  ["major-minor", ["mM7", "m(maj7)"]],
+];
+const KIND_OF = new Map(KINDS.flatMap(([kind, list]) => list.map((s): [string, string] => [s, kind])));
+
+/** "F#m7/A" to root, kind and bass; undefined when the text does not start with a note name. */
+export function parseChordSymbol(symbol: string): { root: string; kind: string; text: string; bass?: string } | undefined {
+  const m = /^([A-G][#b♯♭]?)(.*?)(?:\/([A-G][#b♯♭]?))?$/.exec(symbol.trim());
+  if (!m) return undefined;
+  const text = m[2];
+  return { root: m[1], kind: KIND_OF.get(text) ?? "other", text, ...(m[3] ? { bass: m[3] } : {}) };
+}
+
+function pitchParts(name: string): { step: string; alter: number } {
+  const a = name.slice(1);
+  return { step: name[0], alter: a === "#" || a === "♯" ? 1 : a === "b" || a === "♭" ? -1 : 0 };
+}
+
+function harmonyXml(symbol: string, staff: number | undefined): string | undefined {
+  const c = parseChordSymbol(symbol);
+  if (!c) return undefined;
+  const root = pitchParts(c.root);
+  const bass = c.bass ? pitchParts(c.bass) : undefined;
+  return el(
+    "harmony",
+    el("root", el("root-step", root.step) + (root.alter ? el("root-alter", String(root.alter)) : "")) +
+      el("kind", c.kind, { text: c.text }) +
+      (bass ? el("bass", el("bass-step", bass.step) + (bass.alter ? el("bass-alter", String(bass.alter)) : "")) : "") +
+      (staff ? el("staff", String(staff)) : ""),
+  );
+}
+
+// ---------------------------------------------------------------- pitch and values
+
+const TYPE: Record<string, string> = { w: "whole", h: "half", q: "quarter", "8": "eighth", "16": "16th" };
+
+function pitchXml(k: WrittenKey): string {
+  const m = /^([a-g])(#|b)?\/(-?\d+)$/.exec(k.key);
+  if (!m) throw new RangeError(`Cannot write the key "${k.key}".`);
+  const alter = m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0;
+  return el("pitch", el("step", m[1].toUpperCase()) + (alter ? el("alter", String(alter)) : "") + el("octave", m[3]));
+}
+
+const ACCIDENTAL = { "#": "sharp", b: "flat", n: "natural" } as const;
+
+function clefXml(spec: { clef?: "treble" | "bass" | "alto"; octave?: "8vb" }, number: number | undefined): string {
+  const c = spec.clef === "bass" ? ["F", 4] : spec.clef === "alto" ? ["C", 3] : ["G", 2];
+  return el("clef", el("sign", String(c[0])) + el("line", String(c[1])) + (spec.octave ? el("clef-octave-change", "-1") : ""), { number });
+}
+
+const STEPS = ["C", "C", "D", "D", "E", "F", "F", "G", "G", "A", "A", "B"];
+const SHARPS = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0];
+function tuningXml(pitch: number, line: number): string {
+  const pc = ((pitch % 12) + 12) % 12;
+  return el(
+    "staff-tuning",
+    el("tuning-step", STEPS[pc]) + (SHARPS[pc] ? el("tuning-alter", "1") : "") + el("tuning-octave", String(Math.floor(pitch / 12) - 1)),
+    { line },
+  );
+}
+
+/** Whole-tone and semitone steps of the diatonic interval for a chromatic one (a transposition of 2 is a second). */
+const DIATONIC = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+function transposeXml(transpose: number): string {
+  const octaves = Math.trunc(transpose / 12);
+  const rest = transpose - octaves * 12; // keeps the sign of `transpose`
+  const diatonic = Math.sign(rest) * DIATONIC[Math.abs(rest)];
+  // `transpose` is written minus sounding; the element says what to add to written to get sounding.
+  return el(
+    "transpose",
+    el("diatonic", String(-diatonic || 0)) + el("chromatic", String(-rest || 0)) + (octaves ? el("octave-change", String(-octaves)) : ""),
+  );
+}
+
+// ---------------------------------------------------------------- slots: where directions go
+
+type Entry = { order: number; xml: string };
+type Slot = { pre: Map<number, Entry[]>; post: Entry[] };
+const newSlot = (): Slot => ({ pre: new Map(), post: [] });
+
+/** Numbers 1..16 for spans that must not share one while both are open; `from` and `to` are measure indexes. */
+function allocator() {
+  const used: { n: number; from: number; to: number }[] = [];
+  return (from: number, to: number): number | undefined => {
+    const lo = Math.min(from, to);
+    const hi = Math.max(from, to);
+    for (let n = 1; n <= MAX_NUMBER; n++) {
+      if (used.some((u) => u.n === n && !(hi < u.from || lo > u.to))) continue;
+      used.push({ n, from: lo, to: hi });
+      return n;
+    }
+    return undefined;
+  };
+}
+
+type Piece = { stream: number; m: number; ev: Event };
+type Stream = {
+  staff: number;
+  voice: number;
+  tab: boolean;
+  /** The plain stream a tab stream copies. */
+  events: readonly (readonly Event[])[];
+};
+
+const orderStop = 0;
+const orderHarmony = 1;
+const orderStart = 2;
+const orderDynamic = 3;
+
+// ---------------------------------------------------------------- the export
+
+export function exportMusicXml(doc: ScoreDoc, options: ExportOptions = {}): string {
+  return exportMusicXmlReport(doc, options).xml;
+}
+
+/** Like {@link exportMusicXml}, and says what it could not write. */
+export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {}): ExportResult {
+  const skipped = new Map<string, Dropped>();
+  const skip = (what: string, where: string, count = 1) => {
+    const key = `${what}\u0000${where}`;
+    const d = skipped.get(key);
+    if (d) d.count += count;
+    else skipped.set(key, { what, where, count });
+  };
+  if (!doc.parts.length) throw new RangeError("A MusicXML score needs at least one part.");
+  const layout: Layout = options.layout ?? (layoutStaff as Layout);
+  for (const key of Object.keys(doc.marks.settings)) skip(`song setting ${key}`, "score");
+
+  // ---- measures
+  const map = measureMapOf(doc);
+  const measures = map.measures;
+  const marks: MarksData = doc.marks;
+
+  // ---- parts
+  const ids = new Set<string>();
+  const partXml = doc.parts.map((part, pi) => {
+    let id = /^[A-Za-z_][\w.-]*$/.test(part.id ?? "") && !ids.has(part.id) ? part.id : `P${pi + 1}`;
+    while (ids.has(id)) id += "x";
+    ids.add(id);
+    return { id, ...buildPart(part, pi, id) };
+  });
+
+  function buildPart(part: ScorePart, pi: number, id: string) {
+    const where = `part ${id}`;
+    const inst = INSTRUMENTS[part.instrument];
+    const info = MXML_INSTRUMENT[part.instrument];
+    const staffCount = Math.max(1, Math.min(part.staves || inst.staves.length, inst.staves.length));
+    const specs = inst.staves.slice(0, staffCount);
+    const transpose = part.transpose;
+    const key = writtenKey(doc.key.fifths, transpose % 12 === 0 ? 0 : transpose);
+    const byKey = new Map(part.notes.map((n) => [n.key, n]));
+    const plain = specs.flatMap((s, i) => (isTab(s) ? [] : [i]));
+
+    // streams: voices of every plain staff, then the tab staves copying the first plain staff
+    const streams: Stream[] = [];
+    const sourceOf = (n: ScoreNote): SourceNote => ({ id: n.key, pitch: n.pitch, start: n.start, duration: n.duration });
+    const voiceNumber = (staffIdx: number, k: number) => (k < 4 ? staffIdx * 4 + k + 1 : 100 + staffIdx * 10 + k);
+    plain.forEach((si) => {
+      const notes = part.notes.filter((n) => (plain.length > 1 ? onStaff(part.instrument, si, n.pitch) : true));
+      splitVoices(notes).forEach((voiceNotes, k) => {
+        streams.push({
+          staff: si + 1,
+          voice: voiceNumber(si, k),
+          tab: false,
+          events: layout(voiceNotes.map(sourceOf), map, doc.spelling, key, transpose),
+        });
+      });
+    });
+    const plainStreams = streams.slice();
+    specs.forEach((s, si) => {
+      if (!isTab(s)) return;
+      const first = plainStreams[0].staff;
+      plainStreams
+        .filter((p) => p.staff === first)
+        .forEach((p, k) => streams.push({ staff: si + 1, voice: voiceNumber(si, k), tab: true, events: p.events }));
+    });
+
+    // where each note sits
+    const pieces = new Map<string, Piece[]>();
+    streams.forEach((s, si) => {
+      if (s.tab) return;
+      s.events.forEach((evs, m) =>
+        evs.forEach((ev) => {
+          if (!ev.rest) for (const k of ev.keys) (pieces.get(k.noteId) ?? pieces.set(k.noteId, []).get(k.noteId)!).push({ stream: si, m, ev });
+        }),
+      );
+    });
+    const slots = streams.map((s) => s.events.map(() => newSlot()));
+    const start = (key: string): Piece | undefined => pieces.get(key)?.[0];
+    const endOf = (key: string): { stream: number; m: number; tick: number } | undefined => {
+      const list = pieces.get(key);
+      const last = list?.[list.length - 1];
+      return last ? { stream: last.stream, m: last.m, tick: last.ev.start + last.ev.length } : undefined;
+    };
+    const addPre = (stream: number, m: number, tick: number, order: number, xml: string) => {
+      const slot = slots[stream][m];
+      const at = tick - measures[m].startTick;
+      (slot.pre.get(at) ?? slot.pre.set(at, []).get(at)!).push({ order, xml });
+    };
+    const addPost = (stream: number, m: number, order: number, xml: string) => slots[stream][m].post.push({ order, xml });
+    /** A direction that belongs at the position `tick` (absolute), which may be the end of its measure. */
+    const addAt = (stream: number, m: number, tick: number, order: number, xml: string) => {
+      if (tick >= measures[m].startTick + measures[m].ticks) addPost(stream, m, order, xml);
+      else addPre(stream, m, tick, order, xml);
+    };
+    const staffOfStream = (si: number) => (streams.length > 1 || specs.length > 1 ? streams[si].staff : undefined);
+    const direction = (types: string[], o: { placement?: string; staff?: number; offset?: number; sound?: string; id?: string } = {}) =>
+      el(
+        "direction",
+        types.map((t) => el("direction-type", t)).join("") +
+          (o.offset ? el("offset", String(o.offset)) : "") +
+          (o.staff ? el("staff", String(o.staff)) : "") +
+          (o.sound ?? ""),
+        { placement: o.placement, id: o.id },
+      );
+
+    // per-note notations
+    type Notes = {
+      slurStart: number[];
+      slurStop: number[];
+      technical: string[];
+      notations: string[];
+      articulations: string[];
+      ornaments: string[];
+    };
+    const perNote = new Map<string, Notes>();
+    const of = (key: string): Notes =>
+      perNote.get(key) ?? perNote.set(key, { slurStart: [], slurStop: [], technical: [], notations: [], articulations: [], ornaments: [] }).get(key)!;
+    const lyricsOf = new Map<string, string>();
+    // the notes of a stream in time order, by the note they start: "the next note" of a technique
+    const orderCache = new Map<number, Map<string, string | undefined>>();
+    const nextIn = (key: string): string | undefined => {
+      const p = start(key);
+      if (!p) return undefined;
+      let next = orderCache.get(p.stream);
+      if (!next) {
+        next = new Map();
+        const flat = streams[p.stream].events.flat().filter((e) => !e.rest && !e.tiedFrom);
+        flat.forEach((e, i) => e.keys.forEach((k) => next!.set(k.noteId, flat[i + 1]?.keys[0]?.noteId)));
+        orderCache.set(p.stream, next);
+      }
+      return next.get(key);
+    };
+    let chordIds = 0;
+    const partNoteKeys = new Set(part.notes.map((n) => n.key));
+    const known = new Set([
+      "staccato",
+      "tenuto",
+      "accent",
+      "dynamic",
+      "guitar.bend",
+      "guitar.slide",
+      "guitar.legato",
+      "guitar.pm",
+      "guitar.vibrato",
+      "lyric",
+      "app.chord",
+    ]);
+    const vibrato = allocator();
+    const slide = allocator();
+    const keysSorted = part.notes.map((n) => n.key);
+    for (const k of keysSorted) {
+      const own = marks.notes[k];
+      if (!own) continue;
+      const p = start(k);
+      if (!p) continue;
+      const n = of(k);
+      const chordIndex = p.ev.keys.findIndex((x) => x.noteId === k) + 1;
+      for (const [markId, data] of Object.entries(own)) {
+        if (!known.has(markId)) {
+          skip(`mark ${markId}`, where);
+          continue;
+        }
+        if (markId === "staccato" || markId === "tenuto" || markId === "accent") n.articulations.push(el(markId));
+        else if (markId === "dynamic") {
+          const level = String(data.level ?? "");
+          if (/^(pp|p|mp|mf|f|ff)$/.test(level))
+            addPre(
+              p.stream,
+              p.m,
+              p.ev.start,
+              orderDynamic,
+              direction([el("dynamics", el(level))], { placement: "below", staff: staffOfStream(p.stream) }),
+            );
+          else skip(`dynamic ${level}`, where);
+        } else if (markId === "guitar.bend") n.technical.push(el("bend", el("bend-alter", String(data.semitones === 2 ? 2 : 1))));
+        else if (markId === "guitar.vibrato") {
+          const number = vibrato(p.m, p.m);
+          if (number) n.ornaments.push(el("wavy-line", "", { type: "start", number }) + el("wavy-line", "", { type: "stop", number }));
+        } else if (markId === "guitar.slide") {
+          const next = nextIn(k);
+          const number = slide(p.m, next && start(next) ? start(next)!.m : p.m);
+          if (number) {
+            n.notations.push(el("slide", "", { type: "start", number, "line-type": "solid" }));
+            if (next) of(next).notations.push(el("slide", "", { type: "stop", number }));
+          }
+        } else if (markId === "guitar.legato") {
+          const next = nextIn(k);
+          const nextPitch = next ? byKey.get(next)?.pitch : undefined;
+          const tag = nextPitch !== undefined && nextPitch < (byKey.get(k)?.pitch ?? 0) ? "pull-off" : "hammer-on";
+          n.technical.push(el(tag, tag === "pull-off" ? "P" : "H", { type: "start", number: chordIndex }));
+          if (next) of(next).technical.push(el(tag, "", { type: "stop", number: chordIndex }));
+        } else if (markId === "app.chord") {
+          const symbol = String(data.symbol ?? "");
+          const harmony = harmonyXml(symbol, staffOfStream(p.stream));
+          if (harmony) addPre(p.stream, p.m, p.ev.start, orderHarmony, harmony);
+          else
+            addPre(
+              p.stream,
+              p.m,
+              p.ev.start,
+              orderHarmony,
+              direction([el("words", esc(symbol))], { placement: "above", staff: staffOfStream(p.stream), id: `chord-${pi}-${++chordIds}` }),
+            );
+        } else if (markId === "lyric") {
+          const lines = Array.isArray(data.lines) ? (data.lines as ({ text?: unknown; syllabic?: unknown } | null)[]) : [];
+          lyricsOf.set(
+            k,
+            lines
+              .map((l, i) =>
+                l && typeof l.text === "string" && l.text
+                  ? el("lyric", (typeof l.syllabic === "string" ? el("syllabic", l.syllabic) : "") + el("text", esc(l.text)), { number: i + 1 })
+                  : "",
+              )
+              .join(""),
+          );
+        }
+      }
+    }
+
+    // guitar palm mute: a dashed span over runs of consecutive onsets that carry it
+    const onsets = [...new Set(part.notes.map((n) => n.start))].sort((a, b) => a - b);
+    const pmAt = new Map<number, ScoreNote>();
+    for (const n of part.notes) if (marks.notes[n.key]?.["guitar.pm"] && !pmAt.has(n.start)) pmAt.set(n.start, n);
+    const dashes = allocator();
+    for (let i = 0; i < onsets.length; i++) {
+      if (!pmAt.has(onsets[i])) continue;
+      let j = i;
+      while (j + 1 < onsets.length && pmAt.has(onsets[j + 1])) j++;
+      const first = start(pmAt.get(onsets[i])!.key);
+      const lastEnd = endOf(pmAt.get(onsets[j])!.key);
+      if (first && lastEnd) {
+        const number = dashes(first.m, lastEnd.m);
+        if (number) {
+          addPre(
+            first.stream,
+            first.m,
+            first.ev.start,
+            orderStart,
+            direction([el("words", "P.M."), el("dashes", "", { type: "start", number })], { placement: "above", staff: staffOfStream(first.stream) }),
+          );
+          addAt(lastEnd.stream, lastEnd.m, lastEnd.tick, orderStop, direction([el("dashes", "", { type: "stop", number })], { placement: "above" }));
+        } else skip("palm mute span (more than 16 at once)", where);
+      }
+      i = j;
+    }
+
+    // range marks: slurs and hairpins
+    const slurs = allocator();
+    const wedges = allocator();
+    for (const r of marks.ranges) {
+      if (!partNoteKeys.has(r.from) && !partNoteKeys.has(r.to)) continue;
+      if (!partNoteKeys.has(r.from) || !partNoteKeys.has(r.to)) {
+        skip(`${r.mark} across parts`, where);
+        continue;
+      }
+      let from = start(r.from);
+      let to = start(r.to);
+      if (!from || !to) continue;
+      let [a, b] = [r.from, r.to];
+      if (to.ev.start < from.ev.start) {
+        [from, to] = [to, from];
+        [a, b] = [b, a];
+      }
+      if (r.mark === "slur") {
+        if (a === b) {
+          skip("slur within one note", where);
+          continue;
+        }
+        const number = slurs(from.m, to.m);
+        if (!number) skip("slur (more than 16 at once)", where);
+        else {
+          of(a).slurStart.push(number);
+          of(b).slurStop.push(number);
+        }
+      } else if (r.mark === "hairpin") {
+        const crescendo = r.data.direction !== "diminuendo";
+        const number = wedges(from.m, a === b ? (endOf(a)?.m ?? from.m) : to.m);
+        if (!number) {
+          skip("hairpin (more than 16 at once)", where);
+          continue;
+        }
+        const staff = staffOfStream(from.stream);
+        addPre(
+          from.stream,
+          from.m,
+          from.ev.start,
+          orderStart,
+          direction([el("wedge", "", { type: crescendo ? "crescendo" : "diminuendo", number })], { placement: "below", staff }),
+        );
+        if (a === b) {
+          const end = endOf(a)!;
+          addAt(end.stream, end.m, end.tick, orderStop, direction([el("wedge", "", { type: "stop", number })], { placement: "below", offset: -1 }));
+        } else addPre(to.stream, to.m, to.ev.start, orderStop, direction([el("wedge", "", { type: "stop", number })], { placement: "below" }));
+      } else skip(`range mark ${r.mark}`, where);
+    }
+
+    // frets for the tab staff
+    const tabSpec = specs.find(isTab);
+    const fretFor = (ev: Event): (Fret | undefined)[] => {
+      const keys = ev.keys;
+      const stated = keys.map((k) => doc.frets[k.noteId]);
+      if (!tabSpec) return keys.map(() => undefined);
+      if (options.fingering === "explicit") return stated;
+      const tuning = tabSpec.tab;
+      const fixed = new Map<number, Fret>();
+      keys.forEach((k, i) => {
+        if (stated[i]) fixed.set(i, stated[i]!);
+      });
+      return finger(
+        keys.map((k) => k.pitch - transpose),
+        tuning,
+        fixed,
+      );
+    };
+
+    // ---- the part's measures
+    const total = measures.length;
+    const measureXml: string[] = [];
+    const tupletNumber = 1;
+    for (let m = 0; m < total; m++) {
+      const bar = measures[m];
+      let body = "";
+      const marksHere: MeasureMarks = doc.repeats[m] ?? {};
+      body += barlineXml(doc.repeats, m, total, "left");
+      if (m === 0) body += attributesXml(part, specs, key, bar);
+      else if (changed(measures, m)) body += el("attributes", timeXml(bar));
+      // measure-level directions in the first stream
+      if (m === 0 && pi === 0 && doc.tempo > 0)
+        body += direction([el("metronome", el("beat-unit", "quarter") + el("per-minute", num(doc.tempo)))], {
+          placement: "above",
+          sound: el("sound", "", { tempo: num(doc.tempo) }),
+        });
+      if (marksHere.segno) body += direction([el("segno")], { placement: "above", sound: el("sound", "", { segno: "segno" }) });
+      if (marksHere.coda) body += direction([el("coda")], { placement: "above", sound: el("sound", "", { coda: "coda" }) });
+
+      // a further voice that only rests in this measure is left out; the first voice of a staff is always there
+      const written = streams.map((s, si) => streams.findIndex((x) => x.staff === s.staff) === si || (s.events[m] ?? []).some((e) => !e.rest));
+      const lastWritten = written.lastIndexOf(true);
+      streams.forEach((s, si) => {
+        if (!written[si]) return;
+        const slot = slots[si][m];
+        const events = s.events[m] ?? [];
+        let cursor = 0;
+        const groupSeen = new Set<string>();
+        events.forEach((ev, i) => {
+          const at = ev.start - bar.startTick;
+          for (const e of (slot.pre.get(at) ?? []).sort((x, y) => x.order - y.order)) body += e.xml;
+          slot.pre.delete(at);
+          // tuplet bracket ends
+          let tuplet = "";
+          if (ev.tuplet) {
+            const id = ev.tuplet.id;
+            const first = !groupSeen.has(id);
+            const last = !events.slice(i + 1).some((e) => e.tuplet?.id === id);
+            groupSeen.add(id);
+            if (first) tuplet += el("tuplet", "", { type: "start", number: tupletNumber, bracket: "yes" });
+            if (last) tuplet += el("tuplet", "", { type: "stop", number: tupletNumber });
+          }
+          body += eventXml(ev, bar, s, tuplet);
+          cursor += ev.length;
+        });
+        for (const rest of slot.pre.values()) for (const e of rest) body += e.xml; // a direction past the last event
+        if (si === 0) {
+          if (marksHere.fine) body += direction([el("words", "Fine")], { placement: "above", sound: el("sound", "", { fine: "yes" }) });
+          if (marksHere.toCoda) body += direction([el("words", "To Coda")], { placement: "above", sound: el("sound", "", { tocoda: "coda" }) });
+          if (marksHere.jump) body += jumpXml(marksHere.jump);
+        }
+        for (const e of slot.post.sort((x, y) => x.order - y.order)) body += e.xml;
+        if (si < lastWritten) body += el("backup", el("duration", String(cursor)));
+      });
+      body += barlineXml(doc.repeats, m, total, "right");
+      measureXml.push(el("measure", body, { number: m + 1 }));
+    }
+
+    function eventXml(ev: Event, bar: Measure, s: Stream, tuplet: string): string {
+      const staff = specs.length > 1 ? el("staff", String(s.staff)) : "";
+      const voice = el("voice", String(s.voice));
+      const type = el("type", TYPE[ev.duration]) + "<dot/>".repeat(ev.dots);
+      const mod = ev.tuplet
+        ? el("time-modification", el("actual-notes", String(ev.tuplet.actual)) + el("normal-notes", String(ev.tuplet.normal)))
+        : "";
+      if (ev.rest) {
+        const whole = ev.length === bar.ticks && ev.start === bar.startTick;
+        return el(
+          "note",
+          el("rest", "", { measure: whole ? "yes" : undefined }) +
+            el("duration", String(ev.length)) +
+            voice +
+            (whole ? "" : type + mod) +
+            staff +
+            (tuplet ? el("notations", tuplet) : ""),
+        );
+      }
+      const frets = s.tab ? fretFor(ev) : [];
+      return ev.keys
+        .map((k, i) => {
+          const n = byKey.get(k.noteId);
+          const own = perNote.get(k.noteId);
+          const notations: string[] = [];
+          if (ev.tiedFrom) notations.push(el("tied", "", { type: "stop" }));
+          if (ev.tieNext) notations.push(el("tied", "", { type: "start" }));
+          if (i === 0 && tuplet) notations.push(tuplet);
+          if (s.tab) {
+            const f = frets[i];
+            if (f) notations.push(el("technical", el("string", String(f.string)) + el("fret", String(f.fret))));
+          } else if (own && !ev.tiedFrom) {
+            for (const x of own.slurStop) notations.push(el("slur", "", { type: "stop", number: x }));
+            for (const x of own.slurStart) notations.push(el("slur", "", { type: "start", number: x }));
+            notations.push(...own.notations);
+            if (own.ornaments.length) notations.push(el("ornaments", own.ornaments.join("")));
+            if (own.technical.length) notations.push(el("technical", own.technical.join("")));
+            if (own.articulations.length) notations.push(el("articulations", own.articulations.join("")));
+          }
+          const velocity =
+            n && Number.isFinite(n.velocity) && Math.abs(n.velocity - 0.8) > 1e-9 && !ev.tiedFrom && !s.tab
+              ? Math.round(((n.velocity * 127) / 0.9) * 1e6) / 1e6
+              : undefined;
+          return el(
+            "note",
+            (i > 0 ? "<chord/>" : "") +
+              pitchXml(k) +
+              el("duration", String(ev.length)) +
+              (ev.tiedFrom ? el("tie", "", { type: "stop" }) : "") +
+              (ev.tieNext ? el("tie", "", { type: "start" }) : "") +
+              voice +
+              type +
+              (k.accidental ? el("accidental", ACCIDENTAL[k.accidental]) : "") +
+              mod +
+              staff +
+              (notations.length ? el("notations", notations.join("")) : "") +
+              (!s.tab && !ev.tiedFrom ? (lyricsOf.get(k.noteId) ?? "") : ""),
+            { dynamics: velocity },
+          );
+        })
+        .join("");
+    }
+
+    const scoreInstrument = `${id}-I1`;
+    const header = el(
+      "score-part",
+      el("part-name", esc(part.name || info.name)) +
+        el("score-instrument", el("instrument-name", info.name) + el("instrument-sound", info.sound), { id: scoreInstrument }) +
+        el("midi-instrument", el("midi-channel", String(1 + (pi % 16))) + el("midi-program", String(info.program)), { id: scoreInstrument }),
+      { id },
+    );
+    return { header, body: el("part", measureXml.join("\n"), { id }) };
+  }
+
+  // ---- the document
+  const head =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n`;
+  const xml =
+    head +
+    el(
+      "score-partwise",
+      "\n" +
+        (doc.title ? el("work", el("work-title", esc(doc.title))) + "\n" : "") +
+        el("part-list", partXml.map((p) => p.header).join("\n")) +
+        "\n" +
+        partXml.map((p) => p.body).join("\n") +
+        "\n",
+      { version: "4.0" },
+    ) +
+    "\n";
+  return { xml, skipped: [...skipped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where)) };
+
+  // ---- helpers that need `doc`
+  function attributesXml(part: ScorePart, specs: readonly StaffSpec[], key: number, bar: Measure): string {
+    return el(
+      "attributes",
+      el("divisions", String(DIVISIONS)) +
+        el("key", el("fifths", String(key)) + (doc.key.mode ? el("mode", esc(doc.key.mode)) : "")) +
+        timeXml(bar) +
+        (specs.length > 1 ? el("staves", String(specs.length)) : "") +
+        specs
+          .map((s, i) =>
+            isTab(s)
+              ? el("clef", el("sign", "TAB") + el("line", "5"), { number: specs.length > 1 ? i + 1 : undefined })
+              : clefXml(s, specs.length > 1 ? i + 1 : undefined),
+          )
+          .join("") +
+        specs
+          .map((s, i) =>
+            isTab(s)
+              ? el(
+                  "staff-details",
+                  el("staff-lines", String(s.tab.length)) +
+                    [...s.tab]
+                      .reverse()
+                      .map((p, line) => tuningXml(p, line + 1))
+                      .join(""),
+                  { number: i + 1 },
+                )
+              : "",
+          )
+          .join("") +
+        (part.transpose ? transposeXml(part.transpose) : ""),
+    );
+  }
+
+  function measureMapOf(d: ScoreDoc): MeasureMap {
+    const sigs = [...d.timeSignatures].sort((a, b) => a.measure - b.measure);
+    const first = sigs.find((s) => s.measure <= 0) ?? { numerator: 4, denominator: 4 };
+    let sig: readonly [number, number] = [first.numerator, first.denominator];
+    const changes: SignatureChange[] = [];
+    let beat = 0;
+    const count = Math.max(1, d.measureCount);
+    const starts: number[] = [];
+    for (let m = 0; m < count; m++) {
+      const s = m > 0 ? sigs.find((x) => x.measure === m) : undefined;
+      if (s && (s.numerator !== sig[0] || s.denominator !== sig[1])) {
+        sig = [s.numerator, s.denominator];
+        changes.push({ beat, numerator: s.numerator, denominator: s.denominator });
+      }
+      starts.push(beat);
+      beat += beatsOf(sig[0], sig[1]);
+    }
+    const lastEnd = Math.max(0, ...d.parts.flatMap((p) => p.notes.map((n) => n.start + n.duration)));
+    return buildMeasureMapFor([first.numerator, first.denominator], changes, Math.max(beat, lastEnd));
+  }
+}
+
+function changed(measures: readonly Measure[], m: number): boolean {
+  const a = measures[m];
+  const b = measures[m - 1];
+  return a.numerator !== b.numerator || a.denominator !== b.denominator;
+}
+
+const timeXml = (bar: Measure): string => el("time", el("beats", String(bar.numerator)) + el("beat-type", String(bar.denominator)));
+
+const JUMP_WORDS: Record<string, [string, Record<string, string>]> = {
+  dc: ["D.C.", { dacapo: "yes" }],
+  dcAlFine: ["D.C. al Fine", { dacapo: "yes" }],
+  dcAlCoda: ["D.C. al Coda", { dacapo: "yes" }],
+  ds: ["D.S.", { dalsegno: "segno" }],
+  dsAlFine: ["D.S. al Fine", { dalsegno: "segno" }],
+  dsAlCoda: ["D.S. al Coda", { dalsegno: "segno" }],
+};
+
+function jumpXml(jump: string): string {
+  const j = JUMP_WORDS[jump];
+  if (!j) return "";
+  return el("direction", el("direction-type", el("words", j[0])) + el("sound", "", j[1]), { placement: "above" });
+}
+
+/** The barline of one side of a measure: repeat signs, the ending bracket and the final bar. */
+function barlineXml(repeats: RepeatMarks, m: number, total: number, side: "left" | "right"): string {
+  const marks = (i: number): MeasureMarks => repeats[i] ?? {};
+  const own = marks(m);
+  if (side === "left") {
+    const volta = own.volta;
+    if (!own.startRepeat && !volta) return "";
+    return el(
+      "barline",
+      (own.startRepeat ? el("bar-style", "heavy-light") : "") +
+        (volta ? el("ending", "", { number: volta.passes.join(", "), type: "start" }) : "") +
+        (own.startRepeat ? el("repeat", "", { direction: "forward" }) : ""),
+      { location: "left" },
+    );
+  }
+  // a volta ends at its last measure, wherever it started
+  let ending = "";
+  for (const [key, value] of Object.entries(repeats)) {
+    const v = value?.volta;
+    if (v && Number(key) + (v.measures ?? 1) - 1 === m)
+      ending = el("ending", "", { number: v.passes.join(", "), type: own.endRepeat ? "stop" : "discontinue" });
+  }
+  const last = m === total - 1;
+  if (!own.endRepeat && !ending && !last) return "";
+  return el(
+    "barline",
+    (own.endRepeat || last ? el("bar-style", "light-heavy") : "") +
+      ending +
+      (own.endRepeat ? el("repeat", "", { direction: "backward", times: own.endRepeat.times }) : ""),
+    { location: "right" },
+  );
+}
+
+/**
+ * Split a staff's notes into voices so that no voice has overlapping notes: notes with the same start and length stay
+ * together as a chord, the others go to the first voice that is free. A staff with no overlap is one voice.
+ */
+export function splitVoices(notes: readonly ScoreNote[]): ScoreNote[][] {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || b.duration - a.duration || a.pitch - b.pitch);
+  const voices: { start: number; end: number; notes: ScoreNote[] }[] = [];
+  for (const n of sorted) {
+    const end = n.start + n.duration;
+    const v = voices.find((x) => (Math.abs(n.start - x.start) < EPS && Math.abs(end - x.end) < EPS) || n.start >= x.end - EPS);
+    if (v) {
+      v.notes.push(n);
+      if (n.start > v.start + EPS || end > v.end) {
+        v.start = n.start;
+        v.end = end;
+      }
+    } else voices.push({ start: n.start, end, notes: [n] });
+  }
+  return voices.length ? voices.map((v) => v.notes) : [[]];
+}

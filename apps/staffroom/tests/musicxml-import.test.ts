@@ -375,12 +375,11 @@ describe("a deliberately messy file", () => {
     expect(doc.key).toEqual({ fifths: 0 });
     expect(doc.timeSignatures).toEqual([{ measure: 0, numerator: 2, denominator: 4 }]);
     expect(doc.measureCount).toBe(2);
-    expect(doc.marks).toEqual({ notes: {}, ranges: [], settings: {} });
+    expect(doc.marks).toEqual({ notes: { p0n1: { "app.chord": { symbol: "C" } } }, ranges: [], settings: {} });
   });
   it("counts everything it could not hold", () => {
     expect(dropped).toEqual([
       { what: "beaming", where: "part P1", count: 1 },
-      { what: "chord symbol", where: "part P1", count: 1 },
       { what: "credit text", where: "score", count: 2 },
       { what: "fermata", where: "part P1", count: 1 },
       { what: "figured bass", where: "part P1", count: 1 },
@@ -401,6 +400,31 @@ describe("a deliberately messy file", () => {
       { what: "unknown element weird", where: "part P1", count: 1 },
       { what: "unpitched note", where: "part P2", count: 2 },
     ]);
+  });
+});
+
+describe("chord symbols", () => {
+  const harmony = (inner: string) => `<harmony>${inner}</harmony>`;
+  const read = (inner: string, extra = "") => importMusicXml(wrap(harmony(inner) + q("C", extra))).doc.marks.notes.p0n0?.["app.chord"];
+  it("builds the symbol from root, kind text and bass", () => {
+    expect(read(`<root><root-step>B</root-step><root-alter>-1</root-alter></root><kind>major</kind><bass><bass-step>D</bass-step></bass>`)).toEqual({
+      symbol: "Bb/D",
+    });
+    expect(read(`<root><root-step>F</root-step><root-alter>1</root-alter></root><kind text="dim7">diminished-seventh</kind>`)).toEqual({
+      symbol: "F#dim7",
+    });
+  });
+  it("falls back to a usual suffix when the kind has no text", () => {
+    expect(read(`<root><root-step>A</root-step></root><kind>minor-seventh</kind>`)).toEqual({ symbol: "Am7" });
+  });
+  it("reads a words direction tagged as a chord symbol", () => {
+    const r = importMusicXml(wrap(`<direction id="chord-p0n0"><direction-type><words>N.C.</words></direction-type></direction>${q("C")}`));
+    expect(r.doc.marks.notes.p0n0).toEqual({ "app.chord": { symbol: "N.C." } });
+    expect(r.dropped).toEqual([]);
+  });
+  it("counts a harmony without a root", () => {
+    const r = importMusicXml(wrap(harmony(`<function>V</function><kind>major</kind>`) + q("C")));
+    expect(r.dropped).toEqual([{ what: "chord symbol", where: "part P1", count: 1 }]);
   });
 });
 
@@ -434,6 +458,12 @@ describe("instrument mapping", () => {
     ["Voice", `<clef><sign>F</sign><line>4</line></clef>`, "", "cello"],
     ["Voice", `<clef><sign>C</sign><line>3</line></clef>`, "", "viola"],
     ["Whatever", G, "", "violin"],
+    [
+      "Bass",
+      `<clef><sign>F</sign><line>4</line></clef>`,
+      `<score-instrument id="i1"><instrument-name>Bass</instrument-name><instrument-sound>voice.bass</instrument-sound></score-instrument>`,
+      "bass",
+    ],
     ["Whatever", `${G}<transpose><chromatic>-2</chromatic></transpose>`, "", "clarinet"],
   ])("%s -> %s", (name, attrs, score, expected) => {
     expect(withPart(name, attrs, score)).toBe(expected);

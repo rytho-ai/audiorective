@@ -1,0 +1,125 @@
+/**
+ * Writes the exported MusicXML of every fixture and of the built docs, with what each doc says it holds, for
+ * scripts/check-musicxml-music21.py to compare against music21. Does nothing unless MUSICXML_DUMP_DIR is set:
+ *
+ *   MUSICXML_DUMP_DIR=/some/dir npx vitest run tests/musicxml-oracle-dump.test.ts
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "vitest";
+import { INSTRUMENTS, writtenKey } from "../src/score/instruments";
+import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "../src/score/musicxml";
+import { playbackOrder } from "../src/score/repeats";
+import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletLayout } from "./musicxml-export-helpers";
+
+const dir = process.env.MUSICXML_DUMP_DIR;
+const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
+const M21_ROOT = (root: string) => root.replace("b", "-");
+
+/** What music21 cannot be asked: its repeat expander gives up on, or plays differently, some combinations. */
+type Expansion = { check: boolean; note?: string };
+
+function expectation(name: string, d: ScoreDoc, expansion: Expansion) {
+  const order = playbackOrder(d.measureCount, d.repeats);
+  return {
+    name,
+    measureCount: d.measureCount,
+    tempo: d.tempo,
+    timeSignatures: d.timeSignatures.map((t) => [t.measure + 1, t.numerator, t.denominator]),
+    playedMeasures: order.order.length,
+    expansion,
+    parts: d.parts.map((p) => {
+      const inst = INSTRUMENTS[p.instrument];
+      const keys = new Map(p.notes.map((n) => [n.key, n]));
+      const own = (id: string) => keys.has(id);
+      const lyrics: unknown[] = [];
+      const dynamics: unknown[] = [];
+      const chords: unknown[] = [];
+      for (const [k, marks] of Object.entries(d.marks.notes)) {
+        const n = keys.get(k);
+        if (!n) continue;
+        const lines = (marks.lyric as { lines?: ({ text: string; syllabic?: string } | null)[] } | undefined)?.lines ?? [];
+        lines.forEach((l, i) => l && lyrics.push([r6(n.start), i + 1, l.text, l.syllabic ?? null]));
+        if (marks.dynamic) dynamics.push([r6(n.start), (marks.dynamic as { level: string }).level]);
+        const symbol = (marks["app.chord"] as { symbol?: string } | undefined)?.symbol;
+        const c = symbol ? parseChordSymbol(symbol) : undefined;
+        if (c) chords.push([r6(n.start), M21_ROOT(c.root), c.kind, c.bass ? M21_ROOT(c.bass) : null]);
+      }
+      const ranges = d.marks.ranges.filter((r) => own(r.from) && own(r.to));
+      return {
+        id: p.id,
+        instrument: p.instrument,
+        plainStaves: Math.max(1, Math.min(p.staves, inst.staves.length) - (inst.staves.filter((s) => s.tab).length ? 1 : 0)),
+        writtenFifths: writtenKey(d.key.fifths, p.transpose % 12 === 0 ? 0 : p.transpose),
+        transpose: p.transpose,
+        notes: p.notes.map((n) => [r6(n.start), n.pitch, r6(n.duration)]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]),
+        lyrics: lyrics.sort(),
+        dynamics: dynamics.sort(),
+        chords: chords.sort(),
+        slurs: ranges.filter((r) => r.mark === "slur").map((r) => [r6(keys.get(r.from)!.start), r6(keys.get(r.to)!.start)]),
+        hairpins: ranges.filter((r) => r.mark === "hairpin").map((r) => [r.data.direction, r6(keys.get(r.from)!.start), r6(keys.get(r.to)!.start)]),
+      };
+    }),
+  };
+}
+
+describe.skipIf(!dir)("oracle dump", () => {
+  it("writes the exports and what they should contain", () => {
+    mkdirSync(dir!, { recursive: true });
+    const cases: [string, ScoreDoc, object, Expansion?][] = FIXTURES.map((n) => [
+      n,
+      loadFixture(n).doc,
+      n === "tuplets" ? { layout: tripletLayout } : {},
+      n === "repeats" ? { check: false, note: "repeats.musicxml: a volta group together with D.S. al Coda" } : undefined,
+    ]);
+    const withoutJumps = (d: ScoreDoc): ScoreDoc => ({
+      ...d,
+      repeats: Object.fromEntries(
+        Object.entries(d.repeats)
+          .map(([m, v]) => [
+            m,
+            {
+              ...(v.startRepeat ? { startRepeat: true } : {}),
+              ...(v.endRepeat ? { endRepeat: v.endRepeat } : {}),
+              ...(v.volta ? { volta: v.volta } : {}),
+            },
+          ])
+          .filter(([, v]) => Object.keys(v as object).length),
+      ),
+    });
+    cases.push(["rich", richDoc(), {}, { check: false, note: "rich: Fine and To Coda on one measure, a three-ending volta group and D.S. al Coda" }]);
+    cases.push(["repeats-without-jumps", withoutJumps(loadFixture("repeats").doc), {}]);
+    cases.push(["rich-without-jumps", withoutJumps(richDoc()), {}]);
+    for (let seed = 1; seed <= 24; seed++) cases.push([`random-${seed}`, randomDoc(seed), {}]);
+    const bar = (i: number) => note(`n${i}`, 60 + i, i * 4, 4);
+    const jumps = (marks: ScoreDoc["repeats"]) =>
+      doc({ measureCount: 5, parts: [part("P1", "Violin", "violin", [0, 1, 2, 3, 4].map(bar))], repeats: marks });
+    cases.push(["jump-dc-al-fine", jumps({ 1: { fine: true }, 3: { jump: "dcAlFine" } }), {}]);
+    cases.push(["jump-dc", jumps({ 3: { jump: "dc" } }), {}]);
+    cases.push(["jump-ds-al-fine", jumps({ 0: { segno: true }, 2: { fine: true }, 3: { jump: "dsAlFine" } }), {}]);
+    cases.push(["jump-ds-al-coda", jumps({ 0: { segno: true }, 1: { toCoda: true }, 2: { jump: "dsAlCoda" }, 3: { coda: true } }), {}]);
+    cases.push(["jump-dc-al-coda", jumps({ 1: { toCoda: true }, 2: { jump: "dcAlCoda" }, 3: { coda: true } }), {}]);
+    cases.push([
+      "triplets",
+      doc({
+        measureCount: 2,
+        parts: [
+          part("P1", "Flute", "flute", [
+            note("a", 72, 0, 1),
+            note("t0", 69, 1, 1 / 3),
+            note("t1", 71, 1 + 1 / 3, 1 / 3),
+            note("t2", 72, 1 + 2 / 3, 1 / 3),
+            note("b", 74, 2, 2),
+          ]),
+        ],
+      }),
+      { layout: tripletLayout },
+    ]);
+    for (const [name, d, options, expansion = { check: true }] of cases) {
+      const xml = exportMusicXml(d, options);
+      importMusicXml(xml); // must read back
+      writeFileSync(join(dir!, `${name}.musicxml`), xml);
+      writeFileSync(join(dir!, `${name}.expect.json`), JSON.stringify(expectation(name, d, expansion), null, 1));
+    }
+  });
+});
