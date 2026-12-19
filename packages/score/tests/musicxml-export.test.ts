@@ -359,3 +359,35 @@ describe("spelling by name", () => {
     expect(back.spelling[by(60, 3)]).toBe("Dbb");
   });
 });
+
+describe("pedal, fermata and tempo words", () => {
+  const d = richDoc();
+  const xml = exportMusicXml(d);
+  it("writes the pedal with its change, the fermata, the words and their dashed lines", () => {
+    expect(xml).toContain('<pedal type="start" line="yes"/>');
+    expect(xml).toContain('<pedal type="change" line="yes"/>');
+    expect(xml).toContain('<pedal type="stop" line="yes"/>');
+    expect(xml).toContain('<fermata type="upright"/>');
+    expect(xml).toContain("<words>rit.</words>");
+    expect(xml).toContain("<words>accel.</words>");
+    expect(xml).toContain("<words>a tempo</words>");
+  });
+  it("reads them back as the same marks, and says what the file cannot keep", () => {
+    const back = importMusicXml(xml).doc.marks;
+    const kinds = (mark: string) => back.ranges.filter((r) => r.mark === mark).map((r) => r.data);
+    expect(kinds("pedal")).toEqual([{ retakes: [4] }]);
+    expect(kinds("rit")).toEqual([{}]);
+    expect(kinds("accel")).toEqual([{}]);
+    expect(Object.values(back.notes).filter((m) => m.fermata).length).toBe(1);
+    expect(Object.values(back.notes).filter((m) => m.atempo).length).toBe(1);
+    const custom = doc({
+      measureCount: 1,
+      parts: [part("P1", "Piano", "piano", [note("a", 60, 0, 1), note("b", 62, 1, 1)])],
+      marks: { notes: { a: { fermata: { hold: 2.5 } } }, ranges: [{ mark: "rit", from: "a", to: "b", data: { target: 0.5 } }], settings: {} },
+    });
+    expect(exportMusicXmlReport(custom).skipped.map((s) => s.what)).toEqual([
+      "fermata hold length (the file keeps the sign only)",
+      "rit. target tempo (the file keeps the word only)",
+    ]);
+  });
+});

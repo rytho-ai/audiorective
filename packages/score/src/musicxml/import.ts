@@ -70,12 +70,10 @@ const GENERIC_DROPS: Record<string, string> = {
   "figured-bass": "figured bass",
   frame: "harmony frame",
   print: "page and system layout",
-  fermata: "fermata",
   arpeggiate: "arpeggio",
   "non-arpeggiate": "arpeggio",
   tremolo: "tremolo",
   "octave-shift": "octave shift",
-  pedal: "pedal mark",
   rehearsal: "rehearsal mark",
   "measure-style": "measure style (multi-rest, slashes)",
   "accordion-registration": "accordion registration",
@@ -171,6 +169,8 @@ type Dir =
   | { kind: "next"; mark: string; data: Rec; m: number; off: number; staff?: number }
   | { kind: "wedge"; type: string; number: string; m: number; off: number; staff?: number }
   | { kind: "pm"; type: "start" | "stop"; m: number; off: number }
+  | { kind: "pedal"; type: string; m: number; off: number; staff?: number }
+  | { kind: "span"; mark: "rit" | "accel"; type: "start" | "stop"; m: number; off: number; staff?: number }
   | { kind: "pmNext"; m: number; off: number };
 type RawRange = { mark: string; from: Raw; to: Raw; data: Rec };
 
@@ -189,6 +189,8 @@ type PartBuild = {
   ranges: RawRange[];
   dirs: Dir[];
   pmDashes: Set<string>;
+  /** Open dashed lines that carry tempo words, by number: the mark they make. */
+  tempoDashes: Map<string, "rit" | "accel">;
   tabNotes: { m: number; off: number; written: number; fret: { string: number; fret: number } }[];
   unpitched: number;
   /** The MIDI key each `<midi-instrument>` of the part plays (`<midi-unpitched>` counts from 1), by instrument id. */
@@ -267,6 +269,7 @@ export function importMusicXml(text: string): ImportResult {
       ranges: [],
       dirs: [],
       pmDashes: new Set(),
+      tempoDashes: new Map(),
       tabNotes: [],
       unpitched: 0,
       unpitchedKeys: new Map(
@@ -742,6 +745,8 @@ export function importMusicXml(text: string): ImportResult {
     const nextAtOrAfter = (abs: number, staff?: number) => pool(staff).find((r) => r.abs >= abs - EPS);
     const open = new Map<string, { type: string; abs: number; staff?: number }>();
     let pm: number | undefined;
+    let pedalOpen: { abs: number; staff?: number; retakes: number[] } | undefined;
+    const spans = new Map<string, { abs: number; staff?: number }>();
     const addMark = (r: Raw, id: string, data: Rec) => {
       const k = keys.get(r)!;
       (noteMarks[k] ??= {})[id] = data;
@@ -769,6 +774,40 @@ export function importMusicXml(text: string): ImportResult {
             ranges.push({ mark: "hairpin", from: keys.get(from)!, to: keys.get(to)!, data: { direction: w.type } });
           } else drop("hairpin with no notes under it", where);
         }
+      } else if (ev.kind === "pedal") {
+        if (ev.type === "stop") {
+          if (!pedalOpen) {
+            drop("pedal end without a start", where);
+            continue;
+          }
+          const list = pool(pedalOpen.staff);
+          const from = list.find((r) => r.abs >= pedalOpen!.abs - EPS);
+          const lastStart = Math.max(-1, ...list.filter((r) => r.abs < abs - EPS).map((r) => r.abs));
+          const to = list.find((r) => r.abs === lastStart);
+          if (from && to && to.abs >= from.abs - EPS)
+            ranges.push({
+              mark: "pedal",
+              from: keys.get(from)!,
+              to: keys.get(to)!,
+              data: pedalOpen.retakes.length ? { retakes: pedalOpen.retakes.map((x) => Math.round((x - from.abs) * 1e6) / 1e6) } : {},
+            });
+          else drop("pedal with no notes under it", where);
+          pedalOpen = undefined;
+        } else if (ev.type === "change" && pedalOpen) pedalOpen.retakes.push(abs);
+        else pedalOpen = { abs, staff: ev.staff, retakes: [] };
+      } else if (ev.kind === "span") {
+        if (ev.type === "start") spans.set(ev.mark, { abs, staff: ev.staff });
+        else {
+          const w = spans.get(ev.mark);
+          if (!w) continue;
+          spans.delete(ev.mark);
+          const list = pool(w.staff);
+          const from = list.find((r) => r.abs >= w.abs - EPS);
+          const lastStart = Math.max(-1, ...list.filter((r) => r.abs < abs - EPS).map((r) => r.abs));
+          const to = list.find((r) => r.abs === lastStart);
+          if (from && to && to.abs >= from.abs - EPS) ranges.push({ mark: ev.mark, from: keys.get(from)!, to: keys.get(to)!, data: {} });
+          else drop(`${ev.mark === "rit" ? "rit." : "accel."} with no notes under it`, where);
+        }
       } else if (ev.kind === "pmNext") {
         const r = nextAtOrAfter(abs);
         if (r) addMark(r, "guitar.pm", {});
@@ -781,6 +820,8 @@ export function importMusicXml(text: string): ImportResult {
     }
     if (open.size) drop("hairpin without an end", where, open.size);
     if (pm !== undefined) drop("palm mute span without an end", where);
+    if (pedalOpen) drop("pedal without an end", where);
+    if (spans.size) drop("rit. or accel. line without an end", where, spans.size);
 
     // instrument
     const instrument = percussion
@@ -948,9 +989,11 @@ function readNotations(
         case "slide":
           if (c.attrs.type === "start") raw.marks["guitar.slide"] = {};
           break;
+        case "fermata":
+          raw.marks.fermata = {};
+          break;
         case "tied":
         case "tuplet":
-        case "fermata":
         case "arpeggiate":
         case "non-arpeggiate":
           break;
@@ -1118,6 +1161,10 @@ function readDirection(
         case "wedge":
           if (c.attrs.type !== "continue") p.dirs.push({ kind: "wedge", type: c.attrs.type, number: c.attrs.number ?? "1", m, off, staff });
           break;
+        case "pedal":
+          if (c.attrs.type === "start" || c.attrs.type === "stop" || c.attrs.type === "change")
+            p.dirs.push({ kind: "pedal", type: c.attrs.type, m, off, staff });
+          break;
         case "metronome":
           metBpm ??= metronomeBpm(c);
           if (metBpm === undefined) drop("unreadable metronome mark", where);
@@ -1132,7 +1179,14 @@ function readDirection(
           break;
         case "dashes": {
           const n = c.attrs.number ?? "1";
-          if (c.attrs.type === "stop" && p.pmDashes.has(n)) {
+          const tempoWord = RIT.test(words) ? "rit" : ACCEL.test(words) ? "accel" : undefined;
+          if (c.attrs.type === "stop" && p.tempoDashes.has(n)) {
+            p.dirs.push({ kind: "span", mark: p.tempoDashes.get(n)!, type: "stop", m, off, staff });
+            p.tempoDashes.delete(n);
+          } else if (c.attrs.type === "start" && tempoWord) {
+            p.tempoDashes.set(n, tempoWord);
+            p.dirs.push({ kind: "span", mark: tempoWord, type: "start", m, off, staff });
+          } else if (c.attrs.type === "stop" && p.pmDashes.has(n)) {
             p.pmDashes.delete(n);
             p.dirs.push({ kind: "pm", type: "stop", m, off });
           } else if (c.attrs.type === "start" && !PM.test(words)) drop("dashed line", where);
@@ -1156,7 +1210,10 @@ function readDirection(
     else if (PM.test(words)) {
       if (!hasDashesStart) p.dirs.push({ kind: "pmNext", m, off });
     } else if (/^\s*(vibrato|vib\.?)\s*$/i.test(words)) p.dirs.push({ kind: "next", mark: "guitar.vibrato", data: {}, m, off, staff });
-    else drop("text direction", where);
+    else if (A_TEMPO.test(words)) p.dirs.push({ kind: "next", mark: "atempo", data: {}, m, off, staff });
+    else if ((RIT.test(words) || ACCEL.test(words)) && hasDashesStart) {
+      /* the dashed line makes the range: its start and stop are read with the dashes */
+    } else drop("text direction", where);
   }
 }
 
@@ -1203,4 +1260,7 @@ function harmonySymbol(el: XmlElement): string | undefined {
   return root + suffix + (bass ? `/${bass}` : "");
 }
 
+const RIT = /^\s*(rit\.?|ritard\.?|ritardando)(\s*-+\s*\|?)?\s*$/i;
+const ACCEL = /^\s*(accel\.?|accelerando)(\s*-+\s*\|?)?\s*$/i;
+const A_TEMPO = /^\s*a\s+tempo\.?\s*$/i;
 const PM = /^\s*(p\.?\s?m\.?(\s*-+\s*\|?)?|palm[\s-]*mute\.?)\s*$/i;

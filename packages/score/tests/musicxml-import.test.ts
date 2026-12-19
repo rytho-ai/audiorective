@@ -389,13 +389,12 @@ describe("a deliberately messy file", () => {
     expect(doc.key).toEqual({ fifths: 0 });
     expect(doc.timeSignatures).toEqual([{ measure: 0, numerator: 2, denominator: 4 }]);
     expect(doc.measureCount).toBe(2);
-    expect(doc.marks).toEqual({ notes: { p0n1: { "app.chord": { symbol: "C" } } }, ranges: [], settings: {} });
+    expect(doc.marks).toEqual({ notes: { p0n0: { fermata: {} }, p0n1: { "app.chord": { symbol: "C" } } }, ranges: [], settings: {} });
   });
   it("counts everything it could not hold", () => {
     expect(dropped).toEqual([
       { what: "beaming", where: "part P1", count: 1 },
       { what: "credit text", where: "score", count: 2 },
-      { what: "fermata", where: "part P1", count: 1 },
       { what: "figured bass", where: "part P1", count: 1 },
       { what: "grace note", where: "part P1", count: 1 },
       { what: "identification (composer, encoding)", where: "score", count: 1 },
@@ -404,7 +403,7 @@ describe("a deliberately messy file", () => {
       { what: "ornament trill-mark", where: "part P1", count: 1 },
       { what: "page and system layout", where: "part P1", count: 1 },
       { what: "page layout, scaling and fonts", where: "score", count: 1 },
-      { what: "pedal mark", where: "part P1", count: 1 },
+      { what: "pedal without an end", where: "part P1", count: 1 },
       { what: "stem direction", where: "part P1", count: 2 },
       { what: "technical fingering", where: "part P1", count: 1 },
       { what: "text direction", where: "part P1", count: 1 },

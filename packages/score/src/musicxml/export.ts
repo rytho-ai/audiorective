@@ -379,6 +379,8 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
       "guitar.vibrato",
       "lyric",
       "app.chord",
+      "fermata",
+      "atempo",
     ]);
     const vibrato = allocator();
     const slide = allocator();
@@ -424,6 +426,11 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           const tag = nextPitch !== undefined && nextPitch < (byKey.get(k)?.pitch ?? 0) ? "pull-off" : "hammer-on";
           n.technical.push(el(tag, tag === "pull-off" ? "P" : "H", { type: "start", number: chordIndex }));
           if (next) of(next).technical.push(el(tag, "", { type: "stop", number: chordIndex }));
+        } else if (markId === "fermata") {
+          n.notations.push(el("fermata", "", { type: "upright" }));
+          if (data.hold !== undefined) skip("fermata hold length (the file keeps the sign only)", where);
+        } else if (markId === "atempo") {
+          addPre(p.stream, p.m, p.ev.start, orderStart, direction([el("words", "a tempo")], { placement: "above", staff: staffOfStream(p.stream) }));
         } else if (markId === "app.chord") {
           const symbol = String(data.symbol ?? "");
           const harmony = harmonyXml(symbol, staffOfStream(p.stream));
@@ -482,6 +489,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
     // range marks: slurs and hairpins
     const slurs = allocator();
     const wedges = allocator();
+    const pedals = allocator();
     for (const r of marks.ranges) {
       if (!partNoteKeys.has(r.from) && !partNoteKeys.has(r.to)) continue;
       if (!partNoteKeys.has(r.from) || !partNoteKeys.has(r.to)) {
@@ -526,6 +534,42 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           const end = endOf(a)!;
           addAt(end.stream, end.m, end.tick, orderStop, direction([el("wedge", "", { type: "stop", number })], { placement: "below", offset: -1 }));
         } else addPre(to.stream, to.m, to.ev.start, orderStop, direction([el("wedge", "", { type: "stop", number })], { placement: "below" }));
+      } else if (r.mark === "pedal") {
+        const end = endOf(b);
+        const number = pedals(from.m, end?.m ?? to.m);
+        if (!end || !number) {
+          skip("pedal (more than 16 at once)", where);
+          continue;
+        }
+        const staff = staffOfStream(from.stream);
+        const mark = (type: string) => direction([el("pedal", "", { type, line: "yes" })], { placement: "below", staff });
+        addPre(from.stream, from.m, from.ev.start, orderStart, mark("start"));
+        for (const t of Array.isArray(r.data.retakes) ? (r.data.retakes as number[]) : []) {
+          const tick = from.ev.start + Math.round(t * TICKS_PER_BEAT);
+          const onset = streams[from.stream].events.flat().find((e) => e.start === tick && tick < end.tick);
+          if (onset) addPre(from.stream, onset.measure, tick, orderStart, mark("change"));
+          else skip("pedal retake that is not on a note", where);
+        }
+        addAt(end.stream, end.m, end.tick, orderStop, mark("stop"));
+      } else if (r.mark === "rit" || r.mark === "accel") {
+        const end = endOf(b);
+        const number = dashes(from.m, end?.m ?? to.m);
+        if (!end || !number) {
+          skip(`${r.mark === "rit" ? "rit." : "accel."} (more than 16 at once)`, where);
+          continue;
+        }
+        if (r.data.target !== undefined) skip(`${r.mark === "rit" ? "rit." : "accel."} target tempo (the file keeps the word only)`, where);
+        addPre(
+          from.stream,
+          from.m,
+          from.ev.start,
+          orderStart,
+          direction([el("words", r.mark === "rit" ? "rit." : "accel."), el("dashes", "", { type: "start", number })], {
+            placement: "above",
+            staff: staffOfStream(from.stream),
+          }),
+        );
+        addAt(end.stream, end.m, end.tick, orderStop, direction([el("dashes", "", { type: "stop", number })], { placement: "above" }));
       } else skip(`range mark ${r.mark}`, where);
     }
 

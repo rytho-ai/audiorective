@@ -98,6 +98,66 @@ export type Contribution = Readonly<{
   velocity?: number;
 }>;
 
+/**
+ * Something a mark does to the playback, not to a note's own curve: a controller move in the part, or a shape of the tempo
+ * for the whole piece. Beats are the beats of the notes the context holds (the playback timeline, repeats already unrolled).
+ * The written notes and the written tempo are never changed; a playback project is built from these (see `playedTempo`).
+ */
+export type PlaybackEvent = ControllerEvent | TempoRampEvent | TempoDipEvent | TempoResetEvent;
+
+/** The controller `controller` (0 to 119) of the part goes to `value` (0 to 127) at `beat`. Sustain is controller 64: 127 is down, 0 is up. */
+export type ControllerEvent = Readonly<{
+  /** Always `"controller"`. */
+  kind: "controller";
+  /** Where it happens, in beats. */
+  beat: number;
+  /** The MIDI controller number, 0 to 119. */
+  controller: number;
+  /** The new value, 0 to 127. */
+  value: number;
+}>;
+/** From `from` to `to` the tempo moves in a straight line to `factor` times the tempo in force at `from`, and stays there until a `tempo-reset` or a written tempo change. */
+export type TempoRampEvent = Readonly<{
+  /** Always `"tempo-ramp"`. */
+  kind: "tempo-ramp";
+  /** Where the ramp starts, in beats. */
+  from: number;
+  /** Where the ramp ends, in beats. */
+  to: number;
+  /** The tempo at the end as a multiple of the tempo in force at the start (below 1 slows down). */
+  factor: number;
+}>;
+/** From `from` to `to` the tempo is `factor` times the tempo in force (a hold is below 1), then returns. Overlapping dips do not stack: the slowest wins. */
+export type TempoDipEvent = Readonly<{
+  /** Always `"tempo-dip"`. */
+  kind: "tempo-dip";
+  /** Where the dip starts, in beats. */
+  from: number;
+  /** Where the dip ends, in beats. */
+  to: number;
+  /** The tempo during the dip as a multiple of the tempo in force. */
+  factor: number;
+}>;
+/** At `beat` the tempo returns to the written tempo in force. */
+export type TempoResetEvent = Readonly<{
+  /** Always `"tempo-reset"`. */
+  kind: "tempo-reset";
+  /** Where the written tempo returns, in beats. */
+  beat: number;
+}>;
+
+/** What a mark's `playback` function reads: one part's notes and this mark's instances in it. */
+export type PlaybackContext<D> = Readonly<{
+  /** The part's notes in time order (earlier start first; at one start, higher pitch first). */
+  notes: readonly NoteLike[];
+  /** This mark's instances in this part. */
+  instances: readonly MarkInstance<D>[];
+  /** Every mark instance in this part. */
+  all: readonly MarkInstance[];
+  /** The song's settings. */
+  settings: ScoreSettings;
+}>;
+
 export type SoundContext<D> = Readonly<{
   /** The part's notes in time order (earlier start first; at one start, higher pitch first). */
   notes: readonly NoteLike[];
@@ -121,6 +181,12 @@ export type MarkDefinition<D = any> = Readonly<{
   check?: (data: D) => string | null;
   /** Per-note contributions, by note ID. Pure: no Project, no audio. Omit for a mark that only reads or draws. */
   sound?: (context: SoundContext<D>) => ReadonlyMap<string, Contribution>;
+  /**
+   * What the mark does to the playback beyond the notes' own curves: controller moves for the part (a sustain pedal) and shapes of the
+   * tempo (a hold, a ritardando). Pure: it returns events and never touches a Project; the binding applies them to the playback copy only.
+   * Omit for a mark that does not need them.
+   */
+  playback?: (context: PlaybackContext<D>) => readonly PlaybackEvent[];
   /** Short text for agents and for the default drawing. */
   describe: (data: D) => string;
 }>;
@@ -243,6 +309,24 @@ export function instancesIn(marks: MarksData, ids: ReadonlySet<string>): MarkIns
 }
 
 // ---------------------------------------------------------------- combining sound
+
+/** What the marks of one part ask of the playback: every `playback` event of every mark instance, in the order the marks were added. */
+export function playbackOf(
+  registry: MarkRegistry,
+  notes: readonly NoteLike[],
+  instances: readonly MarkInstance[],
+  settings: ScoreSettings = {},
+): PlaybackEvent[] {
+  const sorted = [...notes].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+  const out: PlaybackEvent[] = [];
+  const byMark = new Map<string, MarkInstance[]>();
+  for (const inst of instances) byMark.set(inst.mark, [...(byMark.get(inst.mark) ?? []), inst]);
+  for (const [id, list] of byMark) {
+    const def = registry.get(id);
+    if (def?.playback) out.push(...def.playback({ notes: sorted, instances: list, all: instances, settings }));
+  }
+  return out;
+}
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 

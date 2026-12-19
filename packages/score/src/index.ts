@@ -24,8 +24,28 @@ export { curveHash, evalAt, fitToDuration, layerClip } from "./layers";
 export type { Layer, LayerInput, LayerNote, LayerResult, Layers } from "./layers";
 export { LYRIC_MARK, lineOf, lyricStep, lyricTargets, syllablesOf, verseCount, withLine } from "./lyrics";
 export type { LyricCursor, LyricData, LyricKey, LyricLine } from "./lyrics";
-export { defineMark, emptyMarks, instancesIn, soundOf, sweepMarks, validateData, withNoteMark, withRangeMark } from "./marks";
-export type { DynamicsMode, Expression, MarkRegistry, MarksData, NoteLike, Point, RangeMark, ScoreSettings, Sound } from "./marks";
+export { defineMark, emptyMarks, instancesIn, playbackOf, soundOf, sweepMarks, validateData, withNoteMark, withRangeMark } from "./marks";
+export type {
+  DynamicsMode,
+  Expression,
+  MarkInstance,
+  MarkRegistry,
+  MarksData,
+  NoteLike,
+  ControllerEvent,
+  PlaybackContext,
+  PlaybackEvent,
+  TempoDipEvent,
+  TempoRampEvent,
+  TempoResetEvent,
+  Point,
+  RangeMark,
+  ScoreSettings,
+  Sound,
+} from "./marks";
+export { ACCEL_TARGET, FERMATA_HOLD, PEDAL_LIFT_BEATS, RIT_TARGET, SUSTAIN_CONTROLLER } from "./performance";
+export { RAMP_STEP_BEATS, controllerPoints, playedTempo } from "./playback-events";
+export type { ControllerPoint } from "./playback-events";
 export {
   TICKS_PER_BEAT,
   beatsOf,
