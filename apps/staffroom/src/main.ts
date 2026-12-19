@@ -1146,7 +1146,7 @@ $("#tplMenu").innerHTML =
   ).join("") + `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>`;
 $(".title").textContent = template.title;
 $(".tempo").textContent = `♩ = ${template.bpm}`;
-document.title = `${template.title} · 協作打譜`;
+document.title = `${template.title} · Staffroom`;
 $("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
 const hasGuitar = parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
 document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
