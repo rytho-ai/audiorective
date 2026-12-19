@@ -14,7 +14,6 @@ import { playbackOrder } from "../src/score/repeats";
 import { appRegistry } from "../src/app-marks";
 import { readScoreDoc, syncScore } from "../src/binding";
 import { TEMPLATES, createScore } from "../src/templates";
-import { rockBand } from "./drum-song";
 import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const dir = process.env.MUSICXML_DUMP_DIR;
@@ -120,7 +119,7 @@ describe.skipIf(!dir)("oracle dump", () => {
       cases.push([`template-${t.id}`, readScoreDoc(project), {}]);
     }
     // The rock band with its drum part: unpitched notes, chords, two voices, a fill of sixteenths.
-    const band = rockBand();
+    const band = createScore("rock").project;
     syncScore(band, { registry: appRegistry(), beatsPerSecond: band.tempoMap.initialBpm / 60 });
     cases.push(["rock-with-drums", readScoreDoc(band), {}]);
     const bar = (i: number) => note(`n${i}`, 60 + i, i * 4, 4);

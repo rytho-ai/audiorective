@@ -8,7 +8,7 @@ import { exportScore, importScore, partsExt, readParts, readScoreDoc, syncScore 
 import { layoutDrumStaff, drumTokens } from "../src/score/drums";
 import { measureMapOf } from "../src/score/musicxml/audit";
 import { exportMusicXml, exportMusicXmlReport, importMusicXml } from "../src/score/musicxml";
-import { rockBand } from "./drum-song";
+import { createScore } from "../src/templates";
 
 const fixture = readFileSync(join(import.meta.dirname, "fixtures/musicxml/drums.musicxml"), "utf8");
 const env = { registry: appRegistry(), beatsPerSecond: 1 };
@@ -49,7 +49,7 @@ describe("importing unpitched percussion", () => {
 });
 
 describe("exporting a drum part", () => {
-  const project = rockBand();
+  const project = createScore("rock").project;
   const xml = exportScore(project).xml;
 
   it("writes unpitched notes with display positions, instruments, noteheads and a percussion clef", () => {

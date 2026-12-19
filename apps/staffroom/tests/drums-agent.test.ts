@@ -11,12 +11,12 @@ import {
   type WriteDrumPatternResult,
 } from "../src/binding";
 import { builtinRegistry } from "../src/score/builtin";
-import { rockBand } from "./drum-song";
+import { createScore } from "../src/templates";
 
 const ENV = { registry: builtinRegistry(), beatsPerSecond: 112 / 60 };
 
 function setup() {
-  const project = rockBand();
+  const project = createScore("rock").project;
   project.operations.register(readOperation(() => ENV));
   project.operations.register(writeRangeOperation(() => ENV));
   project.operations.register(writeDrumPatternOperation(() => ENV));

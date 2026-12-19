@@ -1,5 +1,6 @@
 import { Project } from "@audiorective/daw/project";
 import { fretsExt, keyExt, marksExt, partsExt, repeatsExt, syncRoom } from "./binding";
+import { DRUM_PATTERNS, parseDrumPattern, type PatternOptions } from "./score/drums";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
@@ -37,6 +38,33 @@ export function phrase(bar: number, tokens: string, barBeats = 4): NoteInit[] {
 }
 const lines = (bars: string[], shift = 0, barBeats = 4): NoteInit[] =>
   bars.flatMap((t, i) => phrase(i, t, barBeats)).map((x) => ({ ...x, pitch: x.pitch + shift }));
+
+/**
+ * Drum notes from one mini-pattern per bar (`score/drums.ts` syntax; a bar of `""` is silent). A pattern's own cells run from its bar's
+ * first beat; `cell` is the cell size of that bar's pattern. Every hit is as long as its cell, which is all a drum hit needs.
+ */
+function drumBars(bars: readonly (string | { pattern: string; cell: NonNullable<PatternOptions["cell"]> })[], barBeats = 4): NoteInit[] {
+  return bars.flatMap((bar, i) => {
+    const { pattern, cell } = typeof bar === "string" ? { pattern: bar, cell: undefined } : bar;
+    if (!pattern) return [];
+    return parseDrumPattern(pattern, cell ? { cell } : {}).notes.map((n) => ({
+      pitch: n.pitch,
+      velocity: 0.8,
+      start: i * barBeats + n.start,
+      duration: n.duration,
+    }));
+  });
+}
+/** The rock band's kit: the one-bar rock groove, a crash instead of the hi-hat on the first downbeat, and a tom fill in bar 8. */
+const ROCK_DRUMS = drumBars([
+  "hh: .xxxxxxx | sd: ..x...x. | bd: x...x... | cr: x.......",
+  ...Array.from({ length: 6 }, () => DRUM_PATTERNS.rock),
+  {
+    pattern:
+      "hh: x.x.x.x......... | bd: x.......x....... | sd: ....x.x......... | ht: ........xxxx.... | hft: ............xx.. | lft: ..............xx",
+    cell: "16",
+  },
+]);
 
 const MELODY = [
   "E5:1 G5:1 C6:2",
@@ -281,7 +309,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "rock",
     name: "搖滾樂團",
-    hint: "主奏、節奏吉他和電貝斯",
+    hint: "主奏、節奏吉他、電貝斯和鼓組",
     title: "車庫練團",
     bpm: 112,
     parts: [
@@ -306,6 +334,7 @@ export const TEMPLATES: Template[] = [
           "E1:0.5 E1:0.5 G1:1 A1:2",
         ]),
       },
+      { instrument: "drums", notes: ROCK_DRUMS },
     ],
   },
 ];
