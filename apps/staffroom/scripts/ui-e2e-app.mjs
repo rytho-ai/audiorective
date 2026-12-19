@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * Checks of small UI behaviours in the REAL Staffroom page (headless Chrome on the running dev server), with real clicks and keys:
+ * the instrument menu closes when the part's own instrument is picked again, the first keys typed right after Ctrl L or the lyric
+ * button are not lost, and the metronome and count-in switches are kept across a reload and delay the start by one bar.
+ *
+ * The test machine may have no audio device, so the page's AudioContext clock is replaced by a wall clock (no sound is made).
+ * Needs the dev server (`pnpm --filter @audiorective/staffroom dev`, port 5431) and Chrome (PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, default
+ * /usr/bin/google-chrome). STAFFROOM_URL overrides the page address.
+ */
+import { chromium } from "playwright";
+
+const pageUrl = process.env.STAFFROOM_URL ?? "http://127.0.0.1:5431/?t=waltz";
+let failed = 0;
+async function step(name, run) {
+  try {
+    await run();
+    console.log(`PASS  ${name}`);
+  } catch (error) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${error instanceof Error ? error.message : error}`);
+  }
+}
+const expect = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+
+try {
+  const probe = await fetch(pageUrl);
+  if (!probe.ok) throw new Error(String(probe.status));
+} catch (error) {
+  console.error(`The page ${pageUrl} is not reachable (${error.message}). Start the dev server: pnpm --filter @audiorective/staffroom dev`);
+  process.exit(2);
+}
+
+const wallClock = () => {
+  const t0 = performance.now();
+  Object.defineProperty(AudioContext.prototype, "currentTime", { get: () => (performance.now() - t0) / 1000, configurable: true });
+  Object.defineProperty(AudioContext.prototype, "state", { get: () => "running", configurable: true });
+  AudioContext.prototype.resume = () => Promise.resolve();
+};
+
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? "/usr/bin/google-chrome",
+  headless: true,
+});
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(wallClock);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));
+  await page.goto(pageUrl);
+  await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
+  const h = (fn, arg) => page.evaluate(fn, arg);
+
+  /** Select the first note of the first part with a real click. */
+  const selectFirstNote = async () => {
+    await h(() => window.scrollTo(0, 0));
+    const at = await h(() => {
+      const hit = window.__score.layout.hits.find((x) => !x.rest && !x.tab);
+      const box = document.getElementById("wrap").getBoundingClientRect();
+      return { x: box.left + hit.x, y: box.top + hit.ys[0] + 4 };
+    });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction(() => window.__score.selection?.kind === "notes");
+    await page.waitForTimeout(100); // the tool bar enables its buttons on the next frame
+  };
+
+  await step("picking the part's own instrument again closes the menu", async () => {
+    const instrument = await h(() => window.__score.parts()[0].instrument);
+    await page.click('[data-menu="0"]');
+    expect((await page.locator("#mixer .menu.on").count()) === 1, "the menu did not open");
+    await page.click(`[data-pick="0:${instrument}"]`);
+    await page.waitForTimeout(100);
+    expect((await page.locator("#mixer .menu.on").count()) === 0, "the menu is still open after picking the same instrument");
+    expect((await page.getAttribute('[data-menu="0"]', "aria-expanded")) === "false", "the picker still says expanded");
+    expect((await h(() => window.__score.parts()[0].instrument)) === instrument, "the instrument changed");
+  });
+
+  await step("Ctrl L: keys typed in the same tick, before any frame, land in the lyric field", async () => {
+    await selectFirstNote();
+    const result = await h(async () => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "l", ctrlKey: true, bubbles: true, cancelable: true }));
+      const field = document.querySelector(".lyricedit");
+      const focused = document.activeElement === field;
+      document.execCommand("insertText", false, "la");
+      const typed = field?.value;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return { focused, typed, kept: document.querySelector(".lyricedit")?.value, shown: document.querySelector(".lyricedit")?.style.opacity === "" };
+    });
+    expect(result.focused && result.typed === "la", JSON.stringify(result));
+    expect(result.kept === "la" && result.shown, `the text was lost or the field never appeared: ${JSON.stringify(result)}`);
+    await page.keyboard.press("Escape");
+  });
+
+  await step("the lyric button: the same, and real typing afterwards continues the syllable", async () => {
+    await selectFirstNote();
+    await page.evaluate(() => document.getElementById("lyricBtn").click());
+    const early = await h(() => {
+      document.execCommand("insertText", false, "a");
+      return document.querySelector(".lyricedit")?.value;
+    });
+    expect(early === "a", `first key lost: ${early}`);
+    await page.keyboard.type("bc");
+    expect((await h(() => document.querySelector(".lyricedit")?.value)) === "abc", "typing after the frame did not continue");
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__score.selection?.ids?.[0] === "note-2");
+    const stored = await h(() => window.__score.project.cells.historyEntries.value.map((e) => e.label));
+    expect(
+      stored.some((label) => label.includes("abc")),
+      `no lyric step: ${stored.join(" | ")}`,
+    );
+    await page.keyboard.press("Escape");
+  });
+
+  await step("節拍器 and 預備拍 switch on, are kept across a reload", async () => {
+    await page.click("#metroBtn");
+    await page.click("#countInBtn");
+    expect(
+      (await page.getAttribute("#metroBtn", "aria-pressed")) === "true" && (await page.getAttribute("#countInBtn", "aria-pressed")) === "true",
+      "not pressed",
+    );
+    await page.reload();
+    await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
+    expect(
+      (await page.getAttribute("#metroBtn", "aria-pressed")) === "true" && (await page.getAttribute("#countInBtn", "aria-pressed")) === "true",
+      "not restored",
+    );
+  });
+
+  await step("預備拍: one bar of clicks, the playhead and readout stay put, and the transport starts on the bar's end", async () => {
+    const r = await h(async () => {
+      const sleep = (ms) => new Promise((x) => setTimeout(x, ms));
+      const s = window.__score;
+      const bar = (3 * 60) / s.project.tempoMap.initialBpm; // the waltz is 3/4
+      document.getElementById("playBtn").click();
+      await sleep(bar * 500);
+      const during = {
+        counting: s.metronome.counting,
+        beat: s.position().writtenBeat,
+        pos: document.getElementById("pos").textContent,
+        playhead: document.getElementById("playhead").style.display,
+      };
+      await sleep(bar * 500 + 700);
+      const log = s.metronome.log;
+      const countIn = log.filter((c) => c.countIn);
+      document.getElementById("stopBtn").click();
+      return {
+        bar,
+        during,
+        kinds: countIn.map((c) => c.kind),
+        errorMs: s.metronome.lastCountIn.error * 1000,
+        span: s.metronome.lastCountIn.started - countIn[0].when,
+      };
+    });
+    expect(r.during.counting && r.during.beat === 0 && r.during.pos === "1.1" && r.during.playhead === "none", JSON.stringify(r.during));
+    expect(r.kinds.join() === "accent,beat,beat", `count-in clicks: ${r.kinds}`);
+    expect(Math.abs(r.span - r.bar) < 0.005, `the count-in lasted ${r.span}s, a bar is ${r.bar}s`);
+    expect(Math.abs(r.errorMs) < 3, `the transport started ${r.errorMs} ms from the bar's end`);
+    console.log(`      start error ${r.errorMs.toFixed(3)} ms`);
+  });
+} finally {
+  await browser.close().catch(() => {});
+}
+console.log(failed ? `\n${failed} step(s) failed` : "\nAll steps passed");
+process.exit(failed ? 1 : 0);

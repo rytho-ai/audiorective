@@ -41,7 +41,30 @@ export function startLyric() {
   state.lyricEntry = { part: s.sel.part, staff: s.sel.staff, noteId, verse: 0, verses: 1, field: null, shown: "" };
   state.selection = { kind: "notes", part: s.sel.part, staff: s.sel.staff, ids: [noteId] };
   syncMine(s.sel.part, [noteId]);
+  // The field exists and has focus before the next frame, so the first keys typed after Ctrl L or the button are not lost.
+  // It stays invisible until `placeLyricField` has put it under the note.
+  makeLyricField(state.lyricEntry);
+  fillLyricField();
   scheduleRender();
+}
+
+/** The text input of a lyric entry, added to the page and ready for keys. */
+function makeLyricField(e: NonNullable<typeof state.lyricEntry>) {
+  const field = document.createElement("input");
+  field.type = "text";
+  field.className = "lyricedit";
+  field.maxLength = 40;
+  field.setAttribute("aria-label", "歌詞");
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.style.opacity = "0";
+  field.addEventListener("keydown", lyricKeydown);
+  field.addEventListener("blur", () => {
+    if (state.lyricEntry?.field === field) applyLyric("escape");
+  });
+  wrap.appendChild(field);
+  e.field = field;
+  return field;
 }
 
 export function endLyric() {
@@ -66,27 +89,14 @@ export function placeLyricField() {
       (l) => l.part === e.part && l.system === state.layout!.systems.find((x) => hit.measure >= x.first && hit.measure <= x.last)?.system,
     );
   if (!hit || !slot) return;
-  if (!e.field) {
-    const field = document.createElement("input");
-    field.type = "text";
-    field.className = "lyricedit";
-    field.maxLength = 40;
-    field.setAttribute("aria-label", "歌詞");
-    field.autocomplete = "off";
-    field.spellcheck = false;
-    field.addEventListener("keydown", lyricKeydown);
-    field.addEventListener("blur", () => {
-      if (state.lyricEntry?.field === field) applyLyric("escape");
-    });
-    wrap.appendChild(field);
-    e.field = field;
-  }
+  const field = e.field ?? makeLyricField(e);
   const width = 84;
-  e.field.style.left = `${Math.min(Math.max(2, hit.x - width / 2), Math.max(2, wrap.clientWidth - width - 2))}px`;
-  e.field.style.top = `${slot.y + e.verse * LYRIC_LINE - 15}px`;
-  e.field.style.width = `${width}px`;
+  field.style.left = `${Math.min(Math.max(2, hit.x - width / 2), Math.max(2, wrap.clientWidth - width - 2))}px`;
+  field.style.top = `${slot.y + e.verse * LYRIC_LINE - 15}px`;
+  field.style.width = `${width}px`;
+  field.style.opacity = "";
   if (e.shown !== `${e.noteId}:${e.verse}`) fillLyricField();
-  e.field.scrollIntoView({ block: "nearest", inline: "nearest" });
+  field.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 /** Show the stored syllable of the note and verse being typed. Done as soon as the cursor moves, not on the next frame, so fast typing lands in the right place. */

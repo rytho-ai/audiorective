@@ -21,6 +21,7 @@ From `apps/staffroom`:
 npx vitest run                 # node tests: the rules, the binding, MusicXML, the import report
 npm run typecheck              # the app, then score/ alone (see "The three layers")
 npm run test:browser           # tests that need Chromium
+npm run test:ui-e2e-app        # real clicks and keys in the running page (dev server on 5431): instrument menu, lyric typing, metronome switches
 ```
 
 The node tests need no browser. The browser tests run in headless Chromium through Playwright (install it once with `pnpm exec playwright install chromium` from the repository root):
