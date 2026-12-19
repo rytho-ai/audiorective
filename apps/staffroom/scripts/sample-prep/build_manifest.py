@@ -13,7 +13,7 @@ GAP = 0.0001  # the sampler compares velocity as MIDI byte / 127, so no velocity
 # layer name -> highest velocity; the layer below ends there, the next one starts a hair above
 SPLITS = {
     "clarinet": [("soft", 0.54), ("medium", 0.88), ("loud", 1.0)],  # pp p | mp mf | f ff
-    "trumpet": [("soft", 0.88), ("loud", 1.0)],  # pp p mp mf | f ff
+    "trumpet": [("soft", 0.7), ("loud", 1.0)],  # pp p mp | mf f ff (the soft recording is 16 dB under the loud one: an unmarked note must not fall into it)
 }
 
 out_dir, manifest_path, *insts = sys.argv[1:]

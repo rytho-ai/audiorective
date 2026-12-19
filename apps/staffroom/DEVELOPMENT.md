@@ -76,7 +76,7 @@ A note chooses its layer by velocity, compared as the MIDI byte over 127. A note
 | clarinet   | soft `pp p`, medium `mp mf` (and an unmarked note), loud `f ff` |
 | trumpet    | soft `pp p mp mf` (and an unmarked note), loud `f ff`           |
 
-So `mf` is in the soft layer of the two-layer trumpet, as an unmarked note is. A hairpin changes layer where its velocity crosses a split.
+The trumpet's soft recording is 16 dB under its loud one (levelled that way on purpose, so a `pp` is much softer than an `ff`). An unmarked note and `mf` therefore sit in the loud layer: in the soft layer an unmarked trumpet would sit about 8 dB under the flute and 12 dB under the clarinet (measured unmarked levels with the split at 0.7: flute -28.5 dB, clarinet -24.6, trumpet -23, violin -30.2, cello -29.7). A hairpin changes layer where its velocity crosses a split.
 
 ## MusicXML
 

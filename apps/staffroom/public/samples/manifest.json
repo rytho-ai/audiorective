@@ -570,7 +570,7 @@
       {
         "name": "soft",
         "lowVelocity": 0.0,
-        "highVelocity": 0.88,
+        "highVelocity": 0.7,
         "zones": [
           {
             "root": 53,
@@ -636,7 +636,7 @@
       },
       {
         "name": "loud",
-        "lowVelocity": 0.8801,
+        "lowVelocity": 0.7001,
         "highVelocity": 1.0,
         "zones": [
           {

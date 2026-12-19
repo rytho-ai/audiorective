@@ -29,42 +29,50 @@ export function keyRanges(roots: readonly number[]): { lowNote: number; highNote
   }));
 }
 
-/** Decode a sample set into sampler zones, each covering the keys nearest its root, one set of zones per dynamic layer. */
-export function loadZones(context: BaseAudioContext, id: InstrumentId): Promise<SamplerZoneInput[]> {
+/** One decoded sample: its rate and its first channel. */
+export type Decoded = Readonly<{ sampleRate: number; data: Float32Array }>;
+
+/** The sampler zones of one set: each root covers the keys nearest it, and each dynamic layer of a layered set has its own zones. `load` gets a path under `public/samples`. */
+export async function buildZones(
+  entry: ManifestEntry,
+  set: Readonly<{ sample: string; name: string; release: number }>,
+  load: (path: string) => Promise<Decoded>,
+): Promise<SamplerZoneInput[]> {
+  const { sample, name, release } = set;
+  const flac = !Array.isArray(entry);
+  const out: SamplerZoneInput[] = [];
+  for (const layer of layersOf(entry)) {
+    const ranges = keyRanges(layer.zones.map((z) => z.root));
+    const decoded = await Promise.all(layer.zones.map(({ root }) => load(flac ? `${sample}/${layer.name}/${root}.flac` : `${sample}/${root}.mp3`)));
+    layer.zones.forEach((z, i) => {
+      out.push({
+        id: layer.name ? `${sample}-${layer.name}-${z.root}` : `${sample}-${z.root}`,
+        name: layer.name ? `${name} ${layer.name} ${z.root}` : `${name} ${z.root}`,
+        audio: { sampleRate: decoded[i].sampleRate, channels: [decoded[i].data] },
+        rootNote: z.root,
+        ...ranges[i],
+        release,
+        volume: 1,
+        ...(z.loopStart !== undefined && z.loopEnd !== undefined ? { loopStart: z.loopStart, loopEnd: z.loopEnd } : {}),
+        ...(flac ? { lowVelocity: layer.lowVelocity, highVelocity: layer.highVelocity } : {}),
+      });
+    });
+  }
+  return out;
+}
+
+/** Decode an instrument's sample set into sampler zones. `base` is where `samples/` is served (the page's own by default). */
+export function loadZones(context: BaseAudioContext, id: InstrumentId, base = "./samples"): Promise<SamplerZoneInput[]> {
   const { sample, release, name } = INSTRUMENTS[id];
-  const key = `${sample}:${release}`;
+  const key = `${base}:${sample}:${release}`;
   let zones = zoneCache.get(key);
   if (!zones) {
     zones = (async () => {
-      manifest ??= fetch("./samples/manifest.json").then((r) => r.json());
-      const entry = (await manifest)[sample];
-      const flac = !Array.isArray(entry);
-      const out: SamplerZoneInput[] = [];
-      for (const layer of layersOf(entry)) {
-        const ranges = keyRanges(layer.zones.map((z) => z.root));
-        const buffers = await Promise.all(
-          layer.zones.map(async ({ root }) => {
-            const path = flac ? `${sample}/${layer.name}/${root}.flac` : `${sample}/${root}.mp3`;
-            const bytes = await (await fetch(`./samples/${path}`)).arrayBuffer();
-            return context.decodeAudioData(bytes);
-          }),
-        );
-        layer.zones.forEach((z, i) => {
-          const buffer = buffers[i];
-          out.push({
-            id: layer.name ? `${sample}-${layer.name}-${z.root}` : `${sample}-${z.root}`,
-            name: layer.name ? `${name} ${layer.name} ${z.root}` : `${name} ${z.root}`,
-            audio: { sampleRate: buffer.sampleRate, channels: [buffer.getChannelData(0)] },
-            rootNote: z.root,
-            ...ranges[i],
-            release,
-            volume: 1,
-            ...(z.loopStart !== undefined && z.loopEnd !== undefined ? { loopStart: z.loopStart, loopEnd: z.loopEnd } : {}),
-            ...(flac ? { lowVelocity: layer.lowVelocity, highVelocity: layer.highVelocity } : {}),
-          });
-        });
-      }
-      return out;
+      manifest ??= fetch(`${base}/manifest.json`).then((r) => r.json());
+      return buildZones((await manifest)[sample], { sample, name, release }, async (path) => {
+        const buffer = await context.decodeAudioData(await (await fetch(`${base}/${path}`)).arrayBuffer());
+        return { sampleRate: buffer.sampleRate, data: buffer.getChannelData(0) };
+      });
     })();
     zoneCache.set(key, zones);
   }
