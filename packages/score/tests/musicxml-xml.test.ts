@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { child, childNumber, childText, childrenNamed, decodeEntities, parseXml, XmlError } from "../src/score/musicxml/xml";
+import { child, childNumber, childText, childrenNamed, decodeEntities, parseXml, XmlError } from "../src/musicxml/xml";
 
 describe("the small XML reader", () => {
   it("reads nested elements, attributes in both quote styles and text", () => {

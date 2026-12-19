@@ -10,10 +10,11 @@ import {
   writeRangeOperation,
   type WriteDrumPatternResult,
 } from "../src/binding";
-import { builtinRegistry } from "../src/score/builtin";
+import { builtinRegistry } from "@audiorective/score";
 import { createScore } from "../src/templates";
+import { instrumentName } from "../src/names";
 
-const ENV = { registry: builtinRegistry(), beatsPerSecond: 112 / 60 };
+const ENV = { registry: builtinRegistry(), beatsPerSecond: 112 / 60, instrumentName };
 
 function setup() {
   const project = createScore("rock").project;

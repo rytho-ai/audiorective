@@ -4,7 +4,7 @@
  * Reads: `state.selection`, `state.input`, the Project.
  */
 
-import { measureAtBeat, measureAtTick } from "../score/meter";
+import { measureAtBeat, measureAtTick } from "@audiorective/score";
 import { map, partClip } from "./model";
 import { state } from "./state";
 

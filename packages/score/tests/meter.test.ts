@@ -1,4 +1,3 @@
-import { MeterMap } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import {
   TICKS_PER_BEAT,
@@ -17,9 +16,9 @@ import {
   toBeats,
   toTicks,
   uniformMap,
-} from "../src/score/meter";
-import { planRange } from "../src/score/range";
-import { playedToWritten, playbackOrder, unrollNotes } from "../src/score/repeats";
+} from "../src/meter";
+import { planRange } from "../src/range";
+import { playedToWritten, playbackOrder, unrollNotes } from "../src/repeats";
 
 describe("ticks", () => {
   it("count 48 to a quarter note, so a sixteenth, an eighth and both triplets are whole ticks", () => {
@@ -90,24 +89,6 @@ describe("measure map", () => {
     const map = buildMeasureMap([4, 4], [{ beat: 0, numerator: 6, denominator: 8 }], 2);
     expect(map.measures.map((m) => m.numerator + "/" + m.denominator)).toEqual(["4/4", "4/4"]);
     expect(buildMeasureMap([6, 8], [], 2).measures[1].startBeat).toBe(3);
-  });
-
-  it("agrees with the daw MeterMap on bar starts, for several changes", () => {
-    const changes = [
-      { beat: 8, numerator: 3, denominator: 4 },
-      { beat: 17, numerator: 6, denominator: 8 },
-      { beat: 26, numerator: 2, denominator: 2 },
-    ];
-    const daw = new MeterMap([4, 4], changes);
-    const map = buildMeasureMap([4, 4], changes, 14);
-    map.measures.forEach((m) => {
-      expect(daw.barToBeat(m.index + 1)).toBeCloseTo(m.startBeat, 9);
-      expect(daw.signatureAtBeat(m.startBeat)).toEqual([m.numerator, m.denominator]);
-    });
-    for (const beat of [0, 3.9, 8, 10.5, 16.9, 17, 19.9, 26, 30]) {
-      const bar = daw.beatToBar(beat).bar;
-      expect(measureAtBeat(map, beat)!.index + 1).toBe(bar);
-    }
   });
 
   it("builds for a length in beats and stops at the measure that holds the end", () => {

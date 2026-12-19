@@ -1,6 +1,26 @@
 import type { SamplerZoneInput } from "@audiorective/daw/project";
-import { GM_DRUMS, drumForKey, type DrumMap } from "./score/drums";
-import { INSTRUMENTS, isKit, type InstrumentId } from "./score/instruments";
+import { drumForKey, type DrumMap, GM_DRUMS, type InstrumentId, isKit } from "@audiorective/score";
+import { instrumentName } from "./names";
+
+/** The sample set each instrument plays (a folder of `public/samples/`; see DEVELOPMENT.md) and how long a note takes to die away after it is released, in seconds. */
+export const INSTRUMENT_SOUNDS: Record<InstrumentId, Readonly<{ sample: string; release: number }>> = {
+  flute: { sample: "flute", release: 0.18 },
+  clarinet: { sample: "clarinet", release: 0.18 },
+  trumpet: { sample: "trumpet", release: 0.15 },
+  violin: { sample: "violin", release: 0.22 },
+  viola: { sample: "viola", release: 0.22 },
+  cello: { sample: "cello", release: 0.25 },
+  piano: { sample: "piano", release: 0.35 },
+  soprano: { sample: "choir", release: 0.3 },
+  alto: { sample: "choir", release: 0.3 },
+  tenor: { sample: "choir", release: 0.3 },
+  bass: { sample: "choir", release: 0.3 },
+  guitar: { sample: "nylon", release: 0.3 },
+  electric: { sample: "clean", release: 0.25 },
+  drive: { sample: "drive", release: 0.12 },
+  bassguitar: { sample: "bass", release: 0.15 },
+  drums: { sample: "drums", release: 0.3 },
+};
 
 /** One recorded note of a sample set: where it plays unshifted and, for a sustained sound, the loop that holds it. */
 type ManifestZone = { root: number; loopStart?: number; loopEnd?: number; cents?: number };
@@ -108,7 +128,7 @@ export async function buildKitZones(
       const name = /_([a-z]+)\.flac$/.exec(layer.file)?.[1] ?? "main";
       out.push({
         id: `drums-${key}-${name}`,
-        name: `${set.name} ${drumForKey(key, drums)?.name.en ?? entry.gmName} ${name}`,
+        name: `${set.name} ${drumForKey(key, drums)?.name ?? entry.gmName} ${name}`,
         audio: await audioOf(layer.file),
         rootNote: key,
         lowNote: key,
@@ -126,7 +146,8 @@ export async function buildKitZones(
 
 /** Decode an instrument's sample set into sampler zones. `base` is where `samples/` is served (the page's own by default). */
 export function loadZones(context: BaseAudioContext, id: InstrumentId, base = "./samples"): Promise<SamplerZoneInput[]> {
-  const { sample, release, name } = INSTRUMENTS[id];
+  const { sample, release } = INSTRUMENT_SOUNDS[id];
+  const name = instrumentName(id);
   const key = `${base}:${sample}:${release}`;
   let zones = zoneCache.get(key);
   if (!zones) {

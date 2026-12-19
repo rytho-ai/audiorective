@@ -10,12 +10,11 @@ import { endTriplet, state } from "../app/state";
 import { YOU, midiClip, roomAmount, setRoom, trimRepeatMarks } from "../binding";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
-import { drumForKey } from "../score/drums";
-import { INSTRUMENTS, isKit, type InstrumentId } from "../score/instruments";
-import { beatsOf, toTicks } from "../score/meter";
+import { beatsOf, drumForKey, type InstrumentId, INSTRUMENTS, isKit, toTicks } from "@audiorective/score";
 import { meterWords } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
+import { instrumentName } from "../names";
 
 export function renderMixer() {
   const ps = parts();
@@ -23,14 +22,14 @@ export function renderMixer() {
     .map((p, i) => {
       const track = project.tracks.find((t) => t.id === p.trackId)!;
       const items = (Object.keys(INSTRUMENTS) as InstrumentId[])
-        .map((id) => `<button role="menuitem" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${INSTRUMENTS[id].name}</button>`)
+        .map((id) => `<button role="menuitem" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${instrumentName(id)}</button>`)
         .join("");
       return `<div class="prow">
-        <div class="pick"><button class="picker" data-menu="${i}" aria-expanded="${state.openMenu === String(i)}">${INSTRUMENTS[p.instrument].name}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+        <div class="pick"><button class="picker" data-menu="${i}" aria-expanded="${state.openMenu === String(i)}">${instrumentName(p.instrument)}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
           <div class="menu ${state.openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
         <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="靜音">M</button>
         <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="獨奏">S</button>
-        <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${INSTRUMENTS[p.instrument].name} 音量" style="--v:${(track.volume / 1.4) * 100}%">
+        <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${instrumentName(p.instrument)} 音量" style="--v:${(track.volume / 1.4) * 100}%">
       </div>`;
     })
     .join("");
@@ -67,10 +66,10 @@ function keptAsKeysNote(clipId: string, from: InstrumentId, to: InstrumentId): s
 export async function changeInstrument(part: number, id: InstrumentId) {
   const p = parts()[part];
   if (p.instrument === id) return renderMixer(); // the menu was closed in state: draw it closed
-  toast(`載入${INSTRUMENTS[id].name}音色…`);
+  toast(`載入${instrumentName(id)}音色…`);
   const zones = await loadZones(context, id);
   project.edit(
-    `換成${INSTRUMENTS[id].name}`,
+    `換成${instrumentName(id)}`,
     () => {
       project.setTrackSampler(p.trackId, { zones });
       partsCell.update((d) => {
@@ -88,7 +87,7 @@ export async function changeInstrument(part: number, id: InstrumentId) {
     state.input = null;
     endTriplet();
   }
-  toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}${keptAsKeysNote(p.clipId, p.instrument, id)}`);
+  toast(`第 ${part + 1} 聲部換成${instrumentName(id)}${keptAsKeysNote(p.clipId, p.instrument, id)}`);
   scheduleRender();
   refreshPanel();
 }

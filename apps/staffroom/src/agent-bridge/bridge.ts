@@ -2,7 +2,7 @@
 import { untracked } from "@audiorective/core";
 import { connectMcpBridge, type McpBridgeOptions, type McpTool, type McpToolResult } from "@audiorective/mcp/page";
 import type { Project } from "@audiorective/daw/project";
-import { measureAtBeat } from "../score/meter";
+import { measureAtBeat } from "@audiorective/score";
 import { measureMapOf, type MidiProjectClip } from "../binding/parts";
 import type { AgentCall } from "./types";
 

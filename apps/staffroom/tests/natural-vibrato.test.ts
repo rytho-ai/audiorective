@@ -3,10 +3,7 @@ import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
 import { editNotes, layersExt, marksExt, partsExt, setMark, setNaturalVibrato, syncScore, type MidiProjectClip } from "../src/binding";
-import { INSTRUMENTS, type InstrumentId } from "../src/score/instruments";
-import { NATURAL_MIN_SECONDS, naturalVibratoCurve } from "../src/score/vibrato";
-import { readScore } from "../src/score/read";
-import { buildMeasureMap } from "../src/score/meter";
+import { buildMeasureMap, type InstrumentId, INSTRUMENTS, readScore } from "@audiorective/score";
 
 const BPM = 120; // two beats to the second
 const env = { registry: appRegistry(), beatsPerSecond: BPM / 60 };
@@ -61,7 +58,6 @@ describe("which notes get a natural vibrato", () => {
     const s = song("violin", [1, 1.2, 1.3, 4]);
     s.sync();
     const has = s.notesNow().map((n) => !!n.expression?.pitch);
-    expect(NATURAL_MIN_SECONDS).toBe(0.6);
     expect(has).toEqual([false, false, true, true]); // 0.5 s, 0.6 s, 0.65 s, 2 s
   });
 
@@ -73,22 +69,6 @@ describe("which notes get a natural vibrato", () => {
     });
     expect(got.sort()).toEqual(["alto", "bass", "cello", "flute", "soprano", "tenor", "trumpet", "viola", "violin"]);
     expect(INSTRUMENTS.trumpet.vibrato!.depth).toBeLessThan(INSTRUMENTS.violin.vibrato!.depth / 2); // light on the trumpet
-  });
-
-  it("starts after its delay at every depth: the curve is flat before it", () => {
-    for (const id of ["flute", "trumpet", "violin", "viola", "cello", "soprano"] as const) {
-      const v = INSTRUMENTS[id].vibrato!;
-      const curve = naturalVibratoCurve(6, env.beatsPerSecond, v);
-      const before = curve.filter((p) => p.time / env.beatsPerSecond < v.delay - 1e-9);
-      expect(
-        before.every((p) => p.value === 0),
-        id,
-      ).toBe(true);
-      expect(
-        curve.some((p) => p.value !== 0),
-        id,
-      ).toBe(true);
-    }
   });
 });
 

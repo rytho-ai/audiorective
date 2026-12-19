@@ -9,11 +9,16 @@
  * mirror hears an edit on its next pass and an untouched mixer is not rewritten.
  */
 import { Project, type ProjectTrack, type TimeSignatureChange } from "@audiorective/daw/project";
-import { DRUM_RING_SECONDS } from "../score/drums";
-import { isKit } from "../score/instruments";
-import { buildMeasureMapFor } from "../score/meter";
-import { playbackOrder, unrollNotes } from "../score/repeats";
-import { firstPlayedBeat, unrollPlan, type UnrollPlan } from "../score/unroll";
+import {
+  buildMeasureMapFor,
+  DRUM_RING_SECONDS,
+  firstPlayedBeat,
+  isKit,
+  playbackOrder,
+  unrollNotes,
+  unrollPlan,
+  type UnrollPlan,
+} from "@audiorective/score";
 import { repeatsExt } from "./extensions";
 import { readParts } from "./parts";
 

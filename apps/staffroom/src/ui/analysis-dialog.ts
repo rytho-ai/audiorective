@@ -9,13 +9,11 @@ import { $ } from "../app/dom";
 import { project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
 import { YOU } from "../binding";
-import type { KeyAndMeterProposal } from "../score/analysis";
-import { keyLabel, signatureText } from "../score/key";
-import { signatureName } from "../score/meter";
-import { MAX_BPM, MIN_BPM, bpmText } from "../score/tempo";
+import { bpmText, type KeyAndMeterProposal, MAX_BPM, MIN_BPM, signatureName, signatureText } from "@audiorective/score";
 import { afterMeterChange, closePops } from "./menus";
 import { scheduleRender } from "./render-loop";
 import { toast } from "./toast";
+import { keyLabel } from "../names";
 
 const analysisModal = $("#analysisModal");
 const analysisText = $("#analysisText") as HTMLTextAreaElement;

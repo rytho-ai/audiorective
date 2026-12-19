@@ -7,7 +7,7 @@ import { mcpTools, type McpTool, type McpToolResult } from "@audiorective/daw/mc
 import type { Project } from "@audiorective/daw/project";
 import { selectionsOf } from "@audiorective/daw/selection";
 import { AGENT, YOU, measureCount, measureMapOf, midiClip, readParts, type Part } from "../binding/parts";
-import { measureAtBeat, meterText } from "../score/meter";
+import { measureAtBeat, meterText } from "@audiorective/score";
 import { GUIDE } from "./guide";
 import type { AgentBridgeHost, AgentMode, ProposalResult, ProposedNote } from "./types";
 import { writtenWorkspace } from "./written-workspace";

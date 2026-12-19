@@ -2,9 +2,8 @@
 import { Project } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
 import { marksExt, partsExt, setMark, syncScore, type MidiProjectClip } from "../src/binding";
-import type { InstrumentId } from "../src/score/instruments";
+import type { InstrumentId, ScoreSettings } from "@audiorective/score";
 import { loadZones } from "../src/samples";
-import type { ScoreSettings } from "../src/score/marks";
 import { BPM, RATE, type SongNote } from "./render-helpers";
 
 const decoder = new AudioContext({ sampleRate: RATE });

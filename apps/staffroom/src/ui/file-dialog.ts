@@ -8,13 +8,13 @@ import { agent, proposals } from "../app/agent-session";
 import { $, wrap } from "../app/dom";
 import { context, project, scoreEnv, scriptsFit } from "../app/model";
 import { state } from "../app/state";
-import { applyScoreDoc, exportScore, instrumentsOf } from "../binding";
+import { applyScoreDoc, exportScore, instrumentsOf, syncRoom } from "../binding";
 import { endLyric } from "../edit/lyrics";
 import { closeChordEditor } from "../edit/marks";
 import { exportFileName, isApproximated, summarizeDropped } from "../import-report";
 import { readMusicXmlFile } from "../mxl";
 import { loadZones } from "../samples";
-import { type ImportResult, importMusicXml } from "../score/musicxml";
+import { importMusicXml, type ImportResult } from "@audiorective/score/musicxml";
 import { afterMeterChange, closeTplMenu } from "./menus";
 import { toast } from "./toast";
 import { stopPlay } from "./transport";
@@ -102,7 +102,7 @@ async function importFile(file: File) {
       applyScoreDoc(
         project,
         { ...result.doc, title: result.doc.title.trim() || file.name.replace(/\.(musicxml|xml|mxl)$/i, "") },
-        { env: scoreEnv(), zones },
+        { env: scoreEnv(), zones, label: "匯入 MusicXML", restore: syncRoom },
       );
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });

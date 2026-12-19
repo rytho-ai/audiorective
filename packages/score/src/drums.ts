@@ -32,7 +32,8 @@ export type DrumPiece = Readonly<{
   id: string;
   /** MIDI keys that sound this piece; the first is the one input writes. */
   keys: readonly number[];
-  name: Readonly<{ en: string; zh: string }>;
+  /** English display name; an app translates it by `id`. */
+  name: string;
   /** VexFlow key on the percussion clef, `"g/5"`; see the module comment. */
   position: string;
   notehead: Notehead;
@@ -74,33 +75,33 @@ export type DrumMap = readonly DrumPiece[];
  * K cowbell.
  */
 export const GM_DRUMS: DrumMap = [
-  { id: "hhp", keys: [44], name: { en: "Pedal hi-hat", zh: "踏板腳踏鈸" }, position: "d/4", notehead: "x", voice: "down", shortcut: "P" },
-  { id: "bd", keys: [36, 35], name: { en: "Bass drum", zh: "大鼓" }, position: "f/4", notehead: "normal", voice: "down", shortcut: "A" },
-  { id: "lft", keys: [41], name: { en: "Low floor tom", zh: "低落地通通" }, position: "g/4", notehead: "normal", voice: "up", shortcut: "L" },
-  { id: "hft", keys: [43], name: { en: "High floor tom", zh: "高落地通通" }, position: "a/4", notehead: "normal", voice: "up", shortcut: "H" },
-  { id: "lt", keys: [45], name: { en: "Low tom", zh: "低音通通" }, position: "b/4", notehead: "normal", voice: "up", shortcut: "U" },
-  { id: "sd", keys: [38, 40], name: { en: "Snare", zh: "小鼓" }, position: "c/5", notehead: "normal", voice: "up", shortcut: "B" },
-  { id: "ss", keys: [37], name: { en: "Side stick", zh: "邊擊" }, position: "c/5", notehead: "x", voice: "up", shortcut: "X" },
-  { id: "lmt", keys: [47], name: { en: "Low-mid tom", zh: "中低音通通" }, position: "d/5", notehead: "normal", voice: "up", shortcut: "M" },
-  { id: "hmt", keys: [48], name: { en: "High-mid tom", zh: "中高音通通" }, position: "e/5", notehead: "normal", voice: "up", shortcut: "G" },
-  { id: "tb", keys: [54], name: { en: "Tambourine", zh: "鈴鼓" }, position: "e/5", notehead: "diamond", voice: "up", shortcut: "Z" },
-  { id: "cb", keys: [56], name: { en: "Cowbell", zh: "牛鈴" }, position: "e/5", notehead: "triangle", voice: "up", shortcut: "K" },
-  { id: "ht", keys: [50], name: { en: "High tom", zh: "高音通通" }, position: "f/5", notehead: "normal", voice: "up", shortcut: "T" },
-  { id: "rd", keys: [51], name: { en: "Ride", zh: "叮叮鈸" }, position: "f/5", notehead: "x", voice: "up", shortcut: "F" },
-  { id: "rb", keys: [53], name: { en: "Ride bell", zh: "叮叮鈸鈴" }, position: "f/5", notehead: "diamond", voice: "up", shortcut: "W" },
-  { id: "hh", keys: [42], name: { en: "Closed hi-hat", zh: "閉合腳踏鈸" }, position: "g/5", notehead: "x", voice: "up", shortcut: "C" },
+  { id: "hhp", keys: [44], name: "Pedal hi-hat", position: "d/4", notehead: "x", voice: "down", shortcut: "P" },
+  { id: "bd", keys: [36, 35], name: "Bass drum", position: "f/4", notehead: "normal", voice: "down", shortcut: "A" },
+  { id: "lft", keys: [41], name: "Low floor tom", position: "g/4", notehead: "normal", voice: "up", shortcut: "L" },
+  { id: "hft", keys: [43], name: "High floor tom", position: "a/4", notehead: "normal", voice: "up", shortcut: "H" },
+  { id: "lt", keys: [45], name: "Low tom", position: "b/4", notehead: "normal", voice: "up", shortcut: "U" },
+  { id: "sd", keys: [38, 40], name: "Snare", position: "c/5", notehead: "normal", voice: "up", shortcut: "B" },
+  { id: "ss", keys: [37], name: "Side stick", position: "c/5", notehead: "x", voice: "up", shortcut: "X" },
+  { id: "lmt", keys: [47], name: "Low-mid tom", position: "d/5", notehead: "normal", voice: "up", shortcut: "M" },
+  { id: "hmt", keys: [48], name: "High-mid tom", position: "e/5", notehead: "normal", voice: "up", shortcut: "G" },
+  { id: "tb", keys: [54], name: "Tambourine", position: "e/5", notehead: "diamond", voice: "up", shortcut: "Z" },
+  { id: "cb", keys: [56], name: "Cowbell", position: "e/5", notehead: "triangle", voice: "up", shortcut: "K" },
+  { id: "ht", keys: [50], name: "High tom", position: "f/5", notehead: "normal", voice: "up", shortcut: "T" },
+  { id: "rd", keys: [51], name: "Ride", position: "f/5", notehead: "x", voice: "up", shortcut: "F" },
+  { id: "rb", keys: [53], name: "Ride bell", position: "f/5", notehead: "diamond", voice: "up", shortcut: "W" },
+  { id: "hh", keys: [42], name: "Closed hi-hat", position: "g/5", notehead: "x", voice: "up", shortcut: "C" },
   {
     id: "hho",
     keys: [46],
-    name: { en: "Open hi-hat", zh: "開放腳踏鈸" },
+    name: "Open hi-hat",
     position: "g/5",
     notehead: "x",
     articulation: "open",
     voice: "up",
     shortcut: "D",
   },
-  { id: "cl", keys: [39], name: { en: "Hand clap", zh: "拍手" }, position: "a/5", notehead: "triangle", voice: "up", shortcut: "Y" },
-  { id: "cr", keys: [49, 57], name: { en: "Crash", zh: "碎音鈸" }, position: "a/5", notehead: "x", voice: "up", shortcut: "E" },
+  { id: "cl", keys: [39], name: "Hand clap", position: "a/5", notehead: "triangle", voice: "up", shortcut: "Y" },
+  { id: "cr", keys: [49, 57], name: "Crash", position: "a/5", notehead: "x", voice: "up", shortcut: "E" },
 ];
 
 /**

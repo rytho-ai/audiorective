@@ -3,7 +3,7 @@
  * its level, bend and vibrato marks on a looping voice reach the pitch they say, and dynamics change the timbre where layers exist.
  */
 import { expect, test } from "vitest";
-import type { InstrumentId } from "../src/score/instruments";
+import type { InstrumentId } from "@audiorective/score";
 import { centroid, db, pitchHz, renderProject, rms } from "./render-helpers";
 import { instrumentSong } from "./timbre.helpers";
 

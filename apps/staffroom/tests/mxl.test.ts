@@ -1,8 +1,8 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { decodeXml, readMusicXmlFile } from "../src/mxl";
-import { MusicXmlError, exportMusicXml, importMusicXml } from "../src/score/musicxml";
-import { doc, note, part } from "./musicxml-export-helpers";
+import { exportMusicXml, importMusicXml, MusicXmlError } from "@audiorective/score/musicxml";
+import { doc, note, part } from "../../../packages/score/tests/musicxml-export-helpers";
 
 const xml = exportMusicXml(doc({ title: "Zipped", parts: [part("P1", "Violin", "violin", [note("a", 60, 0, 1)])] }));
 const container = (path: string) =>

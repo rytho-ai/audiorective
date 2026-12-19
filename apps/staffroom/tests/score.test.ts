@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TASKS } from "../src/agent";
 import { fretsExt, measureCount, midiClip, marksExt, readParts } from "../src/binding";
-import { onStaff } from "../src/score/staff";
+import { onStaff } from "@audiorective/score";
 import { TEMPLATES, createScore } from "../src/templates";
 
 describe("templates", () => {

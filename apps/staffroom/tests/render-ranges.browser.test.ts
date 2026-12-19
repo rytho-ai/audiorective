@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { appRegistry } from "../src/app-marks";
 import { fretsExt, marksExt, measureMapOf, midiClip, readParts, setMark, spellingExt, syncScore } from "../src/binding";
 import { renderScore } from "../src/render";
-import { TICKS_PER_BEAT } from "../src/score/meter";
+import { TICKS_PER_BEAT } from "@audiorective/score";
 import { createScore } from "../src/templates";
 
 const paint = { ink: "#111", you: "#26f", agent: "#a4f", muted: "#999" };

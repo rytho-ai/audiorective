@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { builtinMarks, builtinRegistry } from "../src/score/builtin";
-import { STACCATO_FRACTION } from "../src/score/articulation";
+import { builtinMarks, builtinRegistry } from "../src/builtin";
+import { STACCATO_FRACTION } from "../src/articulation";
 import {
   createMarkRegistry,
   defineMark,
@@ -11,7 +11,7 @@ import {
   withRangeMark,
   addPitch,
   multiplyGain,
-} from "../src/score/marks";
+} from "../src/marks";
 import { at, note, soundFor } from "./helpers";
 
 describe("defineMark and the registry", () => {

@@ -2,7 +2,7 @@
  * What the import dialog says about a file: what the importer dropped, counted by kind with a plain-language label, and
  * the file name Staffroom exports to.
  */
-import type { Dropped } from "./score/musicxml";
+import type { Dropped } from "@audiorective/score/musicxml";
 
 /** Plain labels for the kinds of thing a real file holds that the score does not keep. The raw name shows for any other. */
 const LABELS: Record<string, string> = {

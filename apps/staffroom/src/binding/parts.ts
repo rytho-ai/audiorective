@@ -1,7 +1,6 @@
 /** Reading the song as parts and measures. */
 import type { Project, ProjectClip } from "@audiorective/daw/project";
-import type { InstrumentId } from "../score/instruments";
-import { buildMeasureMap, buildMeasureMapFor, type MeasureMap } from "../score/meter";
+import { buildMeasureMap, buildMeasureMapFor, type InstrumentId, type MeasureMap } from "@audiorective/score";
 import { partsExt } from "./extensions";
 
 export type MidiProjectClip = Extract<ProjectClip, { kind: "midi" }>;

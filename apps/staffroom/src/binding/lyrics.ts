@@ -1,6 +1,6 @@
 /** Writing a syllable on a note: one verse of the note's `lyric` mark, through `setMark`. */
 import type { Project } from "@audiorective/daw/project";
-import { LYRIC_MARK, withLine, type LyricData, type LyricLine } from "../score/lyrics";
+import { LYRIC_MARK, type LyricData, type LyricLine, withLine } from "@audiorective/score";
 import { marksExt } from "./extensions";
 import { setMark } from "./marks";
 import type { MidiProjectClip } from "./parts";

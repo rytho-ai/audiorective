@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { exportMusicXml, exportMusicXmlReport, importMusicXml, parseChordSymbol, parseXml, type ScoreDoc } from "../src/score/musicxml";
-import { playbackOrder } from "../src/score/repeats";
+import { exportMusicXml, exportMusicXmlReport, importMusicXml, parseChordSymbol, parseXml, type ScoreDoc } from "../src/musicxml";
+import { playbackOrder } from "../src/repeats";
 import { FIXTURES, canonical, doc, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const roundTrip = (d: ScoreDoc, options = {}) => importMusicXml(exportMusicXml(d, options));

@@ -4,7 +4,7 @@ export type Clef = "treble" | "bass" | "alto" | "percussion";
 /** One staff of an instrument: a five-line staff with a clef, or a tablature staff with a tuning. */
 export type StaffSpec = Readonly<{ clef: Clef; octave?: "8vb"; tab?: undefined } | { clef?: undefined; tab: readonly number[] }>;
 
-/** One instrument the score offers: its staves, how it is written and the sample set it plays. */
+/** One instrument the score offers: its staves and how it is written. Display names are English; an app translates them by `id`. */
 export type Instrument = Readonly<{
   id: InstrumentId;
   name: string;
@@ -16,9 +16,6 @@ export type Instrument = Readonly<{
   transpose: number;
   /** Written as the second voice on the previous part's staff (SATB alto and bass). */
   sharesStaff?: boolean;
-  /** The set in public/samples (scripts/render-samples.py for one-shots, scripts/sample-prep/ for looped sets). */
-  sample: string;
-  release: number;
   /** The vibrato the instrument plays by itself on a long note (see `score/vibrato.ts`); absent for none (clarinet, piano, guitars, bass guitar). */
   vibrato?: Vibrato;
   /**
@@ -52,151 +49,121 @@ const BASS = [43, 38, 33, 28];
 export const INSTRUMENTS: Record<InstrumentId, Instrument> = {
   flute: {
     id: "flute",
-    name: "長笛",
+    name: "Flute",
     short: "Fl.",
     staves: [{ clef: "treble" }],
     transpose: 0,
-    sample: "flute",
-    release: 0.18,
     vibrato: { depth: 16, rate: 5.2, delay: 0.35, ramp: 0.5 },
   },
-  clarinet: { id: "clarinet", name: "單簧管 B♭", short: "Cl.", staves: [{ clef: "treble" }], transpose: 2, sample: "clarinet", release: 0.18 },
+  clarinet: { id: "clarinet", name: "Clarinet in B♭", short: "Cl.", staves: [{ clef: "treble" }], transpose: 2 },
   trumpet: {
     id: "trumpet",
-    name: "小號 B♭",
+    name: "Trumpet in B♭",
     short: "Tpt.",
     staves: [{ clef: "treble" }],
     transpose: 2,
-    sample: "trumpet",
-    release: 0.15,
     vibrato: { depth: 8, rate: 5, delay: 0.5, ramp: 0.6 },
   },
   violin: {
     id: "violin",
-    name: "小提琴",
+    name: "Violin",
     short: "Vn.",
     staves: [{ clef: "treble" }],
     transpose: 0,
-    sample: "violin",
-    release: 0.22,
     vibrato: { depth: 22, rate: 5.8, delay: 0.3, ramp: 0.4 },
   },
   viola: {
     id: "viola",
-    name: "中提琴",
+    name: "Viola",
     short: "Va.",
     staves: [{ clef: "alto" }],
     transpose: 0,
-    sample: "viola",
-    release: 0.22,
     vibrato: { depth: 20, rate: 5.4, delay: 0.3, ramp: 0.4 },
   },
   cello: {
     id: "cello",
-    name: "大提琴",
+    name: "Cello",
     short: "Vc.",
     staves: [{ clef: "bass" }],
     transpose: 0,
-    sample: "cello",
-    release: 0.25,
     vibrato: { depth: 17, rate: 5, delay: 0.35, ramp: 0.5 },
   },
   piano: {
     id: "piano",
-    name: "鋼琴",
+    name: "Piano",
     short: "Pno.",
     staves: [{ clef: "treble" }, { clef: "bass" }],
     split: true,
     transpose: 0,
-    sample: "piano",
-    release: 0.35,
   },
   soprano: {
     id: "soprano",
-    name: "女高音",
+    name: "Soprano",
     short: "S",
     staves: [{ clef: "treble" }],
     transpose: 0,
-    sample: "choir",
-    release: 0.3,
     vibrato: { depth: 15, rate: 5.4, delay: 0.4, ramp: 0.5 },
   },
   alto: {
     id: "alto",
-    name: "女低音",
+    name: "Alto",
     short: "A",
     staves: [{ clef: "treble" }],
     transpose: 0,
     sharesStaff: true,
-    sample: "choir",
-    release: 0.3,
     vibrato: { depth: 15, rate: 5.4, delay: 0.4, ramp: 0.5 },
   },
   tenor: {
     id: "tenor",
-    name: "男高音",
+    name: "Tenor",
     short: "T",
     staves: [{ clef: "bass" }],
     transpose: 0,
-    sample: "choir",
-    release: 0.3,
     vibrato: { depth: 15, rate: 5.4, delay: 0.4, ramp: 0.5 },
   },
   bass: {
     id: "bass",
-    name: "男低音",
+    name: "Bass",
     short: "B",
     staves: [{ clef: "bass" }],
     transpose: 0,
     sharesStaff: true,
-    sample: "choir",
-    release: 0.3,
     vibrato: { depth: 15, rate: 5.4, delay: 0.4, ramp: 0.5 },
   },
   guitar: {
     id: "guitar",
-    name: "古典吉他",
+    name: "Classical guitar",
     short: "Gtr.",
     staves: [{ clef: "treble", octave: "8vb" }, { tab: GUITAR }],
     transpose: 12,
-    sample: "nylon",
-    release: 0.3,
   },
   electric: {
     id: "electric",
-    name: "電吉他",
+    name: "Electric guitar",
     short: "E.Gtr.",
     staves: [{ clef: "treble", octave: "8vb" }, { tab: GUITAR }],
     transpose: 12,
-    sample: "clean",
-    release: 0.25,
   },
   drive: {
     id: "drive",
-    name: "破音吉他",
+    name: "Overdriven guitar",
     short: "Dist.",
     staves: [{ clef: "treble", octave: "8vb" }, { tab: GUITAR }],
     transpose: 12,
-    sample: "drive",
-    release: 0.12,
   },
   bassguitar: {
     id: "bassguitar",
-    name: "電貝斯",
+    name: "Bass guitar",
     short: "Bass",
     staves: [{ clef: "bass", octave: "8vb" }, { tab: BASS }],
     transpose: 12,
-    sample: "bass",
-    release: 0.15,
   },
   drums: {
     id: "drums",
-    name: "鼓組",
+    name: "Drum kit",
     short: "Dr.",
     staves: [{ clef: "percussion" }],
     transpose: 0,
-    sample: "drums",
-    release: 0.3,
     kit: true,
   },
 };

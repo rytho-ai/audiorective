@@ -7,19 +7,19 @@
 
 import { agentTools, installAgentBridge, type AgentBridge } from "../agent-bridge";
 import { type AgentSource, describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
-import { INSTRUMENTS } from "../score/instruments";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { proposals } from "./agent-session";
 import { parts, project } from "./model";
 import { state } from "./state";
+import { instrumentName } from "../names";
 
 /** Measures the last `propose_measures` call sent, by part, so its log line can say where. */
 let sent: { clipId: string; measures: number[] }[] = [];
 
 const partName = (clipId: string) => {
   const part = parts().find((p) => p.clipId === clipId);
-  return part ? INSTRUMENTS[part.instrument].name : "（已不存在的聲部）";
+  return part ? instrumentName(part.instrument) : "（已不存在的聲部）";
 };
 
 /** `export_midi`: the browser saves the file, as it does for MusicXML. */

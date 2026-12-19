@@ -1,8 +1,6 @@
 /** Writing a drum part from a one-line pattern, as one operation an agent calls. */
 import { defineOperation } from "@audiorective/daw/project";
-import { DRUM_CELLS, GM_DRUMS, parseDrumPattern, type PatternOptions } from "../score/drums";
-import { isKit } from "../score/instruments";
-import { signatureName } from "../score/meter";
+import { DRUM_CELLS, GM_DRUMS, isKit, parseDrumPattern, type PatternOptions, signatureName } from "@audiorective/score";
 import { midiClip, measureMapOf, readParts } from "./parts";
 import { writeRange, type WriteRangeResult } from "./range";
 import type { ScoreEnv } from "./sync";

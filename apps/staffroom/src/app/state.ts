@@ -10,9 +10,7 @@ import { ActivityLog, type AgentSource } from "../external-agent";
 import type { PlaybackMirror } from "../binding";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
-import type { KeyAndMeterProposal } from "../score/analysis";
-import { TICKS_PER_BEAT } from "../score/meter";
-import { DURATIONS } from "../score/notation";
+import { DURATIONS, type KeyAndMeterProposal, TICKS_PER_BEAT } from "@audiorective/score";
 import { Workspace } from "@audiorective/daw/runtime";
 
 /** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */

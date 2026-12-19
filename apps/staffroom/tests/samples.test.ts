@@ -8,9 +8,9 @@ import { readFileSync } from "node:fs";
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
-import { buildZones, keyRanges, layersOf, type ManifestEntry } from "../src/samples";
-import { INSTRUMENTS, type InstrumentId } from "../src/score/instruments";
-import { LEVELS, LEVEL_FACTOR } from "../src/score/dynamics";
+import { buildZones, INSTRUMENT_SOUNDS, keyRanges, layersOf, type ManifestEntry } from "../src/samples";
+import { type InstrumentId, LEVEL_FACTOR, LEVELS } from "@audiorective/score";
+import { instrumentName } from "../src/names";
 
 const dir = new URL("../public/samples/", import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL("manifest.json", dir), "utf8")) as Record<string, ManifestEntry>;
@@ -23,7 +23,7 @@ const layerNames = (entry: ManifestEntry, velocity: number) =>
     .map((l) => l.name);
 
 const fake = async () => ({ sampleRate: 8000, data: new Float32Array(8000 * 3).map((_, i) => 0.1 * Math.sin(i / 7)) });
-const set = (id: InstrumentId) => ({ sample: INSTRUMENTS[id].sample, name: INSTRUMENTS[id].name, release: INSTRUMENTS[id].release });
+const set = (id: InstrumentId) => ({ sample: INSTRUMENT_SOUNDS[id].sample, name: instrumentName(id), release: INSTRUMENT_SOUNDS[id].release });
 
 describe("the manifest", () => {
   it("lists only files that exist, with sound loop points where a zone loops", () => {
@@ -67,7 +67,7 @@ describe("the manifest", () => {
 describe("dynamics pick layers", () => {
   // the velocities the dynamics marks write on a note of the default velocity 0.8 (velocity and default modes)
   const written = Object.fromEntries(LEVELS.map((l) => [l, Math.min(1, 0.8 * LEVEL_FACTOR[l])]));
-  const pick = (id: InstrumentId) => Object.fromEntries(LEVELS.map((l) => [l, layerNames(manifest[INSTRUMENTS[id].sample], written[l])[0]]));
+  const pick = (id: InstrumentId) => Object.fromEntries(LEVELS.map((l) => [l, layerNames(manifest[INSTRUMENT_SOUNDS[id].sample], written[l])[0]]));
 
   it("clarinet: pp and p soft, mp and mf medium, f and ff loud", () => {
     expect(pick("clarinet")).toEqual({ pp: "soft", p: "soft", mp: "medium", mf: "medium", f: "loud", ff: "loud" });
@@ -99,7 +99,7 @@ describe("the zones the loader builds", () => {
   it("keep their loops and layers through a .dawproject save and open", async () => {
     const project = new Project();
     for (const id of ["clarinet", "trumpet", "flute"] as const) {
-      const track = project.addTrack(INSTRUMENTS[id].name, "midi");
+      const track = project.addTrack(instrumentName(id), "midi");
       project.setTrackSampler(track.id, { zones: await buildZones(manifest[id], set(id), fake) });
     }
     const reopened = openDawProject(saveDawProject(project)).project;

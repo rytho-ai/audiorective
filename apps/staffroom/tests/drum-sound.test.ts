@@ -7,7 +7,7 @@ import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import { KIT_HIHAT_RELEASE, KIT_RELEASE, buildKitZones, type KitManifest } from "../src/samples";
 import { createPlayback, partsExt } from "../src/binding";
-import { DRUM_RING_SECONDS, GM_DRUMS } from "../src/score/drums";
+import { DRUM_RING_SECONDS, GM_DRUMS } from "@audiorective/score";
 
 const dir = new URL("../public/samples/drums/", import.meta.url);
 const kit = JSON.parse(readFileSync(new URL("manifest.json", dir), "utf8")) as KitManifest;

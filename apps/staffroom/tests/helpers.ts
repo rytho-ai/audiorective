@@ -1,16 +1,16 @@
 import { Project } from "@audiorective/daw/project";
 import type { MidiProjectClip } from "../src/binding";
-import { builtinRegistry } from "../src/score/builtin";
 import {
+  builtinRegistry,
   emptyMarks,
   instancesIn,
-  soundOf,
   type MarkRegistry,
   type NoteLike,
   type RangeMark,
   type ScoreSettings,
   type Sound,
-} from "../src/score/marks";
+  soundOf,
+} from "@audiorective/score";
 
 export const BPS = 84 / 60;
 export const ENV = { registry: builtinRegistry(), beatsPerSecond: BPS };

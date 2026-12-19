@@ -6,7 +6,7 @@
 
 import { ScriptedAgent } from "../agent";
 import { ProposalStore } from "../proposals";
-import { measureSpan } from "../score/meter";
+import { measureSpan } from "@audiorective/score";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { map, measures, parts, project, scriptsFit } from "./model";
 import { state } from "./state";

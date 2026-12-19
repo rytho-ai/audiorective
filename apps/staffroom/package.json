@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5431 --strictPort",
     "build": "vite build",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.score.json",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:mcp-e2e": "node scripts/mcp-e2e.mjs",
@@ -27,6 +27,7 @@
     "@audiorective/core": "workspace:^",
     "@audiorective/daw": "workspace:^",
     "@audiorective/mcp": "workspace:^",
+    "@audiorective/score": "workspace:^",
     "fflate": "^0.8.2",
     "vexflow": "^5.12.0"
   }

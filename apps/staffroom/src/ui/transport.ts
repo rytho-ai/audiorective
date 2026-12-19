@@ -10,8 +10,7 @@ import { context, map } from "../app/model";
 import { state } from "../app/state";
 import { Metronome } from "../metronome";
 import { xAt } from "../render";
-import { TICKS_PER_BEAT, locate } from "../score/meter";
-import { writtenAt } from "../score/unroll";
+import { locate, TICKS_PER_BEAT, writtenAt } from "@audiorective/score";
 import { toast } from "./toast";
 
 /** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */

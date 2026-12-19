@@ -1,6 +1,6 @@
 /** The piece's key: stored in the `score.key` extension, changed in one undo step. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { MAX_FIFTHS, MIN_FIFTHS, keyName, validFifths, type KeyData, type KeyMode } from "../score/key";
+import { type KeyData, type KeyMode, keyName, MAX_FIFTHS, MIN_FIFTHS, validFifths } from "@audiorective/score";
 import { keyExt } from "./extensions";
 
 export type SetKeyArgs = { fifths: number; mode?: KeyMode };

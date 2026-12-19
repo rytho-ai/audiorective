@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INSTRUMENTS, finger, isTab, writtenKey } from "../src/score/instruments";
+import { INSTRUMENTS, finger, isTab, writtenKey } from "../src/instruments";
 
 const GUITAR = [64, 59, 55, 50, 45, 40];
 

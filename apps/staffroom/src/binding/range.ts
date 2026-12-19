@@ -1,7 +1,6 @@
 /** Rewriting a beat range of a part in place, so the marks of notes that stay keep their notes. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { fitToDuration, layerClip } from "../score/layers";
-import { planRange, type WantedNote } from "../score/range";
+import { fitToDuration, layerClip, planRange, type WantedNote } from "@audiorective/score";
 import { layersExt, marksExt } from "./extensions";
 import { midiClip, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";

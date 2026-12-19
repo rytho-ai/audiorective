@@ -6,9 +6,7 @@ import { expect, test } from "vitest";
 import { Workspace, renderMixRange } from "@audiorective/daw";
 import { Project } from "@audiorective/daw/project";
 import { marksExt, syncScore, type MidiProjectClip } from "../src/binding";
-import { builtinRegistry } from "../src/score/builtin";
-import { evalAt } from "../src/score/layers";
-import type { Point } from "../src/score/marks";
+import { builtinRegistry, evalAt, type Point } from "@audiorective/score";
 
 const RATE = 48000;
 const BPM = 120; // 2 beats = 1 second

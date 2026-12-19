@@ -3,7 +3,7 @@
  * its own curve, a bend mark, a short length or the song switch off has none.
  */
 import { expect, test } from "vitest";
-import { INSTRUMENTS } from "../src/score/instruments";
+import { INSTRUMENTS } from "@audiorective/score";
 import { HZ, pitchHz } from "./render-helpers";
 import { instrumentSong } from "./timbre.helpers";
 import { renderProject } from "./render-helpers";

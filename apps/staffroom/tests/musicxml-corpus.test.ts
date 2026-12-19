@@ -10,8 +10,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 import { readMusicXmlFile } from "../src/mxl";
-import { exportMusicXmlReport, importMusicXml, type ScoreDoc } from "../src/score/musicxml";
-import { playbackOrder } from "../src/score/repeats";
+import { exportMusicXmlReport, importMusicXml, type ScoreDoc } from "@audiorective/score/musicxml";
+import { playbackOrder } from "@audiorective/score";
 
 const list = process.env.CORPUS_LIST;
 const out = process.env.CORPUS_OUT;

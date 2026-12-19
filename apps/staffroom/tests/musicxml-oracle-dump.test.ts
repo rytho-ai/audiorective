@@ -7,14 +7,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
-import { drumForKey } from "../src/score/drums";
-import { INSTRUMENTS, writtenKey } from "../src/score/instruments";
-import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "../src/score/musicxml";
-import { playbackOrder } from "../src/score/repeats";
+import { drumForKey, INSTRUMENTS, playbackOrder, writtenKey } from "@audiorective/score";
+import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "@audiorective/score/musicxml";
 import { appRegistry } from "../src/app-marks";
 import { readScoreDoc, syncScore } from "../src/binding";
 import { TEMPLATES, createScore } from "../src/templates";
-import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
+import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "../../../packages/score/tests/musicxml-export-helpers";
 
 const dir = process.env.MUSICXML_DUMP_DIR;
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;

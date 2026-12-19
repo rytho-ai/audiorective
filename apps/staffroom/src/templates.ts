@@ -1,11 +1,20 @@
 import { Project } from "@audiorective/daw/project";
 import { fretsExt, keyExt, marksExt, partsExt, repeatsExt, syncRoom } from "./binding";
-import { DRUM_PATTERNS, parseDrumPattern, type PatternOptions } from "./score/drums";
-import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
-import { beatsOf } from "./score/meter";
-import { emptyMarks, type MarksData } from "./score/marks";
-import type { RepeatMarks } from "./score/repeats";
-import { LYRIC_MARK, syllablesOf, type LyricLine } from "./score/lyrics";
+import {
+  beatsOf,
+  DRUM_PATTERNS,
+  emptyMarks,
+  type Fret,
+  type InstrumentId,
+  LYRIC_MARK,
+  type LyricLine,
+  type MarksData,
+  parseDrumPattern,
+  type PatternOptions,
+  type RepeatMarks,
+  syllablesOf,
+} from "@audiorective/score";
+import { instrumentName } from "./names";
 
 /** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -347,10 +356,9 @@ export function createScore(templateId: string): { project: Project; template: T
   const frets: Record<string, Fret> = {};
   const marks: Record<string, Record<string, Record<string, unknown>>> = {};
   for (const seed of template.parts) {
-    const inst = INSTRUMENTS[seed.instrument];
-    const track = project.addTrack(inst.name, "midi");
+    const track = project.addTrack(instrumentName(seed.instrument), "midi");
     const notes = seed.notes ?? seed.frets?.map(({ pitch, velocity, start, duration }) => ({ pitch, velocity, start, duration })) ?? [];
-    const clip = project.addMidiClip(track.id, { notes, duration: 8 * beatsOf(...signature) }, 0, { name: inst.name });
+    const clip = project.addMidiClip(track.id, { notes, duration: 8 * beatsOf(...signature) }, 0, { name: instrumentName(seed.instrument) });
     map[track.id] = seed.instrument;
     if (seed.frets && clip.kind === "midi") {
       // Notes keep the order they were given; pair each written note with its chosen string and fret.

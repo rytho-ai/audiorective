@@ -3,18 +3,22 @@
  * writes; `applyScoreDoc` replaces the song's content with a `ScoreDoc` the converter read, as one edit.
  */
 import { defineOperation, type Project, type SamplerZoneInput, type TimeSignatureChange } from "@audiorective/daw/project";
-import { INSTRUMENTS, type InstrumentId } from "../score/instruments";
-import { validFifths } from "../score/key";
-import { beatsOf, supportedSignature } from "../score/meter";
-import { emptyMarks, type MarksData } from "../score/marks";
-import { checkBpm } from "../score/tempo";
-import type { Fret } from "../score/instruments";
-import type { Spelling } from "../score/notation";
-import { exportMusicXmlReport, importMusicXml, type Dropped, type ExportOptions, type ScoreDoc, type ScoreNote } from "../score/musicxml";
+import {
+  beatsOf,
+  checkBpm,
+  emptyMarks,
+  type Fret,
+  type InstrumentId,
+  INSTRUMENTS,
+  type MarksData,
+  type Spelling,
+  supportedSignature,
+  validFifths,
+} from "@audiorective/score";
+import { type Dropped, exportMusicXmlReport, type ExportOptions, importMusicXml, type ScoreDoc, type ScoreNote } from "@audiorective/score/musicxml";
 import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt } from "./extensions";
 import { YOU, measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
-import { syncRoom } from "./room";
 import { syncScore, type ScoreEnv } from "./sync";
 
 /** The text without control characters, which a Project title refuses. */
@@ -81,8 +85,13 @@ export type ApplyScoreOptions = {
   zones?: ReadonlyMap<InstrumentId, readonly SamplerZoneInput[]>;
   /** Who makes the edit. Default: the person. */
   author?: string;
-  /** The label of the Undo step. */
+  /** The label of the Undo step. Default: "Import MusicXML". */
   label?: string;
+  /**
+   * Called inside the edit once the parts and their data are written, before the marks are laid out. The import removes every track of the
+   * Project, so this is where an app puts back what it keeps beside the score (a shared reverb bus and the sends to it, for example).
+   */
+  restore?: (project: Project) => void;
 };
 
 /**
@@ -99,8 +108,9 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
   const problem = checkBpm(doc.tempo);
   if (problem) throw new RangeError(problem);
 
+  const nameOf = (id: InstrumentId) => options.env.instrumentName?.(id) ?? INSTRUMENTS[id].name;
   project.edit(
-    options.label ?? "匯入 MusicXML",
+    options.label ?? "Import MusicXML",
     () => {
       // Meters first: measure starts in beats. Measure 0 always has a signature.
       const sigs = [...doc.timeSignatures].sort((a, b) => a.measure - b.measure);
@@ -123,7 +133,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       const idOf = (key: string) => `${prefix}${key}`;
       const instruments: Record<string, InstrumentId> = {};
       for (const part of doc.parts) {
-        const track = project.addTrack(INSTRUMENTS[part.instrument].name, "midi");
+        const track = project.addTrack(nameOf(part.instrument), "midi");
         const zones = options.zones?.get(part.instrument);
         if (zones) project.setTrackSampler(track.id, { zones: [...zones] });
         project.addMidiClip(
@@ -133,7 +143,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
             notes: part.notes.map((n) => ({ id: idOf(n.key), pitch: n.pitch, start: n.start, duration: n.duration, velocity: n.velocity })),
           },
           0,
-          { name: part.name || INSTRUMENTS[part.instrument].name },
+          { name: part.name || nameOf(part.instrument) },
         );
         instruments[track.id] = part.instrument;
       }
@@ -157,7 +167,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       };
       project.extension(marksExt).set(marks);
       trimRepeatMarks(project);
-      syncRoom(project); // the import replaced every track, the room's bus included
+      options.restore?.(project);
       syncScore(project, { ...options.env, beatsPerSecond: doc.tempo / 60 });
     },
     { author: options.author ?? YOU },

@@ -1,7 +1,6 @@
 /** The agent-facing operations on marks: `score.setMark` writes one, `score.read` reads the score as text. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { validateData, withNoteMark, withRangeMark, type DynamicsMode, type MarkRegistry } from "../score/marks";
-import { readScore } from "../score/read";
+import { type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
 import { keyExt, marksExt, repeatsExt, spellingExt } from "./extensions";
 import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
@@ -149,6 +148,7 @@ export function readOperation(env: () => ScoreEnv) {
         key: project.extension(keyExt).value,
         marks: project.extension(marksExt).value,
         registry: env().registry,
+        ...(env().instrumentName ? { instrumentName: env().instrumentName } : {}),
         spelling: project.extension(spellingExt).value,
         repeats: project.extension(repeatsExt).value,
         ...(clipId ? { clipId } : {}),

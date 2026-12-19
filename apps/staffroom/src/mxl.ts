@@ -4,7 +4,7 @@
  * zip reader, which `score/` must not have.
  */
 import { unzipSync } from "fflate";
-import { MusicXmlError, parseXml } from "./score/musicxml";
+import { MusicXmlError, parseXml } from "@audiorective/score/musicxml";
 
 /** Text of a file's bytes: UTF-8, or UTF-16 when a byte-order mark says so. A leading BOM is dropped. */
 export function decodeXml(bytes: Uint8Array): string {

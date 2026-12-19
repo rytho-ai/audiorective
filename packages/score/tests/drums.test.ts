@@ -12,9 +12,9 @@ import {
   staffStep,
   type DrumEvent,
   type DrumMap,
-} from "../src/score/drums";
-import { uniformMap, type Signature } from "../src/score/meter";
-import type { SourceNote } from "../src/score/notation";
+} from "../src/drums";
+import { uniformMap, type Signature } from "../src/meter";
+import type { SourceNote } from "../src/notation";
 
 const BD = 36;
 const SD = 38;
@@ -104,8 +104,7 @@ describe("the drum map", () => {
   it("puts hands in the up voice and feet in the down voice, with names in both languages", () => {
     expect(GM_DRUMS.filter((p) => p.voice === "down").map((p) => p.id)).toEqual(["hhp", "bd"]);
     for (const p of GM_DRUMS) {
-      expect(p.name.en).not.toBe("");
-      expect(p.name.zh).not.toBe("");
+      expect(p.name).not.toBe("");
       expect(p.shortcut).toMatch(/^[A-Z]$/);
     }
   });

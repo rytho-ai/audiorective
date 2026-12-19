@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ScoreDoc } from "../src/score/musicxml";
-import { importMusicXml } from "../src/score/musicxml";
+import type { ScoreDoc } from "../src/musicxml";
+import { importMusicXml } from "../src/musicxml";
 
 export const fixtureText = (name: string) => readFileSync(join(import.meta.dirname, "fixtures/musicxml", `${name}.musicxml`), "utf8");
 export const FIXTURES = ["melody", "clarinet", "drums", "dynamics", "guitar", "messy", "piano", "repeats", "satb", "tuplets"] as const;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
 import { layersExt, marksExt, readTempo, setMark, setMarkOperation, setTempo, setTempoOperation, midiClipsOf, createPlayback } from "../src/binding";
-import { bpmText, checkBpm, clampBpm } from "../src/score/tempo";
+import { bpmText, checkBpm, clampBpm } from "@audiorective/score";
 import { createScore } from "../src/templates";
 
 const env = (project: { tempoMap: { initialBpm: number } }) => () => ({ registry: appRegistry(), beatsPerSecond: project.tempoMap.initialBpm / 60 });

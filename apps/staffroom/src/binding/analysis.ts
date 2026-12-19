@@ -1,6 +1,6 @@
 /** The read-only operation that proposes a key and a meter from analysis results. Applying goes through `score.setKey` and `score.setTimeSignature`. */
 import { defineOperation } from "@audiorective/daw/project";
-import { proposeKeyAndMeter, type KeyAndMeterProposal } from "../score/analysis";
+import { type KeyAndMeterProposal, proposeKeyAndMeter } from "@audiorective/score";
 
 export type ProposeKeyAndMeterArgs = { key?: Record<string, unknown>; beats?: Record<string, unknown> };
 

@@ -11,15 +11,26 @@ import { selectedMeasure, selectedNotes } from "../app/selection";
 import { endTriplet, state } from "../app/state";
 import { YOU, setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "../binding";
 import { problemText } from "../repeat-text";
-import { LEVELS } from "../score/dynamics";
-import { GM_DRUMS, type DrumPiece } from "../score/drums";
-import { MAJOR_KEYS, keyLabel, signatureText, tonicName } from "../score/key";
-import { describeMeter, isThroughout, measureAtBeat, signatureName } from "../score/meter";
-import { jumpText, marksAt } from "../score/repeat-edit";
-import { type JumpKind, type MeasureMarks, playbackOrder } from "../score/repeats";
+import {
+  describeMeter,
+  type DrumPiece,
+  GM_DRUMS,
+  isThroughout,
+  type JumpKind,
+  LEVELS,
+  MAJOR_KEYS,
+  measureAtBeat,
+  type MeasureMarks,
+  playbackOrder,
+  signatureName,
+  signatureText,
+  tonicName,
+} from "@audiorective/score";
+import { jumpText, marksAt } from "@audiorective/score";
 import { TEMPLATES } from "../templates";
 import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
+import { drumPieceName, keyLabel } from "../names";
 
 const MODE_NAMES: Record<string, string> = { default: "預設", velocity: "力度值", gain: "音量曲線", both: "兩者並用" };
 
@@ -82,7 +93,7 @@ export function renderKitMenu() {
       .reverse()
       .map(
         (p) =>
-          `<button class="tool row" role="menuitem" data-kit="${p.keys[0]}" title="${p.name.en}（${p.shortcut}）">${headSvg(p)}${p.name.zh}<kbd>${p.shortcut}</kbd></button>`,
+          `<button class="tool row" role="menuitem" data-kit="${p.keys[0]}" title="${p.name}（${p.shortcut}）">${headSvg(p)}${drumPieceName(p)}<kbd>${p.shortcut}</kbd></button>`,
       )
       .join("");
 }

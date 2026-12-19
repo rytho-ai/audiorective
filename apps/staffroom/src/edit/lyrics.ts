@@ -10,7 +10,7 @@ import { selectedNotes } from "../app/selection";
 import { endTriplet, state } from "../app/state";
 import { YOU, lyricOf, midiClipsOf, setLyric } from "../binding";
 import { LYRIC_LINE } from "../render";
-import { type LyricKey, lineOf, lyricStep, lyricTargets } from "../score/lyrics";
+import { lineOf, type LyricKey, lyricStep, lyricTargets } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { kitPart } from "./commands";

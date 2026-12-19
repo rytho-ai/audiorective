@@ -10,7 +10,7 @@ import { map, others, parts, tabOf } from "../app/model";
 import { type RestSel, state } from "../app/state";
 import { AGENT } from "../binding";
 import { xAt } from "../render";
-import { measureAtBeat, measureAtTick } from "../score/meter";
+import { measureAtBeat, measureAtTick } from "@audiorective/score";
 
 export function staffBox(part: number, staff: number, measure: number) {
   return state.layout?.staves.find((s) => s.part === part && s.staff === staff && s.measure === measure);

@@ -10,13 +10,10 @@ import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
 import { midiClip } from "../binding";
 import { TECH_MARK, type TechKey, markWords } from "../edit/marks";
-import { drumForKey } from "../score/drums";
-import { INSTRUMENTS, isKit, isTab } from "../score/instruments";
-import { measureAtTick, toTicks } from "../score/meter";
-import { commandApplies, type StaffCommand } from "../score/staff";
-import { pitchName } from "../score/notation";
+import { commandApplies, INSTRUMENTS, isKit, isTab, measureAtTick, pitchName, type StaffCommand, toTicks } from "@audiorective/score";
 import { renderDynMenu, renderKeyMenu, renderMeterMenu, renderRepeatMenu } from "./menus";
 import { renderTempo } from "./tempo";
+import { drumNameOfKey, instrumentName } from "../names";
 
 const DUR_NAME: Record<string, string> = {
   "64": "六十四分音符",
@@ -31,11 +28,11 @@ const DUR_NAME: Record<string, string> = {
 export function where(part: number, ticks: number) {
   const bar = measureAtTick(map(), ticks) ?? map().measures[0];
   const beat = (ticks - bar.startTick) / bar.beatTicks + 1;
-  return `${INSTRUMENTS[parts()[part].instrument].name} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
+  return `${instrumentName(parts()[part].instrument)} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
 }
 
 function noteName(part: number, pitch: number, id: string) {
-  if (isKit(parts()[part].instrument)) return `${drumForKey(pitch)?.name.zh ?? "不在鼓組對應表裡"}（MIDI ${pitch}）`;
+  if (isKit(parts()[part].instrument)) return `${drumNameOfKey(pitch) ?? "不在鼓組對應表裡"}（MIDI ${pitch}）`;
   const shift = shiftOf(part);
   const written = pitchName(pitch + shift, spellingCell.value[id], keyOf(part));
   const f = state.layout?.fingering.get(id);
@@ -45,7 +42,7 @@ export function renderStatus() {
   const el = $("#selinfo");
   const valueName = `${state.dotted ? "附點" : ""}${DUR_NAME[state.duration]}${state.tripletRun ? "三連音" : ""}`;
   if (state.lyricEntry)
-    el.textContent = `歌詞輸入 · ${INSTRUMENTS[parts()[state.lyricEntry.part].instrument].name} · 第 ${state.lyricEntry.verse + 1} 段 · 空白鍵＝下一個音，連字號＝這個字還沒完，Enter／↓＝下一段，↑＝上一段，Esc＝結束`;
+    el.textContent = `歌詞輸入 · ${instrumentName(parts()[state.lyricEntry.part].instrument)} · 第 ${state.lyricEntry.verse + 1} 段 · 空白鍵＝下一個音，連字號＝這個字還沒完，Enter／↓＝下一段，↑＝上一段，Esc＝結束`;
   else if (state.input && tabOf(state.input.part, state.input.staff))
     el.textContent = `輸入模式 · ${where(state.input.part, state.input.pos)} · 第 ${state.input.string} 弦 · ${valueName} · 數字鍵輸入格數，↑↓ 換弦，+ 變短、− 變長`;
   else if (state.input && isKit(parts()[state.input.part].instrument))

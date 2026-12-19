@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { uniformMap } from "../src/score/meter";
-import { keyAlter } from "../src/score/key";
-import { clearSpan, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/score/notation";
+import { uniformMap } from "../src/meter";
+import { keyAlter } from "../src/key";
+import { clearSpan, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/notation";
 
 let next = 0;
 const note = (pitch: number, start: number, duration: number): SourceNote => ({ id: `n${next++}`, pitch, start, duration });

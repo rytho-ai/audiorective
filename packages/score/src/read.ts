@@ -38,6 +38,8 @@ export function readScore(input: {
   spelling: Readonly<Record<string, Spelling>>;
   /** Repeat marks by measure (from 0): listed, with the order the measures play in and any problems, when there are some. */
   repeats?: RepeatMarks;
+  /** The name to print for an instrument; default: its English name in `INSTRUMENTS`. An app passes its own language. */
+  instrumentName?: (id: InstrumentId) => string;
   /** Only this part (by clip ID); every part when absent. */
   clipId?: string;
 }): string {
@@ -67,13 +69,14 @@ export function readScore(input: {
     'Tokens: pitch and value (w h q e s 32 64: whole, half, quarter, eighth, sixteenth, 32nd, 64th; "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat; "32t" a 32nd triplet worth a twelfth of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
   );
   if (input.repeats) lines.push(...describeRepeats(input.repeats, input.map.measures.length));
-  for (const p of parts) lines.push(`Part ${INSTRUMENTS[p.instrument].name} (${p.instrument}), clip ${p.clipId}`);
+  for (const p of parts)
+    lines.push(`Part ${(input.instrumentName ?? ((id) => INSTRUMENTS[id].name))(p.instrument)} (${p.instrument}), clip ${p.clipId}`);
   const marksFor = (ids: readonly string[]) => [
     ...new Set(instances.flatMap((inst) => ids.filter((id) => id === inst.note || id === inst.to).map((id) => textOf(inst, id)))),
   ];
   if (parts.some((p) => INSTRUMENTS[p.instrument].kit))
     lines.push(
-      `Drum parts name each hit by its kit piece, not a pitch: ${GM_DRUMS.map((d) => `${d.id} ${d.keys.join("/")} ${d.name.en.toLowerCase()}`).join(", ")} (id, MIDI keys, piece). Pieces struck together join with "+"; "up" is the hands (stems up), "down" the feet (stems down). A hit's length is not written: it runs to the next hit of its voice, so only starts matter. Write a drum part with score.writeRange (pitch = the MIDI key) or score.writeDrumPattern (one-line patterns).`,
+      `Drum parts name each hit by its kit piece, not a pitch: ${GM_DRUMS.map((d) => `${d.id} ${d.keys.join("/")} ${d.name.toLowerCase()}`).join(", ")} (id, MIDI keys, piece). Pieces struck together join with "+"; "up" is the hands (stems up), "down" the feet (stems down). A hit's length is not written: it runs to the next hit of its voice, so only starts matter. Write a drum part with score.writeRange (pitch = the MIDI key) or score.writeDrumPattern (one-line patterns).`,
     );
   for (const p of parts) {
     const inst = INSTRUMENTS[p.instrument];

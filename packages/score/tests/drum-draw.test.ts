@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DRUM_PATTERNS, drawDrumEvent, layoutDrumStaff, parseDrumPattern, vexKey } from "../src/score/drums";
-import { INSTRUMENTS, isKit } from "../src/score/instruments";
-import { uniformMap, type Signature } from "../src/score/meter";
+import { DRUM_PATTERNS, drawDrumEvent, layoutDrumStaff, parseDrumPattern, vexKey } from "../src/drums";
+import { INSTRUMENTS, isKit } from "../src/instruments";
+import { uniformMap, type Signature } from "../src/meter";
 
 /** Per measure and voice: `<stem> <value>[dots] <keys joined by +>` for each event, in drawing order. */
 function drawn(pattern: string, options: { cell?: "8" | "16" | "8t" | "16t"; signature?: Signature; bars?: number } = {}) {
@@ -22,7 +22,7 @@ describe("the drum kit instrument", () => {
   it("is one five-line percussion staff, never transposed, and a kit", () => {
     const d = INSTRUMENTS.drums;
     expect([d.name, d.short, d.staves, d.transpose, isKit("drums"), isKit("piano")]).toEqual([
-      "鼓組",
+      "Drum kit",
       "Dr.",
       [{ clef: "percussion" }],
       0,

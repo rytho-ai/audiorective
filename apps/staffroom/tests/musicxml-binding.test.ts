@@ -11,16 +11,20 @@ import {
   keyExt,
   marksExt,
   partsExt,
+  syncRoom,
   readParts,
   readScoreDoc,
   spellingExt,
   syncScore,
 } from "../src/binding";
-import { MusicXmlError, exportMusicXml, importMusicXml } from "../src/score/musicxml";
+import { exportMusicXml, importMusicXml, MusicXmlError } from "@audiorective/score/musicxml";
 import { TEMPLATES, createScore } from "../src/templates";
-import { canonical, doc, note, part } from "./musicxml-export-helpers";
+import { canonical, doc, note, part } from "../../../packages/score/tests/musicxml-export-helpers";
+import { instrumentName } from "../src/names";
 
-const env = { registry: appRegistry(), beatsPerSecond: 1 };
+const env = { registry: appRegistry(), beatsPerSecond: 1, instrumentName };
+/** How the app applies a doc: its own Undo label, and the shared room put back after the import removed every track. */
+const options = { env, label: "匯入 MusicXML", restore: syncRoom };
 /** What the app does when it boots a template: derive the note sound from the marks. */
 const booted = (id: string) => {
   const { project } = createScore(id);
@@ -56,7 +60,7 @@ describe("round trip of every template through the app path", () => {
       const a = booted(t.id);
       const xml = exportScore(a, { fingering: "explicit" }).xml;
       const b = new Project({ title: "blank", bpm: 100, signature: [4, 4] });
-      const dropped = importScore(b, xml, { env });
+      const dropped = importScore(b, xml, options);
       expect(dropped).toEqual([]);
       expect(snapshot(b)).toEqual(snapshot(a));
       // The pieces of the Project itself, not only the doc read back from it.
@@ -90,7 +94,7 @@ describe("applying a ScoreDoc", () => {
     const parts = (p: Project) => p.tracks.filter((t) => t.kind === "midi");
     const tracks = project.tracks.length;
     expect(parts(project)).toHaveLength(4);
-    applyScoreDoc(project, d, { env });
+    applyScoreDoc(project, d, options);
     expect(parts(project).map((t) => t.name)).toEqual(["長笛"]);
     // the import replaced every track; the shared room is back, with a send from the new part
     expect(project.tracks.find((t) => t.id === "room")?.kind).toBe("bus");
@@ -107,7 +111,7 @@ describe("applying a ScoreDoc", () => {
 
   it("records the edit as the person's, with a label", () => {
     const project = booted("demo");
-    applyScoreDoc(project, d, { env });
+    applyScoreDoc(project, d, options);
     expect(project.cells.historyEntries.value[0]).toMatchObject({ label: "匯入 MusicXML", author: "you", side: "undo" });
   });
 
@@ -117,7 +121,7 @@ describe("applying a ScoreDoc", () => {
       { beat: 0, bpm: 100 },
       { beat: 8, bpm: 140 },
     ]);
-    applyScoreDoc(project, { ...d, tempo: 90 }, { env });
+    applyScoreDoc(project, { ...d, tempo: 90 }, options);
     expect(project.tempoMap.initialBpm).toBe(90);
     expect(project.tempoMap.changes).toEqual([]);
     expect(project.extension(fretsExt).value).toEqual({});
@@ -127,9 +131,9 @@ describe("applying a ScoreDoc", () => {
   it("changes nothing when the doc cannot be held", () => {
     const project = booted("satb");
     const before = snapshot(project);
-    expect(() => applyScoreDoc(project, doc({ parts: [] }), { env })).toThrow(RangeError);
-    expect(() => applyScoreDoc(project, { ...d, timeSignatures: [{ measure: 0, numerator: 4, denominator: 3 }] }, { env })).toThrow(RangeError);
-    expect(() => applyScoreDoc(project, { ...d, tempo: 5000 }, { env })).toThrow(RangeError);
+    expect(() => applyScoreDoc(project, doc({ parts: [] }), options)).toThrow(RangeError);
+    expect(() => applyScoreDoc(project, { ...d, timeSignatures: [{ measure: 0, numerator: 4, denominator: 3 }] }, options)).toThrow(RangeError);
+    expect(() => applyScoreDoc(project, { ...d, tempo: 5000 }, options)).toThrow(RangeError);
     expect(snapshot(project)).toEqual(before);
     expect(project.tracks.filter((t) => t.kind === "midi")).toHaveLength(4);
   });
@@ -137,7 +141,7 @@ describe("applying a ScoreDoc", () => {
   it("throws a MusicXmlError for text that is not MusicXML, and changes nothing", () => {
     const project = booted("satb");
     const before = snapshot(project);
-    expect(() => importScore(project, "hello", { env })).toThrow(MusicXmlError);
+    expect(() => importScore(project, "hello", options)).toThrow(MusicXmlError);
     expect(snapshot(project)).toEqual(before);
   });
 
@@ -148,7 +152,7 @@ describe("applying a ScoreDoc", () => {
   it("gives each instrument's sampler zones to the tracks that play it", () => {
     const project = booted("demo");
     const zones = new Map([["flute" as const, [{ audio: { sampleRate: 48000, channels: [new Float32Array(8)] }, rootNote: 72 }]]]);
-    applyScoreDoc(project, d, { env, zones });
+    applyScoreDoc(project, d, { ...options, zones });
     expect(project.tracks[0].sampler).toBeDefined();
   });
 });

@@ -1,11 +1,15 @@
 /** The song's notation data: what Staffroom saves in the Project, keyed by note or track ID. */
 import { defineExtension } from "@audiorective/daw/project";
-import type { Fret, InstrumentId } from "../score/instruments";
-import type { KeyData } from "../score/key";
-import type { Layer } from "../score/layers";
-import type { Spelling } from "../score/notation";
-import { emptyMarks, type MarksData } from "../score/marks";
-import type { RepeatMarks } from "../score/repeats";
+import {
+  emptyMarks,
+  type Fret,
+  type InstrumentId,
+  type KeyData,
+  type Layer,
+  type MarksData,
+  type RepeatMarks,
+  type Spelling,
+} from "@audiorective/score";
 
 /** Which instrument each MIDI track is, saved in the song so undo and reopen keep it. */
 export const partsExt = defineExtension({

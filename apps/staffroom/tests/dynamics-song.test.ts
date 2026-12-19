@@ -12,7 +12,7 @@ import {
   writeRangeOperation,
   type MidiProjectClip,
 } from "../src/binding";
-import { builtinMarks } from "../src/score/builtin";
+import { builtinRegistry } from "@audiorective/score";
 import { ENV as BASE, guitarProject, soundFor, note } from "./helpers";
 
 const ENV = { registry: appRegistry(), beatsPerSecond: BASE.beatsPerSecond };
@@ -32,8 +32,8 @@ const velocitiesOf = (project: Project) => (project.tracks[0].clips[0] as MidiPr
 
 describe("the dynamics marks are built in", () => {
   it("dynamic is a note mark and hairpin a range mark", () => {
-    expect(builtinMarks.find((m) => m.id === "dynamic")?.attachTo).toBe("note");
-    expect(builtinMarks.find((m) => m.id === "hairpin")?.attachTo).toBe("range");
+    expect(builtinRegistry().get("dynamic")?.attachTo).toBe("note");
+    expect(builtinRegistry().get("hairpin")?.attachTo).toBe("range");
   });
 
   it("an accent and a dynamic multiply velocity", () => {

@@ -790,7 +790,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
     const header = el(
       "score-part",
       el("part-name", esc(part.name || MXML_INSTRUMENT.drums.name)) +
-        keys.map((k) => el("score-instrument", el("instrument-name", esc(drumForKey(k)?.name.en ?? `Unpitched ${k}`)), { id: iid(k) })).join("") +
+        keys.map((k) => el("score-instrument", el("instrument-name", esc(drumForKey(k)?.name ?? `Unpitched ${k}`)), { id: iid(k) })).join("") +
         keys.map((k) => el("midi-instrument", el("midi-channel", "10") + el("midi-unpitched", String(k + 1)), { id: iid(k) })).join(""),
       { id },
     );

@@ -23,13 +23,29 @@ import {
 } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
 import { YOU, editNotes } from "../binding";
-import { DRUM_RING_SECONDS, drumForKey, keyForShortcut, neighbourKey, planDrumEntry } from "../score/drums";
-import { INSTRUMENTS, isKit, isTab } from "../score/instruments";
-import { measureAtBeat, toBeats, toTicks } from "../score/meter";
-import { type Spelling, clearSpan, pitchForLetter, pitchName, spell } from "../score/notation";
-import { onStaff, staffMiddle } from "../score/staff";
+import {
+  clearSpan,
+  DRUM_RING_SECONDS,
+  drumForKey,
+  INSTRUMENTS,
+  isKit,
+  isTab,
+  keyForShortcut,
+  measureAtBeat,
+  neighbourKey,
+  onStaff,
+  pitchForLetter,
+  pitchName,
+  planDrumEntry,
+  spell,
+  type Spelling,
+  staffMiddle,
+  toBeats,
+  toTicks,
+} from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
+import { drumNameOfKey, drumPieceName } from "../names";
 
 /** Whether a part is a drum kit: its notes are drum-map keys, so the pitch commands do not apply to it. */
 export const kitPart = (part: number): boolean => {
@@ -79,7 +95,7 @@ function insertDrumAt(part: number, staff: number, pos: number, key: number | nu
   if (length <= 0) return;
   const piece = key === null ? undefined : drumForKey(key);
   project.edit(
-    key === null ? "輸入休止符" : `輸入${piece?.name.zh ?? "鼓"}`,
+    key === null ? "輸入休止符" : `輸入${piece ? drumPieceName(piece) : "鼓"}`,
     () => {
       editNotes(project, clip, scoreEnv(), (draft) => {
         const gone = new Set<string>();
@@ -123,7 +139,7 @@ export function enterDrum(letter: string): boolean {
   if (state.selection?.kind === "rest" && !state.input)
     state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
   if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
-  else if (state.selection?.kind === "notes") retargetDrums(() => key, `改成${drumForKey(key)?.name.zh ?? "鼓"}`);
+  else if (state.selection?.kind === "notes") retargetDrums(() => key, `改成${drumNameOfKey(key) ?? "鼓"}`);
   else toast("先按 N 進入輸入模式並點一個小節，再按鼓件的字母");
   return true;
 }
@@ -170,7 +186,7 @@ export function moveDrum(dir: 1 | -1) {
 
 /** Change the selected drum hits to the named piece (the piece menu). */
 export function setDrumPiece(key: number) {
-  retargetDrums(() => key, `改成${drumForKey(key)?.name.zh ?? "鼓"}`);
+  retargetDrums(() => key, `改成${drumNameOfKey(key) ?? "鼓"}`);
 }
 
 /** Enter a piece from the piece menu: at the cursor in input mode, else on the selected hits. */

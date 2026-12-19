@@ -11,8 +11,7 @@ import {
   writeRangeOperation,
   type WriteRangeResult,
 } from "../src/binding";
-import { builtinRegistry } from "../src/score/builtin";
-import { planRange, type WantedNote } from "../src/score/range";
+import { builtinRegistry, planRange, type WantedNote } from "@audiorective/score";
 import { createScore } from "../src/templates";
 
 const BPS = 84 / 60;

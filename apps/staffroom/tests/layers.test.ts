@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Project } from "@audiorective/daw/project";
 import { layersExt, marksExt, syncScore, type MidiProjectClip } from "../src/binding";
-import { compose, evalAt, fitToDuration, layerClip, type LayerNote } from "../src/score/layers";
-import { emptyMarks, type Expression, type MarksData } from "../src/score/marks";
-import { builtinRegistry } from "../src/score/builtin";
-import { defineMark } from "../src/score/marks";
+import { builtinRegistry, evalAt, defineMark, emptyMarks, type Expression, type MarksData } from "@audiorective/score";
 
 const BPS = 1.4;
 // A mark of the test's own, to push a velocity past 1.
@@ -16,12 +13,10 @@ const loud = defineMark({
   describe: () => "loud",
 });
 const ENV = { registry: builtinRegistry().with(loud), beatsPerSecond: BPS };
-const registry = ENV.registry;
 type NoteMarks = Record<string, Record<string, Record<string, unknown>>>;
 const marksOf = (notes: NoteMarks): MarksData => ({ ...emptyMarks(), notes });
 const VIBRATO = { "guitar.vibrato": {} };
 const BEND2 = { "guitar.bend": { semitones: 2 } };
-const BEND1 = { "guitar.bend": { semitones: 1 } };
 const MANUAL: Expression = {
   pitch: [
     { time: 0, value: 0 },
@@ -36,6 +31,8 @@ const SWELL: Expression = {
   ],
 };
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+const ACCENT = { accent: {} }; // velocity x 1.2
 
 // X has a hand-drawn pitch curve, Y and Z are plain.
 function setup() {
@@ -142,74 +139,7 @@ describe("curve layering in a Project (the six checks of probe B)", () => {
   });
 });
 
-describe("layerClip, the pure rule", () => {
-  const note = (id: string, start: number, expression?: Expression): LayerNote => ({
-    id,
-    pitch: 60,
-    start,
-    duration: 2,
-    ...(expression ? { expression } : {}),
-  });
-
-  it("records the owning clip on every layer", () => {
-    const r = layerClip({ clipId: "c1", notes: [note("a", 0)], marks: marksOf({ a: BEND1 }), registry, layers: {}, beatsPerSecond: BPS });
-    expect(r.layers.a.clipId).toBe("c1");
-    expect(r.layers.a.curve?.manual).toBeNull();
-    expect(r.writes.get("a")?.pitch?.at(-1)?.value).toBe(100);
-  });
-
-  it("does not touch a record another clip owns", () => {
-    const layers = { a: { clipId: "other", curve: { manual: null, wrote: "x" } } };
-    const r = layerClip({ clipId: "c1", notes: [note("a", 0)], marks: marksOf({ a: BEND1 }), registry, layers, beatsPerSecond: BPS });
-    expect(r.writes.size).toBe(0);
-    expect(r.layers).toBe(layers);
-  });
-
-  it("returns the same layers object when nothing changed", () => {
-    const first = layerClip({ clipId: "c1", notes: [note("a", 0)], marks: marksOf({ a: BEND1 }), registry, layers: {}, beatsPerSecond: BPS });
-    const written = [note("a", 0, first.writes.get("a"))];
-    const again = layerClip({ clipId: "c1", notes: written, marks: marksOf({ a: BEND1 }), registry, layers: first.layers, beatsPerSecond: BPS });
-    expect(again.writes.size).toBe(0);
-    expect(again.layers).toBe(first.layers);
-  });
-
-  it("fits a curve to the note: points past the end go, the value at the end stays", () => {
-    const long: Expression = {
-      pitch: [
-        { time: 0, value: 0 },
-        { time: 2, value: 100 },
-      ],
-    };
-    expect(fitToDuration(long, 1)).toEqual({
-      pitch: [
-        { time: 0, value: 0 },
-        { time: 1, value: 50 },
-      ],
-    });
-    expect(fitToDuration(long, 2)).toBe(long);
-  });
-
-  it("writes a curve that fits a note shorter than the manual curve it keeps", () => {
-    const short = { id: "a", pitch: 60, start: 0, duration: 1, expression: MANUAL };
-    const r = layerClip({ clipId: "c1", notes: [short], marks: marksOf({ a: BEND2 }), registry, layers: {}, beatsPerSecond: BPS });
-    expect(Math.max(...r.writes.get("a")!.pitch!.map((p) => p.time))).toBeLessThanOrEqual(1);
-    expect(r.layers.a.curve?.manual).toBe(MANUAL); // the full curve stays as the base
-  });
-
-  it("adds pitch and multiplies gain", () => {
-    const c = compose(
-      { pitch: [{ time: 0, value: 100 }], gain: [{ time: 0, value: 0.5 }] },
-      { pitch: [{ time: 0, value: 50 }], gain: [{ time: 0, value: 0.5 }] },
-    )!;
-    expect(c.pitch).toEqual([{ time: 0, value: 150 }]);
-    expect(c.gain).toEqual([{ time: 0, value: 0.25 }]);
-  });
-});
-
 // ---------------------------------------------------------------- velocity, the same six checks (plus letting go)
-
-const ACCENT = { accent: {} }; // velocity x 1.2
-const STACCATO = { staccato: {} };
 
 /** X, Y, Z carry velocities 0.5, 0.6 and 0.8, so a scaled note shows up clearly. */
 function velocitySetup() {
@@ -326,38 +256,5 @@ describe("velocity layering in a Project (probe B's checks, repeated for velocit
     s.mark({ [s.Y]: { staccato: {} } });
     expect(s.note(s.Y).velocity).toBe(0.3);
     expect(s.note(s.Y).expression?.gain?.at(-1)?.value).toBe(0); // staccato's curve replaced the palm mute's
-  });
-});
-
-describe("layerClip, velocity as a pure rule", () => {
-  const vnote = (id: string, velocity: number): LayerNote => ({ id, pitch: 60, start: 0, duration: 2, velocity });
-
-  it("keeps the base and what it wrote", () => {
-    const r = layerClip({ clipId: "c1", notes: [vnote("a", 0.5)], marks: marksOf({ a: ACCENT }), registry, layers: {}, beatsPerSecond: BPS });
-    expect(r.velocities.get("a")).toBeCloseTo(0.6, 4);
-    expect(r.layers.a.velocity).toEqual({ base: 0.5, wrote: 0.6 });
-    expect(r.layers.a.curve).toBeUndefined();
-    expect(r.writes.size).toBe(0);
-  });
-
-  it("returns the same layers object when nothing changed", () => {
-    const first = layerClip({ clipId: "c1", notes: [vnote("a", 0.5)], marks: marksOf({ a: ACCENT }), registry, layers: {}, beatsPerSecond: BPS });
-    const again = layerClip({
-      clipId: "c1",
-      notes: [vnote("a", 0.6)],
-      marks: marksOf({ a: ACCENT }),
-      registry,
-      layers: first.layers,
-      beatsPerSecond: BPS,
-    });
-    expect(again.velocities.size).toBe(0);
-    expect(again.layers).toBe(first.layers);
-  });
-
-  it("a staccato note changes the curve and not the velocity", () => {
-    const r = layerClip({ clipId: "c1", notes: [vnote("a", 0.5)], marks: marksOf({ a: STACCATO }), registry, layers: {}, beatsPerSecond: BPS });
-    expect(r.velocities.size).toBe(0);
-    expect(r.writes.get("a")?.gain).toBeDefined();
-    expect(r.layers.a.velocity).toBeUndefined();
   });
 });

@@ -7,7 +7,7 @@ import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { AGENT, YOU, type Part, type WriteRangeResult, midiClip } from "./binding";
 import { type ProposalStore, writeMeasure } from "./proposals";
-import type { InstrumentId } from "./score/instruments";
+import type { InstrumentId } from "@audiorective/score";
 import { phrase, type NoteInit } from "./templates";
 
 export type AgentMode = "live" | "propose";

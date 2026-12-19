@@ -57,8 +57,8 @@ export function keyName(key: KeyData): string {
   return `${LETTERS[letter].toUpperCase()}${alter > 0 ? "#" : alter < 0 ? "b" : ""} ${key.mode === "minor" ? "minor" : "major"}`;
 }
 
-/** "D♭ 大調" for a person reading the menu. */
-export const keyLabel = (key: KeyData): string => `${tonicName(key.fifths, key.mode)} ${key.mode === "minor" ? "小調" : "大調"}`;
+/** "D♭ major" for a person reading the menu; an app that speaks another language writes its own from `tonicName`. */
+export const keyLabel = (key: KeyData): string => `${tonicName(key.fifths, key.mode)} ${key.mode === "minor" ? "minor" : "major"}`;
 
 /** The signature as people count it: "5♭", "2♯", "0". */
 export const signatureText = (key: number): string => (key === 0 ? "0" : `${Math.abs(key)}${accidentalText(key)}`);

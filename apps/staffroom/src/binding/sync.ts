@@ -1,17 +1,27 @@
 /** Applying score's pure rules to the Project. Call these inside the same `project.edit` or operation as the change. */
 import type { ExtensionDefinition, Project } from "@audiorective/daw/project";
-import { INSTRUMENTS } from "../score/instruments";
-import { curveHash, fitToDuration, layerClip } from "../score/layers";
-import { sweepMarks, type Expression, type MarkRegistry } from "../score/marks";
-import { sweepRecords } from "../score/sweep";
+import {
+  curveHash,
+  type Expression,
+  fitToDuration,
+  type InstrumentId,
+  INSTRUMENTS,
+  layerClip,
+  type MarkRegistry,
+  sweepMarks,
+  sweepRecords,
+} from "@audiorective/score";
 import { fretsExt, layersExt, marksExt, spellingExt } from "./extensions";
 import { readParts, type MidiProjectClip } from "./parts";
 
 export const midiClipsOf = (project: Project): MidiProjectClip[] =>
   project.tracks.flatMap((t) => t.clips.filter((c): c is MidiProjectClip => c.kind === "midi"));
 
-/** What score needs to turn marks into sound: the marks a song may use and the tempo. */
-export type ScoreEnv = Readonly<{ registry: MarkRegistry; beatsPerSecond: number }>;
+/**
+ * What score needs to turn marks into sound: the marks a song may use and the tempo. `instrumentName` is the name an app shows for an
+ * instrument (the part names a MusicXML import creates and the `Part` lines of `score.read`); without it the English names of `INSTRUMENTS` are used.
+ */
+export type ScoreEnv = Readonly<{ registry: MarkRegistry; beatsPerSecond: number; instrumentName?: (id: InstrumentId) => string }>;
 
 /** The vibrato the clip's instrument plays by itself on long notes, unless the song turned natural vibrato off. */
 export function vibratoOf(project: Project, clip: MidiProjectClip) {

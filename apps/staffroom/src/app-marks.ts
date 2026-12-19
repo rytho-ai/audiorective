@@ -3,8 +3,7 @@
  * A chord symbol sits above a note. It has no sound and no drawing of its own: the default text rendering
  * shows it and `score.read` lists it.
  */
-import { builtinRegistry } from "./score/builtin";
-import { defineMark, type MarkRegistry } from "./score/marks";
+import { builtinRegistry, defineMark, type MarkRegistry } from "@audiorective/score";
 
 export const CHORD_MARK = "app.chord";
 

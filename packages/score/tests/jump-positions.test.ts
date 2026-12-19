@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { exportMusicXml, importMusicXml, type ScoreDoc } from "../src/score/musicxml";
-import { playbackOrder, type RepeatMarks } from "../src/score/repeats";
+import { exportMusicXml, importMusicXml, type ScoreDoc } from "../src/musicxml";
+import { playbackOrder, type RepeatMarks } from "../src/repeats";
 import { doc, loadFixture, note, part } from "./musicxml-export-helpers";
 
 /** A direction with words and a sound element, as MuseScore and Finale write them. */

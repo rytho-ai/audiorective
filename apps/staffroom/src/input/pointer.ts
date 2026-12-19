@@ -10,7 +10,7 @@ import { context, map, mine, parts, syncMine, tabOf } from "../app/model";
 import { endTriplet, state } from "../app/state";
 import { extendSelection, selectHit } from "../edit/entry";
 import type { Layout } from "../render";
-import { toBeats } from "../score/meter";
+import { toBeats } from "@audiorective/score";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
 

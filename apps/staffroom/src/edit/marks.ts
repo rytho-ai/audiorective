@@ -10,13 +10,11 @@ import { marksCell, parts, project, registry, scoreEnv, syncSound } from "../app
 import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
 import { YOU, midiClipsOf, setDynamicsMode, setMark, setNaturalVibrato } from "../binding";
-import { INSTRUMENTS, isTab } from "../score/instruments";
-import { type DynamicsMode, withNoteMark } from "../score/marks";
+import { commandApplies, type DynamicsMode, INSTRUMENTS, isTab, withNoteMark } from "@audiorective/score";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { kitPart } from "./commands";
-import { commandApplies } from "../score/staff";
 
 /** What is written on a note, in the words a player uses. */
 export function markWords(id: string): string[] {

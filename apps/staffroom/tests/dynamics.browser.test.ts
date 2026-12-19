@@ -3,7 +3,7 @@
  * second at 120 BPM; base velocity 0.6, so none of the levels reaches the top of the velocity range).
  */
 import { expect, test } from "vitest";
-import type { DynamicsMode } from "../src/score/marks";
+import type { DynamicsMode } from "@audiorective/score";
 import { BPM, renderSong, rms } from "./render-helpers";
 
 const beat = 60 / BPM;

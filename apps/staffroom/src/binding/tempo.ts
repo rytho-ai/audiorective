@@ -1,6 +1,6 @@
 /** The piece's tempo: read from the Project's tempo map, and changed through it. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { checkBpm } from "../score/tempo";
+import { checkBpm } from "@audiorective/score";
 import { syncScore, type ScoreEnv } from "./sync";
 
 export type SetTempoArgs = { bpm: number };

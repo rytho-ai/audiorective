@@ -7,7 +7,7 @@ import {
   type MeasureMarks,
   type ProblemCode,
   type RepeatMarks,
-} from "../src/score/repeats";
+} from "../src/repeats";
 
 /** Marks for the cases below. Measure indexes are 0-based; music21 numbers measures from 1. */
 const S: MeasureMarks = { startRepeat: true };

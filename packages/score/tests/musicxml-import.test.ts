@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { exportMusicXml, importMusicXml, MusicXmlError, type ScoreDoc } from "../src/score/musicxml";
-import { validateData } from "../src/score/marks";
-import { builtinRegistry } from "../src/score/builtin";
-import { playbackOrder } from "../src/score/repeats";
+import { exportMusicXml, importMusicXml, MusicXmlError, type ScoreDoc } from "../src/musicxml";
+import { validateData } from "../src/marks";
+import { builtinRegistry } from "../src/builtin";
+import { playbackOrder } from "../src/repeats";
 
 const load = (name: string) => importMusicXml(readFileSync(join(import.meta.dirname, "fixtures/musicxml", `${name}.musicxml`), "utf8"));
 /** [key, pitch, start, duration] of a part's notes. */

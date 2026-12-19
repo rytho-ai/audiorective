@@ -1,7 +1,7 @@
 /** Repeat marks on the Project: `score.setRepeat` writes the marks of one measure, `readRepeats` reports the structure. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { checkMeasureMarks, trimRepeats, withMeasureMarks } from "../score/repeat-edit";
-import { playbackOrder, type MeasureMarks, type PlaybackResult, type RepeatMarks } from "../score/repeats";
+import { checkMeasureMarks, trimRepeats, withMeasureMarks } from "@audiorective/score";
+import { type MeasureMarks, playbackOrder, type PlaybackResult, type RepeatMarks } from "@audiorective/score";
 import { repeatsExt } from "./extensions";
 import { measureCount } from "./parts";
 

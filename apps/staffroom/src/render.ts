@@ -32,15 +32,37 @@ import {
   type StemmableNote,
   type Tickable,
 } from "vexflow/bravura";
-import { INSTRUMENTS, finger, isKit, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
-import { drawDrumEvent, layoutDrumStaff, type DrumEvent } from "./score/drums";
-import { measureAtTick, signatureName, toTicks, type MeasureMap } from "./score/meter";
-import { KEY_NAMES } from "./score/key";
-import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
-import { onStaff } from "./score/staff";
-import type { MarkRegistry, MarksData } from "./score/marks";
-import type { MeasureMarks, RepeatMarks } from "./score/repeats";
-import { LYRIC_MARK, verseCount, type LyricData, type LyricLine } from "./score/lyrics";
+import {
+  drawDrumEvent,
+  type DrumEvent,
+  finger,
+  type InstrumentId,
+  INSTRUMENTS,
+  isKit,
+  isTab,
+  KEY_NAMES,
+  layoutDrumStaff,
+  layoutStaff,
+  LYRIC_MARK,
+  type LyricData,
+  type LyricLine,
+  type MarkRegistry,
+  type MarksData,
+  measureAtTick,
+  type MeasureMap,
+  type MeasureMarks,
+  onStaff,
+  type RepeatMarks,
+  signatureName,
+  type SourceNote,
+  type Spelling,
+  type StaffSpec,
+  toTicks,
+  verseCount,
+  type WrittenEvent,
+  writtenKey,
+} from "@audiorective/score";
+import { instrumentName } from "./names";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -193,7 +215,7 @@ function rows(parts: readonly RenderPart[]): Row[] {
     if (inst.sharesStaff && out.length && !isTab(out[out.length - 1].spec) && out[out.length - 1].voices.length === 1) {
       const row = out[out.length - 1];
       row.voices.push({ part, staff: 0 });
-      row.label += `<br>${inst.name}`;
+      row.label += `<br>${instrumentName(p.instrument)}`;
       row.short += ` ${inst.short}`;
       return;
     }
@@ -203,7 +225,7 @@ function rows(parts: readonly RenderPart[]): Row[] {
         voices: [{ part, staff }],
         height: isTab(spec) ? TAB_SLOT : SLOT,
         group: part,
-        label: staff === 0 ? inst.name + suffix : "",
+        label: staff === 0 ? instrumentName(p.instrument) + suffix : "",
         short: staff === 0 ? inst.short + suffix : "",
       }),
     );

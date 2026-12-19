@@ -23,8 +23,7 @@ import {
   toggleRangeMark,
   toggleTechnique,
 } from "../edit/marks";
-import type { InstrumentId } from "../score/instruments";
-import type { DynamicsMode } from "../score/marks";
+import type { DynamicsMode, InstrumentId } from "@audiorective/score";
 import { chooseMode, runTask } from "../ui/agent-panel";
 import { acceptAnalysis, closeAnalysis, openAnalysis } from "../ui/analysis-dialog";
 import { closeImport, exportXml, xmlFile } from "../ui/file-dialog";

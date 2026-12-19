@@ -1,5 +1,5 @@
 /** What is wrong with a repeat structure, in the words a player uses (Traditional Chinese). One line per problem `playbackOrder` reports. */
-import type { Problem, ProblemCode } from "./score/repeats";
+import type { Problem, ProblemCode } from "@audiorective/score";
 
 /** Written so that each one says what is wrong and what playback does about it. */
 const TEXT: Record<ProblemCode, string> = {

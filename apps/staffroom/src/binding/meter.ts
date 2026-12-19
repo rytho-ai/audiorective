@@ -1,6 +1,6 @@
 /** The piece's time signatures: read from the Project's meter map, and changed through it. */
 import { defineOperation, type Project, type TimeSignatureChange } from "@audiorective/daw/project";
-import { beatsOf, describeMeter, meterText, supportedSignature, type SignatureChange } from "../score/meter";
+import { beatsOf, describeMeter, meterText, type SignatureChange, supportedSignature } from "@audiorective/score";
 import { measureMapOf, readParts } from "./parts";
 
 export type SetTimeSignatureArgs = {

@@ -2,8 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Project } from "@audiorective/daw/project";
 import { createPlayback, repeatsExt, type MidiProjectClip } from "../src/binding";
 import { createScore } from "../src/templates";
-import type { RepeatMarks } from "../src/score/repeats";
-import { writtenAt } from "../src/score/unroll";
+import { type RepeatMarks, writtenAt } from "@audiorective/score";
 
 /** A 4/4 piece of `bars` bars, one part, a quarter note on each beat with the bar number as its pitch (so bars are told apart). */
 function piece(bars: number, marks: RepeatMarks = {}, extra: (project: Project, clip: MidiProjectClip) => void = () => {}) {

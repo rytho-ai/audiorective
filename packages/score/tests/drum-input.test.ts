@@ -1,9 +1,9 @@
 /** The rules behind drum input: letters pick pieces, a second piece makes a chord, the arrows walk the map, pitch commands are off. */
 import { describe, expect, it } from "vitest";
-import { GM_DRUMS, drumForKey, drumTokens, keyForShortcut, layoutDrumStaff, neighbourKey, planDrumEntry, staffStep } from "../src/score/drums";
-import { uniformMap } from "../src/score/meter";
-import type { SourceNote } from "../src/score/notation";
-import { commandApplies } from "../src/score/staff";
+import { GM_DRUMS, drumForKey, drumTokens, keyForShortcut, layoutDrumStaff, neighbourKey, planDrumEntry, staffStep } from "../src/drums";
+import { uniformMap } from "../src/meter";
+import type { SourceNote } from "../src/notation";
+import { commandApplies } from "../src/staff";
 
 /** Enter the piece of a letter at a beat the way the page does: plan, remove what is replaced, add the hit. */
 function enter(notes: SourceNote[], letter: string, beat: number, id = `${letter}${beat}`): SourceNote[] {

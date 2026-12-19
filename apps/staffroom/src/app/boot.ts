@@ -7,8 +7,7 @@
 import { createPlayback, readParts, roomExt } from "../binding";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
-import { INSTRUMENTS, isKit, isTab } from "../score/instruments";
-import { locate } from "../score/meter";
+import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";
 import { renderChips } from "../ui/agent-panel";
 import { renderHistory } from "../ui/history";
 import { renderSound } from "../ui/parts";

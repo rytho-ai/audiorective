@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LEVEL_FACTOR, dynamicsTimeline } from "../src/score/dynamics";
-import type { DynamicsMode, MarkInstance, RangeMark } from "../src/score/marks";
+import { LEVEL_FACTOR, dynamicsTimeline } from "../src/dynamics";
+import type { DynamicsMode, MarkInstance, RangeMark } from "../src/marks";
 import { at, note, soundFor } from "./helpers";
 
 // Five quarter notes, one per beat.

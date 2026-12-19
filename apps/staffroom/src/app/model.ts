@@ -29,8 +29,8 @@ import {
   writeDrumPatternOperation,
   writeRangeOperation,
 } from "../binding";
-import { INSTRUMENTS, isTab } from "../score/instruments";
-import { isThroughout } from "../score/meter";
+import { instrumentName } from "../names";
+import { INSTRUMENTS, isTab, isThroughout } from "@audiorective/score";
 import { createScore } from "../templates";
 import { state } from "./state";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
@@ -44,7 +44,7 @@ export const marksCell = project.extension(marksExt);
 export const repeatsCell = project.extension(repeatsExt);
 export const keyCell = project.extension(keyExt);
 export const registry = appRegistry();
-export const scoreEnv = () => ({ registry, beatsPerSecond: project.tempoMap.initialBpm / 60 });
+export const scoreEnv = () => ({ registry, beatsPerSecond: project.tempoMap.initialBpm / 60, instrumentName });
 /** Keep a part's note expressions and velocities (the sound its marks call for) in step with them; call inside the edit. */
 export function syncSound(part: number) {
   const p = readParts(project)[part];

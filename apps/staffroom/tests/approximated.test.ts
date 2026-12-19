@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
 import { importScore, readScoreDoc } from "../src/binding";
 import { summarizeDropped } from "../src/import-report";
-import { exportMusicXmlReport, importMusicXml } from "../src/score/musicxml";
-import { doc, fixtureText, note, part } from "./musicxml-export-helpers";
+import { exportMusicXmlReport, importMusicXml } from "@audiorective/score/musicxml";
+import { doc, fixtureText, note, part } from "../../../packages/score/tests/musicxml-export-helpers";
 
 const APPROX = /^approximated note/;
 const starts = (d: ReturnType<typeof importMusicXml>["doc"], measure: number) => {
