@@ -1,0 +1,50 @@
+import type { Project } from "@audiorective/daw/project";
+
+/** `live`: an agent's edits land in the score. `propose`: nothing an agent calls changes the score; it sends measures for the person to accept. */
+export type AgentMode = "live" | "propose";
+
+/** One note of a proposal. `start` counts beats from the start of the piece (the same beats `score.writeRange` takes), not from the measure. */
+export type ProposedNote = Readonly<{ pitch: number; start: number; duration: number; velocity: number }>;
+
+/** Where `propose_measures` hands its notes. The host shows them in the score and lets the person accept or reject. */
+export interface ProposalSink {
+  /**
+   * Offer `notes` as the new content of one measure of one part. `measureIndex` counts from 0. The measure is already checked: every
+   * note starts and ends inside it. Throw (or reject) with a sentence the agent can act on to refuse, for example when another proposal is still open.
+   */
+  propose(clipId: string, measureIndex: number, notes: readonly ProposedNote[], reason: string): void | Promise<void>;
+}
+
+/** What the page supplies to serve its score to an agent. */
+export interface AgentBridgeHost {
+  /** The WRITTEN Project (not the unrolled playback copy). Register the app's `score.*` operations on it before the first call. */
+  project: Project;
+  /** Read on every call, so a toggle in the UI takes effect without reconnecting. */
+  mode(): AgentMode;
+  proposals: ProposalSink;
+  /** Where `export_midi` puts its file. Without it that tool answers that no save handler exists. */
+  save?: (bytes: Uint8Array<ArrayBuffer>, name: string) => void | Promise<void>;
+}
+
+/** What `onCall` reports for one tool call. */
+export type AgentCall = Readonly<{
+  /** `Date.now()` when the call finished. */
+  at: number;
+  tool: string;
+  /** One line: the arguments, shortened; for `run_operation` the operation's name first. */
+  summary: string;
+  ok: boolean;
+  /** Why it failed, when `ok` is false (the start of the tool's answer). */
+  error?: string;
+  /** True when propose mode refused the call (`ok` is false too). */
+  refused?: boolean;
+  /** What the call changed in the written score; absent when the host gave no `project` to the observer or nothing changed. */
+  changed?: Readonly<{
+    clipIds: string[];
+    addedNoteIds: string[];
+    changedNoteIds: string[];
+    removedNoteIds: string[];
+    /** Measures (from 1) that hold a note that was added, changed or removed. */
+    measures: number[];
+  }>;
+}>;

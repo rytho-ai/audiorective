@@ -1,0 +1,34 @@
+/**
+ * What the agent is told about this page, in a musician's words. Served by the `score_guide` tool and copied into MCP.md;
+ * a test keeps the two equal. Edit here, then paste into MCP.md between the guide markers.
+ */
+export const GUIDE = `Staffroom is a notation editor. The score is a list of parts (one per instrument), each cut into measures. Work like a copyist: read the page, change a measure, read it again.
+
+Read
+- Call run_operation { name: "score.read" } first. It prints the score as text: one line per measure per part, with notes (F#4 q, chords C4+E4+G4 h, rests r q, ties ~), the marks on each note in braces, and note IDs after @. It also prints the key, the meter, repeats and each part's clip ID.
+- Measures are numbered from 1 in tools you call by measure. Beats count quarter notes from the start of the piece (measure 1 starts at beat 0; in 4/4 measure 3 covers beats 8 to 12).
+- read_project shows the person's selection and the version; read_notes lists a clip's raw notes.
+
+Write
+- Prefer run_operation { name: "score.writeRange", args: { clipId, from, to, notes } } over apply_edits. It rewrites the notes that start in beats [from, to). A note that keeps its start and pitch (or changes only pitch or length) stays the same note, so its marks (staccato, slurs, dynamics, lyrics, bends) stay. Removing and re-adding notes with apply_edits drops their marks.
+- Marks: score.setMark. Lyrics are marks too. Repeats: score.setRepeat. Key: score.setKey. Meter: score.setTimeSignature. Tempo: score.setTempo. Each operation lists its fields in read_project under operations.
+- Pitches are MIDI numbers in write calls (60 = C4) and sounding pitch, so a transposing part's written note differs from what you send.
+- Every edit is one undo step under the author "agent". undo takes back only your newest edit; the person's own edits stay. If the person changed what your edit touched, undo answers conflict and does nothing.
+
+Working beside the person
+- The person may be editing at the same time. Read selection in read_project before you write and stay out of the measure they are in. Pass expectedVersion when you have it; a conflict means re-read and plan again.
+- Say what you changed in measures and parts, not in note IDs.
+
+Modes
+- live: your edits land in the score at once.
+- propose: nothing you call may change the score. apply_edits, undo and every editing operation are refused. Send measures with propose_measures; the person sees them in the score and accepts or rejects each one. Reading, select and export_midi still work.
+
+propose_measures arguments: part (0-based index in read order, or the clip ID), measures: [{ measure (from 1), notes: [{ pitch, start (beats from that measure's own start), duration (beats), velocity? 0 to 1 }] }], reason (one sentence for the person). A note must start and end inside its measure; split a note that crosses a barline into two.
+
+Example 1, live: bar 3 of the flute is C5 quarter, D5 quarter, E5 half in 4/4.
+  run_operation { name: "score.writeRange", args: { clipId: "<flute clip>", from: 8, to: 12, notes: [
+    { pitch: 72, start: 8, duration: 1 }, { pitch: 74, start: 9, duration: 1 }, { pitch: 76, start: 10, duration: 2 } ] } }
+
+Example 2, propose: the same bar, as a suggestion.
+  propose_measures { part: 0, reason: "Stepwise rise into the cadence.", measures: [ { measure: 3, notes: [
+    { pitch: 72, start: 0, duration: 1 }, { pitch: 74, start: 1, duration: 1 }, { pitch: 76, start: 2, duration: 2 } ] } ] }`;

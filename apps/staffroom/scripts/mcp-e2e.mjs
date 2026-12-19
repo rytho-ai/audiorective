@@ -1,0 +1,170 @@
+#!/usr/bin/env node
+/**
+ * End-to-end proof that an external agent can drive Staffroom over MCP, without an LLM:
+ * the relay (packages/mcp/dist/cli.js, stdio) + the MCP SDK client + headless Chrome on tests/harness/index.html.
+ * Needs `pnpm --filter @audiorective/mcp build` and Chrome (PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, default /usr/bin/google-chrome).
+ */
+import { createServer as createNetServer } from "node:net";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const app = fileURLToPath(new URL("..", import.meta.url));
+const relayCli = fileURLToPath(new URL("../../../packages/mcp/dist/cli.js", import.meta.url));
+if (!existsSync(relayCli)) {
+  console.error("Build the relay first: pnpm --filter @audiorective/mcp build");
+  process.exit(2);
+}
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const s = createNetServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+let failed = 0;
+async function step(name, run) {
+  try {
+    await run();
+    console.log(`PASS  ${name}`);
+  } catch (error) {
+    failed++;
+    console.log(`FAIL  ${name}\n      ${error instanceof Error ? error.message : error}`);
+  }
+}
+const expect = (condition, message) => {
+  if (!condition) throw new Error(message);
+};
+
+const relayPort = await freePort();
+const vite = await createServer({ root: app, logLevel: "error", server: { host: "127.0.0.1", port: await freePort(), strictPort: false } });
+await vite.listen();
+const pageUrl = `http://127.0.0.1:${vite.config.server.port}/tests/harness/index.html?relay=ws://127.0.0.1:${relayPort}`;
+
+const client = new Client({ name: "staffroom-e2e", version: "0.0.0" });
+await client.connect(new StdioClientTransport({ command: process.execPath, args: [relayCli, "--port", String(relayPort)], stderr: "ignore" }));
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? "/usr/bin/google-chrome",
+  headless: true,
+});
+
+const text = (result) =>
+  result.content
+    .filter((c) => c.type === "text")
+    .map((c) => c.text)
+    .join("\n");
+const call = async (name, args = {}) => {
+  const result = await client.callTool({ name, arguments: args });
+  return { isError: !!result.isError, text: text(result) };
+};
+const op = (name, args) => call("run_operation", { name, ...(args ? { args } : {}) });
+
+try {
+  const page = await browser.newPage();
+  page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));
+  await page.goto(pageUrl);
+  await page.waitForFunction(() => window.harness?.status().state === "connected", null, { timeout: 15000 });
+  const h = (fn, arg) => page.evaluate(fn, arg);
+  let flute = "";
+
+  await step("page connects to the relay", async () => expect((await h(() => window.harness.status())).state === "connected", "not connected"));
+
+  await step("tools/list shows the score tools (and no audio-rendering ones)", async () => {
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    console.log(`      ${names.join(", ")}`);
+    for (const n of ["score_guide", "read_project", "apply_edits", "undo", "select", "run_operation", "export_midi", "propose_measures"])
+      expect(names.includes(n), `missing ${n}`);
+    for (const n of ["listen", "export_stems", "save_as"]) expect(!names.includes(n), `${n} should not be served`);
+  });
+
+  await step("score_guide returns the guide and says the mode is live", async () => {
+    const r = await call("score_guide");
+    expect(!r.isError && r.text.includes("Current mode: live") && r.text.includes("score.writeRange"), r.text.slice(0, 200));
+  });
+
+  await step("score.read returns the score as text", async () => {
+    const r = await op("score.read");
+    expect(!r.isError, r.text);
+    flute = await h(() => window.harness.flute());
+    expect(r.text.includes("Score: 8 measures") && r.text.includes(flute), "score text lacks the header or the flute clip");
+  });
+
+  await step("a person's tempo edit, then the agent writes measure 3 (live) and reads it back", async () => {
+    await h(() => window.harness.personSetsTempo(100));
+    const w = await op("score.writeRange", { clipId: flute, from: 8, to: 12, notes: [{ pitch: 72, start: 8, duration: 4 }] });
+    expect(!w.isError && w.text.includes('"applied"'), w.text);
+    const notes = await h((id) => window.harness.notesIn(id, 8, 12), flute);
+    expect(notes.length === 1 && notes[0].pitch === 72 && notes[0].duration === 4, JSON.stringify(notes));
+    const back = await op("score.read", { clipId: flute });
+    expect(/C5 w/.test(back.text), "C5 w not in the read-back");
+    const log = await h(() =>
+      window.harness
+        .calls()
+        .filter((c) => c.changed)
+        .map((c) => c.changed.measures),
+    );
+    expect(JSON.stringify(log) === "[[3]]", `activity log measures: ${JSON.stringify(log)}`);
+  });
+
+  let versionBefore = "";
+  await step("switch to propose: the same write is refused and the score is unchanged", async () => {
+    await h(() => window.harness.setMode("propose"));
+    versionBefore = await h(() => window.harness.version());
+    const w = await op("score.writeRange", { clipId: flute, from: 12, to: 16, notes: [{ pitch: 74, start: 12, duration: 4 }] });
+    expect(w.isError && w.text.includes("propose_measures"), w.text);
+    expect((await h(() => window.harness.version())) === versionBefore, "version moved");
+    const r = await op("score.read");
+    expect(!r.isError, "score.read must still work in propose mode");
+  });
+
+  await step("apply_edits and undo are refused in propose mode", async () => {
+    const a = await call("apply_edits", { expectedVersion: versionBefore, label: "x", ops: [{ type: "setMarkers", markers: [] }] });
+    const u = await call("undo");
+    expect(a.isError && u.isError && a.text.includes("propose_measures") && u.text.includes("propose_measures"), `${a.text} | ${u.text}`);
+    expect((await h(() => window.harness.version())) === versionBefore, "version moved");
+  });
+
+  await step("propose_measures reaches the sink; a note outside its measure is rejected", async () => {
+    const bad = await call("propose_measures", { part: 0, reason: "r", measures: [{ measure: 4, notes: [{ pitch: 60, start: 3, duration: 2 }] }] });
+    expect(bad.isError && bad.text.includes("across the barline"), bad.text);
+    const ok = await call("propose_measures", {
+      part: 0,
+      reason: "Stepwise rise into the cadence.",
+      measures: [
+        {
+          measure: 4,
+          notes: [
+            { pitch: 74, start: 0, duration: 2 },
+            { pitch: 76, start: 2, duration: 2 },
+          ],
+        },
+      ],
+    });
+    expect(!ok.isError && ok.text.includes('"proposed"'), ok.text);
+    const sent = await h(() => window.harness.proposals());
+    expect(sent.length === 1 && sent[0].clipId === flute && sent[0].measureIndex === 3 && sent[0].notes[1].start === 14, JSON.stringify(sent));
+    expect((await h(() => window.harness.version())) === versionBefore, "the proposal changed the score");
+  });
+
+  await step("back to live: undo takes back the agent's write and keeps the person's tempo", async () => {
+    await h(() => window.harness.setMode("live"));
+    const u = await call("undo");
+    expect(!u.isError && u.text.includes('"applied"'), u.text);
+    const notes = await h((id) => window.harness.notesIn(id, 8, 12), flute);
+    expect(!notes.some((n) => n.pitch === 72 && n.duration === 4), `agent's note still there: ${JSON.stringify(notes)}`);
+    expect((await h(() => window.harness.bpm())) === 100, "the person's tempo edit was undone");
+  });
+} finally {
+  await browser.close().catch(() => {});
+  await client.close().catch(() => {});
+  await vite.close().catch(() => {});
+}
+console.log(failed ? `\n${failed} step(s) failed` : "\nAll steps passed");
+process.exit(failed ? 1 : 0);
