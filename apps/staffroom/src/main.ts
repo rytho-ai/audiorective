@@ -42,7 +42,7 @@ import {
   type PlaybackMirror,
 } from "./binding";
 import { readMusicXmlFile } from "./mxl";
-import { exportFileName, summarizeDropped } from "./import-report";
+import { exportFileName, isApproximated, summarizeDropped } from "./import-report";
 import { importMusicXml, type ImportResult } from "./score/musicxml";
 import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
@@ -1938,8 +1938,14 @@ function exportXml() {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  const left = skipped.reduce((n, d) => n + d.count, 0);
-  toast(left ? `已匯出 ${link.download}（${left} 項記號檔案放不下，沒有寫進去）` : `已匯出 ${link.download}`);
+  const moved = skipped.filter((d) => /^note (moved|shortened|lengthened|not written)$/.test(d.what));
+  const movedNotes = new Set(moved.map((d) => d.where.replace(/: .*/, ""))).size;
+  const left = skipped.reduce((n, d) => n + d.count, 0) - moved.reduce((n, d) => n + d.count, 0);
+  const notes = [
+    left ? `${left} 項記號檔案放不下，沒有寫進去` : "",
+    movedNotes ? `${movedNotes} 個音的位置或長度在檔案裡只能寫成最接近的值` : "",
+  ].filter(Boolean);
+  toast(notes.length ? `已匯出 ${link.download}（${notes.join("；")}）` : `已匯出 ${link.download}`);
 }
 
 type ImportOutcome = { name: string } & ({ error: string } | { doc: ImportResult["doc"]; dropped: ImportResult["dropped"] });
@@ -1952,17 +1958,22 @@ function showImport(outcome: ImportOutcome) {
       <p class="modalhint">${esc(outcome.name)} 不是 Staffroom 讀得懂的 MusicXML。樂譜沒有任何改動。</p>
       <pre class="errtext">${esc(outcome.error)}</pre>`;
   } else {
-    const rows = summarizeDropped(outcome.dropped);
+    const all = summarizeDropped(outcome.dropped);
+    const rows = all.filter((r) => !isApproximated(r.raw));
+    const approx = all.filter((r) => isApproximated(r.raw));
+    const list = (items: typeof all) =>
+      `<ul class="droplist">${items.map((r) => `<li><span title="${esc(r.raw)}">${esc(r.label)}</span><b>${r.count}</b></li>`).join("")}</ul>`;
     const { doc } = outcome;
     const notes = doc.parts.reduce((n, p) => n + p.notes.length, 0);
     card.innerHTML = `<h3 id="importTitle">匯入完成</h3>
       <p class="modalhint">${esc(outcome.name)} · ${doc.parts.length} 個聲部 · ${doc.measureCount} 小節 · ${notes} 個音。按 Ctrl Z 可以一次撤回整個匯入。</p>
+      ${approx.length ? `<p class="dropnote" id="approxNote">下列音符的時間照原樣保留（播放不變），只是譜面上寫不出來，畫成最接近的音值；匯出時會再列出來：</p>${list(approx)}` : ""}
       ${
         rows.length
-          ? `<p class="dropnote">下列內容 Staffroom 沒有保留：</p><ul class="droplist">${rows
-              .map((r) => `<li><span title="${esc(r.raw)}">${esc(r.label)}</span><b>${r.count}</b></li>`)
-              .join("")}</ul>`
-          : `<p class="dropnote none">檔案裡的東西都留下來了，沒有任何東西被丟掉。</p>`
+          ? `<p class="dropnote">下列內容 Staffroom 沒有保留：</p>${list(rows)}`
+          : approx.length
+            ? ""
+            : `<p class="dropnote none">檔案裡的東西都留下來了，沒有任何東西被丟掉。</p>`
       }`;
   }
   $("#toast").classList.remove("on");

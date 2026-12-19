@@ -11,6 +11,7 @@ import { writtenKey } from "../instruments";
 import { emptyMarks, type MarksData, type RangeMark } from "../marks";
 import { spell, type Spelling } from "../notation";
 import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
+import { approximatedNotes } from "./audit";
 import { MusicXmlError, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
 import { chooseInstrument } from "./instrument";
 import { child, childNumber, childText, childrenNamed, parseXml, XmlError, type XmlElement } from "./xml";
@@ -769,6 +770,9 @@ export function importMusicXml(text: string): ImportResult {
   const marks: MarksData = { ...emptyMarks(), notes: noteMarks, ranges };
   const repeatMarks: RepeatMarks = Object.fromEntries(Object.entries(repeats).filter(([, v]) => Object.keys(v).length));
   const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, spelling, frets, repeats: repeatMarks };
+  // Notes keep their true start and length in the doc; the notation cannot write some of them exactly (a quintuplet,
+  // a 128th note), and the dialog says how many.
+  for (const a of approximatedNotes(doc)) drop(a.what, a.where, a.count);
   const list = [...dropped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where));
   return { doc, dropped: list };
 }

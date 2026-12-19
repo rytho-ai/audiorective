@@ -14,28 +14,20 @@
  * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
  * counted in `skipped`.
  */
-import { INSTRUMENTS, finger, isTab, writtenKey, type Fret, type StaffSpec } from "../instruments";
+import { finger, isTab, writtenKey, type Fret, type StaffSpec } from "../instruments";
 import type { MarksData } from "../marks";
-import { buildMeasureMapFor, TICKS_PER_BEAT, beatsOf, type Measure, type MeasureMap, type SignatureChange } from "../meter";
-import { layoutStaff, type SourceNote, type WrittenEvent, type WrittenKey } from "../notation";
+import { TICKS_PER_BEAT, type Measure } from "../meter";
+import { layoutStaff, type WrittenKey } from "../notation";
 import type { MeasureMarks, RepeatMarks } from "../repeats";
-import { onStaff } from "../staff";
+import { approximations, beatIn, layoutVoices, measureMapOf, plainStaves, whereIs, type Event, type Layout } from "./audit";
 import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
 import { MXML_INSTRUMENT } from "./instrument";
 
+export { splitVoices } from "./audit";
+export type { EventTuplet } from "./audit";
+
 /** The most divisions per quarter note a part is written with: the score's tick, so no written value needs a fraction. */
 export const DIVISIONS = TICKS_PER_BEAT;
-
-/** The tuplet of a written event; the layout adds it to events of a triplet (see the layout contract). */
-export type EventTuplet = Readonly<{ actual: number; normal: number; id: string }>;
-type Event = WrittenEvent & Readonly<{ tuplet?: EventTuplet }>;
-type Layout = (
-  notes: readonly SourceNote[],
-  map: MeasureMap,
-  spelling: Readonly<Record<string, "sharp" | "flat">>,
-  key?: number,
-  transpose?: number,
-) => readonly (readonly Event[])[];
 
 export type ExportOptions = {
   /**
@@ -49,7 +41,7 @@ export type ExportOptions = {
 
 export type ExportResult = { xml: string; skipped: Dropped[] };
 
-const EPS = 1e-6;
+const beatsText = (x: number): string => String(Math.round(x * 1e4) / 1e4);
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 const MAX_NUMBER = 16;
 
@@ -234,30 +226,37 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
 
   function buildPart(part: ScorePart, pi: number, id: string) {
     const where = `part ${id}`;
-    const inst = INSTRUMENTS[part.instrument];
     const info = MXML_INSTRUMENT[part.instrument];
-    const staffCount = Math.max(1, Math.min(part.staves || inst.staves.length, inst.staves.length));
-    const specs = inst.staves.slice(0, staffCount);
+    const { specs } = plainStaves(part);
     const transpose = part.transpose;
     const key = writtenKey(doc.key.fifths, transpose % 12 === 0 ? 0 : transpose);
     const byKey = new Map(part.notes.map((n) => [n.key, n]));
-    const plain = specs.flatMap((s, i) => (isTab(s) ? [] : [i]));
 
     // streams: voices of every plain staff, then the tab staves copying the first plain staff
     const streams: Stream[] = [];
-    const sourceOf = (n: ScoreNote): SourceNote => ({ id: n.key, pitch: n.pitch, start: n.start, duration: n.duration });
     const voiceNumber = (staffIdx: number, k: number) => (k < 4 ? staffIdx * 4 + k + 1 : 100 + staffIdx * 10 + k);
-    plain.forEach((si) => {
-      const notes = part.notes.filter((n) => (plain.length > 1 ? onStaff(part.instrument, si, n.pitch) : true));
-      splitVoices(notes).forEach((voiceNotes, k) => {
-        streams.push({
-          staff: si + 1,
-          voice: voiceNumber(si, k),
-          tab: false,
-          events: layout(voiceNotes.map(sourceOf), map, doc.spelling, key, transpose),
-        });
-      });
-    });
+    const laid = layoutVoices(part, map, doc.spelling, layout, key, transpose);
+    for (const v of laid) streams.push({ staff: v.staff + 1, voice: voiceNumber(v.staff, v.voice), tab: false, events: v.events });
+    // Notes the layout wrote at another start or length than they have: said, never silent.
+    for (const a of approximations(part, laid, map)) {
+      const at = `${where}, ${whereIs(a, map)}`;
+      if (Number.isNaN(a.writtenStart)) {
+        skip("note not written", at);
+        continue;
+      }
+      const dStart = a.writtenStart - a.start;
+      const dLength = a.writtenDuration - a.duration;
+      if (Math.abs(dStart) * TICKS_PER_BEAT > 0.05)
+        skip(
+          "note moved",
+          `${at}: ${beatsText(Math.abs(dStart))} beat ${dStart > 0 ? "later" : "earlier"}, from beat ${beatIn(a.measure, a.start, map)} to beat ${beatIn(a.measure, a.writtenStart, map)}`,
+        );
+      if (Math.abs(dLength) * TICKS_PER_BEAT > 0.05)
+        skip(
+          dLength < 0 ? "note shortened" : "note lengthened",
+          `${at}: ${beatsText(Math.abs(dLength))} beat ${dLength < 0 ? "shorter" : "longer"}, from ${beatsText(a.duration)} to ${beatsText(a.writtenDuration)}`,
+        );
+    }
     const plainStreams = streams.slice();
     // The ticks one division is worth: the largest step (at most a twelfth of a quarter note's ticks, so 12 divisions at
     // the least, what sixteenths and triplets always had) that every start, length and bar still lands on.
@@ -708,27 +707,6 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
         (part.transpose ? transposeXml(part.transpose) : ""),
     );
   }
-
-  function measureMapOf(d: ScoreDoc): MeasureMap {
-    const sigs = [...d.timeSignatures].sort((a, b) => a.measure - b.measure);
-    const first = sigs.find((s) => s.measure <= 0) ?? { numerator: 4, denominator: 4 };
-    let sig: readonly [number, number] = [first.numerator, first.denominator];
-    const changes: SignatureChange[] = [];
-    let beat = 0;
-    const count = Math.max(1, d.measureCount);
-    const starts: number[] = [];
-    for (let m = 0; m < count; m++) {
-      const s = m > 0 ? sigs.find((x) => x.measure === m) : undefined;
-      if (s && (s.numerator !== sig[0] || s.denominator !== sig[1])) {
-        sig = [s.numerator, s.denominator];
-        changes.push({ beat, numerator: s.numerator, denominator: s.denominator });
-      }
-      starts.push(beat);
-      beat += beatsOf(sig[0], sig[1]);
-    }
-    const lastEnd = Math.max(0, ...d.parts.flatMap((p) => p.notes.map((n) => n.start + n.duration)));
-    return buildMeasureMapFor([first.numerator, first.denominator], changes, Math.max(beat, lastEnd));
-  }
 }
 
 function changed(measures: readonly Measure[], m: number): boolean {
@@ -785,25 +763,4 @@ function barlineXml(repeats: RepeatMarks, m: number, total: number, side: "left"
       (own.endRepeat ? el("repeat", "", { direction: "backward", times: own.endRepeat.times }) : ""),
     { location: "right" },
   );
-}
-
-/**
- * Split a staff's notes into voices so that no voice has overlapping notes: notes with the same start and length stay
- * together as a chord, the others go to the first voice that is free. A staff with no overlap is one voice.
- */
-export function splitVoices(notes: readonly ScoreNote[]): ScoreNote[][] {
-  const sorted = [...notes].sort((a, b) => a.start - b.start || b.duration - a.duration || a.pitch - b.pitch);
-  const voices: { start: number; end: number; notes: ScoreNote[] }[] = [];
-  for (const n of sorted) {
-    const end = n.start + n.duration;
-    const v = voices.find((x) => (Math.abs(n.start - x.start) < EPS && Math.abs(end - x.end) < EPS) || n.start >= x.end - EPS);
-    if (v) {
-      v.notes.push(n);
-      if (n.start > v.start + EPS || end > v.end) {
-        v.start = n.start;
-        v.end = end;
-      }
-    } else voices.push({ start: n.start, end, notes: [n] });
-  }
-  return voices.length ? voices.map((v) => v.notes) : [[]];
 }
