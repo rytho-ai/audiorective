@@ -72,7 +72,7 @@ export class ProjectSession {
   }
 
   /**
-   * How long a scene lasts, in beats: its longest slot clip, or one bar of the song's meter when no slot has a clip. This is the rule `renderSession` and the live
+   * How long a scene lasts, in beats: its longest slot clip, or one bar of the song's meter at `atBeat` when no slot has a clip. This is the rule `renderSession` and the live
    * `playChain` share, so scenes played back to back sit on bar lines when their clips are whole bars. A MIDI clip counts one pass of its content (its window, or
    * its loop alone: see `sessionWindow` in the MIDI clip windows section); an audio clip counts its duration in seconds read through the tempo map from `atBeat`,
    * the beat the scene starts at (default 0, which matters only when the tempo changes), and a warped audio clip its duration in beats. A clip with no length does not count. Throws when the scene does not exist. Tracked.
@@ -91,8 +91,7 @@ export class ProjectSession {
         clip.kind === "midi" ? sessionWindow(clip).length : clip.warp ? clip.duration : tempo.secondsToBeat(start + clip.duration) - atBeat;
       longest = Math.max(longest, beats);
     }
-    const [numerator, denominator] = this.project.signature;
-    return longest > 1e-9 ? longest : (numerator * 4) / denominator;
+    return longest > 1e-9 ? longest : this.project.meterMap.barBeatsAt(atBeat);
   }
 
   private position(state: SessionState, sceneId: string): number {
