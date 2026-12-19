@@ -18,37 +18,50 @@ All packages below use the `@audiorective/` scope.
 | `recorder`       | Capture the master mix as the set plays.                                                    |
 | `midi`, `mcp`    | Map hardware controls to commands and let agents operate the decks.                         |
 
+## How it works
+
+**Deck → EQ and filter → split before the fader**
+
+Read [Strip](./src/engine/strip.ts) first. It connects the same pre-fader node to two paths. Follow both in [createDjEngine](./src/engine/engine.ts) and [createPhones](./src/engine/phones.ts).
+
+    pre ┬→ Channel → crossfader → master Channel → Limiter → speakers
+        └→ cueSend → cue sum → cue level → media stream → headphones
+
+Use `createEngine` and `defineGraph` from `@audiorective/core` with `Channel` from `@audiorective/effects` for the mixer. The app creates the branch upstream of `Channel`. Changing crossfader gain leaves the cue audible. The browser selects the device with `setSinkId` on the headphone element alone.
+
 ## Patterns to Explore
 
 ### Line up the downbeats
 
 Two tracks can run at the same tempo while the kick drums land a beat apart. In phase sync mode, DJ Booth uses each track’s beat grid to find its position in the bar, then moves the following deck by the shortest distance that aligns them.
 
-[`syncPress()`](./src/core/app.ts) · [`DeckCtl.alignTo()`](./src/state/deckctl.ts) · [Beat grid](../../docs/analysis-music.md#beat-grid)
+[Beat grid](../../docs/analysis-music.md#beat-grid) · [`syncPress()`](./src/core/app.ts) · [`DeckCtl.alignTo()`](./src/state/deckctl.ts)
 
 ### Scratch at the speed of your hand
 
-Drag a jog wheel backward to reverse the sound. ARC-2 calculates playback speed from the angle traveled and the time between pointer events. Using event timestamps keeps the wheel responsive when events arrive in batches. Scratch speed tops out at 3.5× in either direction.
+Use the scratch controls on `LivePlayer` for variable-speed playback. The ARC-2 controller translates the angle traveled between pointer events into a signed speed. Moving backward reverses the sound.
 
-[`jog()`](./src/features/arc/controller.ts) · [LivePlayer scratching](../../docs/player.md#scratch)
+[LivePlayer scratching](../../docs/player.md#scratch) · [`jog()`](./src/features/arc/controller.ts)
 
 ### Show what the EQ controls
 
 In Frequency mode, the blue layer shows the bass that the LOW knob can cut. DJ Booth uses the same three-band filter design to analyze the waveform and to process the live mix.
 
-[`analyseBands()`](./src/engine/bands.ts) · [Frequency-colored waveform](../../docs/effects-builtin.md#frequency-coloured-waveform)
+[Frequency-colored waveform](../../docs/effects-builtin.md#frequency-coloured-waveform) · [`analyseBands()`](./src/engine/bands.ts)
 
 ### Preview the next track privately
 
-With deck B faded out, you can still hear it in headphones. DJ Booth takes the cue signal before the channel fader and routes it to a second output device or one side of a stereo splitter.
+For a complete mixer, create a `Channel` from `@audiorective/effects` for each deck. Connect the filtered signal to both the channel input and a separate cue gain. Put the crossfader after the channel. A send that follows channel gain will go silent at zero.
 
-[`createPhones()`](./src/engine/phones.ts) · [Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device)
+If the mixer already supplies that tap, reuse it. DJ Booth connects the cue mix to a browser media stream and switches only the headphone element with `setSinkId`. Disconnect the cue sends, pause the element and release the stream tracks on close.
+
+[Headphone routing](../../docs/effects-mixing.md#headphone-cue-a-second-output-device) · [`Strip`](./src/engine/strip.ts) · [`createDjEngine()`](./src/engine/engine.ts) · [`createPhones()`](./src/engine/phones.ts)
 
 ### Record a long set in chunks
 
-DJ Booth records the master after the limiter so the file captures what the audience hears. It converts each incoming chunk to 16-bit samples and adds the WAV header when recording stops, keeping memory use down during long sets.
+Stream the post-limiter mix with `AudioRecorder.record({ onChunk })`. Encode each chunk with `encodeWavData` and finish with `await recorder.stop({ result: "span" })`. Use the final frame count for one `encodeWavHeader`. DJ Booth stores each encoded chunk’s `ArrayBuffer` and batches those buffers into blobs so it can keep the entire set without holding all the floating-point samples.
 
-[`MixRecorder`](./src/features/record/recorder.ts) · [Long takes](../../docs/recorder.md#long-takes)
+[Long takes](../../docs/recorder.md#long-takes) · [`MixRecorder`](./src/features/record/recorder.ts)
 
 ## Run locally
 

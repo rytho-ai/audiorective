@@ -18,25 +18,31 @@ All packages below use the `@audiorective/` scope.
 | `recorder`            | Capture the mix for skip-back and resampling.          |
 | `mcp`                 | Let an agent trigger pads and inspect the sampler.     |
 
+## How it works
+
+**Pad trigger → sample bank → effects buses → mix capture**
+
+The [engine](./src/engine/engine.ts) uses Audiorective’s `PadBank` for playback. [Bus routing](./src/engine/buses.ts) combines `Channel`, `SendBus` and `EffectChain`. [SkipBack](./src/engine/capture.ts) feeds `AudioRecorder` chunks into `RollingAudioBuffer`. The app chooses which bars to save.
+
 ## Patterns to Explore
 
 ### Recover a riff after playing it
 
-A rolling buffer keeps the latest 40 seconds of audio. When a useful phrase happens before the player presses Record, the sampler can turn that recent audio into a sample.
+Pass each stereo chunk to `history.write(chunk)`. Slab keeps 40 seconds and snaps the end to a captured downbeat. For two bars, `history.read(end - 2 * barFrames, end)` copies exactly that range or returns `null` if any part is missing. Recording continues during the copy.
 
-[`SkipBack`](./src/engine/capture.ts) · [Keep recent audio](../../docs/recorder.md#keep-recent-audio)
+[Keep recent audio](../../docs/recorder.md#keep-recent-audio) · [`SkipBack`](./src/engine/capture.ts)
 
 ### Find slice points in a drum loop
 
-Equal divisions can cut through a drum hit. The automatic chopper looks for sudden attacks within the selected range so a pad can start on a transient.
+For equal slices, copy each channel over the same frame interval. Slab’s `detectOnsets` instead compares short energy windows to find attacks without downloading a model. Follow it when a slice must start on the hit.
 
-[`detectOnsets()`](./src/engine/chop.ts) · [Audio samples](../../docs/core-pcm.md)
+[Audio samples](../../docs/core-pcm.md) · [`detectOnsets()`](./src/engine/chop.ts)
 
 ### Restore a kit and its performance
 
-A saved project pairs pad settings with sample data. Restoring the pads reconnects each sound to its bank and key so the stored patterns can trigger the intended kit.
+Use `PadBank.assign` to replace a sound and `configure` to set its choke group. Pass `group: null` to clear a previous group. Slab pairs stored rows with pads by position and checks each ID as it goes. To reject a mismatched kit before changing any sound, validate the count and every ID in order first.
 
-[`restorePads()`](./src/engine/project.ts) · [Pad banks](../../docs/pads.md#pad-bank)
+[Pad banks](../../docs/pads.md#pad-bank) · [`Performer.restore()`](./src/engine/performer.ts) · [`restorePads()`](./src/engine/project.ts)
 
 ## Run locally
 

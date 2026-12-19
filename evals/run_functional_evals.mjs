@@ -25,6 +25,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { comparisonTasks, stageVariant } from "./app-comparison.mjs";
 import { assertNoSymlinks, copyResolved } from "./stage_skill.mjs";
 import { callCodex, codexUsageJson, printCodexUsageReport } from "./codex-call.mjs";
 import { codexReadStats } from "./codex-reader.mjs";
@@ -77,6 +78,41 @@ const readerConfig = (staged) => ({
   args: [join(here, "codex-reader.mjs"), "--root", staged],
   allowedTools: ["open_skill", "read_file", "list_files", "search"],
 });
+// A targeted search can return a guide's example without a separate Read.
+// Match numbered content against the staged guide, never a filename or a query.
+export function trackGuideSearches(project, required) {
+  const pending = new Map();
+  const found = new Set();
+  const guides = required.map((name) => {
+    const relative = ".claude/skills/" + name;
+    const path = join(project, relative);
+    const lines = existsSync(path) ? readFileSync(path, "utf8").split(/\r?\n/) : [];
+    return { name, relative, path, lines };
+  });
+  function feed(event) {
+    if (!guides.length || !Array.isArray(event.message?.content)) return;
+    for (const block of event.message.content) {
+      if (event.type === "assistant" && block.type === "tool_use" && block.name === "Grep" && block.input?.output_mode === "content" && block.id) {
+        pending.set(block.id, resolve(project, block.input.path || "."));
+      }
+      if (event.type !== "user" || block.type !== "tool_result") continue;
+      const target = pending.get(block.tool_use_id);
+      pending.delete(block.tool_use_id);
+      if (!target || block.is_error || typeof block.content !== "string") continue;
+      for (const line of block.content.split("\n")) {
+        for (const { name, relative, path, lines } of guides) {
+          if (found.has(name)) continue;
+          const prefix = [relative, path].find((p) => line.startsWith(p + ":") || line.startsWith(p + "-"));
+          if (!prefix && target !== path) continue;
+          const match = /^(\d+)[:-](.+)$/.exec(prefix ? line.slice(prefix.length + 1) : line);
+          if (match && lines[Number(match[1]) - 1] === match[2] && /[a-z0-9]/i.test(match[2]) && !/^\s*#/.test(match[2])) found.add(name);
+        }
+      }
+    }
+  }
+  return { feed, found };
+}
+
 function referenceRouting(item, references) {
   const required = item.required_references ?? [];
   if (!Array.isArray(required) || required.some((path) => typeof path !== "string" || !/^[^/]+\/references\/[^/]+\.md$/.test(path)))
@@ -147,6 +183,7 @@ export async function runCodexFunctional(item, options) {
 export async function main(args = process.argv.slice(2), { codexCall = callCodex } = {}) {
   const flagsWithValue = new Set([
     "skill-dir",
+    "comparison",
     "ids",
     "limit",
     "runs",
@@ -163,7 +200,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   const usage = (msg) => {
     if (msg) console.error(`error: ${msg}`);
     console.error(
-      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
+      "usage: node evals/run_functional_evals.mjs <skill-name> [--skill-dir d] [--comparison A..M] [--ids a,b] [--limit n] [--runs n] [--concurrency n] [--timeout s] [--model m] [--grader-model m] [--json f] [--backend claude|codex] [--reasoning-effort e] [--grader-reasoning-effort e] [--user-settings]",
     );
     process.exit(2);
   };
@@ -191,6 +228,10 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   if (backend === "codex" && (!model?.trim() || model.startsWith("--") || !reasoningEffort?.trim() || reasoningEffort.startsWith("--")))
     usage("--backend codex requires explicit --model and --reasoning-effort");
   if (backend === "codex" && args.includes("--user-settings")) usage("--user-settings is unavailable for isolated Codex evals");
+  const comparison = opt("comparison", null);
+  if (args.includes("--comparison") && !comparison) usage("Missing comparison variant");
+  if (comparison && (skillName !== "audiorective" || backend !== "claude" || args.includes("--user-settings") || !/^[A-M]$/.test(comparison)))
+    usage("Comparison requires audiorective, Claude project-only settings and A through M");
   const jsonOut = opt("json", null);
   // By default only the throwaway project's settings load, so the run measures the skill and not the
   // maintainer's installed plugins, user skills, CLAUDE.md or memory. --user-settings opts back in.
@@ -211,6 +252,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
 
   if (!existsSync(join(skillDir, "SKILL.md"))) usage(`no SKILL.md in ${skillDir}`);
   let evalSet = JSON.parse(readFileSync(join(here, skillName, "evals.json"), "utf8")).evals;
+  if (comparison) evalSet = comparisonTasks(evalSet, comparison);
   if (ids) evalSet = evalSet.filter((e) => ids.includes(e.id));
   evalSet = evalSet.slice(0, limit);
   if (evalSet.length === 0) usage(`no matching evals in evals/${skillName}/evals.json`);
@@ -220,11 +262,14 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   const project = mkdtempSync(join(tmpdir(), "functional-eval-"));
   const staged = join(project, ".claude", "skills");
   mkdirSync(staged, { recursive: true });
-  copyResolved(skillDir, join(staged, skillName));
-  for (const sibling of readdirSync(dirname(skillDir), { withFileTypes: true })) {
-    const from = join(dirname(skillDir), sibling.name);
-    if (!sibling.isDirectory() || sibling.name === basename(skillDir) || !existsSync(join(from, "SKILL.md"))) continue;
-    copyResolved(from, join(staged, sibling.name));
+  if (comparison) stageVariant(comparison, skillDir, join(staged, skillName));
+  else {
+    copyResolved(skillDir, join(staged, skillName));
+    for (const sibling of readdirSync(dirname(skillDir), { withFileTypes: true })) {
+      const from = join(dirname(skillDir), sibling.name);
+      if (!sibling.isDirectory() || sibling.name === basename(skillDir) || !existsSync(join(from, "SKILL.md"))) continue;
+      copyResolved(from, join(staged, sibling.name));
+    }
   }
   assertNoSymlinks(staged);
   const graderDir = mkdtempSync(join(tmpdir(), "functional-grade-"));
@@ -237,7 +282,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
 
   // One `claude -p` run. Resolves to { text, skills, references, turns, costUsd, usage } when the
   // run completed, and { error } when it did not (timeout, CLI failure, no result event).
-  function claude(prompt, { cwd, tools, maxTurns, useModel }) {
+  function claude(prompt, { cwd, tools, maxTurns, useModel, required = [] }) {
     return new Promise((done) => {
       const argv = [
         "-p",
@@ -262,6 +307,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
       const tracker = createUsageTracker();
       const skills = new Set();
       const references = new Set();
+      const searches = trackGuideSearches(cwd, required);
       const timer = setTimeout(() => {
         timedOut = true;
         child.kill("SIGKILL");
@@ -281,6 +327,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
           }
           if (event.type === "result") result = event;
           tracker.feed(event);
+          searches.feed(event);
           const blocks = event?.message?.content;
           if (event.type !== "assistant" || !Array.isArray(blocks)) continue;
           for (const b of blocks) {
@@ -304,6 +351,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
           text: String(result.result ?? ""),
           skills: [...skills],
           references: [...references].sort(),
+          searched: [...searches.found],
           turns: result.num_turns,
           costUsd: result.total_cost_usd,
           usage: tracker.finish(result),
@@ -316,9 +364,19 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
   async function runOne(item) {
     if (backend === "codex")
       return runCodexFunctional(item, { skillName, staged, model, graderModel, reasoningEffort, graderReasoningEffort, timeoutMs, call: codexCall });
-    const solved = await claude(item.prompt + SOLVER_NOTE, { cwd: project, tools: "Skill,Read,Glob,Grep", maxTurns: 40, useModel: model });
+    const start = Date.now();
+    referenceRouting(item, []);
+    const solved = await claude(item.prompt + SOLVER_NOTE, {
+      cwd: project,
+      required: item.required_references,
+      tools: "Skill,Read,Glob,Grep",
+      maxTurns: 40,
+      useModel: model,
+    });
+    const elapsedMs = Date.now() - start;
     if (solved.error) return { error: `solver: ${solved.error}` };
-    const routing = referenceRouting(item, solved.references);
+    const routing = referenceRouting(item, [...new Set([...solved.references, ...solved.searched])]);
+    if (solved.searched.length) routing.searchedReferences = solved.searched;
     const solverUsage = solved.usage;
     if (!solved.text.trim()) return { error: "solver: empty answer", solverUsage };
     if (!routing.passed) return { answer: solved.text, solverUsage, references: solved.references, routing, costUsd: solved.costUsd };
@@ -329,6 +387,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
     return {
       answer: solved.text,
       routing,
+      elapsedMs,
       usedSkill: solved.skills.some((s) => s.includes(skillName)),
       references: solved.references,
       turns: solved.turns,
@@ -388,6 +447,18 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
       routing: mine.map((run) => run.routing ?? null),
       routingPassed: mine.every((run) => run.routing?.passed !== false),
       runs: mine.length,
+      ...(comparison
+        ? {
+            trials: mine.map(({ references, elapsedMs, usedSkill, grades, error, solverUsage }) => ({
+              references,
+              elapsedMs,
+              usedSkill,
+              grades,
+              error,
+              solverUsage,
+            })),
+          }
+        : {}),
       score,
       total: item.expectations.length,
       usedSkill: backend === "codex" ? mine.filter((x) => x.readStats?.usedSkill).length : completed.filter((x) => x.usedSkill).length,
@@ -467,6 +538,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
       JSON.stringify(
         {
           skill: skillName,
+          ...(comparison ? { comparison } : {}),
           skillDir,
           model,
           graderModel,

@@ -14,25 +14,31 @@ All packages below use the `@audiorective/` scope.
 | -------- | ----------------------------------------------------------------------------- |
 | `core`   | Start the audio engine and load the feedback processor into an audio worklet. |
 
+## How it works
+
+**Channel sends → feedback processor → channel returns**
+
+[connect](./src/main.js) uses core’s `registerWorklet` with the [engine context](./src/audio.js). Open [Returns](./src/feedback.js) to follow the samples around the feedback path. The app controls when the loop receives a pulse and when the gate closes.
+
 ## Patterns to Explore
 
 ### Start a note without a recording
 
-Each key sends a short message to a return channel. The processor briefly raises the noise feeding that channel, giving the feedback loop an impulse to amplify.
+Use core’s `registerWorklet` to load the feedback processor once per context. A key sends the app’s own `tap` message to a return channel. A brief noise burst starts the feedback even with no external input.
 
-[`tap()`](./src/main.js) · [Audio worklets](../../docs/core-processors.md#worklet-backed-processors)
+[Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`tap()`](./src/main.js)
 
 ### Shape a self-sustaining tone
 
 A short delay determines the pitch of each return. Damping softens the high frequencies, a filter removes DC offset, and a saturation curve limits the growing signal.
 
-[`Returns`](./src/feedback.js) · [Custom processors](../../docs/authoring-processors.md)
+[Worklet-backed processors](../../docs/core-processors.md#worklet-backed-processors) · [`Returns`](./src/feedback.js)
 
 ### Put a cut switch inside the loop
 
 Cut changes the state sent to the processor. The processor fades down the return gains and the output and stops injecting noise, so feedback can die away while the mixer stays open.
 
-[`gate()`](./src/main.js) · [Parameter control](../../docs/core-params.md)
+[Parameter control](../../docs/core-params.md) · [`gate()`](./src/main.js)
 
 ## Run locally
 

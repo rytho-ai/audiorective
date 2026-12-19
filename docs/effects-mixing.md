@@ -244,27 +244,49 @@ A cue-to-master balance knob is an equal-power pair on the two mono gains (`cos`
 
 ### Headphone cue: a second output device
 
+For a deck mixer, branch the source before its `Channel` and crossfader. Keep the `Channel` on the main path. Connect the other branch to a cue gain so either fader can reach zero without muting the headphones.
+
 With two audio interfaces, keep one `AudioContext` (a second one would not share the first one's clock), send the cue into a `MediaStreamAudioDestinationNode` and play that stream from an `<audio>` element whose output device you choose with `setSinkId`:
 
 ```typescript
+import { Channel } from "@audiorective/effects";
+
 declare const ctx: AudioContext;
-declare const cueLevel: GainNode; // the summed cue
+declare const deck: AudioNode; // one deck before its fader
+declare const crossfadeGain: GainNode; // feeds the main mix
 
-const stream = new MediaStreamAudioDestinationNode(ctx);
+// Create this path once when assembling the mixer. Reuse it if already wired.
+const channel = new Channel(ctx);
+deck.connect(channel.input);
+channel.output.connect(crossfadeGain);
+
+const cueLevel = new GainNode(ctx, { gain: 0 });
+deck.connect(cueLevel);
+const stream = ctx.createMediaStreamDestination();
 cueLevel.connect(stream);
+const audio = new Audio();
+audio.srcObject = stream.stream;
 
-/** Resolves with `null` when the cue plays on `deviceId`, or with the reason it did not (use the split route instead). */
+// Call from a user gesture. Reuse this element when changing devices.
 async function routeCueToDevice(deviceId: string): Promise<string | null> {
-  const audio = Object.assign(new Audio(), { autoplay: true, srcObject: stream.stream });
-  const element = audio as HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> };
-  if (!element.setSinkId) return "setSinkId is not available in this browser";
+  if (typeof audio.setSinkId !== "function") return "setSinkId is not available in this browser";
   try {
-    await element.setSinkId(deviceId);
+    await audio.setSinkId(deviceId);
     await audio.play();
+    cueLevel.gain.value = 1;
     return null;
   } catch (error) {
     return String((error as Error).message ?? error);
   }
+}
+
+// Call once when the preview is no longer needed. The mixer still owns channel.
+function closeCue(): void {
+  audio.pause();
+  audio.srcObject = null;
+  deck.disconnect(cueLevel);
+  cueLevel.disconnect();
+  for (const track of stream.stream.getTracks()) track.stop();
 }
 ```
 
