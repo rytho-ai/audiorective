@@ -1,0 +1,41 @@
+/** The piece's key: stored in the `score.key` extension, changed in one undo step. */
+import { defineOperation, type Project } from "@audiorective/daw/project";
+import { MAX_FIFTHS, MIN_FIFTHS, keyName, validFifths, type KeyData, type KeyMode } from "../score/key";
+import { keyExt } from "./extensions";
+
+export type SetKeyArgs = { fifths: number; mode?: KeyMode };
+
+/** The piece's key; C major when none was set. */
+export const readKey = (project: Project): KeyData => project.extension(keyExt).value;
+
+/**
+ * Set the key of the whole piece. Call inside `project.edit` or an operation. Throws a RangeError for a signature
+ * outside -7 (seven flats) to 7 (seven sharps) or an unknown mode.
+ */
+export function setKey(project: Project, args: SetKeyArgs): { key: string } {
+  if (!validFifths(args.fifths))
+    throw new RangeError(`Key signature ${String(args.fifths)} is outside ${MIN_FIFTHS} (seven flats) to ${MAX_FIFTHS} (seven sharps).`);
+  if (args.mode !== undefined && args.mode !== "major" && args.mode !== "minor") throw new RangeError(`Mode must be "major" or "minor".`);
+  const key: KeyData = { fifths: args.fifths, ...(args.mode ? { mode: args.mode } : {}) };
+  project.extension(keyExt).set(key);
+  return { key: keyName(key) };
+}
+
+/** The operation agents call (MCP `run_operation` or `project.operations.call`) to set the key. One Undo step under the caller's author. */
+export function setKeyOperation() {
+  return defineOperation<SetKeyArgs, { key: string }>({
+    name: "score.setKey",
+    description:
+      "Set the key signature of the whole piece: fifths is the number of sharps (positive) or flats (negative), from -7 to 7 (0 is C major, 2 is D major, -3 is E flat major). Notes are spelled in the key and transposing parts show their own signature; sound does not change.",
+    label: "調號",
+    input: {
+      type: "object",
+      properties: {
+        fifths: { type: "integer", minimum: MIN_FIFTHS, maximum: MAX_FIFTHS, description: "Sharps (positive) or flats (negative) in the signature." },
+        mode: { type: "string", enum: ["major", "minor"], description: "How the key is named; the signature is the same. Omit for major." },
+      },
+      required: ["fifths"],
+    },
+    run: (project, args) => setKey(project, args),
+  });
+}

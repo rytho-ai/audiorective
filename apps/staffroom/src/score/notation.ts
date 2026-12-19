@@ -2,6 +2,7 @@
  * Notation recipe: turn a part's MIDI notes (beats) into measures of written events, and back.
  * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a sixteenth grid.
  */
+import { LETTERS, LETTER_PC, keyAlter } from "./key";
 import { TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
 
 /** Ticks in the finest value the score writes today, a sixteenth note. */
@@ -38,48 +39,36 @@ export type WrittenEvent = Readonly<{
   tiedFrom: boolean;
 }>;
 
-const LETTERS = ["c", "d", "e", "f", "g", "a", "b"] as const;
-const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
-// Default spelling in C major: sharps for C#, F#, G#; flats for Eb, Bb.
+// Default spelling of a black key in C major (no key signature): sharps for C#, F#, G#; flats for Eb, Bb.
 const DEFAULT_SPELL: Record<number, Spelling> = { 1: "sharp", 3: "flat", 6: "sharp", 8: "sharp", 10: "flat" };
 
-const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
-const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]; // B E A D G C F
-/** Alteration a key signature gives a letter (0-6): +1, -1 or 0. */
-export function keyAlter(letter: number, key: number): number {
-  if (key > 0) return SHARP_ORDER.slice(0, key).includes(letter) ? 1 : 0;
-  if (key < 0) return FLAT_ORDER.slice(0, -key).includes(letter) ? -1 : 0;
-  return 0;
-}
-export const KEY_NAMES: Record<number, string> = {
-  [-6]: "Gb",
-  [-5]: "Db",
-  [-4]: "Ab",
-  [-3]: "Eb",
-  [-2]: "Bb",
-  [-1]: "F",
-  0: "C",
-  1: "G",
-  2: "D",
-  3: "A",
-  4: "E",
-  5: "B",
-  6: "F#",
-};
+/** The written note for a pitch: letter (0 = C ... 6 = B), alteration (+1, 0, -1) and written octave. */
+export type Spelled = { letter: number; alter: number; octave: number };
+const spelled = (pitch: number, letter: number, alter: number): Spelled => ({
+  letter,
+  alter,
+  // B♯3 sounds as C4 and C♭4 as B3, so the octave follows the letter.
+  octave: (pitch - alter - LETTER_PC[letter]) / 12 - 1,
+});
 
-export function spell(pitch: number, choice?: Spelling, key = 0): { letter: number; alter: number; octave: number } {
+/**
+ * Spell a pitch the way the key signature and the person's choices say:
+ * 1. A black key with an enharmonic `choice` takes it.
+ * 2. A note of the key's scale takes the scale's spelling, so F♯ major writes E♯ for F and G♭ major writes C♭ for B.
+ * 3. Another white key stays natural (and prints a natural sign against the signature).
+ * 4. Another black key takes sharps in a sharp key, flats in a flat key and, in C, the usual C♯ E♭ F♯ G♯ B♭.
+ */
+export function spell(pitch: number, choice?: Spelling, key = 0): Spelled {
   const pc = ((pitch % 12) + 12) % 12;
   const natural = LETTER_PC.indexOf(pc);
-  let octave = Math.floor(pitch / 12) - 1;
-  if (natural >= 0) return { letter: natural, alter: 0, octave };
-  const mode = choice ?? (key > 0 ? "sharp" : key < 0 ? "flat" : DEFAULT_SPELL[pc]);
-  if (mode === "sharp") return { letter: LETTER_PC.indexOf(pc - 1), alter: 1, octave };
-  let letter = LETTER_PC.indexOf(pc + 1);
-  if (pc + 1 === 12) {
-    letter = 0;
-    octave += 1;
+  if (natural < 0 && choice) return choice === "sharp" ? spelled(pitch, LETTER_PC.indexOf(pc - 1), 1) : spelled(pitch, LETTER_PC.indexOf(pc + 1), -1);
+  for (let letter = 0; letter < 7; letter++) {
+    const alter = keyAlter(letter, key);
+    if ((LETTER_PC[letter] + alter + 12) % 12 === pc) return spelled(pitch, letter, alter);
   }
-  return { letter, alter: -1, octave };
+  if (natural >= 0) return spelled(pitch, natural, 0);
+  const mode = key > 0 ? "sharp" : key < 0 ? "flat" : DEFAULT_SPELL[pc];
+  return mode === "sharp" ? spelled(pitch, LETTER_PC.indexOf(pc - 1), 1) : spelled(pitch, LETTER_PC.indexOf(pc + 1), -1);
 }
 
 export function pitchName(pitch: number, choice?: Spelling, key = 0): string {

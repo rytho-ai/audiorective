@@ -1,5 +1,5 @@
 import { Project } from "@audiorective/daw/project";
-import { fretsExt, marksExt, partsExt } from "./binding";
+import { fretsExt, keyExt, marksExt, partsExt } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
@@ -149,7 +149,17 @@ const JIG_GUITAR = [
   "G2+D3+G3+B3:3",
 ];
 
-export type Template = { id: string; name: string; hint: string; title: string; bpm: number; signature?: readonly [number, number]; parts: Seed[] };
+export type Template = {
+  id: string;
+  name: string;
+  hint: string;
+  title: string;
+  bpm: number;
+  signature?: readonly [number, number];
+  /** Key signature in fifths (G major is 1); C major without it. */
+  key?: number;
+  parts: Seed[];
+};
 
 export const TEMPLATES: Template[] = [
   {
@@ -184,6 +194,7 @@ export const TEMPLATES: Template[] = [
     title: "小吉格",
     bpm: 150,
     signature: [6, 8],
+    key: 1,
     parts: [
       { instrument: "flute", notes: lines(JIG_TUNE, 0, 3) },
       { instrument: "guitar", notes: lines(JIG_GUITAR, 0, 3) },
@@ -300,6 +311,7 @@ export function createScore(templateId: string): { project: Project; template: T
   }
   project.extension(partsExt).set(map);
   project.extension(fretsExt).set(frets);
+  if (template.key) project.extension(keyExt).set({ fifths: template.key });
   const data: MarksData = { ...emptyMarks(), notes: marks };
   project.extension(marksExt).set(data);
   project.clearHistory();

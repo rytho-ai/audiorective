@@ -1091,3 +1091,22 @@ h3 {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* key signature menu */
+.keymenu {
+  min-width: 210px;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+}
+.keymenu button.sigitem {
+  gap: 10px;
+  align-items: baseline;
+}
+.keymenu button.sigitem .sig {
+  min-width: 34px;
+}
+.keymenu button.sigitem em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}

@@ -7,6 +7,7 @@
 import { INSTRUMENTS, type InstrumentId } from "./instruments";
 import type { MarkInstance, MarkRegistry, MarksData } from "./marks";
 import { instancesIn } from "./marks";
+import { keyName, type KeyData } from "./key";
 import { meterText, type MeasureMap } from "./meter";
 import { layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
 import { onStaff } from "./staff";
@@ -17,8 +18,8 @@ const LETTERS = "CDEFGAB";
 const VALUE: Record<string, string> = { w: "w", h: "h", q: "q", "8": "e", "16": "s" };
 
 /** ASCII name of a pitch: `F#4`, `Bb3`. */
-export function asciiName(pitch: number, spelling?: Spelling): string {
-  const s = spell(pitch, spelling);
+export function asciiName(pitch: number, spelling?: Spelling, key = 0): string {
+  const s = spell(pitch, spelling, key);
   return `${LETTERS[s.letter]}${s.alter > 0 ? "#" : s.alter < 0 ? "b" : ""}${s.octave}`;
 }
 
@@ -26,6 +27,8 @@ export function readScore(input: {
   parts: readonly ReadPart[];
   /** The measures of the piece. */
   map: MeasureMap;
+  /** The piece's key; pitches are spelled in it. */
+  key?: KeyData;
   marks: MarksData;
   registry: MarkRegistry;
   spelling: Readonly<Record<string, Spelling>>;
@@ -33,6 +36,7 @@ export function readScore(input: {
   clipId?: string;
 }): string {
   const { registry } = input;
+  const key: KeyData = input.key ?? { fifths: 0 };
   const parts = input.parts.filter((p) => !input.clipId || p.clipId === input.clipId);
   const all = new Set(input.parts.flatMap((p) => p.notes.map((n) => n.id)));
   const instances = instancesIn(input.marks, all);
@@ -45,7 +49,7 @@ export function readScore(input: {
   const lines: string[] = [];
   const mode = input.marks.settings.dynamicsMode;
   lines.push(
-    `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
+    `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Key ${keyName(key)} (${key.fifths === 0 ? "no accidentals" : `${Math.abs(key.fifths)} ${key.fifths > 0 ? "sharps" : "flats"}`}). Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
   );
   lines.push(
     'Tokens: pitch and value (w h q e s, "." dotted), "r" a rest, "+" a chord, "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
@@ -60,12 +64,13 @@ export function readScore(input: {
         p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch)),
         input.map,
         input.spelling,
+        key.fifths,
       );
       measures.forEach((events, m) => {
         const tokens = events.map((ev) => {
           const value = `${VALUE[ev.duration] ?? ev.duration}${".".repeat(ev.dots)}`;
           if (ev.rest) return `r ${value}`;
-          const names = ev.keys.map((k) => asciiName(k.pitch, input.spelling[k.noteId])).join("+");
+          const names = ev.keys.map((k) => asciiName(k.pitch, input.spelling[k.noteId], key.fifths)).join("+");
           const ids = ev.keys.map((k) => k.noteId);
           const marks = ev.tiedFrom
             ? []

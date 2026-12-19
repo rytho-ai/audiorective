@@ -1,6 +1,7 @@
 /** The song's notation data: what Staffroom saves in the Project, keyed by note or track ID. */
 import { defineExtension } from "@audiorective/daw/project";
 import type { Fret, InstrumentId } from "../score/instruments";
+import type { KeyData } from "../score/key";
 import type { Layer } from "../score/layers";
 import type { Spelling } from "../score/notation";
 import { emptyMarks, type MarksData } from "../score/marks";
@@ -34,4 +35,10 @@ export const layersExt = defineExtension({
   id: "score.layers",
   version: 1,
   defaultValue: (): Record<string, Layer> => ({}),
+});
+/** The piece's key signature: how many sharps (positive) or flats (negative), and major or minor. Score data: it does not change how the piece sounds. */
+export const keyExt = defineExtension({
+  id: "score.key",
+  version: 1,
+  defaultValue: (): KeyData => ({ fifths: 0 }),
 });

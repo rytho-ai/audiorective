@@ -106,12 +106,17 @@ export type Fret = Readonly<{ string: number; fret: number }>;
 
 export const isTab = (s: StaffSpec): s is { tab: readonly number[] } => !!s.tab;
 
-/** Key signature that a transposing instrument shows when the piece is in `fifths` (C = 0). */
+/**
+ * The key signature a transposing instrument shows when the piece is in `fifths` and written pitch = sounding pitch +
+ * `transpose` semitones (B♭ clarinet +2, guitar +12). The octave instruments show the piece's own signature, even at
+ * seven accidentals. Any other transposition moves the tonic by the interval and takes the simpler enharmonic key
+ * when that would need more than six accidentals (F♯ major on a B♭ clarinet is G♯ major, written as A♭ major).
+ */
 export function writtenKey(fifths: number, transpose: number): number {
-  let k = fifths + ((((transpose * 7) % 12) + 12) % 12);
-  if (k > 6) k -= 12;
-  if (k < -6) k += 12;
-  return k;
+  if (transpose % 12 === 0) return fifths;
+  // Moving up a semitone moves seven steps round the circle of fifths.
+  const moved = fifths + ((((transpose * 7) % 12) + 12) % 12);
+  return ((((moved + 5) % 12) + 12) % 12) - 5;
 }
 
 /**

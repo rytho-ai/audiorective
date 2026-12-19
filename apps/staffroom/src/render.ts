@@ -30,7 +30,8 @@ import {
 } from "vexflow/bravura";
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
 import { measureAtTick, signatureName, toTicks, type MeasureMap } from "./score/meter";
-import { KEY_NAMES, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
+import { KEY_NAMES } from "./score/key";
+import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
 import type { MarkRegistry, MarksData } from "./score/marks";
 
@@ -112,6 +113,8 @@ export type Layout = {
   map: MeasureMap;
   /** Written = sounding + this, per part, as drawn. */
   shift: number[];
+  /** The key signature each part is drawn in (fifths), after any transposition. */
+  keys: number[];
   /** String and fret each guitar note was drawn with. */
   fingering: Map<string, { string: number; fret: number }>;
 };
@@ -211,7 +214,19 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
 
-  const layout: Layout = { height, hits: [], staves: [], columns: new Map(), systems: [], labels: [], gutter, map, shift, fingering };
+  const layout: Layout = {
+    height,
+    hits: [],
+    staves: [],
+    columns: new Map(),
+    systems: [],
+    labels: [],
+    gutter,
+    map,
+    shift,
+    keys: parts.map((_, part) => keyOf(part)),
+    fingering,
+  };
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
   const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
   const ties: StaveTie[] = [];

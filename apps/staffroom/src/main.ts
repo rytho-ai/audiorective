@@ -12,8 +12,11 @@ import {
   partsExt,
   readParts,
   spellingExt,
+  keyExt,
   marksExt,
   readOperation,
+  setKey,
+  setKeyOperation,
   setDynamicsMode,
   setMark,
   setMarkOperation,
@@ -41,6 +44,7 @@ import {
   toTicks,
 } from "./score/meter";
 import { DURATIONS, clearSpan, pitchForLetter, pitchName, spell, type SourceNote, type Spelling } from "./score/notation";
+import { MAJOR_KEYS, keyLabel, signatureText, tonicName } from "./score/key";
 import { onStaff, staffMiddle } from "./score/staff";
 import { withNoteMark, type DynamicsMode } from "./score/marks";
 import { TEMPLATES, createScore } from "./templates";
@@ -49,11 +53,11 @@ import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } fro
 // ---------------------------------------------------------------- model
 const templateId = new URLSearchParams(location.search).get("t") ?? "demo";
 const { project, template } = createScore(templateId);
-const PIECE_KEY = 0;
 let concert = false;
 const spellingCell = project.extension(spellingExt);
 const fretsCell = project.extension(fretsExt);
 const marksCell = project.extension(marksExt);
+const keyCell = project.extension(keyExt);
 const registry = appRegistry();
 const scoreEnv = () => ({ registry, beatsPerSecond: template.bpm / 60 });
 /** Keep a part's note expressions and velocities (the sound its marks call for) in step with them; call inside the edit. */
@@ -66,6 +70,7 @@ project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
 project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
+project.operations.register(setKeyOperation());
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -178,7 +183,7 @@ function render() {
     frets: fretsCell.value,
     marks: marksCell.value,
     registry,
-    key: PIECE_KEY,
+    key: keyCell.value.fifths,
     concert,
     selected: new Set(selection?.kind === "notes" ? selection.ids : []),
     agentNotes,
@@ -267,11 +272,14 @@ function where(part: number, ticks: number) {
   const beat = (ticks - bar.startTick) / bar.beatTicks + 1;
   return `${INSTRUMENTS[parts()[part].instrument].name} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
 }
+/** The key signature a part is drawn in, as the layout shows it. */
+const keyOf = (part: number) => layout?.keys[part] ?? keyCell.value.fifths;
+const isBlackKey = (pitch: number) => [1, 3, 6, 8, 10].includes(((pitch % 12) + 12) % 12);
 function noteName(part: number, pitch: number, id: string) {
   const shift = shiftOf(part);
-  const written = pitchName(pitch + shift, spellingCell.value[id]);
+  const written = pitchName(pitch + shift, spellingCell.value[id], keyOf(part));
   const f = layout?.fingering.get(id);
-  return `${written}${shift % 12 !== 0 ? `（實際 ${pitchName(pitch, spellingCell.value[id])}）` : ""}${f ? ` · 第 ${f.string} 弦 ${f.fret} 格` : ""}`;
+  return `${written}${shift % 12 !== 0 ? `（實際 ${pitchName(pitch, spellingCell.value[id], keyCell.value.fifths)}）` : ""}${f ? ` · 第 ${f.string} 弦 ${f.fret} 格` : ""}`;
 }
 function renderStatus() {
   const el = $("#selinfo");
@@ -326,6 +334,7 @@ function renderStatus() {
   $("#dynBtn").setAttribute("aria-pressed", String(!!chosen && !!marksCell.value.notes[chosen.notes[0].id]?.dynamic));
   renderDynMenu();
   renderMeterMenu();
+  renderKeyMenu();
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
 
@@ -389,7 +398,11 @@ function insertAt(part: number, staff: number, pos: number, pitch: number | null
   const length = Math.min(noteLength(), end - start);
   if (length <= 0) return;
   project.edit(
-    pitch == null ? "輸入休止符" : fret ? `輸入 ${fret.string} 弦 ${fret.fret} 格` : `輸入 ${pitchName(pitch + shiftOf(part))}`,
+    pitch == null
+      ? "輸入休止符"
+      : fret
+        ? `輸入 ${fret.string} 弦 ${fret.fret} 格`
+        : `輸入 ${pitchName(pitch + shiftOf(part), undefined, keyOf(part))}`,
     () => {
       clip.midi.edit((draft) => {
         clearSpan(draft, start, length, (n) => onStaff(p.instrument, staff, n.pitch));
@@ -509,13 +522,13 @@ function respell() {
   const sel = selection;
   const { clip } = partClip(sel.part);
   const shift = shiftOf(sel.part);
-  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!) && spell(n.pitch + shift).alter !== 0);
+  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!) && isBlackKey(n.pitch + shift));
   if (!notes.length) return toast("自然音沒有別的寫法");
   project.edit(
     "換寫法",
     () =>
       spellingCell.update((d) => {
-        for (const n of notes) d[n.id] = spell(n.pitch + shift, d[n.id]).alter > 0 ? "flat" : "sharp";
+        for (const n of notes) d[n.id] = spell(n.pitch + shift, d[n.id], keyOf(sel.part)).alter > 0 ? "flat" : "sharp";
       }),
     { author: YOU },
   );
@@ -531,7 +544,11 @@ function setAccidental(alter: -1 | 0 | 1) {
   const shift = shiftOf(sel.part);
   changePitch(
     (pitch) => {
-      const s = spell(pitch + shift, spelling[clip.midi.notes.value.find((n) => n.pitch === pitch && sel.ids.includes(n.id!))?.id ?? ""]);
+      const s = spell(
+        pitch + shift,
+        spelling[clip.midi.notes.value.find((n) => n.pitch === pitch && sel.ids.includes(n.id!))?.id ?? ""],
+        keyOf(sel.part),
+      );
       return (s.octave + 1) * 12 + LETTER_PC[s.letter] + alter - shift;
     },
     alter > 0 ? "sharp" : alter < 0 ? "flat" : null,
@@ -864,6 +881,7 @@ function undoMine() {
   if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一顆音，或同一類記號。先撤回 Agent 那一步，或直接改回來。");
   else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
   selection = null;
+  syncMine(null, []);
   scheduleRender();
 }
 function redoMine() {
@@ -892,6 +910,7 @@ function undoAgentBatch() {
       : `撤回了 Agent 的「${label}」（${undone} 步）`,
   );
   selection = null;
+  syncMine(null, []);
   scheduleRender();
 }
 
@@ -997,7 +1016,10 @@ async function changeInstrument(part: number, id: InstrumentId) {
     },
     { author: YOU },
   );
-  if (selection?.part === part) selection = null;
+  if (selection?.part === part) {
+    selection = null;
+    syncMine(null, []);
+  }
   if (input?.part === part) input = null;
   toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}`);
   scheduleRender();
@@ -1063,6 +1085,7 @@ function frame() {
 const POPS = [
   ["dynBtn", "dynMenu"],
   ["meterBtn", "meterMenu"],
+  ["keyBtn", "keyMenu"],
 ] as const;
 function closePops(except?: string) {
   for (const [button, menu] of POPS) {
@@ -1178,6 +1201,27 @@ function changeMeter(numerator: number, denominator: number) {
   );
   renderChat();
   renderPanel();
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- key signature
+function renderKeyMenu() {
+  const key = keyCell.value;
+  $("#keyLabel").textContent = tonicName(key.fifths, key.mode) + (key.mode === "minor" ? "m" : "");
+  $("#keyMenu").innerHTML =
+    `<p class="menuhead">調號 <span>整首，${keyLabel(key)}</span></p>` +
+    MAJOR_KEYS.map(
+      (f) =>
+        `<button class="sigitem" role="menuitemradio" data-key="${f}" aria-checked="${f === key.fifths && key.mode !== "minor"}"><span class="sig">${tonicName(f)}</span><em>${signatureText(f)}</em></button>`,
+    ).join("") +
+    `<p class="menunote">移調樂器（單簧管、小號）會畫出自己的調號。</p>`;
+}
+
+function changeKey(fifths: number) {
+  const key = keyCell.value;
+  if (key.fifths === fifths && key.mode !== "minor") return;
+  project.edit(`調號 ${tonicName(fifths)}`, () => void setKey(project, { fifths, mode: "major" }), { author: YOU });
+  toast(`調號改成 ${keyLabel({ fifths, mode: "major" })}`);
   scheduleRender();
 }
 
@@ -1329,7 +1373,10 @@ document.addEventListener("keydown", (ev) => {
   } else if (k === "n" || k === "N") toggleInput();
   else if (k === "Escape") {
     if (input) input = null;
-    else selection = null;
+    else {
+      selection = null;
+      syncMine(null, []);
+    }
     mine.point(null);
     scheduleRender();
   } else if (input && tabOf(input.part, input.staff) && /^[0-9]$/.test(k)) enterFret(Number(k));
@@ -1406,7 +1453,11 @@ document.addEventListener("click", (ev) => {
   } else if (btn.id === "chordBtn") openChordEditor();
   else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
   else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
-  else if (d.meterScope) {
+  else if (btn.id === "keyBtn") togglePop("keyBtn", "keyMenu");
+  else if (d.key !== undefined) {
+    closePops();
+    changeKey(Number(d.key));
+  } else if (d.meterScope) {
     meterScope = d.meterScope as "all" | "from";
     renderMeterMenu();
   } else if (d.meter) {
@@ -1527,6 +1578,7 @@ $("#chatForm").addEventListener("submit", (ev) => {
 effect(() => {
   void project.cells.content.value;
   void spellingCell.value;
+  void keyCell.value;
   void marksCell.value;
   void fretsCell.value;
   void partsCell.value;
