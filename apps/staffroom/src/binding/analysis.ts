@@ -12,7 +12,7 @@ export function proposeKeyAndMeterOperation() {
   return defineOperation<ProposeKeyAndMeterArgs, KeyAndMeterProposal>({
     name: "score.proposeKeyAndMeter",
     description:
-      "Propose the key signature, time signature and tempo from analysis results, without changing the score. Give a key result ({ tonic, mode, confidence }) as `key` and a beats result ({ beats, downbeats }, seconds) as `beats`. The answer holds each proposal or the reason for none, and `apply`: the score.setKey and score.setTimeSignature calls that would write it (the tempo is only reported).",
+      "Propose the key signature, time signature and tempo from analysis results, without changing the score. Give a key result ({ tonic, mode, confidence }) as `key` and a beats result ({ beats, downbeats }, seconds) as `beats`. The answer holds each proposal or the reason for none, and `apply`: the score.setKey, score.setTimeSignature and score.setTempo calls that would write it.",
     readOnly: true,
     input: {
       type: "object",

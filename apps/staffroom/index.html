@@ -29,7 +29,19 @@
       <button class="toggle" id="concertBtn" aria-pressed="false" title="移調樂器改用實際音高顯示" hidden><span class="sw"></span>實際音高</button>
       <div class="transport">
         <span class="mono pos" id="pos">1.1</span>
-        <span class="mono tempo">♩ = 88</span>
+        <button class="mono tempo" id="tempoBtn" title="速度：點一下可以改（30–240，每分鐘幾拍）" aria-label="速度">
+          ♩ = <span id="tempoVal">88</span>
+        </button>
+        <input
+          class="mono tempoedit"
+          id="tempoEdit"
+          type="text"
+          inputmode="decimal"
+          maxlength="5"
+          autocomplete="off"
+          aria-label="速度，每分鐘幾拍，30 到 240"
+          hidden
+        />
         <button class="toggle" id="loopBtn" aria-pressed="true"><span class="sw"></span>循環</button>
         <button class="iconbtn" id="stopBtn" aria-label="回到開頭">
           <svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>

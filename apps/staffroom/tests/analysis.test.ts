@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { keyExt, measureMapOf, proposeKeyAndMeterOperation, setKeyOperation, setTimeSignatureOperation } from "../src/binding";
+import { appRegistry } from "../src/app-marks";
+import { keyExt, measureMapOf, proposeKeyAndMeterOperation, setKeyOperation, setTempoOperation, setTimeSignatureOperation } from "../src/binding";
 import { fifthsOf, proposeKey, proposeKeyAndMeter, proposeMeter, type BeatsAnalysis } from "../src/score/analysis";
 import { createScore } from "../src/templates";
 
@@ -146,6 +147,7 @@ describe("score.proposeKeyAndMeter", () => {
     const { project } = createScore("piano");
     project.operations.register(setKeyOperation());
     project.operations.register(setTimeSignatureOperation());
+    project.operations.register(setTempoOperation(() => ({ registry: appRegistry(), beatsPerSecond: 88 / 60 })));
     project.operations.register(proposeKeyAndMeterOperation());
     return project;
   };
@@ -161,11 +163,17 @@ describe("score.proposeKeyAndMeter", () => {
     expect(proposeKeyAndMeter(fixture.beats)).toMatchObject({ meter: { ok: true, numerator: 3 } });
     expect(proposeKeyAndMeter(fixture.beats).key).toBeUndefined();
   });
-  it("lists the setKey and setTimeSignature calls for what it proposes", () => {
+  it("lists the setKey, setTimeSignature and setTempo calls for what it proposes", () => {
     expect(proposeKeyAndMeter(fixture).apply).toEqual([
       { operation: "score.setKey", args: { fifths: 2, mode: "major" } },
       { operation: "score.setTimeSignature", args: { numerator: 3, denominator: 4 } },
+      { operation: "score.setTempo", args: { bpm: 120 } },
     ]);
+  });
+  it("leaves a tempo the score does not offer out of what it applies, and still reports it", () => {
+    const slow = proposeKeyAndMeter({ beats: grid(4, 6, 3) }); // one beat every 3 seconds: 20 per minute
+    expect(slow.meter).toMatchObject({ ok: true, bpm: 20 });
+    expect(slow.apply.map((a) => a.operation)).toEqual(["score.setTimeSignature"]);
   });
   it("explains input it cannot read, and refusals leave nothing to apply", () => {
     expect(proposeKeyAndMeter({ hello: 1 }).error).toContain("Nothing to read");
@@ -182,13 +190,15 @@ describe("score.proposeKeyAndMeter", () => {
     expect(measureMapOf(project).measures[0]).toMatchObject({ numerator: 4, denominator: 4 });
     expect(project.cells.historyEntries.value.length).toBe(before);
   });
-  it("applies through score.setKey and score.setTimeSignature as one undo step", () => {
+  it("applies through score.setKey, score.setTimeSignature and score.setTempo as one undo step", () => {
     const project = setup();
     const result = project.operations.call("score.proposeKeyAndMeter", fixture) as ReturnType<typeof proposeKeyAndMeter>;
     project.edit("accept", () => result.apply.forEach((a) => project.operations.call(a.operation, a.args)), { author: "you" });
     expect(project.extension(keyExt).value).toEqual({ fifths: 2, mode: "major" });
     expect(measureMapOf(project).measures[0]).toMatchObject({ numerator: 3, denominator: 4 });
+    expect(project.tempoMap.initialBpm).toBe(120);
     expect(project.undo({ author: "you" }).status).toBe("applied");
+    expect(project.tempoMap.initialBpm).toBe(88);
     expect(project.extension(keyExt).value.fifths).toBe(0);
     expect(measureMapOf(project).measures[0]).toMatchObject({ numerator: 4, denominator: 4 });
   });

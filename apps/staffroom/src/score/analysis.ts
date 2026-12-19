@@ -9,6 +9,7 @@
 import type { KeyData, KeyMode } from "./key";
 import { keyName, MAX_FIFTHS, MIN_FIFTHS } from "./key";
 import { supportedSignature } from "./meter";
+import { checkBpm } from "./tempo";
 
 /** The fields of `KeyResult` this file reads: the tonic as a pitch class name with sharps, the mode, and how far to trust it. */
 export type KeyAnalysis = Readonly<{
@@ -269,7 +270,7 @@ export type KeyAndMeterProposal = Readonly<{
   key?: KeyProposal | Refusal;
   meter?: MeterProposal | Refusal;
   /** The `score` operations that apply the accepted parts, with their arguments. */
-  apply: readonly Readonly<{ operation: "score.setKey" | "score.setTimeSignature"; args: Readonly<Record<string, unknown>> }>[];
+  apply: readonly Readonly<{ operation: "score.setKey" | "score.setTimeSignature" | "score.setTempo"; args: Readonly<Record<string, unknown>> }>[];
   /** Why the input was refused outright (not JSON of the shapes above), when it was. */
   error?: string;
 }>;
@@ -307,7 +308,7 @@ export function readBeatsAnalysis(raw: unknown): BeatsAnalysis | string {
 
 /**
  * Propose a key and a meter from analysis results given as JSON: `{ key, beats }`, or a bare key result, or a bare
- * beats result. Reads only; `apply` lists the `score.setKey` and `score.setTimeSignature` calls that would write it.
+ * beats result. Reads only; `apply` lists the `score.setKey`, `score.setTimeSignature` and `score.setTempo` calls that would write it.
  */
 export function proposeKeyAndMeter(input: unknown): KeyAndMeterProposal {
   const wrapped = isRecord(input) && ("key" in input || (input.beats !== undefined && !Array.isArray(input.beats)));
@@ -320,7 +321,7 @@ export function proposeKeyAndMeter(input: unknown): KeyAndMeterProposal {
         'Nothing to read: give a key result ({ "tonic", "mode", "confidence" }), a beats result ({ "beats", "downbeats" }), or an object holding either as "key" and "beats".',
     };
   const out: { key?: KeyProposal | Refusal; meter?: MeterProposal | Refusal; apply: KeyAndMeterProposal["apply"]; error?: string } = { apply: [] };
-  const apply: { operation: "score.setKey" | "score.setTimeSignature"; args: Record<string, unknown> }[] = [];
+  const apply: { operation: "score.setKey" | "score.setTimeSignature" | "score.setTempo"; args: Record<string, unknown> }[] = [];
   if (keyRaw !== undefined) {
     const key = readKeyAnalysis(keyRaw);
     out.key = typeof key === "string" ? { ok: false, code: "unreadable", reason: key } : proposeKey(key);
@@ -329,8 +330,11 @@ export function proposeKeyAndMeter(input: unknown): KeyAndMeterProposal {
   if (beatsRaw !== undefined) {
     const beats = readBeatsAnalysis(beatsRaw);
     out.meter = typeof beats === "string" ? { ok: false, code: "unreadable", reason: beats } : proposeMeter(beats);
-    if (out.meter.ok)
+    if (out.meter.ok) {
       apply.push({ operation: "score.setTimeSignature", args: { numerator: out.meter.numerator, denominator: out.meter.denominator } });
+      // A tempo outside what the score offers is reported with the meter but not applied.
+      if (checkBpm(out.meter.bpm) === null) apply.push({ operation: "score.setTempo", args: { bpm: out.meter.bpm } });
+    }
   }
   return { ...out, apply };
 }

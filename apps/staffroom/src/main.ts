@@ -32,6 +32,8 @@ import {
   setRepeat,
   setRepeatOperation,
   trimRepeatMarks,
+  setTempo,
+  setTempoOperation,
   createPlayback,
   type PlaybackMirror,
 } from "./binding";
@@ -39,6 +41,7 @@ import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
 import { problemText } from "./repeat-text";
 import { jumpText, marksAt } from "./score/repeat-edit";
+import { MAX_BPM, MIN_BPM, bpmText, clampBpm } from "./score/tempo";
 import { writtenAt } from "./score/unroll";
 import { playbackOrder, type JumpKind, type MeasureMarks } from "./score/repeats";
 import { lineOf, lyricStep, lyricTargets, type LyricKey } from "./score/lyrics";
@@ -75,7 +78,7 @@ const marksCell = project.extension(marksExt);
 const repeatsCell = project.extension(repeatsExt);
 const keyCell = project.extension(keyExt);
 const registry = appRegistry();
-const scoreEnv = () => ({ registry, beatsPerSecond: template.bpm / 60 });
+const scoreEnv = () => ({ registry, beatsPerSecond: project.tempoMap.initialBpm / 60 });
 /** Keep a part's note expressions and velocities (the sound its marks call for) in step with them; call inside the edit. */
 function syncSound(part: number) {
   const p = readParts(project)[part];
@@ -84,6 +87,7 @@ function syncSound(part: number) {
 }
 project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
 project.operations.register(setRepeatOperation());
+project.operations.register(setTempoOperation(scoreEnv));
 project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
@@ -379,6 +383,7 @@ function renderStatus() {
   renderMeterMenu();
   renderKeyMenu();
   renderRepeatMenu();
+  renderTempo();
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
 
@@ -1354,6 +1359,55 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+// ---------------------------------------------------------------- tempo
+/** The tempo in the top bar, unless it is being edited. */
+function renderTempo() {
+  $("#tempoVal").textContent = bpmText(project.tempoMap.initialBpm);
+}
+
+/** Click the tempo to type a new one in place: Enter or leaving the field keeps it, Escape does not. */
+function editTempo() {
+  const field = $("#tempoEdit") as HTMLInputElement;
+  const button = $("#tempoBtn");
+  field.value = bpmText(project.tempoMap.initialBpm);
+  button.hidden = true;
+  field.hidden = false;
+  field.focus();
+  field.select();
+}
+function endTempoEdit(keep: boolean) {
+  const field = $("#tempoEdit") as HTMLInputElement;
+  if (field.hidden) return;
+  const typed = Number(field.value.trim().replace(",", "."));
+  field.hidden = true;
+  $("#tempoBtn").hidden = false;
+  if (!keep) return;
+  if (!field.value.trim() || !Number.isFinite(typed)) return toast("速度要是一個數字，例如 96");
+  const bpm = clampBpm(typed);
+  if (bpm !== typed) toast(`速度只能在 ${MIN_BPM} 到 ${MAX_BPM} 之間，改成 ${bpmText(bpm)}`);
+  if (bpm === project.tempoMap.initialBpm) return;
+  project.edit(`速度 ♩ = ${bpmText(bpm)}`, () => void setTempo(project, scoreEnv(), { bpm }), { author: YOU });
+  scheduleRender();
+}
+$("#tempoEdit").addEventListener("keydown", (ev) => {
+  const key = (ev as KeyboardEvent).key;
+  const field = ev.target as HTMLInputElement;
+  if (key === "Enter") {
+    ev.preventDefault();
+    endTempoEdit(true);
+  } else if (key === "Escape") {
+    ev.preventDefault();
+    ev.stopPropagation();
+    endTempoEdit(false);
+  } else if (key === "ArrowUp" || key === "ArrowDown") {
+    ev.preventDefault();
+    const step = (ev as KeyboardEvent).shiftKey ? 10 : 1;
+    field.value = bpmText(clampBpm((Number(field.value) || project.tempoMap.initialBpm) + (key === "ArrowUp" ? step : -step)));
+    field.select();
+  }
+});
+$("#tempoEdit").addEventListener("blur", () => endTempoEdit(true));
+
 // ---------------------------------------------------------------- menus
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
@@ -1716,7 +1770,14 @@ function renderAnalysis() {
           "拍號",
           `<p class="big">${signatureName(m.numerator, m.denominator)}</p><p class="why">${m.bars ? `看了 ${m.bars} 個小節，${Math.round(m.confidence * 100)}% 的小節一致。` : "把握度低。"} ${notes.join(" ")}</p>`,
         ),
-        row("速度", `<p class="big">♩ = ${m.bpm}</p><p class="why">只列出來給你參考，目前不會改動速度。</p>`),
+        row(
+          "速度",
+          `<p class="big">♩ = ${m.bpm}</p><p class="why">${
+            result.apply.some((a) => a.operation === "score.setTempo")
+              ? `按「接受」會把速度改成這個（現在是 ♩ = ${bpmText(project.tempoMap.initialBpm)}）。`
+              : `超出譜上能設的 ${MIN_BPM}–${MAX_BPM}，只列出來參考，不會改動速度。`
+          }</p>`,
+        ),
       );
     } else rows.push(row("拍號", refusal(m), true));
   }
@@ -1735,7 +1796,7 @@ function closeAnalysis() {
   analysisModal.hidden = true;
 }
 
-/** Write the proposal through score.setKey and score.setTimeSignature, as one undo step by the person. */
+/** Write the proposal through score.setKey, score.setTimeSignature and score.setTempo, as one undo step by the person. */
 function acceptAnalysis() {
   const proposal = analysisProposal;
   if (!proposal?.apply.length) return;
@@ -1749,7 +1810,8 @@ function acceptAnalysis() {
   }
   closeAnalysis();
   if (meter) afterMeterChange(fitBefore);
-  toast(`已套用：${proposal.apply.map((a) => (a.operation === "score.setKey" ? "調號" : "拍號")).join("、")}`);
+  const WHAT = { "score.setKey": "調號", "score.setTimeSignature": "拍號", "score.setTempo": "速度" } as const;
+  toast(`已套用：${proposal.apply.map((a) => WHAT[a.operation]).join("、")}`);
   scheduleRender();
 }
 
@@ -2022,6 +2084,8 @@ document.addEventListener("click", (ev) => {
     if (d.range === "slur") toggleRangeMark("slur");
     else toggleRangeMark("hairpin", { direction: d.range }, HAIRPIN_NAMES[d.range as keyof typeof HAIRPIN_NAMES]);
   } else if (btn.id === "chordBtn") openChordEditor();
+  else if (btn.id === "lyricBtn") startLyric();
+  else if (btn.id === "tempoBtn") editTempo();
   else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
   else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
   else if (btn.id === "keyBtn") togglePop("keyBtn", "keyMenu");
@@ -2179,7 +2243,6 @@ $("#tplMenu").innerHTML =
     (t) => `<button role="menuitem" data-tpl="${t.id}" aria-checked="${t.id === template.id}"><b>${t.name}</b><span>${t.hint}</span></button>`,
   ).join("") + `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>`;
 $(".title").textContent = template.title;
-$(".tempo").textContent = `♩ = ${template.bpm}`;
 document.title = `${template.title} · Staffroom`;
 $("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
 const hasGuitar = parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));

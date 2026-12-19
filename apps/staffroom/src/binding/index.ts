@@ -9,4 +9,5 @@ export * from "./repeats";
 export * from "./playback";
 export * from "./meter";
 export * from "./key";
+export * from "./tempo";
 export * from "./analysis";

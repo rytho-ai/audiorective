@@ -189,6 +189,28 @@ h3 {
 .tempo {
   font-size: 12px;
   color: var(--muted);
+  border: 0;
+  background: transparent;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: text;
+}
+.tempo:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.tempoedit {
+  width: 54px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--you);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--you-soft);
 }
 .play {
   width: 38px;
@@ -1112,7 +1134,7 @@ h3 {
 /* repeats and jumps menu */
 .repmenu {
   min-width: 250px;
-  max-height: min(70vh, 560px);
+  max-height: min(80vh, 640px);
   overflow-y: auto;
 }
 .repmenu button.repitem {
