@@ -1,0 +1,74 @@
+# Staffroom development
+
+[Back to Staffroom](./README.md)
+
+## Run
+
+From the repository root, build the packages once and start the dev server:
+
+```sh
+pnpm -r build
+pnpm --filter @audiorective/staffroom dev
+```
+
+The server listens on `127.0.0.1:5431` (`--strictPort`). Open `http://127.0.0.1:5431/?t=satb` to start from a template. The ids are `demo`, `piano`, `waltz`, `dscoda`, `jig`, `satb`, `quartet`, `winds`, `guitar` and `rock` (see [templates.ts](./src/templates.ts)). In the page, `window.__score` holds the Project, the parts, the agent, the last layout, the selection and the playback Project, which is what the browser checks read back.
+
+## Tests
+
+From `apps/staffroom`:
+
+```sh
+npx vitest run                 # node tests: the rules, the binding, MusicXML, the import report
+npm run typecheck              # the app, then score/ alone (see "The three layers")
+npm run test:browser           # tests that need Chromium
+```
+
+The node tests need no browser. The browser tests run in headless Chromium through Playwright (install it once with `pnpm exec playwright install chromium` from the repository root):
+
+- offline renders of a sine through a saved sampler, measuring what marks do to the sound: guitar bend, vibrato, palm mute, hammer-on, layered pitch curves, dynamics, and repeats played through the playback Project;
+- `render-ranges`: a slur or hairpin across a system break is drawn in both systems, on a piano and a guitar part.
+
+To look at a change in a real page, use a browser at 1440 px and at 390 px wide, in light and dark, and read the result back from `window.__score` instead of trusting how it looks. The MusicXML checks below are the other half of the verification.
+
+## The three layers
+
+| Folder                         | What it does                                                                                                                                                         | May import                                                       |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [src/score/](./src/score/)     | The rules, as pure functions of plain data: layout of a staff, spelling, keys, meters, marks and what sound they make, repeat order, unrolling, MusicXML in and out. | Its own files by relative path only.                             |
+| [src/binding/](./src/binding/) | Reads the Project into plain data and writes score edits back: extensions, operations, `syncScore`, playback mirror, MusicXML read and apply.                        | `score/`, and `@audiorective/daw/project` and `/selection` only. |
+| [src/](./src/) (UI)            | VexFlow drawing, DOM, keyboard, menus, the Workspace, the audio context, file picking, the zip reader.                                                               | Everything.                                                      |
+
+[boundary.test.ts](./tests/boundary.test.ts) fails when `score/` imports anything that is not its own, and `tsconfig.score.json` compiles `score/` with no package resolvable. A rule that needs the Project, a browser or a package does not belong in `score/`: compute in `score/`, write in `binding/`. So the MusicXML converter in `score/musicxml/` knows nothing about the Project; `binding/musicxml.ts` is the only place that turns one into the other, and `src/mxl.ts` is where a `.mxl` zip is opened (it needs `fflate`).
+
+## Samples
+
+The instrument sounds are in `public/samples/`, one mono MP3 every four semitones per instrument, with a `manifest.json` of the roots. They are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path:
+
+```sh
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all instruments
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 flute    # one
+```
+
+FluidR3 is distributed under the MIT license by its author; the license text and credits ship in `public/samples/fluid-license.txt`. Keep that file with the samples.
+
+## MusicXML
+
+The converter reads and writes score-partwise MusicXML 4.0: parts, clefs, transposition, key and time signatures (a pickup or a bar split in two keeps its own length), tempo, ties, triplets, articulations, dynamics, hairpins, slurs, lyrics, chord symbols, guitar techniques, tablature, and repeats with endings, Segno, Coda and jumps. What the score cannot hold is counted in `dropped` on import (the dialog shows it) and in `skipped` on export. Known limits: durations or starts finer than a sixteenth note are rounded to the sixteenth grid on export, because that is the score's layout grid; grace notes, ornaments, a tempo change after the first, and a key or clef change after the start are dropped on import.
+
+Unit tests are in `tests/musicxml-*.test.ts` and `tests/mxl.test.ts`, with small files under `tests/fixtures/musicxml/`.
+
+### Check an export with music21
+
+music21 is a separate MusicXML reader, which makes it a good judge of the export. It is not part of the app and not a dependency. Create a scratch environment outside the repository (never commit it), write the exports of the fixtures, the templates and generated scores, and compare:
+
+```sh
+uv venv /tmp/m21env && uv pip install --python /tmp/m21env/bin/python music21
+MUSICXML_DUMP_DIR=/tmp/xml-dump npx vitest run tests/musicxml-oracle-dump.test.ts
+/tmp/m21env/bin/python scripts/check-musicxml-music21.py /tmp/xml-dump
+```
+
+[check-musicxml-music21.py](./scripts/check-musicxml-music21.py) compares, for each file and each part: the notes with sounding pitch, offset and length (ties merged), written key, time signatures, measure count, lyrics, dynamics, hairpins, slurs, chord symbols, tempo and the length of the repeat expansion. It prints every mismatch and exits 1 if there is one. Where music21 itself is wrong (its `stripTies` merges notes of two voices, its repeat expander gives up on some structures) the script says so in a dotted note instead of counting it.
+
+### Try real files
+
+music21 ships a corpus of public-domain scores (`site-packages/music21/corpus/`, `.mxl` and `.xml`). Import them in a scratch script or test, and do not copy any into the repository. A useful sweep is to import every file, export it again and import that, and compare note counts with music21's for a few files.

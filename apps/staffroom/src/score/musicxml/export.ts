@@ -42,7 +42,7 @@ export type ExportOptions = {
    * "explicit" writes only the choices the doc holds, so an import of the result gets back the same `frets`.
    */
   fingering?: "auto" | "explicit";
-  /** Replaces `layoutStaff`; for tests that need events the layout does not make yet. */
+  /** Replaces `layoutStaff`; for tests that need to feed the exporter written events of their own. */
   layout?: Layout;
 };
 
