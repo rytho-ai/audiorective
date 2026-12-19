@@ -58,8 +58,8 @@ describe("layout rules by meter", () => {
     });
     it("splits a note at the bar line and ties it", () => {
       const [m1, m2] = layoutStaff([note(A, 2, 2)], uniformMap([3, 4], 2), {});
-      expect(m1.at(-1)).toMatchObject({ duration: "q", tieNext: true, start: 24, measure: 0 });
-      expect(m2[0]).toMatchObject({ duration: "q", tiedFrom: true, start: 36, measure: 1 });
+      expect(m1.at(-1)).toMatchObject({ duration: "q", tieNext: true, start: 96, measure: 0 });
+      expect(m2[0]).toMatchObject({ duration: "q", tiedFrom: true, start: 144, measure: 1 });
     });
     it("keeps subdivisions of a beat", () => {
       expect(show([note(A, 0, 0.75), note(A, 0.75, 0.25), note(A, 1, 0.5), note(A, 1.5, 0.5)], [3, 4])).toEqual(["a/4:8. a/4:16 a/4:8 a/4:8 r:q"]);
@@ -117,20 +117,20 @@ describe("layout rules by meter", () => {
       const view = out.map((m) => m.map((e) => [e.start, e.length, e.duration + (e.dots ? "." : ""), e.rest ? "r" : "n"]));
       expect(view).toEqual([
         [
-          [0, 12, "q", "n"],
-          [12, 12, "q", "r"],
-          [24, 24, "h", "r"],
+          [0, 48, "q", "n"],
+          [48, 48, "q", "r"],
+          [96, 96, "h", "r"],
         ],
-        [[48, 48, "w", "r"]],
+        [[192, 192, "w", "r"]],
         [
-          [96, 18, "q.", "n"],
-          [114, 18, "q.", "r"],
+          [384, 72, "q.", "n"],
+          [456, 72, "q.", "r"],
         ],
         [
-          [132, 6, "8", "n"],
-          [138, 6, "8", "r"],
-          [144, 6, "8", "r"],
-          [150, 18, "q.", "r"],
+          [528, 24, "8", "n"],
+          [552, 24, "8", "r"],
+          [576, 24, "8", "r"],
+          [600, 72, "q.", "r"],
         ],
       ]);
     });
@@ -138,8 +138,8 @@ describe("layout rules by meter", () => {
       // beats 7 to 10: one beat in 4/4 and two in 6/8
       const out = layoutStaff([note(A, 7, 3)], map, {});
       expect(out[1].at(-1)).toMatchObject({ duration: "q", tieNext: true, measure: 1 });
-      expect(out[2][0]).toMatchObject({ start: 96, duration: "q", dots: 1, tiedFrom: true, tieNext: true });
-      expect(out[2][1]).toMatchObject({ start: 114, duration: "8", tiedFrom: true, tieNext: false });
+      expect(out[2][0]).toMatchObject({ start: 384, duration: "q", dots: 1, tiedFrom: true, tieNext: true });
+      expect(out[2][1]).toMatchObject({ start: 456, duration: "8", tiedFrom: true, tieNext: false });
     });
   });
 

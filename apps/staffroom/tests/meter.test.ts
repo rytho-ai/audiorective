@@ -22,41 +22,41 @@ import { planRange } from "../src/score/range";
 import { playedToWritten, playbackOrder, unrollNotes } from "../src/score/repeats";
 
 describe("ticks", () => {
-  it("count 12 to a quarter note, so a sixteenth, an eighth and both triplets are whole ticks", () => {
-    expect(TICKS_PER_BEAT).toBe(12);
-    expect([0.25, 0.5, 1, 1 / 3, 2 / 3, 4].map(toTicks)).toEqual([3, 6, 12, 4, 8, 48]);
-    expect(toBeats(18)).toBe(1.5);
+  it("count 48 to a quarter note, so a sixteenth, an eighth and both triplets are whole ticks", () => {
+    expect(TICKS_PER_BEAT).toBe(48);
+    expect([0.25, 0.5, 1, 1 / 3, 2 / 3, 4].map(toTicks)).toEqual([12, 24, 48, 16, 32, 192]);
+    expect(toBeats(72)).toBe(1.5);
   });
 });
 
 describe("measure map", () => {
-  it("lays 4/4 out as four-beat measures of 48 ticks", () => {
+  it("lays 4/4 out as four-beat measures of 192 ticks", () => {
     const map = uniformMap([4, 4], 8);
     expect(map.measures).toHaveLength(8);
     expect(map.totalBeats).toBe(32);
-    expect(map.totalTicks).toBe(384);
+    expect(map.totalTicks).toBe(1536);
     expect(map.measures[3]).toMatchObject({
       index: 3,
       startBeat: 12,
       beats: 4,
-      startTick: 144,
-      ticks: 48,
+      startTick: 576,
+      ticks: 192,
       numerator: 4,
       denominator: 4,
-      beatTicks: 12,
+      beatTicks: 48,
       compound: false,
     });
   });
 
   it.each([
-    [[2, 4], 2, 24, 12, false],
-    [[3, 4], 3, 36, 12, false],
-    [[2, 2], 4, 48, 24, false],
-    [[6, 8], 3, 36, 18, true],
-    [[9, 8], 4.5, 54, 18, true],
-    [[12, 8], 6, 72, 18, true],
-    [[3, 8], 1.5, 18, 6, false],
-    [[5, 4], 5, 60, 12, false],
+    [[2, 4], 2, 96, 48, false],
+    [[3, 4], 3, 144, 48, false],
+    [[2, 2], 4, 192, 96, false],
+    [[6, 8], 3, 144, 72, true],
+    [[9, 8], 4.5, 216, 72, true],
+    [[12, 8], 6, 288, 72, true],
+    [[3, 8], 1.5, 72, 24, false],
+    [[5, 4], 5, 240, 48, false],
   ] as const)("knows %j: %d beats, %d ticks, beat of %d ticks, compound %s", (sig, beats, ticks, beatTicks, compound) => {
     const m = uniformMap(sig, 1).measures[0];
     expect([m.beats, m.ticks, m.beatTicks, m.compound]).toEqual([beats, ticks, beatTicks, compound]);
@@ -73,7 +73,7 @@ describe("measure map", () => {
       [17, "3/4"],
     ]);
     expect(map.totalBeats).toBe(20);
-    expect(map.measures[2].startTick).toBe(96);
+    expect(map.measures[2].startTick).toBe(384);
   });
 
   it("cuts the measure a change falls inside, as the Project does", () => {
@@ -121,8 +121,8 @@ describe("measure map", () => {
     const map = buildMeasureMap([4, 4], [{ beat: 8, numerator: 6, denominator: 8 }], 5);
     expect(measureAtBeat(map, 8)!.index).toBe(2);
     expect(measureAtBeat(map, 7.99)!.index).toBe(1);
-    expect(measureAtTick(map, 96)!.index).toBe(2);
-    expect(measureAtTick(map, 95)!.index).toBe(1);
+    expect(measureAtTick(map, 384)!.index).toBe(2);
+    expect(measureAtTick(map, 383)!.index).toBe(1);
     expect(measureAtBeat(map, -1)).toBeUndefined();
     expect(measureAtBeat(map, 999)!.index).toBe(4);
     // 1.5 quarter notes into 6/8 is one dotted-quarter beat

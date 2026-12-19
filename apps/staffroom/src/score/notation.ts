@@ -4,13 +4,12 @@
  * or on a triplet grid where a beat calls for one (see `tuplets.ts`).
  */
 import { LETTERS, LETTER_PC, keyAlter } from "./key";
-import { TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
+import { GRID, TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
 import { GROUP_VALUES, findGroups, groupAt, groupId, insideGroup, snapTick, type Tuplet, type TupletGroup } from "./tuplets";
 
 export type { Tuplet, TupletGroup } from "./tuplets";
 
-/** Ticks in the finest value the score writes today, a sixteenth note. */
-export const GRID = TICKS_PER_BEAT / 4;
+export { GRID };
 
 export type Spelling = "sharp" | "flat";
 export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
@@ -98,15 +97,15 @@ export function pitchForLetter(letter: string, reference: number): number {
 
 /** Written values, longest first, with their length in ticks. */
 const VALUES: readonly { length: number; code: string; dots: number }[] = [
-  { length: 72, code: "w", dots: 1 },
-  { length: 48, code: "w", dots: 0 },
-  { length: 36, code: "h", dots: 1 },
-  { length: 24, code: "h", dots: 0 },
-  { length: 18, code: "q", dots: 1 },
-  { length: 12, code: "q", dots: 0 },
-  { length: 9, code: "8", dots: 1 },
-  { length: 6, code: "8", dots: 0 },
-  { length: 3, code: "16", dots: 0 },
+  { length: 288, code: "w", dots: 1 },
+  { length: 192, code: "w", dots: 0 },
+  { length: 144, code: "h", dots: 1 },
+  { length: 96, code: "h", dots: 0 },
+  { length: 72, code: "q", dots: 1 },
+  { length: 48, code: "q", dots: 0 },
+  { length: 36, code: "8", dots: 1 },
+  { length: 24, code: "8", dots: 0 },
+  { length: 12, code: "16", dots: 0 },
 ];
 
 /**

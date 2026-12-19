@@ -33,11 +33,11 @@ describe("triplet layout", () => {
   it("writes three notes on thirds of a beat as an eighth triplet", () => {
     const list = events([note(0, T), note(T, T), note(2 * T, T), note(1, 1)]);
     expect(list.map((e) => [e.start, e.length, e.duration, e.rest, !!e.tuplet])).toEqual([
-      [0, 4, "8", false, true],
-      [4, 4, "8", false, true],
-      [8, 4, "8", false, true],
-      [12, 12, "q", false, false],
-      [24, 24, "h", true, false],
+      [0, 16, "8", false, true],
+      [16, 16, "8", false, true],
+      [32, 16, "8", false, true],
+      [48, 48, "q", false, false],
+      [96, 96, "h", true, false],
     ]);
     expect(list[0].tuplet).toEqual({ actual: 3, normal: 2, id: "t0" });
     expect(new Set(list.slice(0, 3).map((e) => e.tuplet!.id)).size).toBe(1);
@@ -46,20 +46,20 @@ describe("triplet layout", () => {
   it("writes three notes in a half note as a quarter triplet", () => {
     const list = events([note(0, 2 * T), note(2 * T, 2 * T), note(4 * T, 2 * T)]);
     expect(list.slice(0, 3).map((e) => [e.start, e.length, e.duration, e.tuplet?.id])).toEqual([
-      [0, 8, "q", "t0"],
-      [8, 8, "q", "t0"],
-      [16, 8, "q", "t0"],
+      [0, 32, "q", "t0"],
+      [32, 32, "q", "t0"],
+      [64, 32, "q", "t0"],
     ]);
-    expect(list[3]).toMatchObject({ start: 24, duration: "h", rest: true });
+    expect(list[3]).toMatchObject({ start: 96, duration: "h", rest: true });
     expect(list[3].tuplet).toBeUndefined();
   });
 
   it("writes three notes in an eighth as a sixteenth triplet", () => {
     const list = events([note(0, 1 / 6), note(1 / 6, 1 / 6), note(2 / 6, 1 / 6)]);
     expect(list.slice(0, 3).map((e) => [e.start, e.length, e.duration, e.tuplet?.id])).toEqual([
-      [0, 2, "16", "t0"],
-      [2, 2, "16", "t0"],
-      [4, 2, "16", "t0"],
+      [0, 8, "16", "t0"],
+      [8, 8, "16", "t0"],
+      [16, 8, "16", "t0"],
     ]);
   });
 
@@ -67,8 +67,8 @@ describe("triplet layout", () => {
     expect(show([note(0, T), note(2 * T, T)])).toEqual(["a/4:8* r:8* a/4:8* r:q r:h"]);
     const list = events([note(2 * T, T)]);
     expect(list.slice(0, 2).map((e) => [e.start, e.length, e.duration, e.rest])).toEqual([
-      [0, 8, "q", true],
-      [8, 4, "8", false],
+      [0, 32, "q", true],
+      [32, 16, "8", false],
     ]);
     expect(list[0].tuplet).toEqual(list[1].tuplet);
   });
@@ -76,8 +76,8 @@ describe("triplet layout", () => {
   it("writes a member twice the unit as a quarter in an eighth triplet", () => {
     const list = events([note(0, 2 * T), note(2 * T, T)]);
     expect(list.slice(0, 2).map((e) => [e.start, e.length, e.duration])).toEqual([
-      [0, 8, "q"],
-      [8, 4, "8"],
+      [0, 32, "q"],
+      [32, 16, "8"],
     ]);
     expect(list[0].tuplet?.id).toBe(list[1].tuplet?.id);
   });
@@ -88,9 +88,9 @@ describe("triplet layout", () => {
     const list = events([note(2 * T, T + 0.5)]);
     expect(list.slice(0, 4).map((e) => [e.start, e.duration, e.rest, e.tieNext, e.tiedFrom, !!e.tuplet])).toEqual([
       [0, "q", true, false, false, true],
-      [8, "8", false, true, false, true],
-      [12, "8", false, false, true, false],
-      [18, "8", true, false, false, false],
+      [32, "8", false, true, false, true],
+      [48, "8", false, false, true, false],
+      [72, "8", true, false, false, false],
     ]);
   });
 
@@ -98,24 +98,24 @@ describe("triplet layout", () => {
     const sixteenths = [0, 0.25, 0.5, 0.75].map((s) => note(s, 0.25));
     const list = events([...sixteenths, note(1, T), note(1 + T, T), note(1 + 2 * T, T)]);
     expect(list.map((e) => [e.start, e.length, e.duration, !!e.tuplet])).toEqual([
-      [0, 3, "16", false],
-      [3, 3, "16", false],
-      [6, 3, "16", false],
-      [9, 3, "16", false],
-      [12, 4, "8", true],
-      [16, 4, "8", true],
-      [20, 4, "8", true],
-      [24, 24, "h", false],
+      [0, 12, "16", false],
+      [12, 12, "16", false],
+      [24, 12, "16", false],
+      [36, 12, "16", false],
+      [48, 16, "8", true],
+      [64, 16, "8", true],
+      [80, 16, "8", true],
+      [96, 96, "h", false],
     ]);
   });
 
   it("writes a sixteenth triplet in an eighth beside a straight eighth", () => {
     const list = events([note(0, 0.5), note(0.5, 1 / 6), note(0.5 + 1 / 6, 1 / 6), note(0.5 + 2 / 6, 1 / 6)]);
     expect(list.slice(0, 4).map((e) => [e.start, e.length, e.duration, e.tuplet?.id])).toEqual([
-      [0, 6, "8", undefined],
-      [6, 2, "16", "t6"],
-      [8, 2, "16", "t6"],
-      [10, 2, "16", "t6"],
+      [0, 24, "8", undefined],
+      [24, 8, "16", "t24"],
+      [32, 8, "16", "t24"],
+      [40, 8, "16", "t24"],
     ]);
   });
 
@@ -132,7 +132,7 @@ describe("triplet layout", () => {
       note(2 + 4 * T, 2 * T),
     ]);
     const ids = new Set(list.filter((e) => e.tuplet).map((e) => e.tuplet!.id));
-    expect([...ids].sort()).toEqual(["t0", "t12", "t24"]);
+    expect([...ids].sort()).toEqual(["t0", "t48", "t96"]);
   });
 });
 
@@ -140,27 +140,27 @@ describe("triplet quantization rule", () => {
   const groups = (starts: number[], ends: number[] = [], sig: Signature = [4, 4]) =>
     findGroups(
       uniformMap(sig, 2),
-      [...starts, ...ends].map((b) => b * 12),
+      [...starts, ...ends].map((b) => b * 48),
     );
-  it("marks only points within 0.35 tick of a triplet lattice and nearer to it than to the sixteenth grid", () => {
-    expect(groups([0, T])).toEqual([{ start: 0, end: 12, unit: 4 }]);
-    // 0.1 beat is 1.2 ticks: nearest to the straight grid, 0.8 tick from a triplet point
+  it("marks only points within 1.4 ticks of a triplet lattice and nearer to it than to the sixteenth grid", () => {
+    expect(groups([0, T])).toEqual([{ start: 0, end: 48, unit: 16 }]);
+    // 0.1 beat is 4.8 ticks: nearest to the straight grid, 3.2 ticks from a triplet point
     expect(groups([0.1, 0.5])).toEqual([]);
     // a human a little off a third still reads as a triplet
-    expect(groups([0, T + 0.02])).toEqual([{ start: 0, end: 12, unit: 4 }]);
+    expect(groups([0, T + 0.02])).toEqual([{ start: 0, end: 48, unit: 16 }]);
     expect(groups([0, T + 0.1])).toEqual([]);
   });
   it("chooses the quarter triplet only when every point of the half note is on its lattice", () => {
-    expect(groups([0, 2 * T, 4 * T], [2])).toEqual([{ start: 0, end: 24, unit: 8 }]);
+    expect(groups([0, 2 * T, 4 * T], [2])).toEqual([{ start: 0, end: 96, unit: 32 }]);
     // a lone quarter-triplet note and an eighth boundary at beat 2: eighth triplet instead
-    expect(groups([0], [2 * T, 1])).toEqual([{ start: 0, end: 12, unit: 4 }]);
+    expect(groups([0], [2 * T, 1])).toEqual([{ start: 0, end: 48, unit: 16 }]);
   });
   it("falls to sixteenth triplets only in the eighths that hold a marked point", () => {
-    expect(groups([0, 0.5, 0.5 + 1 / 6, 0.5 + 2 / 6], [1])).toEqual([{ start: 6, end: 12, unit: 2 }]);
+    expect(groups([0, 0.5, 0.5 + 1 / 6, 0.5 + 2 / 6], [1])).toEqual([{ start: 24, end: 48, unit: 8 }]);
   });
   it("snaps straight points off any triplet to the sixteenth grid", () => {
     const list = events([note(0.1, 0.9)]);
-    expect(list[0]).toMatchObject({ start: 0, length: 12, rest: false });
+    expect(list[0]).toMatchObject({ start: 0, length: 48, rest: false });
     expect(list.some((e) => e.tuplet)).toBe(false);
   });
   it("writes no triplet in a compound meter", () => {
@@ -168,9 +168,9 @@ describe("triplet quantization rule", () => {
     expect(list.some((e) => e.tuplet)).toBe(false);
   });
   it("writes a quarter triplet only where a half note fits the measure", () => {
-    expect(groups([0, 2 * T, 4 * T], [2], [3, 4])).toEqual([{ start: 0, end: 24, unit: 8 }]);
+    expect(groups([0, 2 * T, 4 * T], [2], [3, 4])).toEqual([{ start: 0, end: 96, unit: 32 }]);
     // beat 3 of 3/4 has only one beat left: eighth triplets there, even for points that would suit a quarter triplet
-    expect(findGroups(uniformMap([3, 4], 1), [24, 32, 36])).toEqual([{ start: 24, end: 36, unit: 4 }]);
+    expect(findGroups(uniformMap([3, 4], 1), [96, 128, 144])).toEqual([{ start: 96, end: 144, unit: 16 }]);
   });
 });
 
@@ -257,6 +257,6 @@ describe("triplets through score.read and score.writeRange", () => {
       measureMapOf(project),
       {},
     )[0].filter((e) => e.tuplet);
-    expect(starts.map((e) => e.start)).toEqual([12, 16, 20]);
+    expect(starts.map((e) => e.start)).toEqual([48, 64, 80]);
   });
 });

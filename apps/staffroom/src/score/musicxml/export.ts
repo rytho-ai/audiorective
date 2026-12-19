@@ -6,8 +6,9 @@
  * gets a tab staff). One thing is added on top: where notes of one staff overlap in time, the layout would cut the
  * earlier one, so the overlapping notes go to a further voice of the same staff and keep their length.
  *
- * Time: `<divisions>` is the score's own tick (12 per quarter note), so every written value, a triplet included, is a
- * whole number of divisions. Pitches are written at written pitch; the part's `<transpose>` brings them back.
+ * Time: the score's own tick is 1/48 of a quarter note. `<divisions>` of a part is the coarsest fraction of it that
+ * keeps every written start and value whole: 12 for a part of sixteenths and triplets, 24 or 48 when a 32nd or 64th note is
+ * written, so every value, a triplet included, is a whole number of divisions. Pitches are written at written pitch; the part's `<transpose>` brings them back.
  *
  * What the model does not hold is not written (the tempo is one value, the key is one signature, there are no
  * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
@@ -22,7 +23,7 @@ import { onStaff } from "../staff";
 import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
 import { MXML_INSTRUMENT } from "./instrument";
 
-/** Divisions per quarter note: the score's tick, so no written value needs a fraction. */
+/** The most divisions per quarter note a part is written with: the score's tick, so no written value needs a fraction. */
 export const DIVISIONS = TICKS_PER_BEAT;
 
 /** The tuplet of a written event; the layout adds it to events of a triplet (see the layout contract). */
@@ -49,6 +50,7 @@ export type ExportOptions = {
 export type ExportResult = { xml: string; skipped: Dropped[] };
 
 const EPS = 1e-6;
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 const MAX_NUMBER = 16;
 
 // ---------------------------------------------------------------- xml text
@@ -257,6 +259,13 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
       });
     });
     const plainStreams = streams.slice();
+    // The ticks one division is worth: the largest step (at most a twelfth of a quarter note's ticks, so 12 divisions at
+    // the least, what sixteenths and triplets always had) that every start, length and bar still lands on.
+    const step = streams.reduce(
+      (g, st) => st.events.reduce((g2, evs) => evs.reduce((g3, ev) => gcd(gcd(g3, ev.length), ev.start - measures[ev.measure].startTick), g2), g),
+      measures.reduce((g, bar) => gcd(g, bar.ticks), TICKS_PER_BEAT / 12),
+    );
+    const divisions = TICKS_PER_BEAT / step;
     specs.forEach((s, si) => {
       if (!isTab(s)) return;
       const first = plainStreams[0].staff;
@@ -523,7 +532,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
       let body = "";
       const marksHere: MeasureMarks = doc.repeats[m] ?? {};
       body += barlineXml(doc.repeats, m, total, "left");
-      if (m === 0) body += attributesXml(part, specs, key, bar);
+      if (m === 0) body += attributesXml(part, specs, key, bar, divisions);
       else if (changed(measures, m)) body += el("attributes", timeXml(bar));
       // measure-level directions in the first stream
       if (m === 0 && pi === 0 && doc.tempo > 0)
@@ -567,7 +576,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           if (marksHere.jump) body += jumpXml(marksHere.jump);
         }
         for (const e of slot.post.sort((x, y) => x.order - y.order)) body += e.xml;
-        if (si < lastWritten) body += el("backup", el("duration", String(cursor)));
+        if (si < lastWritten) body += el("backup", el("duration", String(cursor / step)));
       });
       body += barlineXml(doc.repeats, m, total, "right");
       measureXml.push(el("measure", body, { number: m + 1 }));
@@ -585,7 +594,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
         return el(
           "note",
           el("rest", "", { measure: whole ? "yes" : undefined }) +
-            el("duration", String(ev.length)) +
+            el("duration", String(ev.length / step)) +
             voice +
             (whole ? "" : type + mod) +
             staff +
@@ -620,7 +629,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
             "note",
             (i > 0 ? "<chord/>" : "") +
               pitchXml(k) +
-              el("duration", String(ev.length)) +
+              el("duration", String(ev.length / step)) +
               (ev.tiedFrom ? el("tie", "", { type: "stop" }) : "") +
               (ev.tieNext ? el("tie", "", { type: "start" }) : "") +
               voice +
@@ -667,10 +676,10 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
   return { xml, skipped: [...skipped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where)) };
 
   // ---- helpers that need `doc`
-  function attributesXml(part: ScorePart, specs: readonly StaffSpec[], key: number, bar: Measure): string {
+  function attributesXml(part: ScorePart, specs: readonly StaffSpec[], key: number, bar: Measure, divisions: number): string {
     return el(
       "attributes",
-      el("divisions", String(DIVISIONS)) +
+      el("divisions", String(divisions)) +
         el("key", el("fifths", String(key)) + (doc.key.mode ? el("mode", esc(doc.key.mode)) : "")) +
         timeXml(bar) +
         (specs.length > 1 ? el("staves", String(specs.length)) : "") +

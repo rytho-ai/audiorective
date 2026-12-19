@@ -7,6 +7,7 @@ import { expect, test } from "vitest";
 import { appRegistry } from "../src/app-marks";
 import { fretsExt, marksExt, measureMapOf, midiClip, readParts, setMark, spellingExt, syncScore } from "../src/binding";
 import { renderScore } from "../src/render";
+import { TICKS_PER_BEAT } from "../src/score/meter";
 import { createScore } from "../src/templates";
 
 const paint = { ink: "#111", you: "#26f", agent: "#a4f", muted: "#999" };
@@ -57,7 +58,7 @@ for (const template of ["piano", "guitar"]) {
       const { clips, draw, mark } = setup(template);
       const base = draw();
       expect(base.layout.systems.length).toBeGreaterThan(1);
-      const edge = base.layout.map.measures[base.layout.systems[1].first].startTick / 12;
+      const edge = base.layout.map.measures[base.layout.systems[1].first].startTick / TICKS_PER_BEAT;
       const notes = [...clips[0].midi.notes.value].sort((a, b) => a.start - b.start);
       const from = notes.filter((n) => n.start < edge - 1e-6).at(-1)!;
       const to = notes.find((n) => n.start >= edge - 1e-6)!;

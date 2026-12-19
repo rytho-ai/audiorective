@@ -15,8 +15,8 @@ export type RangePlan = Readonly<{
   remove: readonly string[];
 }>;
 
-/** Same place or length: within half a tick (a twenty-fourth of a beat), so a triplet position written as 0.3333 matches the stored 1/3. */
-const near = (a: number, b: number) => Math.abs(a - b) * TICKS_PER_BEAT < 0.5;
+/** Same place or length: within two ticks (a twenty-fourth of a beat), so a triplet position written as 0.3333 matches the stored 1/3. */
+const near = (a: number, b: number) => Math.abs(a - b) * TICKS_PER_BEAT < 2;
 
 /**
  * Match the notes starting in `[from, to)` to the wanted notes. The same start and pitch is the same note;

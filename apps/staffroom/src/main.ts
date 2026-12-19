@@ -693,9 +693,9 @@ function toggleInput() {
 }
 
 const TRIPLET_UNIT: Readonly<Record<number, { unit: number; code: string }>> = {
-  6: { unit: 2, code: "16" },
-  12: { unit: 4, code: "8" },
-  24: { unit: 8, code: "q" },
+  24: { unit: 8, code: "16" },
+  48: { unit: 16, code: "8" },
+  96: { unit: 32, code: "q" },
 };
 
 /**
@@ -721,7 +721,7 @@ function makeTriplet() {
     span = toTicks(DURATIONS[duration] * (dotted ? 1.5 : 1));
   } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3 或 Alt 3");
   const triplet = TRIPLET_UNIT[span];
-  if (!triplet) return toast(span === 3 ? "十六分音符沒有更短的三連音可以寫" : "三連音從八分、四分或二分音符開始，不附點");
+  if (!triplet) return toast(span === 12 ? "十六分音符沒有更短的三連音可以寫" : "三連音從八分、四分或二分音符開始，不附點");
   const bar = measureAtTick(map(), where.pos);
   if (!bar || bar.compound) return toast("複合拍子（6/8、9/8、12/8）的八分音符本來就是一拍的三分之一，不需要三連音");
   if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks)
