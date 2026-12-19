@@ -14,6 +14,7 @@ import { describeRepeats } from "./repeat-edit";
 import { meterText, type MeasureMap } from "./meter";
 import { layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
 import { onStaff } from "./staff";
+import { GM_DRUMS, layoutDrumStaff, readDrumStaff } from "./drums";
 
 export type ReadPart = Readonly<{ clipId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
 
@@ -67,8 +68,23 @@ export function readScore(input: {
   );
   if (input.repeats) lines.push(...describeRepeats(input.repeats, input.map.measures.length));
   for (const p of parts) lines.push(`Part ${INSTRUMENTS[p.instrument].name} (${p.instrument}), clip ${p.clipId}`);
+  const marksFor = (ids: readonly string[]) => [
+    ...new Set(instances.flatMap((inst) => ids.filter((id) => id === inst.note || id === inst.to).map((id) => textOf(inst, id)))),
+  ];
+  if (parts.some((p) => INSTRUMENTS[p.instrument].kit))
+    lines.push(
+      `Drum parts name each hit by its kit piece, not a pitch: ${GM_DRUMS.map((d) => `${d.id} ${d.keys.join("/")} ${d.name.en.toLowerCase()}`).join(", ")} (id, MIDI keys, piece). Pieces struck together join with "+"; "up" is the hands (stems up), "down" the feet (stems down). A hit's length is not written: it runs to the next hit of its voice, so only starts matter. Write a drum part with score.writeRange (pitch = the MIDI key) or score.writeDrumPattern (one-line patterns).`,
+    );
   for (const p of parts) {
     const inst = INSTRUMENTS[p.instrument];
+    if (inst.kit) {
+      const kit = layoutDrumStaff(p.notes, input.map);
+      lines.push(...readDrumStaff(kit, { label: p.instrument, marks: marksFor }));
+      const unknown = [...new Set(kit.problems.map((x) => x.key))];
+      if (unknown.length)
+        lines.push(`${p.instrument}: MIDI keys ${unknown.join(", ")} are not in the drum map (drawn on the middle line as "unknown").`);
+      continue;
+    }
     const staves = inst.split ? [0, 1] : [0];
     for (const staff of staves) {
       const label = inst.split ? `${p.instrument}-${staff === 0 ? "right" : "left"}` : p.instrument;

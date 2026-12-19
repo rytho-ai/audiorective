@@ -47,17 +47,18 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 
 Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [binding/](./src/binding/):
 
-| Operation                  | What it does                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------ |
-| `score.read`               | Read the score as text: one line per measure per part, with note IDs and marks. A query.         |
-| `score.exportMusicXml`     | Read the whole score as a MusicXML text. A query.                                                |
-| `score.writeRange`         | Replace the notes of a part in a range of beats, keeping the marks of notes that stay.           |
-| `score.setMark`            | Set or clear a mark on notes, or a range mark such as a slur or hairpin between two notes.       |
-| `score.setTimeSignature`   | Change the time signature for the whole piece or from a measure.                                 |
-| `score.setKey`             | Set the key signature.                                                                           |
-| `score.setTempo`           | Set the starting tempo.                                                                          |
-| `score.setRepeat`          | Set or clear the repeat marks of one measure; the answer lists problems in the structure.        |
-| `score.proposeKeyAndMeter` | Turn a key and beats analysis into a proposed key, meter and tempo. A query: it changes nothing. |
+| Operation                  | What it does                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------- |
+| `score.read`               | Read the score as text: one line per measure per part, with note IDs and marks. A query.          |
+| `score.exportMusicXml`     | Read the whole score as a MusicXML text. A query.                                                 |
+| `score.writeRange`         | Replace the notes of a part in a range of beats, keeping the marks of notes that stay.            |
+| `score.writeDrumPattern`   | Write a drum part from a one-line pattern such as `hh: xxxxxxxx \| sd: ..x...x. \| bd: x...x...`. |
+| `score.setMark`            | Set or clear a mark on notes, or a range mark such as a slur or hairpin between two notes.        |
+| `score.setTimeSignature`   | Change the time signature for the whole piece or from a measure.                                  |
+| `score.setKey`             | Set the key signature.                                                                            |
+| `score.setTempo`           | Set the starting tempo.                                                                           |
+| `score.setRepeat`          | Set or clear the repeat marks of one measure; the answer lists problems in the structure.         |
+| `score.proposeKeyAndMeter` | Turn a key and beats analysis into a proposed key, meter and tempo. A query: it changes nothing.  |
 
 The built-in agent calls them with `project.operations.call`. An outside agent reaches the same list through the DAW's MCP tools (`run_operation`); see [MCP tools for the DAW](../../docs/mcp-daw.md) and [Extensions](../../docs/daw-editing.md#extensions). The page keeps its Project in `window.__score` for inspection.
 

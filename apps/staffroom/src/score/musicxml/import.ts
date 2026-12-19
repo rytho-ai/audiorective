@@ -7,6 +7,7 @@
  *
  * Everything the model cannot hold is counted in `dropped` (what, where, count) and never silently lost.
  */
+import { GM_DRUMS, drumForKey } from "../drums";
 import { writtenKey } from "../instruments";
 import { emptyMarks, type MarksData, type RangeMark } from "../marks";
 import { spell, type Spelling } from "../notation";
@@ -160,6 +161,8 @@ type Raw = {
   fret?: { string: number; fret: number };
   spelling?: Spelling;
   alias?: Raw;
+  /** An unpitched note: `pitch` is the MIDI key of a kit piece. */
+  drum?: true;
   abs: number;
   order: number;
 };
@@ -187,6 +190,8 @@ type PartBuild = {
   pmDashes: Set<string>;
   tabNotes: { m: number; off: number; written: number; fret: { string: number; fret: number } }[];
   unpitched: number;
+  /** The MIDI key each `<midi-instrument>` of the part plays (`<midi-unpitched>` counts from 1), by instrument id. */
+  unpitchedKeys: Map<string, number>;
   content: number[];
   implicit: boolean[];
   /** The `number` of each measure as written ("4", "4a"). */
@@ -262,6 +267,12 @@ export function importMusicXml(text: string): ImportResult {
       pmDashes: new Set(),
       tabNotes: [],
       unpitched: 0,
+      unpitchedKeys: new Map(
+        childrenNamed(sp, "midi-instrument").flatMap((s) => {
+          const unpitched = childNumber(s, "midi-unpitched");
+          return s.attrs.id && unpitched !== undefined ? [[s.attrs.id, unpitched - 1] as const] : [];
+        }),
+      ),
       content: [],
       implicit: [],
       numbers: [],
@@ -273,10 +284,12 @@ export function importMusicXml(text: string): ImportResult {
   if (!parts.length) throw new MusicXmlError("The document has no <part>.");
 
   function readPart(partEl: XmlElement, p: PartBuild, where: string) {
-    // generic losses anywhere in the part
+    // generic losses anywhere in the part; a drum part's noteheads and stems are drawn again from the drum map, so they are not lost
+    const hasUnpitched = (el: XmlElement): boolean => el.children.some((c) => c.name === "unpitched" || hasUnpitched(c));
+    const redrawn = hasUnpitched(partEl) ? new Set(["stem", "notehead"]) : new Set<string>();
     const walk = (el: XmlElement) => {
       for (const c of el.children) {
-        if (GENERIC_DROPS[c.name]) drop(GENERIC_DROPS[c.name], where);
+        if (GENERIC_DROPS[c.name] && !redrawn.has(c.name)) drop(GENERIC_DROPS[c.name], where);
         if (c.name !== "print") walk(c);
       }
     };
@@ -412,17 +425,22 @@ export function importMusicXml(text: string): ImportResult {
                 drop("cue note", where);
                 break;
               }
-              if (child(el, "unpitched")) {
+              const unpitchedEl = child(el, "unpitched");
+              let drumKey: number | undefined;
+              if (unpitchedEl) {
                 p.unpitched++;
-                break;
-              }
-              if (!pitchEl) break;
-              const step = childText(pitchEl, "step") ?? "C";
-              const alterRaw = childNumber(pitchEl, "alter") ?? 0;
+                drumKey = unpitchedKey(el, unpitchedEl, p);
+                if (drumKey === undefined) {
+                  drop("unpitched note not in the drum map", where);
+                  break;
+                }
+              } else if (!pitchEl) break;
+              const step = (pitchEl && childText(pitchEl, "step")) || "C";
+              const alterRaw = (pitchEl && childNumber(pitchEl, "alter")) || 0;
               const alter = Math.round(alterRaw);
               if (alter !== alterRaw) drop("microtonal alteration", where);
-              const octave = childNumber(pitchEl, "octave") ?? 4;
-              const written = (octave + 1) * 12 + (STEP_PC[step] ?? 0) + alter;
+              const octave = (pitchEl && childNumber(pitchEl, "octave")) ?? 4;
+              const written = drumKey ?? (octave + 1) * 12 + (STEP_PC[step] ?? 0) + alter;
               const staff = childNumber(el, "staff") ?? 1;
               const voice = childText(el, "voice") ?? "1";
               const dynAttr = el.attrs.dynamics ? Number(el.attrs.dynamics) : NaN;
@@ -431,17 +449,18 @@ export function importMusicXml(text: string): ImportResult {
                 off: bar(startDiv),
                 dur: bar(durDiv),
                 written,
-                pitch: written - p.transpose,
+                pitch: drumKey ?? written - p.transpose,
                 vel: Number.isFinite(dynAttr) ? Math.min(1, Math.max(0.01, r9((dynAttr / 100) * (90 / 127)))) : 0.8,
                 staff,
                 voice,
                 marks: {},
                 lyrics: [],
+                ...(drumKey !== undefined ? { drum: true as const } : {}),
                 abs: 0,
                 order: order++,
               };
               const natural = NATURAL_PC.has(((written % 12) + 12) % 12);
-              if (alter !== 0 && !natural) raw.spelling = alter > 0 ? "sharp" : "flat";
+              if (drumKey === undefined && alter !== 0 && !natural) raw.spelling = alter > 0 ? "sharp" : "flat";
               const notations = childrenNamed(el, "notations");
               const fret = readNotations(notations, raw, p, where, openSlurs, drop);
               // tab staff duplicating a five-line staff: keep only its string and fret
@@ -617,13 +636,17 @@ export function importMusicXml(text: string): ImportResult {
   for (const p of parts) {
     const where = `part ${p.id}`;
     const plainStaves = Math.max(1, p.staves - p.tabStaves.size);
-    const percussion = [...p.clefs.values()].includes("percussion") || (p.unpitched > 0 && !p.raws.length);
-    if (percussion) {
+    // A part of unpitched notes is a drum part, the notes already mapped to MIDI keys of the drum map; a percussion part of pitched notes is dropped.
+    const drumRaws = p.raws.filter((r) => r.drum);
+    const pitchedRaws = p.raws.filter((r) => !r.drum);
+    const percussion = [...p.clefs.values()].includes("percussion") || (p.unpitched > 0 && !pitchedRaws.length);
+    if (percussion && !drumRaws.length && pitchedRaws.length) {
       drop("percussion part", where);
-      if (p.unpitched) drop("unpitched note", where, p.unpitched);
       continue;
     }
-    if (p.unpitched) drop("unpitched note", where, p.unpitched);
+    if (percussion && pitchedRaws.length) drop("pitched note in a percussion part", where, pitchedRaws.length);
+    if (!percussion && drumRaws.length) drop("unpitched note in a pitched part", where, drumRaws.length);
+    p.raws = percussion ? drumRaws : pitchedRaws;
     for (const r of p.raws) r.abs = absOf(r.m, r.off);
 
     // frets from the tab staff
@@ -753,17 +776,19 @@ export function importMusicXml(text: string): ImportResult {
     if (pm !== undefined) drop("palm mute span without an end", where);
 
     // instrument
-    const instrument = chooseInstrument({
-      name: p.name,
-      instrumentNames: p.instrumentNames,
-      soundIds: p.soundIds,
-      midiPrograms: p.midiPrograms,
-      clefs: [...p.clefs.entries()].filter(([s]) => !p.tabStaves.has(s)).map(([, c]) => c),
-      staffCount: plainStaves,
-      hasTab: p.tabStaves.size > 0,
-      tabStrings: p.tabStrings,
-      transpose: p.transpose,
-    });
+    const instrument = percussion
+      ? ("drums" as const)
+      : chooseInstrument({
+          name: p.name,
+          instrumentNames: p.instrumentNames,
+          soundIds: p.soundIds,
+          midiPrograms: p.midiPrograms,
+          clefs: [...p.clefs.entries()].filter(([s]) => !p.tabStaves.has(s)).map(([, c]) => c),
+          staffCount: plainStaves,
+          hasTab: p.tabStaves.size > 0,
+          tabStrings: p.tabStrings,
+          transpose: p.transpose,
+        });
     outParts.push({
       id: p.id,
       name: p.name,
@@ -787,6 +812,31 @@ export function importMusicXml(text: string): ImportResult {
 }
 
 // ---------------------------------------------------------------- pieces
+
+/** The notehead names a file may use, as the drum map's noteheads. */
+const HEAD_OF: Record<string, "x" | "diamond" | "triangle"> = {
+  x: "x",
+  cross: "x",
+  "circle-x": "x",
+  diamond: "diamond",
+  triangle: "triangle",
+  "inverted triangle": "triangle",
+};
+
+/**
+ * The MIDI key of an unpitched note, or undefined when the drum map has no piece for it. First choice is the note's `<instrument>`, which the
+ * part list maps to a key with `<midi-unpitched>` (counted from 1); a file without that is read by where the note sits on the staff, with its
+ * notehead to tell pieces that share a position (G on the top space is a hi-hat when its head is an x, a tom when it is round).
+ */
+function unpitchedKey(note: XmlElement, unpitched: XmlElement, p: PartBuild): number | undefined {
+  const ref = child(note, "instrument")?.attrs.id;
+  const mapped = ref === undefined ? undefined : p.unpitchedKeys.get(ref);
+  if (mapped !== undefined) return mapped >= 0 && mapped <= 127 && drumForKey(mapped) ? mapped : undefined;
+  const position = `${(childText(unpitched, "display-step") ?? "").toLowerCase()}/${childText(unpitched, "display-octave") ?? ""}`;
+  const head = HEAD_OF[childText(note, "notehead") ?? ""];
+  const at = GM_DRUMS.filter((d) => d.position === position);
+  return (at.find((d) => d.notehead === (head ?? "normal") && !d.articulation) ?? at.find((d) => d.notehead === (head ?? "normal")))?.keys[0];
+}
 
 const keyShift = (transpose: number) => (((transpose * 7) % 12) + 12) % 12;
 const normKey = (k: number) => (k > 6 ? k - 12 : k < -6 ? k + 12 : k);
@@ -849,6 +899,8 @@ function readNotations(
               const s = childNumber(c, "string");
               const f = childNumber(c, "fret");
               if (s !== undefined && f !== undefined && s >= 1 && f >= 0) fret = { string: s, fret: f };
+            } else if (t.name === "open" && raw.drum) {
+              /* an open hi-hat: its MIDI key already says so */
             } else if (t.name === "bend") {
               const alter = Math.abs(childNumber(t, "bend-alter") ?? 1);
               raw.marks["guitar.bend"] = { semitones: alter >= 1.5 ? 2 : 1 };

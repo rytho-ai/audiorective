@@ -235,6 +235,40 @@ try {
     expect((await celloNotes(0, 4)).length === 4, "bar 1 was taken back too");
   });
 
+  await step(
+    "a drum part: the agent writes a pattern with score.writeDrumPattern, reads it back as kit pieces, and one 撤回 Agent 上一批 takes it all back",
+    async () => {
+      // The violin part becomes the drum kit through the real instrument menu.
+      await page.click('[data-menu="1"]');
+      await page.click('[data-pick="1:drums"]');
+      await until(() => window.__score.parts()[1].instrument === "drums", null, 30000);
+      const drums = await h(() => window.__score.parts()[1].clipId);
+      const count = () => h((id) => window.__score.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).midi.notes.value.length, drums);
+      expect((await count()) === 0, "the drum part should start empty");
+      const status = JSON.parse((await call("score_status")).text);
+      expect(status.parts.includes("drums"), `score_status does not list the drum part: ${status.parts}`);
+      const r = await op("score.writeDrumPattern", {
+        clipId: drums,
+        fromMeasure: 1,
+        pattern: "hh: xxxxxxxx | sd: ..x...x. | bd: x...x...",
+        repeat: 2,
+      });
+      expect(!r.isError && r.text.includes('"applied"'), r.text);
+      expect((await count()) === 24, `expected 24 hits, got ${await count()}`);
+      const read = await op("score.read", { clipId: drums });
+      const plain = read.text.replace(/ @[\w,-]+/g, "");
+      expect(
+        plain.includes("drums m1 up: hh e | hh e | hh+sd e | hh e | hh e | hh e | hh+sd e | hh e"),
+        `score.read does not name the pieces:\n${plain}`,
+      );
+      expect(plain.includes("drums m2 down: bd q | r q | bd q | r q"), "second bar missing");
+      expect(await page.locator("#history li:first-child .dot.agent").count(), "newest history line is not in the agent colour");
+      await page.click("#undoAgent");
+      await until((id) => window.__score.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).midi.notes.value.length === 0, drums);
+      expect((await celloNotes(0, 4)).length === 4, "bar 1 of the cello was taken back too");
+    },
+  );
+
   await step("the switch off: status 未連線, and a further MCP call fails cleanly", async () => {
     await page.click("#extToggle");
     await until(() => document.querySelector("#extStatusLabel").textContent === "未連線");

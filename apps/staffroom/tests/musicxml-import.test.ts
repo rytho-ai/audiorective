@@ -365,9 +365,21 @@ describe("dynamics, articulations, a hairpin and a slur", () => {
 
 describe("a deliberately messy file", () => {
   const { doc, dropped } = load("messy");
-  it("still reads the notes, ignoring the grace note, the percussion part and unknown elements", () => {
+  it("still reads the notes, ignoring the grace note and unknown elements, and reads the percussion part as a drum part", () => {
     expect(doc.title).toBe("Messy <Piece>");
-    expect(doc.parts.map((p) => [p.id, p.instrument])).toEqual([["P1", "violin"]]);
+    expect(doc.parts.map((p) => [p.id, p.instrument])).toEqual([
+      ["P1", "violin"],
+      ["P2", "drums"],
+    ]);
+    // Two unpitched notes on the snare's line, with no instrument to name them: read by where they sit.
+    near(
+      doc,
+      [
+        ["p1n0", 38, 0, 1],
+        ["p1n1", 38, 1, 1],
+      ],
+      1,
+    );
     near(doc, [
       ["p0n0", 72, 0, 1],
       ["p0n1", 76, 1, 1],
@@ -392,14 +404,12 @@ describe("a deliberately messy file", () => {
       { what: "page and system layout", where: "part P1", count: 1 },
       { what: "page layout, scaling and fonts", where: "score", count: 1 },
       { what: "pedal mark", where: "part P1", count: 1 },
-      { what: "percussion part", where: "part P2", count: 1 },
       { what: "stem direction", where: "part P1", count: 2 },
       { what: "technical fingering", where: "part P1", count: 1 },
       { what: "text direction", where: "part P1", count: 1 },
       { what: "unknown element foo-bar", where: "part P1", count: 1 },
       { what: "unknown element foo:unknown-attributes-child", where: "part P1", count: 1 },
       { what: "unknown element weird", where: "part P1", count: 1 },
-      { what: "unpitched note", where: "part P2", count: 2 },
     ]);
   });
 });

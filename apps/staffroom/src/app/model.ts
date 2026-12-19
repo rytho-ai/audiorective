@@ -26,6 +26,7 @@ import {
   setTimeSignatureOperation,
   spellingExt,
   syncScore,
+  writeDrumPatternOperation,
   writeRangeOperation,
 } from "../binding";
 import { INSTRUMENTS, isTab } from "../score/instruments";
@@ -55,6 +56,7 @@ project.operations.register(setRepeatOperation());
 project.operations.register(setTempoOperation(scoreEnv));
 project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
+project.operations.register(writeDrumPatternOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
 project.operations.register(setKeyOperation());
 project.operations.register(proposeKeyAndMeterOperation());

@@ -14,7 +14,8 @@
  * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
  * counted in `skipped`.
  */
-import { finger, isTab, writtenKey, type Clef, type Fret, type StaffSpec } from "../instruments";
+import { UNKNOWN_POSITION, drumForKey, layoutDrumStaff, type DrumEvent, type DrumKey } from "../drums";
+import { finger, isKit, isTab, writtenKey, type Clef, type Fret, type StaffSpec } from "../instruments";
 import type { MarksData } from "../marks";
 import { TICKS_PER_BEAT, type Measure } from "../meter";
 import { layoutStaff, type WrittenKey } from "../notation";
@@ -226,6 +227,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
   });
 
   function buildPart(part: ScorePart, pi: number, id: string) {
+    if (isKit(part.instrument)) return buildDrumPart(part, pi, id);
     const where = `part ${id}`;
     const info = MXML_INSTRUMENT[part.instrument];
     const { specs } = plainStaves(part);
@@ -651,6 +653,145 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
       el("part-name", esc(part.name || info.name)) +
         el("score-instrument", el("instrument-name", info.name) + el("instrument-sound", info.sound), { id: scoreInstrument }) +
         el("midi-instrument", el("midi-channel", String(1 + (pi % 16))) + el("midi-program", String(info.program)), { id: scoreInstrument }),
+      { id },
+    );
+    return { header, body: el("part", measureXml.join("\n"), { id }) };
+  }
+
+  /**
+   * A drum part as unpitched notes. Each hit is `<unpitched>` at its position on the percussion clef (display step and octave) with a
+   * `<notehead>`, an `<instrument>` that names its piece and, in the part list, `<midi-unpitched>` (the MIDI key plus one, as the format counts).
+   * The two voices are the hands (voice 1, stems up) and the feet (voice 2, stems down). An accent, a dynamic and an open hi-hat are written;
+   * any other mark has no place here and is counted in `skipped`.
+   */
+  function buildDrumPart(part: ScorePart, pi: number, id: string) {
+    const where = `part ${id}`;
+    const kit = layoutDrumStaff(
+      part.notes.map((n) => ({ id: n.key, pitch: n.pitch, start: n.start, duration: n.duration })),
+      map,
+    );
+    const keys = [...new Set(part.notes.map((n) => n.pitch))].sort((a, b) => a - b);
+    const iid = (key: number) => `${id}-I${key}`;
+    const byKey = new Map(part.notes.map((n) => [n.key, n]));
+    const voices = (["up", "down"] as const).map((voice) => kit.measures.map((m) => m[voice]));
+    const step = voices.reduce(
+      (g, perMeasure) =>
+        perMeasure.reduce((g2, evs) => evs.reduce((g3, ev) => gcd(gcd(g3, ev.length), ev.start - measures[ev.measure].startTick), g2), g),
+      measures.reduce((g, bar) => gcd(g, bar.ticks), TICKS_PER_BEAT / 12),
+    );
+    const divisions = TICKS_PER_BEAT / step;
+    const alive = new Set(part.notes.map((n) => n.key));
+    for (const k of alive)
+      for (const markId of Object.keys(marks.notes[k] ?? {}))
+        if (markId !== "accent" && markId !== "dynamic") skip(`mark ${markId} on a drum hit`, where);
+    for (const r of marks.ranges) if (alive.has(r.from) || alive.has(r.to)) skip(`range mark ${r.mark} on a drum part`, where);
+    for (const p of kit.problems) skip(`key ${p.key} is not in the drum map (written as unknown)`, where);
+
+    const noteXml = (ev: DrumEvent, bar: Measure, voiceNumber: number, tuplet: string): string => {
+      const type = el("type", TYPE[ev.duration]) + "<dot/>".repeat(ev.dots);
+      const mod = ev.tuplet
+        ? el("time-modification", el("actual-notes", String(ev.tuplet.actual)) + el("normal-notes", String(ev.tuplet.normal)))
+        : "";
+      const voice = el("voice", String(voiceNumber));
+      if (ev.rest) {
+        const whole = ev.length === bar.ticks && ev.start === bar.startTick;
+        return el(
+          "note",
+          el("rest", "", { measure: whole ? "yes" : undefined }) +
+            el("duration", String(ev.length / step)) +
+            voice +
+            (whole ? "" : type + mod) +
+            (tuplet ? el("notations", tuplet) : ""),
+        );
+      }
+      return ev.keys
+        .map((k: DrumKey, i) => {
+          const n = byKey.get(k.noteId);
+          const own = marks.notes[k.noteId] ?? {};
+          const [stepName, octave] = (drumForKey(k.pitch)?.position ?? UNKNOWN_POSITION).split("/");
+          const notations: string[] = [];
+          if (i === 0 && tuplet) notations.push(tuplet);
+          if (own.accent) notations.push(el("articulations", el("accent")));
+          if (k.articulation === "open") notations.push(el("technical", el("open")));
+          const head = k.notehead === "normal" ? "" : el("notehead", k.notehead);
+          const velocity =
+            n && Number.isFinite(n.velocity) && Math.abs(n.velocity - 0.8) > 1e-9 ? Math.round(((n.velocity * 127) / 0.9) * 1e6) / 1e6 : undefined;
+          return el(
+            "note",
+            (i > 0 ? "<chord/>" : "") +
+              el("unpitched", el("display-step", stepName.toUpperCase()) + el("display-octave", octave)) +
+              el("duration", String(ev.length / step)) +
+              el("instrument", "", { id: iid(k.pitch) }) +
+              voice +
+              type +
+              mod +
+              el("stem", ev.voice === "up" ? "up" : "down") +
+              head +
+              (notations.length ? el("notations", notations.join("")) : ""),
+            { dynamics: velocity },
+          );
+        })
+        .join("");
+    };
+
+    const measureXml: string[] = [];
+    const total = measures.length;
+    for (let m = 0; m < total; m++) {
+      const bar = measures[m];
+      const marksHere: MeasureMarks = doc.repeats[m] ?? {};
+      let body = barlineXml(doc.repeats, m, total, "left");
+      if (m === 0)
+        body += el("attributes", el("divisions", String(divisions)) + timeXml(bar) + el("clef", el("sign", "percussion") + el("line", "2")));
+      else if (changed(measures, m)) body += el("attributes", timeXml(bar));
+      if (m === 0 && pi === 0 && doc.tempo > 0)
+        body += el(
+          "direction",
+          el("direction-type", el("metronome", el("beat-unit", "quarter") + el("per-minute", num(doc.tempo)))) +
+            el("sound", "", { tempo: num(doc.tempo) }),
+          { placement: "above" },
+        );
+      if (marksHere.segno) body += el("direction", el("direction-type", el("segno")) + el("sound", "", { segno: "segno" }), { placement: "above" });
+      if (marksHere.coda) body += el("direction", el("direction-type", el("coda")) + el("sound", "", { coda: "coda" }), { placement: "above" });
+      const written = voices.map((v) => v[m]);
+      const lastVoice = written.findLastIndex((evs) => evs.length > 0);
+      written.forEach((events, vi) => {
+        if (!events.length) return;
+        const seen = new Set<string>();
+        let cursor = 0;
+        events.forEach((ev, i) => {
+          for (const k of ev.keys) {
+            const level = String(marks.notes[k.noteId]?.dynamic?.level ?? "");
+            if (/^(pp|p|mp|mf|f|ff)$/.test(level)) body += el("direction", el("direction-type", el("dynamics", el(level))), { placement: "below" });
+            else if (level) skip(`dynamic ${level}`, where);
+          }
+          let tuplet = "";
+          if (ev.tuplet) {
+            const first = !seen.has(ev.tuplet.id);
+            const last = !events.slice(i + 1).some((e) => e.tuplet?.id === ev.tuplet!.id);
+            seen.add(ev.tuplet.id);
+            if (first) tuplet += el("tuplet", "", { type: "start", number: 1, bracket: "yes" });
+            if (last) tuplet += el("tuplet", "", { type: "stop", number: 1 });
+          }
+          body += noteXml(ev, bar, vi + 1, tuplet);
+          cursor += ev.length;
+        });
+        if (vi === 0) {
+          if (marksHere.fine)
+            body += el("direction", el("direction-type", el("words", "Fine")) + el("sound", "", { fine: "yes" }), { placement: "above" });
+          if (marksHere.toCoda)
+            body += el("direction", el("direction-type", el("words", "To Coda")) + el("sound", "", { tocoda: "coda" }), { placement: "above" });
+          if (marksHere.jump) body += jumpXml(marksHere.jump);
+        }
+        if (vi < lastVoice) body += el("backup", el("duration", String(cursor / step)));
+      });
+      body += barlineXml(doc.repeats, m, total, "right");
+      measureXml.push(el("measure", body, { number: m + 1 }));
+    }
+    const header = el(
+      "score-part",
+      el("part-name", esc(part.name || MXML_INSTRUMENT.drums.name)) +
+        keys.map((k) => el("score-instrument", el("instrument-name", esc(drumForKey(k)?.name.en ?? `Unpitched ${k}`)), { id: iid(k) })).join("") +
+        keys.map((k) => el("midi-instrument", el("midi-channel", "10") + el("midi-unpitched", String(k + 1)), { id: iid(k) })).join(""),
       { id },
     );
     return { header, body: el("part", measureXml.join("\n"), { id }) };

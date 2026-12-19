@@ -42,7 +42,7 @@ const DESCRIPTIONS: Record<string, string> = {
   select:
     'Move your own pointer and selection (author "agent"); the person sees it as the agent cursor. It never changes the song or their selection. Give any of: trackId, clipIds, openClipId, noteIds, notes [{ clipId, noteId }], range { startBeat, endBeat }, pointer { beat, trackId? } (null clears). Fields you leave out keep their value. Works in both modes.',
   run_operation:
-    "Run one of the app's operations: { name, args, expectedVersion? }. Start with name score.read (the score as text, with each part's clip ID). score.writeRange rewrites a beat range and keeps the marks of notes that stay; others set marks, key, meter, tempo and repeats (their fields are in read_project under operations). `args.clipId` may also be the part's index. In propose mode only read-only operations run; the rest are refused (use propose_measures).",
+    "Run one of the app's operations: { name, args, expectedVersion? }. Start with name score.read (the score as text, with each part's clip ID). score.writeRange rewrites a beat range and keeps the marks of notes that stay; score.writeDrumPattern writes a drum part from a one-line pattern; others set marks, key, meter, tempo and repeats (their fields are in read_project under operations). `args.clipId` may also be the part's index. In propose mode only read-only operations run; the rest are refused (use propose_measures).",
   export_midi:
     "Save the written score's MIDI tracks as a Standard MIDI File through the page's save handler: { name, ppq?, expectedVersion? }. Tempo and time signatures, notes, controllers and pitch bend are in it; audio, volume, pan and devices are not. Works in both modes.",
 };

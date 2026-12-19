@@ -4,7 +4,7 @@ import type { ScoreDoc } from "../src/score/musicxml";
 import { importMusicXml } from "../src/score/musicxml";
 
 export const fixtureText = (name: string) => readFileSync(join(import.meta.dirname, "fixtures/musicxml", `${name}.musicxml`), "utf8");
-export const FIXTURES = ["melody", "clarinet", "dynamics", "guitar", "messy", "piano", "repeats", "satb", "tuplets"] as const;
+export const FIXTURES = ["melody", "clarinet", "drums", "dynamics", "guitar", "messy", "piano", "repeats", "satb", "tuplets"] as const;
 export const loadFixture = (name: string) => importMusicXml(fixtureText(name));
 
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
@@ -25,7 +25,13 @@ export function canonical(doc: ScoreDoc) {
       instrument: p.instrument,
       staves: p.staves,
       transpose: p.transpose,
-      notes: sorted.map((n) => ({ key: rename.get(n.key)!, pitch: n.pitch, start: r6(n.start), duration: r6(n.duration), velocity: r5(n.velocity) })),
+      notes: sorted.map((n) => ({
+        key: rename.get(n.key)!,
+        pitch: n.pitch,
+        start: r6(n.start), // a drum hit has no length on the staff: its length is not part of what a round trip keeps
+        duration: p.instrument === "drums" ? 0 : r6(n.duration),
+        velocity: r5(n.velocity),
+      })),
     };
   });
   const R = (k: string) => rename.get(k) ?? k;

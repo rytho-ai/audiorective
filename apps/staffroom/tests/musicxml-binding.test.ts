@@ -68,10 +68,11 @@ describe("round trip of every template through the app path", () => {
       expect(readParts(b).map((p) => p.instrument)).toEqual(readParts(a).map((p) => p.instrument));
       const notes = (p: Project) =>
         readParts(p).map((x) => {
+          const kit = x.instrument === "drums";
           const clip = p.tracks.flatMap((tr) => tr.clips).find((c) => c.id === x.clipId)!;
           return clip.kind === "midi"
             ? [...clip.midi.notes.value]
-                .map((n) => [n.start, n.pitch, n.duration, Math.round(n.velocity * 1e4) / 1e4])
+                .map((n) => [n.start, n.pitch, kit ? 0 : n.duration, Math.round(n.velocity * 1e4) / 1e4])
                 .sort((m, n) => m[0] - n[0] || m[1] - n[1])
             : [];
         });

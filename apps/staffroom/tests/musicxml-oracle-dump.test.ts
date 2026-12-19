@@ -7,12 +7,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
+import { drumForKey } from "../src/score/drums";
 import { INSTRUMENTS, writtenKey } from "../src/score/instruments";
 import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "../src/score/musicxml";
 import { playbackOrder } from "../src/score/repeats";
 import { appRegistry } from "../src/app-marks";
 import { readScoreDoc, syncScore } from "../src/binding";
 import { TEMPLATES, createScore } from "../src/templates";
+import { rockBand } from "./drum-song";
 import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const dir = process.env.MUSICXML_DUMP_DIR;
@@ -61,6 +63,13 @@ function expectation(name: string, d: ScoreDoc, expansion: Expansion) {
         writtenFifths: writtenKey(d.key.fifths, p.transpose % 12 === 0 ? 0 : p.transpose),
         transpose: p.transpose,
         notes: p.notes.map((n) => [r6(n.start), n.pitch, r6(n.duration)]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]),
+        // A drum hit is its place on the staff: start, where it sits and its notehead, which is what the unpitched note says.
+        drums:
+          p.instrument === "drums"
+            ? p.notes
+                .map((n) => [r6(n.start), drumForKey(n.pitch)?.position ?? "b/4", drumForKey(n.pitch)?.notehead ?? "normal", n.pitch] as const)
+                .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]))
+            : undefined,
         lyrics: lyrics.sort(),
         dynamics: dynamics.sort(),
         chords: chords.sort(),
@@ -110,6 +119,10 @@ describe.skipIf(!dir)("oracle dump", () => {
       syncScore(project, { registry: appRegistry(), beatsPerSecond: project.tempoMap.initialBpm / 60 });
       cases.push([`template-${t.id}`, readScoreDoc(project), {}]);
     }
+    // The rock band with its drum part: unpitched notes, chords, two voices, a fill of sixteenths.
+    const band = rockBand();
+    syncScore(band, { registry: appRegistry(), beatsPerSecond: band.tempoMap.initialBpm / 60 });
+    cases.push(["rock-with-drums", readScoreDoc(band), {}]);
     const bar = (i: number) => note(`n${i}`, 60 + i, i * 4, 4);
     const jumps = (marks: ScoreDoc["repeats"]) =>
       doc({ measureCount: 5, parts: [part("P1", "Violin", "violin", [0, 1, 2, 3, 4].map(bar))], repeats: marks });

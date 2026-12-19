@@ -19,7 +19,7 @@ import warnings
 from collections import Counter
 from pathlib import Path
 
-from music21 import clef, converter, dynamics, harmony, key, meter, spanner, stream, tempo
+from music21 import clef, converter, dynamics, harmony, key, meter, percussion, spanner, stream, tempo
 
 warnings.filterwarnings("ignore")
 R = 6
@@ -48,6 +48,15 @@ def note_tuples(st):
         pitches = el.pitches if el.isChord else [el.pitch]
         for p in pitches:
             out.append((r(el.offset), p.midi, r(el.quarterLength)))
+    return sorted(out)
+
+
+def drum_hits(st):
+    """Every unpitched note of a drum staff as (offset, place on the staff, notehead): a chord of unpitched notes counts each member."""
+    out = []
+    for el in st.flatten().notes:
+        for n in list(el.notes) if isinstance(el, percussion.PercussionChord) else [el]:
+            out.append((r(el.offset), f"{str(n.displayStep).lower()}/{n.displayOctave}", n.notehead))
     return sorted(out)
 
 
@@ -132,8 +141,19 @@ def check_case(path, expect):
         tag = f"part {ep['id']} ({ep['instrument']})"
         if len(plain) != ep["plainStaves"]:
             problems.append(f"{tag} staves: expected {ep['plainStaves']}, music21 {len(plain)}")
-        want = sorted(map(tuple, ep["notes"]))
-        got_notes = sorted(t for s in plain for t in note_tuples(s))
+        drums = ep["instrument"] == "drums"
+        if drums:
+            # Drum hits have a place on the staff, not a pitch, and no length: compare how many there are, where they start, where they sit
+            # and their noteheads.
+            hits = sorted(t for s in plain for t in drum_hits(s))
+            want_hits = sorted((r(o), pos, head) for o, pos, head, _ in ep["drums"])
+            diff(f"{tag} drum hits (offset, staff position, notehead)", want_hits, hits, problems)
+            # music21 keeps only the first instrument of a part and sets no instrument on the notes, so which piece each hit is
+            # (its MIDI key) is not checked here; the importer's own tests read it back.
+            want, got_notes = [], []
+        else:
+            want = sorted(map(tuple, ep["notes"]))
+            got_notes = sorted(t for s in plain for t in note_tuples(s))
         if got_notes != want:
             # .stripTies() is known to merge badly in two situations; each is proven before it is excused:
             #  - notes overlap in time, so the staff has several voices (it does not look at voices; see the probe in main), or
@@ -149,10 +169,11 @@ def check_case(path, expect):
                 if sorted(t for s in plain_variant for t in note_tuples(s)) == want:
                     notes.append(f"{tag} notes: .stripTies() leaves ties unmerged where the first piece prints a natural sign (it merges them once the sign is removed); not counted")
                     got_notes = by_tie
-        diff(f"{tag} notes", want, got_notes, problems)
+        if not drums:
+            diff(f"{tag} notes", want, got_notes, problems)
         first = plain[0]
         keys = list(first.recurse().getElementsByClass(key.KeySignature))
-        if not keys or keys[0].sharps != ep["writtenFifths"]:
+        if not drums and (not keys or keys[0].sharps != ep["writtenFifths"]):
             problems.append(f"{tag} key: expected {ep['writtenFifths']}, music21 {keys[0].sharps if keys else None}")
         sigs = []
         for ts in first.recurse().getElementsByClass(meter.TimeSignature):

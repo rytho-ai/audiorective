@@ -13,3 +13,4 @@ export * from "./tempo";
 export * from "./analysis";
 export * from "./musicxml";
 export * from "./room";
+export * from "./drums";

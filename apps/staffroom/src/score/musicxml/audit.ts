@@ -3,7 +3,8 @@
  * layout cannot place exactly (a start or length that is not on the 64th-note grid or a 3:2 triplet grid, such as a
  * quintuplet or a 128th note). Pure; the exporter reports them as moved or shortened, the importer as approximated.
  */
-import { INSTRUMENTS, isTab, type StaffSpec } from "../instruments";
+import { layoutDrumStaff } from "../drums";
+import { INSTRUMENTS, isKit, isTab, type StaffSpec } from "../instruments";
 import { buildMeasureMapFor, TICKS_PER_BEAT, beatsOf, type MeasureMap, type SignatureChange } from "../meter";
 import { layoutStaff, type SourceNote, type WrittenEvent } from "../notation";
 import { onStaff } from "../staff";
@@ -40,7 +41,8 @@ export function measureMapOf(d: ScoreDoc): MeasureMap {
     starts.push(beat);
     beat += beatsOf(sig[0], sig[1]);
   }
-  const lastEnd = Math.max(0, ...d.parts.flatMap((p) => p.notes.map((n) => n.start + n.duration)));
+  // A drum hit has no length on the staff: only its start can add a measure.
+  const lastEnd = Math.max(0, ...d.parts.flatMap((p) => p.notes.map((n) => n.start + (isKit(p.instrument) ? 0 : n.duration))));
   return buildMeasureMapFor([first.numerator, first.denominator], changes, Math.max(beat, lastEnd));
 }
 
@@ -166,6 +168,38 @@ export function approximatedNotes(doc: ScoreDoc): Dropped[] {
   const out: Dropped[] = [];
   doc.parts.forEach((part, pi) => {
     const id = part.id || `P${pi + 1}`;
+    if (isKit(part.instrument)) {
+      // A drum hit is written where it starts; its length is not written, so only an off-grid start is approximate.
+      const kit = layoutDrumStaff(
+        part.notes.map((n) => ({ id: n.key, pitch: n.pitch, start: n.start, duration: n.duration })),
+        map,
+      );
+      const at = new Map<string, number>();
+      for (const m of kit.measures) for (const ev of [...m.up, ...m.down]) for (const k of ev.keys) at.set(k.noteId, ev.start);
+      for (const n of part.notes) {
+        const written = at.get(n.key);
+        const measure = Math.max(
+          0,
+          map.measures.findLastIndex((m) => m.startBeat <= n.start + EPS),
+        );
+        if (written === undefined || Math.abs(written / TICKS_PER_BEAT - n.start) * TICKS_PER_BEAT > TOLERANCE) {
+          const a: Approximation = {
+            key: n.key,
+            measure,
+            start: n.start,
+            duration: n.duration,
+            writtenStart: (written ?? NaN) / TICKS_PER_BEAT,
+            writtenDuration: n.duration,
+          };
+          out.push({
+            what: `approximated note: ${causeOf(a, map)}`,
+            where: `part ${id}, ${whereIs(a, map)}: starts ${r4(a.start)}, written ${r4(a.writtenStart)}`,
+            count: 1,
+          });
+        }
+      }
+      return;
+    }
     for (const a of approximations(part, layoutVoices(part, map, doc.spelling, layoutStaff as Layout), map)) {
       out.push({
         what: `approximated note: ${causeOf(a, map)}`,

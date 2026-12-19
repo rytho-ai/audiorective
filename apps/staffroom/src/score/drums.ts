@@ -316,14 +316,21 @@ const VALUE: Record<string, string> = { w: "w", h: "h", q: "q", "8": "e", "16": 
  * value (`w h q e s 32 64`, `.` dotted, `t` a triplet member), `~` for a tie, `r` for a rest, and `@note ids` unless
  * `ids` is false. Pieces in a chord are listed from the top of the staff down: `hh+bd e @n1,n2`.
  */
-export function drumTokens(events: readonly DrumEvent[], options: { ids?: boolean } = {}): string {
+export function drumTokens(
+  events: readonly DrumEvent[],
+  options: {
+    ids?: boolean;
+    /** The marks written on these notes, as the words for braces after the value. */ marks?: (noteIds: readonly string[]) => readonly string[];
+  } = {},
+): string {
   return events
     .map((ev) => {
       const value = `${VALUE[ev.duration] ?? ev.duration}${".".repeat(ev.dots)}${ev.tuplet ? "t" : ""}`;
       if (ev.rest) return `r ${value}`;
       const names = ev.keys.map((k) => k.pieceId).join("+");
       const ids = options.ids === false || ev.tiedFrom ? "" : ` @${ev.keys.map((k) => k.noteId).join(",")}`;
-      return `${names} ${value}${ev.tieNext ? "~" : ""}${ids}`;
+      const marks = ev.tiedFrom ? [] : (options.marks?.(ev.keys.map((k) => k.noteId)) ?? []);
+      return `${names} ${value}${ev.tieNext ? "~" : ""}${marks.length ? ` {${marks.join(", ")}}` : ""}${ids}`;
     })
     .join(" | ");
 }
@@ -332,7 +339,7 @@ export function drumTokens(events: readonly DrumEvent[], options: { ids?: boolea
  * The drum staff as lines for the agent text: `<label> m<n> up: ...` and `<label> m<n> down: ...` per measure; a voice
  * that writes nothing in a measure is omitted.
  */
-export function readDrumStaff(layout: DrumLayout, options: { label?: string; ids?: boolean } = {}): string[] {
+export function readDrumStaff(layout: DrumLayout, options: Parameters<typeof drumTokens>[1] & { label?: string } = {}): string[] {
   const label = options.label ?? "drums";
   const lines: string[] = [];
   layout.measures.forEach((m, i) => {
@@ -351,6 +358,8 @@ export type PatternOptions = Readonly<{
 }>;
 
 const CELL_BEATS = { "8": 1 / 2, "16": 1 / 4, "8t": 1 / 3, "16t": 1 / 6 } as const;
+/** The cell sizes a pattern may use. */
+export const DRUM_CELLS = Object.keys(CELL_BEATS) as (keyof typeof CELL_BEATS)[];
 
 /**
  * Notes for a compact pattern. Syntax: lanes separated by `|`; a lane is `<piece id>: <cells>`; each cell is `x` (a hit)
