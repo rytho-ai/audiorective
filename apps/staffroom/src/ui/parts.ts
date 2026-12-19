@@ -1,0 +1,95 @@
+/**
+ * The parts card: mixer rows (instrument menu, mute, solo, volume), changing an instrument, adding and removing a measure.
+ *
+ * Reads: the Project's tracks, `state.openMenu`.
+ */
+
+import { $ } from "../app/dom";
+import { context, map, measures, parts, partsCell, project, syncMine } from "../app/model";
+import { endTriplet, state } from "../app/state";
+import { YOU, trimRepeatMarks } from "../binding";
+import { loadZones } from "../samples";
+import { INSTRUMENTS, type InstrumentId } from "../score/instruments";
+import { beatsOf, toTicks } from "../score/meter";
+import { meterWords } from "./menus";
+import { refreshPanel, scheduleRender } from "./render-loop";
+import { toast } from "./toast";
+
+export function renderMixer() {
+  const ps = parts();
+  $("#mixer").innerHTML = ps
+    .map((p, i) => {
+      const track = project.tracks.find((t) => t.id === p.trackId)!;
+      const items = (Object.keys(INSTRUMENTS) as InstrumentId[])
+        .map((id) => `<button role="menuitem" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${INSTRUMENTS[id].name}</button>`)
+        .join("");
+      return `<div class="prow">
+        <div class="pick"><button class="picker" data-menu="${i}" aria-expanded="${state.openMenu === String(i)}">${INSTRUMENTS[p.instrument].name}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+          <div class="menu ${state.openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
+        <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="靜音">M</button>
+        <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="獨奏">S</button>
+        <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${INSTRUMENTS[p.instrument].name} 音量" style="--v:${(track.volume / 1.4) * 100}%">
+      </div>`;
+    })
+    .join("");
+  $("#barCount").textContent = `${measures()} 小節 · ${meterWords()}`;
+}
+
+export async function changeInstrument(part: number, id: InstrumentId) {
+  const p = parts()[part];
+  if (p.instrument === id) return;
+  toast(`載入${INSTRUMENTS[id].name}音色…`);
+  const zones = await loadZones(context, id);
+  project.edit(
+    `換成${INSTRUMENTS[id].name}`,
+    () => {
+      project.setTrackSampler(p.trackId, { zones });
+      partsCell.update((d) => {
+        d[p.trackId] = id;
+      });
+    },
+    { author: YOU },
+  );
+  if (state.selection?.part === part) {
+    state.selection = null;
+    syncMine(null, []);
+  }
+  if (state.input?.part === part) {
+    state.input = null;
+    endTriplet();
+  }
+  toast(`第 ${part + 1} 聲部換成${INSTRUMENTS[id].name}`);
+  scheduleRender();
+  refreshPanel();
+}
+
+export function resizePiece(delta: 1 | -1) {
+  const next = measures() + delta;
+  if (next < 1 || next > 32) return;
+  // A new bar copies the last one's signature; removing a bar drops the last one.
+  const last = map().measures[measures() - 1];
+  const end = delta > 0 ? last.startBeat + last.beats + beatsOf(last.numerator, last.denominator) : last.startBeat;
+  project.edit(
+    delta > 0 ? "加一小節" : "刪最後一小節",
+    () => {
+      parts().forEach((p) => project.resizeClip(p.clipId, { end }));
+      trimRepeatMarks(project);
+    },
+    { author: YOU },
+  );
+  if (state.input && state.input.pos >= toTicks(end)) state.input = null;
+  scheduleRender();
+  refreshPanel();
+}
+
+/** The volume sliders in the mixer. */
+export function bindParts() {
+  document.addEventListener("input", (ev) => {
+    const t = ev.target as HTMLInputElement;
+    if (t.dataset.vol) {
+      const p = parts()[Number(t.dataset.vol)];
+      project.setTrackVolume(p.trackId, Number(t.value));
+      t.style.setProperty("--v", `${(Number(t.value) / 1.4) * 100}%`);
+    }
+  });
+}
