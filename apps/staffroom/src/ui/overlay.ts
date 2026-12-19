@@ -1,0 +1,84 @@
+/**
+ * The layer over the score: part labels, the selected rest, the input cursor, the agent's proposal boxes with their accept/reject chips, the agent's pointer and the playhead.
+ *
+ * Reads: `state.layout`, `state.selection`, `state.input`, the agent's proposal.
+ */
+
+import { agent } from "../app/agent-session";
+import { overlay } from "../app/dom";
+import { map, others, parts, tabOf } from "../app/model";
+import { type RestSel, state } from "../app/state";
+import { AGENT } from "../binding";
+import { xAt } from "../render";
+import { measureAtBeat, measureAtTick } from "../score/meter";
+
+export function staffBox(part: number, staff: number, measure: number) {
+  return state.layout?.staves.find((s) => s.part === part && s.staff === staff && s.measure === measure);
+}
+function partBox(part: number, measure: number) {
+  const boxes = state.layout?.staves.filter((s) => s.part === part && s.measure === measure) ?? [];
+  if (!boxes.length) return undefined;
+  return { x: boxes[0].x, width: boxes[0].width, top: Math.min(...boxes.map((b) => b.top)), bottom: Math.max(...boxes.map((b) => b.bottom)) };
+}
+
+export function renderOverlay() {
+  if (!state.layout) return;
+  const html: string[] = [];
+  for (const label of state.layout.labels) {
+    html.push(`<div class="plabel" style="top:${label.y}px;width:${state.layout.gutter - 8}px">${label.text}</div>`);
+  }
+  // rest selection
+  if (state.selection?.kind === "rest") {
+    const hit = state.layout.hits.find(
+      (h) => h.part === state.selection!.part && h.staff === state.selection!.staff && h.rest && h.start === (state.selection as RestSel).start,
+    );
+    const box = hit && staffBox(hit.part, hit.staff, hit.measure);
+    if (hit && box)
+      html.push(`<div class="selbox" style="left:${hit.x - 12}px;top:${box.top - 6}px;width:24px;height:${box.bottom - box.top + 12}px"></div>`);
+  }
+  // input cursor
+  if (state.input) {
+    const at = xAt(state.layout, state.input.pos);
+    const box = staffBox(state.input.part, state.input.staff, measureAtTick(map(), state.input.pos)?.index ?? 0);
+    if (at && box && box.tab) {
+      const lines = tabOf(state.input.part, state.input.staff)?.length ?? 6;
+      const y = box.top + ((box.bottom - box.top) / (lines - 1)) * (state.input.string - 1);
+      html.push(`<div class="incursor" style="left:${at.x - 10}px;top:${y - 9}px;height:18px;width:20px"></div>`);
+    } else if (at && box)
+      html.push(`<div class="incursor" style="left:${at.x - 9}px;top:${box.top - 14}px;height:${box.bottom - box.top + 28}px"></div>`);
+  }
+  // proposals
+  const proposal = agent.proposal;
+  if (proposal && !state.showOriginal) {
+    // One box and one ✓ ✕ per measure, covering every part the proposal changes there.
+    const ps = parts();
+    const byMeasure = new Map<number, { x: number; width: number; top: number; bottom: number }>();
+    for (const [clipId, ms] of proposal.byClip) {
+      const part = ps.findIndex((p) => p.clipId === clipId);
+      for (const m of ms.keys()) {
+        const b = partBox(part, m);
+        if (!b) continue;
+        const u = byMeasure.get(m);
+        byMeasure.set(m, u ? { ...u, top: Math.min(u.top, b.top), bottom: Math.max(u.bottom, b.bottom) } : { ...b });
+      }
+    }
+    for (const [m, b] of byMeasure) {
+      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`);
+      html.push(
+        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="接受這一小節">✓</button><button data-drop="${m}" title="拒絕這一小節">✕</button></div>`,
+      );
+    }
+  }
+  // agent pointer
+  const ap = others.value[AGENT]?.pointer;
+  if (ap && agent.busy) {
+    const part = parts().findIndex((p) => p.trackId === ap.trackId);
+    const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);
+    if (b)
+      html.push(
+        `<div class="agentcur" style="left:${b.x + 3}px;top:${b.top - 16}px;width:${b.width - 6}px;height:${b.bottom - b.top + 32}px"><span>Agent</span></div>`,
+      );
+  }
+  html.push(`<div class="playhead" id="playhead"></div>`);
+  overlay.innerHTML = html.join("");
+}
