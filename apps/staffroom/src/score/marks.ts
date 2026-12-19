@@ -26,14 +26,14 @@ export type DynamicsMode = "velocity" | "gain" | "both";
 export type ScoreSettings = { dynamicsMode?: DynamicsMode };
 
 export type PropertySchema = Readonly<{
-  type: "string" | "integer" | "number" | "boolean";
+  type: "string" | "integer" | "number" | "boolean" | "array";
   enum?: readonly (string | number)[];
   minimum?: number;
   maximum?: number;
   maxLength?: number;
   description?: string;
 }>;
-/** A small JSON-schema-like description of a mark's data: a flat object. Unknown properties are rejected. */
+/** A small JSON-schema-like description of a mark's data: an object of flat properties (an `array` property is checked for being a list; see `MarkDefinition.check` for its items). Unknown properties are rejected. */
 export type DataSchema = Readonly<{ type: "object"; properties?: Readonly<Record<string, PropertySchema>>; required?: readonly string[] }>;
 
 /** A mark as written on the score. A note mark has only `note`; a range mark runs from `note` to `to`. */
@@ -58,6 +58,8 @@ export type MarkDefinition<D = any> = Readonly<{
   /** `"note"`: keyed by one note. `"range"`: from one note to another in the same part. */
   attachTo: "note" | "range";
   data: DataSchema;
+  /** A rule the schema cannot say, such as the shape of a list's items: the reason the data does not fit, or null. Runs after the schema check. */
+  check?: (data: D) => string | null;
   /** Per-note contributions, by note ID. Pure: no Project, no audio. Omit for a mark that only reads or draws. */
   sound?: (context: SoundContext<D>) => ReadonlyMap<string, Contribution>;
   /** Short text for agents and for the default drawing. */
@@ -109,10 +111,12 @@ export function validateData(schema: DataSchema, value: unknown): string | null 
         ? typeof v === "string"
         : spec.type === "boolean"
           ? typeof v === "boolean"
-          : spec.type === "integer"
-            ? Number.isInteger(v)
-            : typeof v === "number" && Number.isFinite(v);
-    if (!okType) return `"${key}" must be ${spec.type === "integer" ? "an integer" : `a ${spec.type}`}`;
+          : spec.type === "array"
+            ? Array.isArray(v)
+            : spec.type === "integer"
+              ? Number.isInteger(v)
+              : typeof v === "number" && Number.isFinite(v);
+    if (!okType) return `"${key}" must be ${spec.type === "integer" || spec.type === "array" ? `an ${spec.type}` : `a ${spec.type}`}`;
     if (spec.enum && !spec.enum.includes(v as string | number)) return `"${key}" must be one of ${spec.enum.join(", ")}`;
     if (typeof v === "number" && spec.minimum !== undefined && v < spec.minimum) return `"${key}" must be at least ${spec.minimum}`;
     if (typeof v === "number" && spec.maximum !== undefined && v > spec.maximum) return `"${key}" must be at most ${spec.maximum}`;

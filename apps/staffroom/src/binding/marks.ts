@@ -33,6 +33,8 @@ export function setMark(project: Project, clips: readonly MidiProjectClip[], env
   if (data) {
     const problem = validateData(def.data, data);
     if (problem) throw new RangeError(`Mark "${def.id}": ${problem}.`);
+    const rule = def.check?.(data);
+    if (rule) throw new RangeError(`Mark "${def.id}": ${rule}.`);
   }
   const cell = project.extension(marksExt);
   let touched: MidiProjectClip[];

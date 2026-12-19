@@ -106,7 +106,7 @@ describe("an app-defined mark: the chord symbol", () => {
     expect(() => call(project, { mark: CHORD_MARK, noteIds: [first.id], data: { symbol: "X".repeat(20) } })).toThrow(/at most 12/);
     expect(() => call(project, { mark: CHORD_MARK, noteIds: [first.id] })).toThrow(/required/);
     const text = project.operations.call("score.read", {}) as string;
-    expect(text).toContain(`soprano m1: C5 h {chord C} @${first.id}`);
+    expect(text).toContain(`soprano m1: C5 h {lyric 1 "Morn-" 2 "Eve-", chord C} @${first.id}`);
     expect(soprano.instrument).toBe("soprano");
     expect(project.cells.historyEntries.value.at(-1)?.author).toBe("agent");
   });
@@ -131,7 +131,9 @@ describe("score.read", () => {
     const { text } = read("satb");
     const lines = text.split("\n").filter((l) => /^(soprano|alto|tenor|bass) m\d+:/.test(l));
     expect(lines).toHaveLength(4 * 8);
-    expect(lines.find((l) => l.startsWith("soprano m1:"))).toMatch(/^soprano m1: C5 h @note-\d+ \| B4 h @note-\d+$/);
+    expect(lines.find((l) => l.startsWith("soprano m1:"))).toMatch(
+      /^soprano m1: C5 h \{lyric 1 "Morn-" 2 "Eve-"\} @note-\d+ \| B4 h \{lyric 1 "ing" 2 "ning"\} @note-\d+$/,
+    );
     expect(lines.find((l) => l.startsWith("soprano m5:"))).toBe("soprano m5: r w");
     expect(lines.find((l) => l.startsWith("bass m3:"))).toMatch(/^bass m3: D3 h @note-\d+ \| G2 h @note-\d+$/);
   });

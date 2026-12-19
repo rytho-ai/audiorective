@@ -3,6 +3,7 @@ import { fretsExt, keyExt, marksExt, partsExt } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
+import { LYRIC_MARK, syllablesOf, type LyricLine } from "./score/lyrics";
 
 /** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -91,7 +92,14 @@ const RIFF: [number, number][] = [
 
 type FretNote = NoteInit & { string: number; fret: number; tech?: Technique };
 /** `techAt` marks every note of the part that starts at that beat. */
-type Seed = { instrument: InstrumentId; notes?: NoteInit[]; frets?: FretNote[]; techAt?: { start: number; tech: Technique }[] };
+type Seed = {
+  instrument: InstrumentId;
+  notes?: NoteInit[];
+  frets?: FretNote[];
+  techAt?: { start: number; tech: Technique }[];
+  /** Verses of lyrics, written as words with hyphens inside them ("Morn-ing light"); each syllable goes on the next note in time order. */
+  lyrics?: string[];
+};
 /** A note on a guitar string (1 = high E) at a fret, from a start beat. */
 const g = (string: number, fret: number, start: number, duration: number, tech?: Technique): FretNote => ({
   pitch: [64, 59, 55, 50, 45, 40][string - 1] + fret,
@@ -207,7 +215,11 @@ export const TEMPLATES: Template[] = [
     title: "四部聖詠",
     bpm: 72,
     parts: [
-      { instrument: "soprano", notes: lines(CHORALE.s) },
+      {
+        instrument: "soprano",
+        notes: lines(CHORALE.s),
+        lyrics: ["Morn-ing light a-wakes the day", "Eve-ning stars a-rise in gold"],
+      },
       { instrument: "alto", notes: lines(CHORALE.a) },
       { instrument: "tenor", notes: lines(CHORALE.t) },
       { instrument: "bass", notes: lines(CHORALE.b) },
@@ -303,6 +315,15 @@ export function createScore(templateId: string): { project: Project; template: T
         const note = written.find((x) => x.start === f.start && x.pitch === f.pitch && !frets[x.id]);
         if (note) frets[note.id] = { string: f.string, fret: f.fret };
         if (note && f.tech) marks[note.id] = techniqueMarks(f.tech);
+      });
+    }
+    if (seed.lyrics && clip.kind === "midi") {
+      const order = [...new Set(clip.midi.notes.value.map((x) => x.start))].sort((a, b) => a - b);
+      const top = (start: number) => clip.midi.notes.value.filter((x) => x.start === start).sort((a, b) => b.pitch - a.pitch)[0];
+      const verses = seed.lyrics.map(syllablesOf);
+      order.forEach((start, i) => {
+        const lines: LyricLine[] = verses.map((v) => v[i] ?? null);
+        if (lines.some(Boolean)) marks[top(start).id] = { ...marks[top(start).id], [LYRIC_MARK]: { lines } };
       });
     }
     if (seed.techAt && clip.kind === "midi")

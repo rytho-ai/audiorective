@@ -1058,6 +1058,23 @@ h3 {
   color: var(--muted);
 }
 
+/* the syllable being typed, on the verse line under its note */
+.lyricedit {
+  position: absolute;
+  z-index: 20;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--you);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+  box-shadow: 0 0 0 3px var(--you-soft);
+}
+
 /* time signature menu */
 .sig {
   font-family: "JetBrains Mono", ui-monospace, monospace;

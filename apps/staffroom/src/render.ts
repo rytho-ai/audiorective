@@ -36,6 +36,7 @@ import { KEY_NAMES } from "./score/key";
 import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
 import type { MarkRegistry, MarksData } from "./score/marks";
+import { LYRIC_MARK, verseCount, type LyricData, type LyricLine } from "./score/lyrics";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -59,6 +60,11 @@ export type RenderInput = Readonly<{
   selected: ReadonlySet<string>;
   agentNotes: ReadonlySet<string>;
   paint: Paint;
+  /**
+   * A syllable being typed: its part keeps a row free for `verses` verses, and the syllable already there is not drawn
+   * (the text field sits on it).
+   */
+  lyricEdit?: Readonly<{ part: number; verses: number; noteId: string; verse: number }>;
 }>;
 
 /** Marks this file draws itself. Any other mark is shown as its `describe` text. */
@@ -74,6 +80,7 @@ const DRAWN = new Set([
   "slur",
   "dynamic",
   "hairpin",
+  LYRIC_MARK,
 ]);
 const ARTICULATION_CODE: Record<string, string> = { staccato: "a.", tenuto: "a-", accent: "a>" };
 
@@ -121,7 +128,16 @@ export type Layout = {
   keys: number[];
   /** String and fret each guitar note was drawn with. */
   fingering: Map<string, { string: number; fret: number }>;
+  /** Where a part's verses sit on each system: `y` is the baseline of verse 1; verse n is `(n - 1) * LYRIC_LINE` lower. */
+  lyrics: { part: number; system: number; y: number }[];
 };
+
+/** Distance between two verses under a staff, in pixels. */
+export const LYRIC_LINE = 17;
+/** Lyrics start this far below the staff's bottom line: clear of a dynamic written there. */
+const LYRIC_GAP = 36;
+/** A shared staff has down stems from its second voice: its verses start lower still. */
+const gapBelow = (row: { voices: readonly unknown[] }) => LYRIC_GAP + (row.voices.length > 1 ? 14 : 0);
 
 const SLOT = 86;
 const TAB_SLOT = 100;
@@ -233,7 +249,22 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   const fit = Math.max(1, Math.floor((width - gutter - 80) / (busiest * 24 + 40)));
   const perSystem = Math.max(1, Math.min(measuresPerSystem(width), fit));
   const systems = Math.ceil(measures / perSystem);
-  const systemHeight = list.reduce((a, r) => a + r.height, 0) + SYSTEM_PAD;
+  // Verses written under a row (a second voice on a shared staff goes under the first voice's verses) make the row taller.
+  const verses = list.map((row) =>
+    row.voices.map(({ part, staff }) => {
+      let most = 0;
+      for (const n of parts[part].notes)
+        if (onStaff(parts[part].instrument, staff, n.pitch))
+          most = Math.max(most, verseCount(input.marks.notes[n.id]?.[LYRIC_MARK] as LyricData | undefined));
+      return Math.max(most, input.lyricEdit?.part === part ? input.lyricEdit.verses : 0);
+    }),
+  );
+  const versesBelow = (k: number, v: number) => verses[k].slice(0, v).reduce((a, b) => a + b, 0);
+  const rowHeight = list.map((row, k) => {
+    const total = verses[k].reduce((a, b) => a + b, 0);
+    return row.height + (total && !isTab(row.spec) ? total * LYRIC_LINE + 16 + (row.voices.length > 1 ? 14 : 0) : 0);
+  });
+  const systemHeight = rowHeight.reduce((a, h) => a + h, 0) + SYSTEM_PAD;
   const height = systems * systemHeight + 24;
 
   const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
@@ -254,6 +285,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     shift,
     keys: parts.map((_, part) => keyOf(part)),
     fingering,
+    lyrics: [],
   };
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
   const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
@@ -327,6 +359,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     if (run) extras.push(new TextBracket({ start: run.first, stop: run.last, text: "P.M.", position: 1 }));
     pmRuns.delete(key);
   };
+  // Syllables are collected as the notes are drawn, then written once every system exists, so a hyphen can reach a syllable on the same line.
+  type Syllable = { x: number; y: number; system: number; line: NonNullable<LyricLine> };
+  const syllables = new Map<string, Syllable[]>();
   const colorFor = (ids: string[], rest: boolean) =>
     ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
 
@@ -335,7 +370,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const last = Math.min(measures, first + perSystem) - 1;
     const top = 12 + system * systemHeight;
     const rowTop: number[] = [];
-    list.reduce((y, r) => (rowTop.push(y), y + r.height), top);
+    rowHeight.reduce((y, h) => (rowTop.push(y), y + h), top);
     const usable = width - gutter - 2;
     // Room each measure needs before its first note: clef and key signature at the start of a system, a time signature
     // where the piece starts and wherever it changes. The first measure keeps at least its old fixed room.
@@ -346,7 +381,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     let fixed = 0;
     for (let m = first; m <= last; m++) fixed += room(m);
     const unit = (usable - fixed) / (last - first + 1);
-    layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + list[list.length - 1].height - 46 });
+    layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + rowHeight[rowHeight.length - 1] - 46 });
     list.forEach((row, k) => {
       if (!row.label) return;
       const span = list.filter((r) => r.group === row.group);
@@ -528,6 +563,21 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const linkKey = `${k}:${v}`;
           if (!ev.rest && !ev.tiedFrom && !tab && note instanceof StaveNote) {
             const above = row.voices.length > 1 && v === 0;
+            // Verses sit under the staff: the first voice's right below it, a second voice's under those.
+            const lyric = ev.keys.map((key) => input.marks.notes[key.noteId]?.[LYRIC_MARK] as LyricData | undefined).find(Boolean);
+            const lyricId = ev.keys.find((key) => input.marks.notes[key.noteId]?.[LYRIC_MARK])?.noteId;
+            lyric?.lines.forEach((line, j) => {
+              if (!line || (input.lyricEdit && input.lyricEdit.noteId === lyricId && input.lyricEdit.verse === j)) return;
+              const y = staves[k].getYForLine(staves[k].getNumLines() - 1) + gapBelow(row) + (versesBelow(k, v) + j + 1) * LYRIC_LINE - 5;
+              const group = `${k}:${v}:${j}`;
+              syllables.set(group, [...(syllables.get(group) ?? []), { x: nx, y, system, line }]);
+            });
+            if (!layout.lyrics.some((l) => l.part === part && l.system === system))
+              layout.lyrics.push({
+                part,
+                system,
+                y: staves[k].getYForLine(staves[k].getNumLines() - 1) + gapBelow(row) + versesBelow(k, v) * LYRIC_LINE + LYRIC_LINE - 5,
+              });
             // Dynamics sit under the staff (above it for the upper voice of a shared staff).
             const level = ev.keys.map((key) => input.marks.notes[key.noteId]?.dynamic?.level).find((l) => typeof l === "string") as
               | string
@@ -645,7 +695,34 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
   extras.forEach((e) => e.setContext(ctx).draw());
+  drawSyllables(ctx, syllables, paint.ink);
   return layout;
+}
+
+/** Write the syllables, each centred under its note; a syllable that starts or continues a word gets a hyphen toward the next one. */
+function drawSyllables(
+  ctx: ReturnType<Renderer["getContext"]>,
+  groups: ReadonlyMap<string, readonly { x: number; y: number; system: number; line: NonNullable<LyricLine> }[]>,
+  ink: string,
+) {
+  ctx.save();
+  ctx.setFont("Inter, 'Noto Sans TC', sans-serif", 12, "normal");
+  ctx.setFillStyle(ink);
+  for (const list of groups.values()) {
+    list.forEach((item, i) => {
+      const width = ctx.measureText(item.line.text).width;
+      ctx.fillText(item.line.text, item.x - width / 2, item.y);
+      if (item.line.syllabic !== "begin" && item.line.syllabic !== "middle") return;
+      const next = list[i + 1];
+      const hyphen = ctx.measureText("-").width;
+      const from = item.x + width / 2;
+      if (next && next.system === item.system) {
+        const to = next.x - ctx.measureText(next.line.text).width / 2;
+        ctx.fillText("-", (from + to) / 2 - hyphen / 2, item.y);
+      } else ctx.fillText("-", from + 1, item.y);
+    });
+  }
+  ctx.restore();
 }
 
 /** x of a position (ticks from the piece start) on the score, interpolating between note columns. */

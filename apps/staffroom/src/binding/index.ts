@@ -4,6 +4,7 @@ export * from "./parts";
 export * from "./range";
 export * from "./sync";
 export * from "./marks";
+export * from "./lyrics";
 export * from "./meter";
 export * from "./key";
 export * from "./analysis";
