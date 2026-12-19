@@ -39,6 +39,7 @@ const LABELS: Record<string, string> = {
   "rehearsal mark": "排練記號",
   "jump mark at the start of measure 1 (kept on measure 1)": "第 1 小節開頭的跳躍記號（保留在第 1 小節）",
   "approximated note: finer than a 64th": "比六十四分音符更短的音（時間照原樣保留，譜面上寫成六十四分音符）",
+  "approximated note: triplet in a compound meter": "6/8、9/8、12/8 裡的三連音（時間照原樣保留，譜面上寫成最接近的音值）",
   "approximated note: off the notation grid": "不在譜面格線上的音，例如五連音（時間照原樣保留，譜面上寫成最接近的音值）",
 };
 

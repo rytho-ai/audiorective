@@ -85,11 +85,12 @@ export function findGroups(map: MeasureMap, points: readonly number[]): TupletGr
         taken[slot * 2] = taken[slot * 2 + 1] = true;
       }
     }
-    for (let beat = 0; full(beat * 48, 48); beat++) {
+    // Every beat, and a last partial beat of a bar such as the last eighth of 3/8 (it can hold halves and sixteenths only).
+    for (let beat = 0; beat * 48 < bar.ticks; beat++) {
       if (taken[beat]) continue;
       const inside = offsets.filter((o) => within(o, beat * 48, 48));
       if (!inside.some(marked)) continue;
-      if (!inside.some((o) => fine(o) || finer(o)) && inside.every((o) => distance(o, 16) <= FIT + EPS))
+      if (full(beat * 48, 48) && !inside.some((o) => fine(o) || finer(o)) && inside.every((o) => distance(o, 16) <= FIT + EPS))
         groups.push({ start: bar.startTick + beat * 48, end: bar.startTick + beat * 48 + 48, unit: 16 });
       else
         for (const half of [0, 1]) {

@@ -90,6 +90,24 @@ describe("notes the layout cannot write exactly (approximated.musicxml: a quintu
     expect(skipped.some((s) => s.where.includes("measure 3"))).toBe(false);
   });
 
+  it("does not report a triplet whose length the file rounded to whole divisions (85 of 256 is 0.332 beat)", () => {
+    const note = (step: string, start: boolean) =>
+      `<note><pitch><step>${step}</step><octave>5</octave></pitch><duration>85</duration><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification></note>`;
+    const xml = `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>256</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${note("C", true)}${note("D", false)}${note("E", false)}<note><rest/><duration>769</duration></note></measure></part></score-partwise>`;
+    const r = importMusicXml(xml);
+    expect(r.doc.parts[0].notes.map((n) => n.duration)).toEqual([85 / 256, 85 / 256, 85 / 256]);
+    expect(r.dropped.filter((d) => APPROX.test(d.what))).toEqual([]);
+  });
+
+  it("names a triplet in a compound meter as its own cause", () => {
+    const note = (step: string) =>
+      `<note><pitch><step>${step}</step><octave>5</octave></pitch><duration>2</duration><type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification></note>`;
+    const xml = `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>6</divisions><time><beats>6</beats><beat-type>8</beat-type></time></attributes>${note("C")}${note("D")}${note("E")}<note><rest/><duration>12</duration></note></measure></part></score-partwise>`;
+    const rows = importMusicXml(xml).dropped.filter((d) => APPROX.test(d.what));
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((d) => d.what))).toEqual(new Set(["approximated note: triplet in a compound meter"]));
+  });
+
   it("exports nothing to report for a part that is exact", () => {
     const exact = doc({ parts: [part("P1", "Flute", "flute", [note("a", 72, 0, 0.125), note("b", 74, 0.125, 0.0625), note("c", 76, 1, 1 / 3)])] });
     expect(exportMusicXmlReport(exact).skipped).toEqual([]);

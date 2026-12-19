@@ -163,6 +163,14 @@ describe("triplet quantization rule", () => {
     expect(list[1]).toMatchObject({ start: 6, length: 6, rest: false });
     expect(list.some((e) => e.tuplet)).toBe(false);
   });
+  it("writes a sixteenth triplet in the last eighth of a 3/8 bar, which is only half a beat", () => {
+    const list = events([note(1, 1 / 6), note(1 + 1 / 6, 1 / 6), note(1 + 2 / 6, 1 / 6)], [3, 8]);
+    expect(list.slice(-3).map((e) => [e.start, e.length, e.duration, !!e.tuplet])).toEqual([
+      [48, 8, "16", true],
+      [56, 8, "16", true],
+      [64, 8, "16", true],
+    ]);
+  });
   it("writes no triplet in a compound meter", () => {
     const list = events([note(0, T), note(T, T), note(2 * T, T)], [6, 8]);
     expect(list.some((e) => e.tuplet)).toBe(false);

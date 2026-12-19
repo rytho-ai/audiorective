@@ -87,8 +87,12 @@ export type Approximation = {
   writtenDuration: number;
 };
 
-/** Ticks of difference below which a note counts as written exactly (a thousandth of a beat is 0.05 tick). */
-const TOLERANCE = 0.05;
+/**
+ * Ticks of difference below which a note counts as written exactly: a quarter of a tick, five thousandths of a beat
+ * (2.6 ms at 120 bpm). Files round their durations to whole divisions (a triplet of 85 in 256 is 0.332 beat), which is
+ * below that; a quintuplet or a 128th note is far above it.
+ */
+const TOLERANCE = 0.25;
 
 /** The notes of a part that the laid-out voices do not write at their true start and length. */
 export function approximations(part: ScorePart, voices: readonly LaidVoice[], map: MeasureMap): Approximation[] {
@@ -136,6 +140,24 @@ export function whereIs(a: Approximation, map: MeasureMap): string {
 export const beatIn = (measure: number, beat: number, map: MeasureMap): string => r4(beat - (map.measures[measure]?.startBeat ?? 0) + 1);
 
 /**
+ * Why a note cannot be written exactly, in words for a report: shorter than a 64th; a triplet in a compound meter
+ * (6/8, 9/8, 12/8, where the score writes none); anything else is off the grid (a quintuplet, a nested tuplet).
+ */
+function causeOf(a: Approximation, map: MeasureMap): string {
+  if (a.duration * TICKS_PER_BEAT < 3 - TOLERANCE) return "finer than a 64th";
+  const bar = map.measures[a.measure];
+  if (bar?.compound) {
+    const onTriplet = (beat: number) => {
+      const ticks = (beat - bar.startBeat) * TICKS_PER_BEAT;
+      const r = ((ticks % 4) + 4) % 4;
+      return Math.min(r, 4 - r) <= TOLERANCE && Math.min(((ticks % 3) + 3) % 3, 3 - (((ticks % 3) + 3) % 3)) > TOLERANCE;
+    };
+    if (onTriplet(a.start) || onTriplet(a.start + a.duration)) return "triplet in a compound meter";
+  }
+  return "off the notation grid";
+}
+
+/**
  * The approximated notes of every part of a doc, as the importer's `dropped` list: each note keeps its true start and
  * length in the doc; this says the notation cannot write it exactly. One entry per note, grouped by cause in `what`.
  */
@@ -145,9 +167,8 @@ export function approximatedNotes(doc: ScoreDoc): Dropped[] {
   doc.parts.forEach((part, pi) => {
     const id = part.id || `P${pi + 1}`;
     for (const a of approximations(part, layoutVoices(part, map, doc.spelling, layoutStaff as Layout), map)) {
-      const finer = a.duration * TICKS_PER_BEAT < 3 - TOLERANCE;
       out.push({
-        what: finer ? "approximated note: finer than a 64th" : "approximated note: off the notation grid",
+        what: `approximated note: ${causeOf(a, map)}`,
         where: `part ${id}, ${whereIs(a, map)}: starts ${r4(a.start)}, length ${r4(a.duration)} beat, written ${r4(a.writtenStart)} and ${r4(a.writtenDuration)}`,
         count: 1,
       });
