@@ -1625,3 +1625,16 @@ h3 {
   min-height: 200px;
   max-height: 340px;
 }
+
+/* metronome switches in the transport (ui/transport.ts): labels stay on one line, and the transport wraps on a narrow screen */
+.transport .toggle {
+  white-space: nowrap;
+}
+@media (max-width: 880px) {
+  .transport {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-left: 0;
+  }
+}
+/* end metronome switches */

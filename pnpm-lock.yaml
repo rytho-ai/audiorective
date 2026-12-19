@@ -617,6 +617,9 @@ importers:
 
   apps/staffroom:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core

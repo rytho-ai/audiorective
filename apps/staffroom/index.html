@@ -45,6 +45,24 @@
           hidden
         />
         <button class="toggle" id="loopBtn" aria-pressed="true"><span class="sw"></span>循環</button>
+        <!-- metronome switches (transport.ts) -->
+        <button
+          class="toggle"
+          id="metroBtn"
+          aria-pressed="false"
+          title="播放時跟著拍號打拍子，每小節第一拍音較高、較大聲。6/8、9/8、12/8 打附點四分音符，其餘的八分音符用較輕的聲音。節拍聲不會進入匯出。"
+        >
+          <span class="sw"></span>節拍器
+        </button>
+        <button
+          class="toggle"
+          id="countInBtn"
+          aria-pressed="false"
+          title="按播放後先打一小節（用開始位置的拍號），再從下一個強拍開始播。預備拍中再按播放或停止可取消。"
+        >
+          <span class="sw"></span>預備拍
+        </button>
+        <!-- /metronome switches -->
         <button class="iconbtn" id="stopBtn" aria-label="回到開頭">
           <svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>
         </button>

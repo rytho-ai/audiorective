@@ -30,10 +30,12 @@ import { bindParts } from "./ui/parts";
 import { bindRedraw } from "./ui/render-loop";
 import { render } from "./ui/score-view";
 import { bindTempo } from "./ui/tempo";
+import { bindTransport } from "./ui/transport";
 
 bindRedraw({ score: render, panel: renderPanel, chat: renderChat });
 
 bindTempo();
+bindTransport();
 bindMenus();
 bindAnalysis();
 bindFileDialog();

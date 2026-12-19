@@ -8,6 +8,7 @@ import type { AgentMode } from "../agent";
 import type { AgentBridgeStatus } from "../agent-bridge/bridge";
 import { ActivityLog, type AgentSource } from "../external-agent";
 import type { PlaybackMirror } from "../binding";
+import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
 import type { KeyAndMeterProposal } from "../score/analysis";
 import { TICKS_PER_BEAT } from "../score/meter";
@@ -58,6 +59,10 @@ export const state = {
   workspace: undefined as Workspace | undefined,
   /** What plays is a second Project: the written one with its repeats and jumps unrolled (see binding/playback.ts). */
   playback: undefined as PlaybackMirror | undefined,
+  /** The metronome on the playback transport (made on first use, see ui/transport.ts), and whether the 節拍器 and 預備拍 switches are on. */
+  metronome: undefined as Metronome | undefined,
+  metronomeOn: false,
+  countInOn: false,
   analysisProposal: null as KeyAndMeterProposal | null,
   importing: false,
   recentAgent: new Map<string, number>(),

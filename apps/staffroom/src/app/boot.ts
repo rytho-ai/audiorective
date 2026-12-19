@@ -157,6 +157,11 @@ export function exposeDebugHandle() {
         return { writtenBeat: beat, measure: here ? here.measure.index + 1 : undefined, shown: document.getElementById("pos")?.textContent };
       },
       measuresPerSystem,
+      /** The metronome: its switches, the clicks it scheduled (`log`), and how the last count-in met the transport start. */
+      get metronome() {
+        const m = state.metronome;
+        return { on: state.metronomeOn, countInOn: state.countInOn, counting: !!m?.counting, log: m?.log ?? [], lastCountIn: m?.lastCountIn };
+      },
     },
   });
 }

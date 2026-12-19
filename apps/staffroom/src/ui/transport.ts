@@ -1,5 +1,6 @@
 /**
- * Playback: play, pause, stop, the loop, the playback Project's refresh after an edit, the position readout and the playhead.
+ * Playback: play, pause, stop, the loop, the playback Project's refresh after an edit, the position readout and the playhead,
+ * and the 節拍器 and 預備拍 switches (the ticks themselves are in metronome.ts).
  *
  * Reads: `state.workspace`, `state.playback`, `state.layout`.
  */
@@ -7,22 +8,49 @@
 import { $ } from "../app/dom";
 import { context, map } from "../app/model";
 import { state } from "../app/state";
+import { Metronome } from "../metronome";
 import { xAt } from "../render";
 import { TICKS_PER_BEAT, locate } from "../score/meter";
 import { writtenAt } from "../score/unroll";
 import { toast } from "./toast";
 
+/** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */
+export function metronome(): Metronome | undefined {
+  if (!state.metronome && state.workspace) {
+    state.metronome = new Metronome({ context, transport: state.workspace.transport });
+    state.metronome.setEnabled(state.metronomeOn);
+  }
+  return state.metronome;
+}
+
+/** True from the moment play is pressed with 預備拍 on until the transport has started or the count-in was cancelled. */
+let starting = false;
+
 export async function togglePlay() {
   if (!state.workspace) return toast("音色還在載入");
+  const click = metronome();
+  if (click?.counting) return click.cancelCountIn(); // pressing play again during the count-in cancels it
+  if (starting) return;
   await context.resume();
-  if (state.workspace.transport.state.value === "playing") state.workspace.pause();
+  const workspace = state.workspace;
+  if (workspace.transport.state.value === "playing") workspace.pause();
   else {
     syncLoop();
-    state.workspace.loop.setEnabled(state.loopOn);
-    await state.workspace.play();
+    workspace.loop.setEnabled(state.loopOn);
+    if (state.countInOn && click && state.playback) {
+      const tempo = state.playback.project.tempoMap;
+      const beat = tempo.secondsToBeat(workspace.position);
+      starting = true;
+      try {
+        await click.countIn(beat, tempo.bpmAtBeat(beat), () => workspace.play());
+      } finally {
+        starting = false;
+      }
+    } else await workspace.play();
   }
 }
 export function stopPlay() {
+  state.metronome?.cancelCountIn();
   state.workspace?.stop();
 }
 /** The loop covers the whole unrolled piece. */
@@ -57,13 +85,14 @@ export function frame() {
     const b = written ?? 0;
     const here = locate(map(), b);
     pos.textContent = here ? `${here.measure.index + 1}.${Math.floor(here.meterBeat + 1e-9) + 1}` : "1.1";
-    const playing = state.workspace.transport.state.value === "playing";
+    const running = state.workspace.transport.state.value === "playing";
+    const playing = running || !!state.metronome?.counting; // the button shows "pause" during a count-in; the playhead waits
     $("#playBtn").setAttribute("aria-label", playing ? "暫停" : "播放");
     $("#playIcon").innerHTML = playing
       ? '<rect x="2.5" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/><rect x="8.1" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/>'
       : '<path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/>';
     if (ph) {
-      const at = playing || b > 0 ? xAt(state.layout, b * TICKS_PER_BEAT) : undefined;
+      const at = running || b > 0 ? xAt(state.layout, b * TICKS_PER_BEAT) : undefined;
       if (at) {
         ph.style.display = "block";
         ph.style.transform = `translate(${at.x - 1}px, ${at.system.top + 22}px)`;
@@ -72,4 +101,41 @@ export function frame() {
     }
   }
   requestAnimationFrame(frame);
+}
+
+const KEYS = { metronome: "staffroom.metronome", countIn: "staffroom.countIn" } as const;
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+};
+const write = (key: string, on: boolean) => {
+  try {
+    localStorage.setItem(key, on ? "1" : "0");
+  } catch {
+    /* a private window may refuse storage: the switch still works for this visit */
+  }
+};
+
+/** Wire the 節拍器 and 預備拍 switches: restore them from localStorage and keep them there. */
+export function bindTransport() {
+  state.metronomeOn = read(KEYS.metronome);
+  state.countInOn = read(KEYS.countIn);
+  const metro = $("#metroBtn");
+  const countIn = $("#countInBtn");
+  metro.setAttribute("aria-pressed", String(state.metronomeOn));
+  countIn.setAttribute("aria-pressed", String(state.countInOn));
+  metro.addEventListener("click", () => {
+    state.metronomeOn = !state.metronomeOn;
+    metro.setAttribute("aria-pressed", String(state.metronomeOn));
+    write(KEYS.metronome, state.metronomeOn);
+    metronome()?.setEnabled(state.metronomeOn);
+  });
+  countIn.addEventListener("click", () => {
+    state.countInOn = !state.countInOn;
+    countIn.setAttribute("aria-pressed", String(state.countInOn));
+    write(KEYS.countIn, state.countInOn);
+  });
 }

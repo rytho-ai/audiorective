@@ -27,6 +27,7 @@ The node tests need no browser. The browser tests run in headless Chromium throu
 
 - offline renders of a sine through a saved sampler, measuring what marks do to the sound: guitar bend, vibrato, palm mute, hammer-on, layered pitch curves, dynamics, and repeats played through the playback Project;
 - `render-ranges`: a slur or hairpin across a system break is drawn in both systems, on a piano and a guitar part.
+- `metronome`: the click bus rendered offline for a 4/4 to 3/4 piece and a 6/8 bar: onsets within 2 ms of their beats, accents on the bar lines, and a count-in that ends on the start time.
 
 To look at a change in a real page, use a browser at 1440 px and at 390 px wide, in light and dark, and read the result back from `window.__score` instead of trusting how it looks. The MusicXML checks below are the other half of the verification.
 
@@ -42,7 +43,7 @@ To look at a change in a real page, use a browser at 1440 px and at 390 px wide,
 
 ## The UI modules
 
-[src/main.ts](./src/main.ts) only wires; each module starts with a header saying what it owns and reads. The piece (Project, extension cells, operations, audio context) is [app/model.ts](./src/app/model.ts). What the UI changes as the person works (selection, input cursor, palette value, agent mode, layout, dialog flags) is one object, `state` in [app/state.ts](./src/app/state.ts), which modules import and write directly. There is no context object. A module that listens to events exports a `bindXxx()` that `main.ts` calls once.
+[src/main.ts](./src/main.ts) only wires; each module starts with a header saying what it owns and reads. The piece (Project, extension cells, operations, audio context) is [app/model.ts](./src/app/model.ts). The metronome and count-in ticks are audio code in [metronome.ts](./src/metronome.ts): the UI (`ui/transport.ts`) only calls its methods, and its ticks go to their own bus, never into the playback Project or an export. What the UI changes as the person works (selection, input cursor, palette value, agent mode, layout, dialog flags) is one object, `state` in [app/state.ts](./src/app/state.ts), which modules import and write directly. There is no context object. A module that listens to events exports a `bindXxx()` that `main.ts` calls once.
 
 | Folder   | Owns                                                                                                                                                                                     |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
