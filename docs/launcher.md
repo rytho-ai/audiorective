@@ -161,7 +161,7 @@ For lanes of steps use `StepSequencer`; for a one-off sound, a player. A launche
 
 ## Recipe: note values as beats
 
-`quantize` and clip `length` take note values; an app that needs the same length in beats converts it with its bar length in beats:
+`quantize` and clip `length` take note values. A bar-based value follows the clock's time signature changes. An app that needs the same length in beats for one signature converts it with that bar length in beats:
 
 ```typescript
 /** "4n" is one beat, "8n" half a beat, "1m" one bar of `barBeats`, "2m" two bars. */
@@ -280,7 +280,7 @@ interface LauncherOptions {
 | `warn`       | Called with a sentence and a stable code when stretch clips play by repitch because `signalsmith-stretch` is missing, `stretch` is `false` or a node could not be loaded; once per launcher. Default `console.warn`.                                                                                                                                                 |
 | `onSchedule` | Called once per launch or stop when it is handed to the audio graph, so a host can switch other audio at the same boundary; a launch made while the clock is stopped or paused is reported when it starts or resumes. A tempo change while a change waits calls the returned `cancel()` and then `onSchedule` again with the new `when`. Returns optional callbacks. |
 
-"none" starts at once; otherwise the next boundary: "1m" a bar of `clock.meter` (4 beats in 4/4), "2m" two bars, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one.
+"none" starts at once; otherwise the next boundary: "1m" the next bar line of the clock (a bar of `clock.meter`, 4 beats in 4/4, through every `clock.meterChanges` signature), "2m" every second bar, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one.
 
 ```typescript fragment: generated from the declarations
 type Quantize = "none" | `${number}m` | `${number}n`;
@@ -665,7 +665,7 @@ How a clip reacts: "trigger" starts it; "gate" plays while held (`release()` end
 type ClipMode = "trigger" | "gate" | "toggle" | "repeat";
 ```
 
-A length: seconds, or a note value ("1m" is a bar, "4n" a beat) measured at the tempo when the clip starts.
+A length: seconds, or a note value ("1m" is a bar, "4n" a beat) measured at the tempo when the clip starts; bars are counted from where the clip starts, through the clock's signature changes.
 
 ```typescript fragment: generated from the declarations
 type ClipLength = number | Exclude<Quantize, "none">;
@@ -763,20 +763,25 @@ type TransportAttachment = Readonly<{
   meter: Readonly<{
     readonly value: readonly [number, number];
   }>;
+  bars?: Readonly<{
+    ceilToBar(beat: number, every?: number): number;
+    advanceBars(beat: number, bars: number): number;
+  }>;
   refresh(): void;
   cancelFrom(time: number): void;
   detach(): void;
 }>;
 ```
 
-| Member       | What it does                                                             |
-| ------------ | ------------------------------------------------------------------------ |
-| `timeline`   | Borrowed beat/audio-time mapping and live tempo curve.                   |
-| `state`      | Borrowed transport-state reader; never mutated by the scheduler.         |
-| `meter`      | Borrowed meter reader used to resolve bar-based note values.             |
-| `refresh`    | Retracts and refills this scheduler's pending events after an edit.      |
-| `cancelFrom` | Revokes events scheduled at or after audio-context `time` (seconds).     |
-| `detach`     | Stops following the transport and cancels this scheduler's owned events. |
+| Member       | What it does                                                                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeline`   | Borrowed beat/audio-time mapping and live tempo curve.                                                                                                                                                                           |
+| `state`      | Borrowed transport-state reader; never mutated by the scheduler.                                                                                                                                                                 |
+| `meter`      | Borrowed meter reader used to resolve bar-based note values: the starting signature.                                                                                                                                             |
+| `bars`       | Optional bar lines of the transport (a clock's `bars`): when present, a bar-based quantize or length ("1m", "2m") follows every signature change instead of the starting `meter`. Without it, bars are `meter` bars from beat 0. |
+| `refresh`    | Retracts and refills this scheduler's pending events after an edit.                                                                                                                                                              |
+| `cancelFrom` | Revokes events scheduled at or after audio-context `time` (seconds).                                                                                                                                                             |
+| `detach`     | Stops following the transport and cancels this scheduler's owned events.                                                                                                                                                         |
 
 What a transport hands a scheduler when it attaches (the part of a clock's `SchedulerHandle` a clip's own scheduler may use).
 
