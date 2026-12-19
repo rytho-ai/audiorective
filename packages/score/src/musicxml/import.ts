@@ -599,7 +599,7 @@ export function importMusicXml(text: string): ImportResult {
   // ---- tempo
   const tempoList = [...tempos.values()].sort((a, b) => a.m - b.m || a.off - b.off);
   const tempo = tempoList[0]?.bpm ?? 120;
-  if (tempoList.length > 1) drop("tempo change", "score", tempoList.length - 1);
+  const tempoChanges = tempoList.slice(1).map((t) => ({ measure: t.m, offset: t.off, bpm: t.bpm }));
 
   // ---- time signatures
   // A pickup (a first or "implicit" measure shorter than the meter) is written as a bar of its own length, such as 1/4, so
@@ -810,7 +810,19 @@ export function importMusicXml(text: string): ImportResult {
 
   const marks: MarksData = { ...emptyMarks(), notes: noteMarks, ranges };
   const repeatMarks: RepeatMarks = Object.fromEntries(Object.entries(repeats).filter(([, v]) => Object.keys(v).length));
-  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, spelling, frets, repeats: repeatMarks };
+  const doc: ScoreDoc = {
+    title,
+    tempo,
+    ...(tempoChanges.length ? { tempoChanges } : {}),
+    key,
+    timeSignatures,
+    measureCount,
+    parts: outParts,
+    marks,
+    spelling,
+    frets,
+    repeats: repeatMarks,
+  };
   // Notes keep their true start and length in the doc; the notation cannot write some of them exactly (a quintuplet,
   // a 128th note), and the dialog says how many.
   for (const a of approximatedNotes(doc)) drop(a.what, a.where, a.count);

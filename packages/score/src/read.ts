@@ -9,6 +9,7 @@ import { NATURAL_MIN_SECONDS } from "./vibrato";
 import type { MarkInstance, MarkRegistry, MarksData } from "./marks";
 import { instancesIn } from "./marks";
 import { keyName, type KeyData } from "./key";
+import { describeTempo, type TempoPoint } from "./tempo";
 import type { RepeatMarks } from "./repeats";
 import { describeRepeats } from "./repeat-edit";
 import { meterText, type MeasureMap } from "./meter";
@@ -37,6 +38,8 @@ export function readScore(input: {
   marks: MarksData;
   registry: MarkRegistry;
   spelling: Readonly<Record<string, Spelling>>;
+  /** The tempo in project beats, the first at beat 0: listed in the header when given. */
+  tempo?: readonly TempoPoint[];
   /** Repeat marks by measure (from 0): listed, with the order the measures play in and any problems, when there are some. */
   repeats?: RepeatMarks;
   /** The name to print for an instrument; default: its English name in `INSTRUMENTS`. An app passes its own language. */
@@ -60,6 +63,7 @@ export function readScore(input: {
   lines.push(
     `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Key ${keyName(key)} (${key.fifths === 0 ? "no accidentals" : `${Math.abs(key.fifths)} ${key.fifths > 0 ? "sharps" : "flats"}`}). Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
   );
+  if (input.tempo?.length) lines.push(describeTempo(input.map, input.tempo));
   const vibratoParts = [...new Set(input.parts.filter((p) => INSTRUMENTS[p.instrument].vibrato).map((p) => p.instrument))];
   lines.push(
     input.marks.settings.naturalVibrato === false

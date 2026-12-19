@@ -337,6 +337,7 @@ function readScore(input: {
   marks: MarksData;
   registry: MarkRegistry;
   spelling: Readonly<Record<string, Spelling>>;
+  tempo?: readonly TempoPoint[];
   repeats?: RepeatMarks;
   instrumentName?: (id: InstrumentId) => string;
   clipId?: string;
@@ -372,6 +373,11 @@ function exportMusicXmlReport(doc: ScoreDoc, options?: ExportOptions): ExportRes
 type ScoreDoc = {
   title: string;
   tempo: number;
+  tempoChanges?: {
+    measure: number;
+    offset: number;
+    bpm: number;
+  }[];
   key: {
     fifths: number;
     mode?: string;
@@ -394,6 +400,7 @@ type ScoreDoc = {
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `title`          | —                                                                                                                                                                                                                                                                               |
 | `tempo`          | Beats per minute in quarter notes. The first tempo of the piece, 120 when there is none.                                                                                                                                                                                        |
+| `tempoChanges`   | The tempo changes after the first tempo, in time order: the 0-based `measure`, the quarter-note `offset` from that measure's start, and the new `bpm`. Each is written as a metronome mark with `<sound tempo>`; absent or empty when the tempo never changes.                  |
 | `key`            | The first key signature, in concert pitch. `fifths` is -7..7 (negative = flats).                                                                                                                                                                                                |
 | `timeSignatures` | Time signature changes; the first entry is at measure 0 (4/4 when the file has none). `measure` is 0-based.                                                                                                                                                                     |
 | `measureCount`   | —                                                                                                                                                                                                                                                                               |
@@ -421,22 +428,23 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: DRUM_CELLS, DRUM_PATTERNS, DRUM_RING_SECONDS, DURATIONS, GM_DRUMS, INSTRUMENTS, KEY_NAMES, LEVELS, LEVEL_FACTOR,
-  LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, TICKS_PER_BEAT, alterText, asciiName, beatsOf,
-  bpmText, buildMeasureMap, buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan,
-  commandApplies, curveHash, defineMark, describeMeter, drawDrumEvent, drumForKey, emptyMarks, evalAt, finger,
-  firstPlayedBeat, fitToDuration, instancesIn, isKit, isTab, isThroughout, jumpText, keyForShortcut, keyLabel, keyName,
-  layerClip, layoutDrumStaff, layoutStaff, lineOf, locate, lyricStep, lyricTargets, marksAt, measureAtBeat,
-  measureAtTick, measureSpan, meterText, neighbourKey, onStaff, parseDrumPattern, parseSpelledName, pitchForLetter,
-  pitchName, pitchOfName, planDrumEntry, planRange, playbackOrder, proposeKeyAndMeter, readScore, resolveSpelling,
-  signatureName, signatureText, soundOf, spell, spellingFits, spellingOf, spellingsOf, staffMiddle, supportedSignature,
-  sweepMarks, sweepRecords, syllablesOf, toBeats, toTicks, tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan,
-  validFifths, validateData, verseCount, withLine, withMeasureMarks, withNoteMark, withRangeMark, writtenAt, writtenKey
+  LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS, TICKS_PER_BEAT, alterText, asciiName,
+  beatOfPosition, beatsOf, bpmText, buildMeasureMap, buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks,
+  clampBpm, clearSpan, commandApplies, curveHash, defineMark, describeMeter, describeTempo, drawDrumEvent, drumForKey,
+  emptyMarks, evalAt, finger, firstPlayedBeat, fitToDuration, instancesIn, isKit, isTab, isThroughout, jumpText,
+  keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff, layoutStaff, lineOf, locate, lyricStep, lyricTargets,
+  marksAt, measureAtBeat, measureAtTick, measureSpan, meterText, neighbourKey, onStaff, parseDrumPattern,
+  parseSpelledName, pitchForLetter, pitchName, pitchOfName, planDrumEntry, planRange, playbackOrder, positionOfBeat,
+  proposeKeyAndMeter, readScore, resolveSpelling, signatureName, signatureText, soundOf, spell, spellingFits,
+  spellingOf, spellingsOf, staffMiddle, supportedSignature, sweepMarks, sweepRecords, syllablesOf, toBeats, toTicks,
+  tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan, validFifths, validateData, verseCount, withLine,
+  withMeasureMarks, withNoteMark, withRangeMark, writtenAt, writtenKey
 types: BeatsAnalysis, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression, Fret, Instrument, InstrumentId, JumpKind,
   KeyAndMeterProposal, KeyData, KeyMode, Layer, LayerInput, LayerNote, LayerResult, Layers, LyricCursor, LyricData,
-  LyricKey, LyricLine, MarkRegistry, MarksData, Measure, MeasureMap, MeasureMarks, NoteLike, PatternOptions,
-  PlaybackResult, Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks, ScoreSettings,
-  Signature, SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec, UnrollPlan,
-  WantedNote, WrittenEvent
+  LyricKey, LyricLine, MarkRegistry, MarksData, Measure, MeasureMap, MeasureMarks, MeasurePosition, NoteLike,
+  PatternOptions, PlaybackResult, Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks,
+  ScoreSettings, Signature, SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec,
+  TempoPoint, UnrollPlan, WantedNote, WrittenEvent
 ```
 
 ### `@audiorective/score/musicxml`

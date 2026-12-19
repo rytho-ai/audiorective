@@ -12,6 +12,7 @@ import {
   INSTRUMENTS,
   type MarksData,
   type Spelling,
+  positionOfBeat,
   supportedSignature,
   validFifths,
 } from "@audiorective/score";
@@ -56,6 +57,14 @@ export function readScoreDoc(project: Project): ScoreDoc {
   return {
     title: project.title,
     tempo: project.tempoMap.initialBpm,
+    ...(project.tempoMap.changes.length
+      ? {
+          tempoChanges: project.tempoMap.changes.map((c) => {
+            const at = positionOfBeat(map, c.beat);
+            return { measure: at.measure - 1, offset: at.beat, bpm: c.bpm };
+          }),
+        }
+      : {}),
     key: { ...project.extension(keyExt).value },
     timeSignatures,
     measureCount: map.measures.length,
@@ -97,7 +106,7 @@ export type ApplyScoreOptions = {
 };
 
 /**
- * Replace the score with `doc`: every part and its clip, the key, the time signatures, the tempo (later tempo changes go),
+ * Replace the score with `doc`: every part and its clip, the key, the time signatures, the tempo and its changes,
  * the marks, spelling, frets, lyrics and repeats, and the title. One undoable edit; nothing is changed if it throws.
  * Throws a RangeError for a doc with no part or a time signature, key or tempo the score cannot hold.
  */
@@ -109,6 +118,10 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
   if (!validFifths(doc.key.fifths)) throw new RangeError(`Key signature ${doc.key.fifths} is outside -7 to 7.`);
   const problem = checkBpm(doc.tempo);
   if (problem) throw new RangeError(problem);
+  for (const c of doc.tempoChanges ?? []) {
+    const bad = checkBpm(c.bpm);
+    if (bad) throw new RangeError(`Tempo change at measure ${c.measure + 1}: ${bad}`);
+  }
 
   const nameOf = (id: InstrumentId) => options.env.instrumentName?.(id) ?? INSTRUMENTS[id].name;
   project.edit(
@@ -120,7 +133,9 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       const changes: TimeSignatureChange[] = [{ beat: 0, numerator: sig.numerator, denominator: sig.denominator }];
       let beat = 0;
       const count = Math.max(1, doc.measureCount);
+      const measureStarts: number[] = [];
       for (let m = 0; m < count; m++) {
+        measureStarts.push(beat);
         const next = m > 0 ? sigs.find((s) => s.measure === m) : undefined;
         if (next && (next.numerator !== sig.numerator || next.denominator !== sig.denominator)) {
           sig = next;
@@ -150,7 +165,13 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
         instruments[track.id] = part.instrument;
       }
       project.setTimeSignatureChanges(changes);
-      project.setTempoChanges([{ beat: 0, bpm: doc.tempo }]);
+      const laterTempos = (doc.tempoChanges ?? [])
+        .filter((c) => c.measure >= 0 && c.measure < count)
+        .map((c) => ({ beat: measureStarts[c.measure] + c.offset, bpm: c.bpm }))
+        .filter((c) => c.beat > 1e-9 && c.beat < total - 1e-9)
+        .sort((a, b) => a.beat - b.beat)
+        .filter((c, i, all) => i === 0 || c.beat - all[i - 1].beat > 1e-9);
+      project.setTempoChanges([{ beat: 0, bpm: doc.tempo }, ...laterTempos]);
       if (doc.title.trim()) project.setTitle(withoutControls(doc.title).trim() || "Untitled");
 
       const remap = <T>(record: Readonly<Record<string, T>>): Record<string, T> =>

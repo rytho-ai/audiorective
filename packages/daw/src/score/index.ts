@@ -27,5 +27,5 @@ export { readRepeats, setRepeat, setRepeatOperation, trimRepeatMarks } from "./r
 export type { SetRepeatArgs, SetRepeatResult } from "./repeats";
 export { editNotes, midiClipsOf, syncScore } from "./sync";
 export type { ScoreEnv } from "./sync";
-export { readTempo, setTempo, setTempoOperation } from "./tempo";
-export type { SetTempoArgs, SetTempoResult } from "./tempo";
+export { readTempo, readTempoChanges, setTempo, setTempoOperation } from "./tempo";
+export type { SetTempoArgs, SetTempoResult, TempoChangeArg } from "./tempo";

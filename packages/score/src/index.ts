@@ -71,6 +71,7 @@ export type { JumpKind, MeasureMarks, PlaybackResult, Problem, ProblemCode, Repe
 export { commandApplies, onStaff, staffMiddle } from "./staff";
 export type { StaffCommand } from "./staff";
 export { sweepRecords } from "./sweep";
-export { MAX_BPM, MIN_BPM, bpmText, checkBpm, clampBpm } from "./tempo";
+export { MAX_BPM, MIN_BPM, beatOfPosition, bpmText, checkBpm, clampBpm, describeTempo, positionOfBeat } from "./tempo";
+export type { MeasurePosition, TempoPoint } from "./tempo";
 export { firstPlayedBeat, unrollPlan, writtenAt } from "./unroll";
 export type { UnrollPlan } from "./unroll";

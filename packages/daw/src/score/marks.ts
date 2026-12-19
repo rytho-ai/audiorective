@@ -162,6 +162,7 @@ export function readOperation(env: () => ScoreEnv) {
         registry: env().registry,
         ...(env().instrumentName ? { instrumentName: env().instrumentName } : {}),
         spelling: project.extension(spellingExt).value,
+        tempo: [{ beat: 0, bpm: project.tempoMap.initialBpm }, ...project.tempoMap.changes],
         repeats: project.extension(repeatsExt).value,
         ...(clipId ? { clipId } : {}),
       });

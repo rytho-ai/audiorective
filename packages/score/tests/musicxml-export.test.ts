@@ -305,6 +305,36 @@ describe("round trip of random docs", () => {
   }
 });
 
+describe("tempo changes", () => {
+  const d = doc({
+    tempo: 66,
+    tempoChanges: [
+      { measure: 1, offset: 0, bpm: 60 },
+      { measure: 1, offset: 1 / 3, bpm: 66 },
+      { measure: 2, offset: 2.5, bpm: 54.5 },
+    ],
+    measureCount: 3,
+    parts: [part("P1", "Piano", "piano", [note("a", 60, 0, 1), note("b", 62, 5, 1)])],
+  });
+  const xml = exportMusicXml(d);
+  it("writes every change as a metronome mark with its sound tempo, at its measure and offset", () => {
+    expect([...xml.matchAll(/<sound tempo="([\d.]+)"\/>/g)].map((m) => m[1])).toEqual(["66", "60", "66", "54.5"]);
+    expect(xml).toMatch(/<offset>\d+<\/offset><sound tempo="66"\/>/);
+  });
+  it("reads them all back", () => {
+    const back = importMusicXml(xml);
+    expect(back.doc.tempo).toBe(66);
+    expect(back.doc.tempoChanges!.map((c) => [c.measure, c.bpm])).toEqual([
+      [1, 60],
+      [1, 66],
+      [2, 54.5],
+    ]);
+    expect(back.doc.tempoChanges![1].offset).toBeCloseTo(1 / 3, 6);
+    expect(back.doc.tempoChanges![2].offset).toBeCloseTo(2.5, 6);
+    expect(back.dropped).toEqual([]);
+  });
+});
+
 describe("spelling by name", () => {
   const d = doc({
     measureCount: 1,

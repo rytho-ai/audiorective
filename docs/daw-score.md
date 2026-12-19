@@ -81,20 +81,20 @@ A curve or velocity someone else changed after score wrote it is theirs: `syncSc
 
 An agent edits a song through `apply_edits`, which offers the `Project` methods. It does not offer `Project.extension`: app data owned by an extension is not writable that way. **Agent-writable app data goes through `defineOperation`.** The operation checks the arguments, writes the extension and calls `syncScore` inside one undo step under the caller's author. This is why every setter has an operation factory. Agents call them with `run_operation`; an app calls them with `project.operations.call`.
 
-| Operation                  | Does                                                                     |
-| -------------------------- | ------------------------------------------------------------------------ |
-| `score.read`               | Reads the score as text with note ids (read-only)                        |
-| `score.setMark`            | Sets or clears a note mark or a range mark                               |
-| `score.writeRange`         | Replaces the notes of a beat range, keeping the marks of notes that stay |
-| `score.writeDrumPattern`   | Writes a drum part from a one-line pattern                               |
-| `score.setTempo`           | Sets the starting tempo and re-lays the marks that sound in time         |
-| `score.setTimeSignature`   | Sets the meter from a measure on and resizes the parts                   |
-| `score.setMeasureCount`    | Grows or shrinks every part to a number of measures                      |
-| `score.setKey`             | Sets the key signature                                                   |
-| `score.setSpelling`        | Chooses how notes are written (`"Cb"`, `"B#"`, `"sharp"`), or clears it  |
-| `score.setRepeat`          | Sets or clears the repeat marks of one measure                           |
-| `score.proposeKeyAndMeter` | Turns analysis results into a proposal (read-only; nothing is written)   |
-| `score.exportMusicXml`     | Reads the score as MusicXML text (read-only)                             |
+| Operation                  | Does                                                                       |
+| -------------------------- | -------------------------------------------------------------------------- |
+| `score.read`               | Reads the score as text with note ids (read-only)                          |
+| `score.setMark`            | Sets or clears a note mark or a range mark                                 |
+| `score.writeRange`         | Replaces the notes of a beat range, keeping the marks of notes that stay   |
+| `score.writeDrumPattern`   | Writes a drum part from a one-line pattern                                 |
+| `score.setTempo`           | Sets the tempo: the start, from a measure on, or the whole list of changes |
+| `score.setTimeSignature`   | Sets the meter from a measure on and resizes the parts                     |
+| `score.setMeasureCount`    | Grows or shrinks every part to a number of measures                        |
+| `score.setKey`             | Sets the key signature                                                     |
+| `score.setSpelling`        | Chooses how notes are written (`"Cb"`, `"B#"`, `"sharp"`), or clears it    |
+| `score.setRepeat`          | Sets or clears the repeat marks of one measure                             |
+| `score.proposeKeyAndMeter` | Turns analysis results into a proposal (read-only; nothing is written)     |
+| `score.exportMusicXml`     | Reads the score as MusicXML text (read-only)                               |
 
 Analysis results are proposals. `score.proposeKeyAndMeter` returns the `score.setKey` and `score.setTimeSignature` calls that would write them; a person or an agent applies them.
 
@@ -127,7 +127,7 @@ console.log(plan.straight, plan.totalBeats);
 
 ## MusicXML in a project
 
-`exportScore(project)` returns the MusicXML text and what the file could not hold. `importScore(project, text, options)` replaces the song's parts, key, meters, tempo, marks, spelling, frets and repeats with a file's, as one undo step, and returns what the model could not hold. Use `importMusicXml` from `@audiorective/score/musicxml` and `applyScoreDoc` when you want to show a report before applying.
+`exportScore(project)` returns the MusicXML text and what the file could not hold. `importScore(project, text, options)` replaces the song's parts, key, meters, tempo and tempo changes, marks, spelling, frets and repeats with a file's, as one undo step, and returns what the model could not hold. Use `importMusicXml` from `@audiorective/score/musicxml` and `applyScoreDoc` when you want to show a report before applying.
 
 An import removes every track. If the app keeps something beside the score (a shared reverb bus and the sends to it, for example), put it back in `restore`, which runs inside the same edit. Pass `zones` to give each new track a sampler, `label` for the undo step and `author` to record who did it.
 
@@ -362,7 +362,7 @@ function readRepeats(project: Project): {
 
 ### Edits and operations
 
-<!-- api: daw/score syncScore editNotes writeRange setMark setLyric lyricOf setDynamicsMode setNaturalVibrato setTempo setTimeSignature setKey setSpelling setMeasureCount setRepeat trimRepeatMarks readOperation setMarkOperation writeRangeOperation writeDrumPatternOperation setTempoOperation setTimeSignatureOperation setKeyOperation setSpellingOperation setMeasureCountOperation setRepeatOperation proposeKeyAndMeterOperation exportMusicXmlOperation -->
+<!-- api: daw/score syncScore editNotes writeRange setMark setLyric lyricOf setDynamicsMode setNaturalVibrato setTempo readTempoChanges setTimeSignature setKey setSpelling setMeasureCount setRepeat trimRepeatMarks readOperation setMarkOperation writeRangeOperation writeDrumPatternOperation setTempoOperation setTimeSignatureOperation setKeyOperation setSpellingOperation setMeasureCountOperation setRepeatOperation proposeKeyAndMeterOperation exportMusicXmlOperation -->
 <!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/daw. Edit the JSDoc in packages/daw/src, not this block. -->
 
 Bring the song's derived data in step with its marks: sweep orphan records, then layer the curves and velocities of the given clips (every clip when none are given). Returns the notes score left alone because someone else changed them.
@@ -447,10 +447,16 @@ Turn natural vibrato (what instruments play by themselves on long notes) on or o
 function setNaturalVibrato(project: Project, env: ScoreEnv, on: boolean): void;
 ```
 
-Set the starting tempo (30 to 240 quarter notes per minute); later tempo changes stay. Marks that sound in time (a vibrato's speed) follow the new tempo in the same step. Call inside `project.edit` or an operation, so the tempo and the sound are one Undo step. Throws a RangeError for a tempo outside the range.
+Set the tempo: the starting tempo, a tempo from a place on, or the whole list of changes (see `SetTempoArgs`). Tempos are 30 to 240 quarter notes per minute. Marks that sound in time (a vibrato's speed) follow the starting tempo in the same step. Call inside `project.edit` or an operation, so the tempo and the sound are one Undo step. Throws a RangeError, naming what is accepted, for a tempo outside the range, a place the piece does not have, or arguments that mix the forms.
 
 ```typescript fragment: generated from the declarations
 function setTempo(project: Project, env: ScoreEnv, args: SetTempoArgs): SetTempoResult;
+```
+
+The tempo changes after the start, as the measure (from 1) and offset they sit at; empty when the tempo never changes.
+
+```typescript fragment: generated from the declarations
+function readTempoChanges(project: Project): SetTempoResult["changes"];
 ```
 
 Set the time signature from measure `fromMeasure` (counting from 1; the whole piece when absent) to the end of the piece. Later changes are replaced, and a change equal to the signature already in force is not stored. The parts' clips are resized to a whole number of measures that still holds every note, and notes stay at their beats. Call inside `project.edit` or an operation, so the meter and the new length are one Undo step. Throws a RangeError for a signature the score cannot lay out or a measure the piece does not have.
@@ -709,7 +715,7 @@ Read MusicXML text and replace the score with it. Returns what the model could n
 function importScore(project: Project, text: string, options: ApplyScoreOptions): Dropped[];
 ```
 
-Replace the score with `doc`: every part and its clip, the key, the time signatures, the tempo (later tempo changes go), the marks, spelling, frets, lyrics and repeats, and the title. One undoable edit; nothing is changed if it throws. Throws a RangeError for a doc with no part or a time signature, key or tempo the score cannot hold.
+Replace the score with `doc`: every part and its clip, the key, the time signatures, the tempo and its changes, the marks, spelling, frets, lyrics and repeats, and the title. One undoable edit; nothing is changed if it throws. Throws a RangeError for a doc with no part or a time signature, key or tempo the score cannot hold.
 
 ```typescript fragment: generated from the declarations
 function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplyScoreOptions): void;
@@ -754,6 +760,8 @@ instrumentsOf: (doc: ScoreDoc) => InstrumentId[]
 | `Note "…" is MIDI pitch …, but pitch … was also given; …`                                                                               | a note gave both `name` and a `pitch` that differ                   | Give `name` alone.                                                                          |
 | `The measure count must be a whole number from 1 to 512, not ….`                                                                        | `score.setMeasureCount` got 0, a fraction or too many               | Pass a whole number from 1 to 512.                                                          |
 | `The song has no part to resize.`                                                                                                       | `score.setMeasureCount` on a song with no MIDI track                | Add a part first.                                                                           |
+| `Give "changes" alone, or "bpm" with "measure" and "beat"; not both. …`                                                                 | `score.setTempo` got `changes` together with `bpm`                  | Send the list alone, or one `bpm` with its place.                                           |
+| `Two changes start at the same place; give each place once. …`                                                                          | two entries of `changes` share a measure and beat                   | Merge them into one.                                                                        |
 | `No MIDI clip "…".`                                                                                                                     | `score.writeRange` got an unknown clip id                           | Use a `clipId` from `score.read`.                                                           |
 | `The range is empty: to must be after from.`                                                                                            | an empty or backwards beat range                                    | Pass `to` greater than `from`.                                                              |
 | `Every note needs a duration above 0 and a start inside [from, to).`                                                                    | a wanted note with no length or outside the range                   | Fix the note; write meters apart, one call each.                                            |

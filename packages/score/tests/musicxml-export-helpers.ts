@@ -64,6 +64,7 @@ export function canonical(doc: ScoreDoc) {
   return {
     title: doc.title,
     tempo: doc.tempo,
+    tempoChanges: (doc.tempoChanges ?? []).map((c) => ({ measure: c.measure, offset: r6(c.offset), bpm: c.bpm })),
     key: doc.key,
     timeSignatures: doc.timeSignatures,
     measureCount: doc.measureCount,
@@ -133,6 +134,10 @@ export function richDoc(): ScoreDoc {
   const rich = doc({
     title: "Rich <doc> & more",
     tempo: 90.5,
+    tempoChanges: [
+      { measure: 2, offset: 1.5, bpm: 70 },
+      { measure: 4, offset: 0, bpm: 100 },
+    ],
     key: { fifths: -3, mode: "minor" },
     timeSignatures: [
       { measure: 0, numerator: 4, denominator: 4 },

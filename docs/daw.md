@@ -180,14 +180,14 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 values: MAX_MEASURES, applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, exportScore, fretsExt,
   importScore, instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf,
   partsExt, proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc,
-  readTempo, repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setMeasureCount,
-  setMeasureCountOperation, setNaturalVibrato, setRepeat, setRepeatOperation, setSpelling, setSpellingOperation,
-  setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, spellingExt, syncScore, trimRepeatMarks,
-  writeDrumPatternOperation, writeRange, writeRangeOperation
+  readTempo, readTempoChanges, repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark,
+  setMarkOperation, setMeasureCount, setMeasureCountOperation, setNaturalVibrato, setRepeat, setRepeatOperation,
+  setSpelling, setSpellingOperation, setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation,
+  spellingExt, syncScore, trimRepeatMarks, writeDrumPatternOperation, writeRange, writeRangeOperation
 types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, ProposeKeyAndMeterArgs, ScoreEnv,
   ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs, SetMeasureCountResult, SetRepeatArgs,
   SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs, SetTempoResult, SetTimeSignatureArgs,
-  SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult, WrittenNote
+  SetTimeSignatureResult, TempoChangeArg, WriteDrumPatternResult, WriteRangeResult, WrittenNote
 ```
 
 ## Common errors

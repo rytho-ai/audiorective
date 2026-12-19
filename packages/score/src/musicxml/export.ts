@@ -10,7 +10,7 @@
  * keeps every written start and value whole: 12 for a part of sixteenths and triplets, 24 or 48 when a 32nd or 64th note is
  * written, so every value, a triplet included, is a whole number of divisions. Pitches are written at written pitch; the part's `<transpose>` brings them back.
  *
- * What the model does not hold is not written (the tempo is one value, the key is one signature, there are no
+ * What the model does not hold is not written (the key is one signature, there are no
  * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
  * counted in `skipped`.
  */
@@ -113,6 +113,28 @@ function harmonyXml(symbol: string, staff: number | undefined): string | undefin
       (bass ? el("bass", el("bass-step", bass.step) + (bass.alter ? el("bass-alter", String(bass.alter)) : "")) : "") +
       (staff ? el("staff", String(staff)) : ""),
   );
+}
+
+/** The ticks every tempo change's offset is a whole number of, at most a twelfth of a quarter note's ticks (the layout's own step). */
+function tempoStep(doc: ScoreDoc): number {
+  return (doc.tempoChanges ?? []).reduce((g, c) => gcd(g, Math.round(c.offset * TICKS_PER_BEAT)), TICKS_PER_BEAT / 12);
+}
+
+/** The metronome marks of the tempo changes that fall in measure `m`, each shifted to its offset from the measure's start. */
+function tempoChangesXml(doc: ScoreDoc, m: number, divisions: number): string {
+  return (doc.tempoChanges ?? [])
+    .filter((c) => c.measure === m && c.bpm > 0)
+    .map((c) => {
+      const offset = Math.round(c.offset * divisions);
+      return el(
+        "direction",
+        el("direction-type", el("metronome", el("beat-unit", "quarter") + el("per-minute", num(c.bpm)))) +
+          (offset ? el("offset", String(offset)) : "") +
+          el("sound", "", { tempo: num(c.bpm) }),
+        { placement: "above" },
+      );
+    })
+    .join("");
 }
 
 // ---------------------------------------------------------------- pitch and values
@@ -266,7 +288,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
     // the least, what sixteenths and triplets always had) that every start, length and bar still lands on.
     const step = streams.reduce(
       (g, st) => st.events.reduce((g2, evs) => evs.reduce((g3, ev) => gcd(gcd(g3, ev.length), ev.start - measures[ev.measure].startTick), g2), g),
-      measures.reduce((g, bar) => gcd(g, bar.ticks), TICKS_PER_BEAT / 12),
+      measures.reduce((g, bar) => gcd(g, bar.ticks), tempoStep(doc)),
     );
     const divisions = TICKS_PER_BEAT / step;
     specs.forEach((s, si) => {
@@ -543,6 +565,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           placement: "above",
           sound: el("sound", "", { tempo: num(doc.tempo) }),
         });
+      if (pi === 0) body += tempoChangesXml(doc, m, divisions);
       if (marksHere.segno) body += direction([el("segno")], { placement: "above", sound: el("sound", "", { segno: "segno" }) });
       if (marksHere.coda) body += direction([el("coda")], { placement: "above", sound: el("sound", "", { coda: "coda" }) });
 
@@ -678,7 +701,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
     const step = voices.reduce(
       (g, perMeasure) =>
         perMeasure.reduce((g2, evs) => evs.reduce((g3, ev) => gcd(gcd(g3, ev.length), ev.start - measures[ev.measure].startTick), g2), g),
-      measures.reduce((g, bar) => gcd(g, bar.ticks), TICKS_PER_BEAT / 12),
+      measures.reduce((g, bar) => gcd(g, bar.ticks), tempoStep(doc)),
     );
     const divisions = TICKS_PER_BEAT / step;
     const alive = new Set(part.notes.map((n) => n.key));
@@ -751,6 +774,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
             el("sound", "", { tempo: num(doc.tempo) }),
           { placement: "above" },
         );
+      if (pi === 0) body += tempoChangesXml(doc, m, divisions);
       if (marksHere.segno) body += el("direction", el("direction-type", el("segno")) + el("sound", "", { segno: "segno" }), { placement: "above" });
       if (marksHere.coda) body += el("direction", el("direction-type", el("coda")) + el("sound", "", { coda: "coda" }), { placement: "above" });
       const written = voices.map((v) => v[m]);

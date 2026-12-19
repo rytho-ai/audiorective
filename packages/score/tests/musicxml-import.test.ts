@@ -289,7 +289,7 @@ describe("repeats, endings and a D.S. al Coda", () => {
     expect(two.doc.repeats).toEqual({ 0: { volta: { passes: [1, 2], measures: 2 } }, 2: { volta: { passes: [3], measures: 1 } } });
     expect(two.dropped).toEqual([{ what: "ending bracket without a stop", where: "part P1", count: 1 }]);
   });
-  it("reads tempo from a metronome mark with a dotted unit and counts later tempo changes", () => {
+  it("reads tempo from a metronome mark with a dotted unit and keeps every later tempo change", () => {
     const r = importMusicXml(
       wrap(
         `<direction><direction-type><metronome><beat-unit>quarter</beat-unit><beat-unit-dot/><per-minute>80</per-minute></metronome></direction-type></direction>${q("C")}` +
@@ -297,7 +297,8 @@ describe("repeats, endings and a D.S. al Coda", () => {
       ),
     );
     expect(r.doc.tempo).toBe(120);
-    expect(r.dropped).toEqual([{ what: "tempo change", where: "score", count: 1 }]);
+    expect(r.doc.tempoChanges).toEqual([{ measure: 0, offset: 1, bpm: 100 }]);
+    expect(r.dropped).toEqual([]);
   });
 });
 

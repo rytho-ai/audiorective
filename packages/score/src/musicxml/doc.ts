@@ -40,6 +40,11 @@ export type ScoreDoc = {
   title: string;
   /** Beats per minute in quarter notes. The first tempo of the piece, 120 when there is none. */
   tempo: number;
+  /**
+   * The tempo changes after the first tempo, in time order: the 0-based `measure`, the quarter-note `offset` from that measure's
+   * start, and the new `bpm`. Each is written as a metronome mark with `<sound tempo>`; absent or empty when the tempo never changes.
+   */
+  tempoChanges?: { measure: number; offset: number; bpm: number }[];
   /** The first key signature, in concert pitch. `fifths` is -7..7 (negative = flats). */
   key: { fifths: number; mode?: string };
   /** Time signature changes; the first entry is at measure 0 (4/4 when the file has none). `measure` is 0-based. */
