@@ -71,8 +71,9 @@ export function summarizeDropped(dropped: readonly Dropped[]): DroppedRow[] {
 
 /** A file name for a score title: no path separators or characters a file system refuses, never empty. */
 export function exportFileName(title: string): string {
-  const clean = title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+  const clean = [...title]
+    .map((c) => (c.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(c) ? " " : c))
+    .join("")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\.+/, "");

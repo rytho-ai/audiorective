@@ -16,6 +16,9 @@ import { YOU, measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
 import { syncScore, type ScoreEnv } from "./sync";
 
+/** The text without control characters, which a Project title refuses. */
+const withoutControls = (text: string): string => [...text].filter((c) => c.charCodeAt(0) >= 32 || c === "\t" || c === "\n" || c === "\r").join("");
+
 /** The song as a `ScoreDoc`: parts with sounding notes (the note IDs are the note keys), key, meters, tempo, marks, spelling, frets and repeats. */
 export function readScoreDoc(project: Project): ScoreDoc {
   const parts = readParts(project);
@@ -135,7 +138,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       }
       project.setTimeSignatureChanges(changes);
       project.setTempoChanges([{ beat: 0, bpm: doc.tempo }]);
-      if (doc.title.trim()) project.setTitle(doc.title.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim() || "Untitled");
+      if (doc.title.trim()) project.setTitle(withoutControls(doc.title).trim() || "Untitled");
 
       const remap = <T>(record: Readonly<Record<string, T>>): Record<string, T> =>
         Object.fromEntries(Object.entries(record).map(([key, v]) => [idOf(key), v]));

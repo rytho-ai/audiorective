@@ -53,6 +53,7 @@ const MAX_NUMBER = 16;
 
 // ---------------------------------------------------------------- xml text
 
+// oxlint-disable-next-line no-control-regex -- the point is to strip control characters
 const BAD_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
 const esc = (s: string): string => s.replace(BAD_CHARS, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (s: string): string => esc(s).replace(/"/g, "&quot;");
