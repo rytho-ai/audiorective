@@ -58,6 +58,8 @@ export class SamplerSink implements MidiSink {
   constructor(
     readonly sampler: Sampler,
     private readonly context: BaseAudioContext,
+    /** Playback options every voice of this sampler starts with: a saved zone's sustain loop, in seconds into its sample. */
+    private readonly voiceOptions: Readonly<{ loop: true; loopStart: number; loopEnd: number }> | undefined = undefined,
   ) {}
 
   noteOn(
@@ -70,6 +72,7 @@ export class SamplerSink implements MidiSink {
     const voice = this.sampler.noteOn(note, {
       when: options.when,
       velocity,
+      ...(this.voiceOptions ?? {}),
       ...(options.detune ? { detune: options.detune } : {}),
       ...(options.expression ? { expression: options.expression } : {}),
     });

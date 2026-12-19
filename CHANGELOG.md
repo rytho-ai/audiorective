@@ -15,6 +15,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **daw:** A saved sampler zone takes `loopStart` and `loopEnd` (a sustain loop held for the note's whole length) and `lowVelocity` and `highVelocity` (velocity layers: a note sounds every zone whose keys and velocity hold it, none matching is silent). See [Sampler saved in the song](docs/daw-workspace.md#sampler-saved-in-the-song).
+
 - **daw:** [Play while recordings download](docs/daw.md#play-while-recordings-download) with a promised PCM blob in `AudioMedia`. Track waiting Arrangement and Session clips through `project.cells.pendingClipIds`. Late recordings join playback without an undo step.
 
 - **daw:** `workspace.cells.trackProcessingLatency` reports each live track’s own processing delay in samples, independently of output compensation.
