@@ -87,6 +87,13 @@
           <button class="small" id="removeBar" aria-label="刪最後一小節">−</button>
           <button class="small" id="addBar" aria-label="加一小節">＋</button>
         </div>
+        <div class="soundset" role="group" aria-label="音色設定">
+          <label class="roomrow" for="roomSlider">空間感<output id="roomVal">25%</output></label>
+          <input class="vol" id="roomSlider" type="range" min="0" max="100" step="1" value="25" title="所有聲部共用的一個房間；0% 完全乾聲" />
+          <button class="toggle" id="vibBtn" aria-pressed="true" title="長音依樂器自然加上稍晚才出現的輕微抖音；音符自己有抖音記號或音高曲線時不加">
+            <span class="sw"></span>自然抖音
+          </button>
+        </div>
         <div class="scoreset" role="group" aria-label="樂譜設定">
           <div class="pick dynpick">
             <button class="tool wide" id="meterBtn" aria-expanded="false" aria-haspopup="menu" title="拍號：整首或從選取的小節開始">

@@ -2,7 +2,7 @@
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { describe, expect, it } from "vitest";
 import { ScriptedAgent, TASKS } from "../src/agent";
-import { AGENT, YOU, midiClip, readParts, writeRangeOperation } from "../src/binding";
+import { AGENT, YOU, midiClip, readParts, syncScore, writeRangeOperation } from "../src/binding";
 import { ProposalStore } from "../src/proposals";
 import { builtinRegistry } from "../src/score/builtin";
 import { createScore } from "../src/templates";
@@ -11,6 +11,8 @@ const ENV = { registry: builtinRegistry(), beatsPerSecond: 88 / 60 };
 
 function demo() {
   const { project } = createScore("demo");
+  syncScore(project, ENV); // the app does this once the sounds are loaded: long notes already carry their natural vibrato
+  project.clearHistory();
   project.operations.register(writeRangeOperation(() => ENV));
   const flute = readParts(project).find((p) => p.instrument === "flute")!;
   return { project, flute, clip: () => midiClip(project, flute.clipId)! };

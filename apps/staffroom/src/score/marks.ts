@@ -22,8 +22,11 @@ export type NoteLike = {
 
 /** How dynamics sound. Unset is the default: velocity for steps and hairpins across notes, a gain curve for a hairpin on one note. */
 export type DynamicsMode = "velocity" | "gain" | "both";
-/** Song-wide settings that marks may read when they sound. Stored with the marks. */
-export type ScoreSettings = { dynamicsMode?: DynamicsMode };
+/**
+ * Song-wide settings that marks may read when they sound. Stored with the marks.
+ * `naturalVibrato: false` turns off the vibrato instruments play by themselves on long notes (see `score/vibrato.ts`); unset is on.
+ */
+export type ScoreSettings = { dynamicsMode?: DynamicsMode; naturalVibrato?: boolean };
 
 export type PropertySchema = Readonly<{
   type: "string" | "integer" | "number" | "boolean" | "array";

@@ -4,10 +4,10 @@
  * Reads: `state`, the layout.
  */
 
-import { fretsCell, map, mine, partClip, parts, project, shiftOf, syncMine, syncSound } from "../app/model";
+import { fretsCell, map, mine, partClip, parts, project, scoreEnv, shiftOf, syncMine } from "../app/model";
 import { selectedNotes } from "../app/selection";
 import { endTriplet, noteLength, state } from "../app/state";
-import { YOU } from "../binding";
+import { YOU, editNotes } from "../binding";
 import type { Layout } from "../render";
 import { TICKS_PER_BEAT, measureAtTick, toBeats, toTicks } from "../score/meter";
 import { DURATIONS } from "../score/notation";
@@ -79,10 +79,9 @@ export function makeTriplet() {
     project.edit(
       "三連音",
       () => {
-        clip.midi.edit((draft) => {
+        editNotes(project, clip, scoreEnv(), (draft) => {
           for (const n of draft) if (ids.includes(n.id!)) n.duration = triplet.unit / TICKS_PER_BEAT;
         });
-        syncSound(notes.sel.part);
       },
       { author: YOU },
     );

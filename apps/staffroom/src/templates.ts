@@ -1,5 +1,5 @@
 import { Project } from "@audiorective/daw/project";
-import { fretsExt, keyExt, marksExt, partsExt, repeatsExt } from "./binding";
+import { fretsExt, keyExt, marksExt, partsExt, repeatsExt, syncRoom } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
@@ -351,6 +351,7 @@ export function createScore(templateId: string): { project: Project; template: T
   if (template.key) project.extension(keyExt).set({ fifths: template.key });
   const data: MarksData = { ...emptyMarks(), notes: marks };
   project.extension(marksExt).set(data);
+  syncRoom(project);
   project.clearHistory();
   return { project, template };
 }

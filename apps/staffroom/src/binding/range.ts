@@ -4,7 +4,7 @@ import { fitToDuration, layerClip } from "../score/layers";
 import { planRange, type WantedNote } from "../score/range";
 import { layersExt, marksExt } from "./extensions";
 import { midiClip, type MidiProjectClip } from "./parts";
-import { syncScore, type ScoreEnv } from "./sync";
+import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
 
 export type WriteRangeResult = { kept: number; added: number; removed: number; touched: string[] };
 
@@ -42,6 +42,7 @@ export function writeRange(
   const before = new Set(clip.midi.notes.value.map((n) => n.id));
   // A curve may not outlast its note. Work out the curves of the changed notes as they will be, so a shortened
   // note gets its marks' curve for the new length instead of a cut one that score would then see as someone else's.
+  const vibrato = vibratoOf(project, clip);
   const layering = layerClip({
     clipId: clip.id,
     notes: clip.midi.notes.value.filter((n) => !plan.remove.includes(n.id)).map((n) => ({ ...n, ...changes.get(n.id) })),
@@ -49,6 +50,7 @@ export function writeRange(
     registry: env.registry,
     layers: project.extension(layersExt).value,
     beatsPerSecond: env.beatsPerSecond,
+    ...(vibrato ? { vibrato } : {}),
   });
   if (changes.size || plan.add.length || plan.remove.length)
     clip.midi.edit((draft) => {

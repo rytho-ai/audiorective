@@ -1,7 +1,7 @@
 /**
  * The playback-only Project. A score with repeats sounds in a different order than it is written, and the daw
  * transport has no jumps, so Staffroom plays a second Project that holds the written one unrolled: the same tracks,
- * samplers and mixer, the time signatures laid out along the playback order, and each part's notes (with their
+ * samplers, mixer and shared room (the effect bus and every part's send to it), the time signatures laid out along the playback order, and each part's notes (with their
  * curves and velocities) in the order they sound. Nothing is ever written back to the written Project.
  *
  * `refresh()` brings the mirror in step with the written Project and is cheap enough to call after every edit
@@ -33,6 +33,7 @@ export function createPlayback(written: Project): PlaybackMirror {
   const mirror = new Project({ title: "playback", bpm: written.tempoMap.initialBpm, signature: written.meterMap.initial });
   const lastSampler = new Map<string, ProjectTrack["sampler"]>();
   const lastNotes = new Map<string, string>();
+  const lastBus = new Map<string, string>();
   let current!: UnrollPlan;
 
   /** The written piece's measures, from the Project's meter laid over its parts' length. */
@@ -49,7 +50,8 @@ export function createPlayback(written: Project): PlaybackMirror {
     const plan = unrollPlan(map, order, problems);
 
     // Tracks: the same IDs, the mixer copied where it differs, the sampler copied when it is a different one.
-    for (const t of mirror.tracks) if (!tracks.some((w) => w.id === t.id)) mirror.removeTrack(t.id);
+    const buses = written.tracks.filter((t) => t.kind === "bus");
+    for (const t of mirror.tracks) if (!tracks.some((w) => w.id === t.id) && !buses.some((b) => b.id === t.id)) mirror.removeTrack(t.id);
     for (const w of tracks) {
       let m = mirror.tracks.find((t) => t.id === w.id);
       if (!m) m = mirror.addTrack(w.name, "midi", { id: w.id });
@@ -61,6 +63,25 @@ export function createPlayback(written: Project): PlaybackMirror {
         mirror.setTrackSampler(w.id, w.sampler);
         lastSampler.set(w.id, w.sampler);
       }
+    }
+    // Buses (the room): the same IDs, role and inserts. Then each part's sends, now that their buses exist.
+    for (const b of buses) {
+      let m = mirror.tracks.find((t) => t.id === b.id);
+      if (!m) m = mirror.addTrack(b.name, "bus", { id: b.id, ...(b.busRole ? { busRole: b.busRole } : {}) });
+      if (m.volume !== b.volume) mirror.setTrackVolume(b.id, b.volume);
+      if (lastBus.get(b.id) !== JSON.stringify(b.effects)) {
+        mirror.setTrackEffects(b.id, b.effects);
+        lastBus.set(b.id, JSON.stringify(b.effects));
+      }
+    }
+    for (const w of tracks) {
+      const m = mirror.tracks.find((t) => t.id === w.id)!;
+      const sameRoute =
+        m.routing.outputBusId === w.routing.outputBusId &&
+        m.routing.sends.length === w.routing.sends.length &&
+        m.routing.sends.every((s, i) => s.busId === w.routing.sends[i].busId);
+      if (!sameRoute) mirror.setTrackRouting(w.id, w.routing);
+      else for (const [i, s] of w.routing.sends.entries()) if (m.routing.sends[i].gain !== s.gain) mirror.setTrackSendGain(w.id, s.busId, s.gain);
     }
     if (mirror.masterVolume !== written.masterVolume) mirror.setMasterVolume(written.masterVolume);
 

@@ -1,8 +1,10 @@
-"""Render the bundled instrument samples from FluidR3_GM with fluidsynth.
+"""Render the bundled one-shot instrument samples from FluidR3_GM with fluidsynth.
 
 Usage: python scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2
-Writes public/samples/<instrument>/<midi>.mp3 (mono, 44.1 kHz) and manifest.json.
+Writes public/samples/<instrument>/<midi>.mp3 (mono, 44.1 kHz) and the instrument's list of roots in manifest.json.
 Needs fluidsynth and ffmpeg on PATH.
+Only the instruments whose notes die away by themselves are here (piano, the guitars, bass guitar). The sustained ones
+(flute, clarinet, trumpet, strings, choir) are looped FLACs made by scripts/sample-prep/.
 """
 import json, struct, subprocess, sys, tempfile
 from pathlib import Path
@@ -10,14 +12,7 @@ from pathlib import Path
 SF2 = sys.argv[1]
 OUT = Path(__file__).resolve().parent.parent / "public" / "samples"
 INSTRUMENTS = {  # id: (GM program, lowest, highest)
-    "flute": (73, 60, 96),
-    "clarinet": (71, 50, 90),
-    "violin": (40, 55, 99),
-    "cello": (42, 36, 76),
     "piano": (0, 24, 104),
-    "viola": (41, 48, 88),
-    "choir": (52, 40, 84),
-    "trumpet": (56, 54, 86),
     "nylon": (24, 40, 88),
     "clean": (27, 40, 88),
     "drive": (29, 40, 88),

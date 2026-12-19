@@ -111,6 +111,16 @@ export function setDynamicsMode(project: Project, env: ScoreEnv, mode: DynamicsM
   syncScore(project, env);
 }
 
+/** Turn natural vibrato (what instruments play by themselves on long notes) on or off for the whole song. On is the default and is stored as no setting. Call inside an edit. */
+export function setNaturalVibrato(project: Project, env: ScoreEnv, on: boolean): void {
+  const cell = project.extension(marksExt);
+  const settings = { ...cell.value.settings };
+  if (on) delete settings.naturalVibrato;
+  else settings.naturalVibrato = false;
+  cell.set({ ...cell.value, settings });
+  syncScore(project, env);
+}
+
 /** The read-only operation agents call to read the score as text: one line per measure per part. */
 export function readOperation(env: () => ScoreEnv) {
   return defineOperation<{ clipId?: string }, string>({

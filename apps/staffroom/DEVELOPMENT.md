@@ -57,14 +57,36 @@ Imports point one way and have no cycles. The one upward call, "redraw", goes th
 
 ## Samples
 
-The instrument sounds are in `public/samples/`, one mono MP3 every four semitones per instrument, with a `manifest.json` of the roots. They are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path:
+The instrument sounds are in `public/samples/`, with a `manifest.json` that says how each set is built; [src/samples.ts](./src/samples.ts) turns it into sampler zones. A set is one of two kinds:
+
+- A list of roots (piano, the guitars, bass guitar: notes that die away by themselves): one mono MP3 every four semitones (`<set>/<root>.mp3`) that plays once. These are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path.
+- Layers: mono FLACs (`<set>/<layer>/<root>.flac`) with a sustain loop per zone (`loopStart`, `loopEnd`) and one set of zones per dynamic (`lowVelocity`, `highVelocity`). The clarinet and trumpet are recordings from VSCO-2 CE (CC0; credits and licence note in `public/samples/vsco-credits.md`); the flute, violin, viola, cello and choir are FluidR3 notes held 5.2 s and looped with the same method (one layer, `main`). How they are made, and how to redo them, is in [scripts/sample-prep/](./scripts/sample-prep/README.md). `public/samples/` is about 14.7 MB.
 
 ```sh
-python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all instruments
-python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 flute    # one
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all one-shot instruments (piano, guitars, bass guitar)
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 piano    # one
 ```
 
 FluidR3 is distributed under the MIT license by its author; the license text and credits ship in `public/samples/fluid-license.txt`. Keep that file with the samples.
+
+### Dynamics and layers
+
+A note chooses its layer by velocity, compared as the MIDI byte over 127. A note without a mark has velocity 0.8; with the default base of 0.8, `pp p mp mf f ff` come out at 0.36, 0.48, 0.64, 0.8, 0.96 and 1.0 (velocity and hairpin mode; the `gain` mode leaves velocity at 0.8 and only scales level). The splits in [build_manifest.py](./scripts/sample-prep/build_manifest.py) are set against those numbers:
+
+| Instrument | Layers                                                          |
+| ---------- | --------------------------------------------------------------- |
+| clarinet   | soft `pp p`, medium `mp mf` (and an unmarked note), loud `f ff` |
+| trumpet    | soft `pp p mp mf` (and an unmarked note), loud `f ff`           |
+
+The trumpet's soft recording is 16 dB under its loud one (levelled that way on purpose, so a `pp` is much softer than an `ff`). An unmarked note and `mf` therefore sit in the loud layer: in the soft layer an unmarked trumpet would sit about 8 dB under the flute and 12 dB under the clarinet (measured unmarked levels with the split at 0.7: flute -28.5 dB, clarinet -24.6, trumpet -23, violin -30.2, cello -29.7). A hairpin changes layer where its velocity crosses a split.
+
+### The shared room
+
+One room for the whole song: [binding/room.ts](./src/binding/room.ts). The Project holds an effect bus `room` with daw's built-in reverb (1.8 s decay, 50 ms pre-delay, fully wet), and every part sends to it after its fader, so a part's dry level never changes. The parts card has one control, 空間感 (0 to 100%, default 25%), stored in the song (`score.room`) and turned into every send's gain (100% is a send of 4, because the built-in reverb is quiet: at 25% its tail sits about 19 dB under a held note). `syncRoom` makes the Project match, and runs when a template is made and when a MusicXML import replaces the tracks; the playback mirror copies the bus and the sends. Measured on an offline render of a sine: at 0% the render is bit-for-bit the render of a song with no bus; at 50% the room starts 50 ms after the note, so the first 50 ms are the dry ones, and the tail is 1.35 s long to 50 dB under the note (see `tests/room.browser.test.ts`).
+
+### Natural vibrato
+
+A performance default, not a mark ([score/vibrato.ts](./src/score/vibrato.ts), the table in `score/instruments.ts`). A note that sounds longer than 0.6 s on a flute, trumpet (light), violin, viola, cello or a choir voice gets a pitch curve: flat for the instrument's delay, then a sine that grows to its depth (flute ±16 cents at 5.2 Hz after 0.35 s, trumpet ±8, violin ±22 at 5.8 Hz after 0.3 s, viola ±20, cello ±17, voices ±15; the clarinet, piano and guitars have none). It goes through the same layers as marks ([score/layers.ts](./src/score/layers.ts)), so a note keeps the sound it was given: a curve of the note's own (pitch or gain), or any mark that makes a pitch curve (vibrato, bend, slide), replaces the default on that note, and a curve someone writes over it is theirs and is not reported as detached. The switch 自然抖音 in the parts card is the song setting `naturalVibrato` (stored with the marks settings; unset is on), and `score.read` tells agents whether it is on and for which parts. Because every long note of those instruments now carries a curve, an edit that can shorten a note goes through `editNotes` ([binding/sync.ts](./src/binding/sync.ts)): it hands the curves back, applies the edit, cuts what the edit shortened and lays them again. Measured in `tests/natural-vibrato.browser.test.ts`.
 
 ## MusicXML
 
