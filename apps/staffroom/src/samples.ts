@@ -11,7 +11,7 @@ type ManifestLayer = { name: string; lowVelocity: number; highVelocity: number; 
  */
 export type ManifestEntry = number[] | { format: "flac"; layers: ManifestLayer[] };
 
-let manifest: Promise<Record<string, ManifestEntry>> | undefined;
+const manifests = new Map<string, Promise<Record<string, ManifestEntry>>>();
 const zoneCache = new Map<string, Promise<SamplerZoneInput[]>>();
 
 /** Every layer of a set as plain layers: a plain list of roots is one layer of one-shot MP3 notes. */
@@ -68,8 +68,12 @@ export function loadZones(context: BaseAudioContext, id: InstrumentId, base = ".
   let zones = zoneCache.get(key);
   if (!zones) {
     zones = (async () => {
-      manifest ??= fetch(`${base}/manifest.json`).then((r) => r.json());
-      return buildZones((await manifest)[sample], { sample, name, release }, async (path) => {
+      if (!manifests.has(base))
+        manifests.set(
+          base,
+          fetch(`${base}/manifest.json`).then((r) => r.json()),
+        );
+      return buildZones((await manifests.get(base)!)[sample], { sample, name, release }, async (path) => {
         const buffer = await context.decodeAudioData(await (await fetch(`${base}/${path}`)).arrayBuffer());
         return { sampleRate: buffer.sampleRate, data: buffer.getChannelData(0) };
       });
