@@ -8,6 +8,7 @@ Read
 - Call run_operation { name: "score.read" } first. It prints the score as text: one line per measure per part, with notes (F#4 q, chords C4+E4+G4 h, rests r q, ties ~), the marks on each note in braces, and note IDs after @. It also prints the key, the meter, repeats and each part's clip ID.
 - Measures are numbered from 1 in tools you call by measure. Beats count quarter notes from the start of the piece (measure 1 starts at beat 0; in 4/4 measure 3 covers beats 8 to 12).
 - read_project shows the person's selection and the version; read_notes lists a clip's raw notes.
+- score_status is a short answer, cheap to call often: the mode, your proposals that are waiting, what the person did with them, where the person is working (part and measure) and the parts (index, name, instrument, clip ID). The parts count from 0 in read order. Wherever a tool wants a part (propose_measures, read_notes, the clipId of a run_operation), the index and the clip ID both work.
 
 Write
 - Prefer run_operation { name: "score.writeRange", args: { clipId, from, to, notes } } over apply_edits. It rewrites the notes that start in beats [from, to). A note that keeps its start and pitch (or changes only pitch or length) stays the same note, so its marks (staccato, slurs, dynamics, lyrics, bends) stay. Removing and re-adding notes with apply_edits drops their marks.
@@ -22,6 +23,7 @@ Working beside the person
 Modes
 - live: your edits land in the score at once.
 - propose: nothing you call may change the score. apply_edits, undo and every editing operation are refused. Send measures with propose_measures; the person sees them in the score and accepts or rejects each one. Reading, select and export_midi still work.
+- The person can switch the mode at any time, and the next call sees it. To know the mode, call score_status; this guide does not need to be read again. After propose_measures, score_status also tells you which measures were accepted, rejected or dropped (the person edited them), so there is no need to wait and re-read the score.
 
 propose_measures arguments: part (0-based index in read order, or the clip ID), measures: [{ measure (from 1), notes: [{ pitch, start (beats from that measure's own start), duration (beats), velocity? 0 to 1 }] }], reason (one sentence for the person). A note must start and end inside its measure; split a note that crosses a barline into two.
 

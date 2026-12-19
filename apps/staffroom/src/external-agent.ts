@@ -80,6 +80,7 @@ export function connectCommands(port: number): { npm: string; local: string } {
 
 const TOOL_WORDS: Record<string, string> = {
   score_guide: "讀使用說明",
+  score_status: "查看狀態",
   read_project: "讀專案",
   find: "找片段",
   read_notes: "讀音符",

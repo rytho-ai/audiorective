@@ -152,7 +152,11 @@ try {
           },
         ],
       });
-      expect(!r.isError && r.text.includes('"proposed"'), r.text);
+      expect(!r.isError && r.text.includes('"proposed"') && r.text.includes("score_status"), r.text);
+      const waiting = JSON.parse((await call("score_status")).text);
+      expect(waiting.mode === "propose", `score_status mode: ${waiting.mode}`);
+      expect(JSON.stringify(waiting.pending) === JSON.stringify([{ part: cello.index, measures: [1, 2] }]), JSON.stringify(waiting));
+      expect(waiting.lastProposal === null, "nothing was answered yet");
       await until(() => document.querySelectorAll("#overlay .propbox").length === 2);
       expect((await page.locator("#overlay .propbox").count()) === 2, "expected two purple boxes");
       expect(await page.isVisible("#propCard"), "card hidden");
@@ -178,6 +182,13 @@ try {
     expect((await celloNotes(0, 4)).length === 4, "bar 1 lost its notes");
   });
 
+  await step("score_status tells the agent bar 1 was accepted and bar 2 rejected, once, and that nothing is waiting", async () => {
+    const answered = JSON.parse((await call("score_status")).text);
+    expect(answered.pending.length === 0, JSON.stringify(answered));
+    expect(JSON.stringify(answered.lastProposal) === JSON.stringify([{ part: cello.index, accepted: [1], rejected: [2] }]), JSON.stringify(answered));
+    expect(JSON.parse((await call("score_status")).text).lastProposal === null, "the outcome is reported once");
+  });
+
   await step("the agent's pointer from `select` is drawn as the agent cursor", async () => {
     const r = await call("select", { pointer: { beat: 8, trackId: cello.trackId } });
     expect(!r.isError, r.text);
@@ -186,6 +197,7 @@ try {
 
   await step("直接寫入 (real click): run_operation score.writeRange for bar 3 lands, is logged and appears in the history as the agent", async () => {
     await page.click('#modeSeg button[data-mode="live"]');
+    expect(JSON.parse((await call("score_status")).text).mode === "live", "score_status does not show the switch to live");
     const r = await op("score.writeRange", {
       clipId: cello.clipId,
       from: 8,

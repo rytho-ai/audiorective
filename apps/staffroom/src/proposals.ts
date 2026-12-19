@@ -35,7 +35,13 @@ export function writeMeasure(project: Project, [from, to]: readonly [number, num
   ) as WriteRangeResult;
 }
 
+/** What became of one proposed measure: the person accepted it, rejected it, or edited it (which drops the proposal). */
+export type ProposalResult = "accepted" | "rejected" | "dropped";
+type Answered = { clipId: string; measure: number; by: ProposalSource; result: ProposalResult };
+
 export class ProposalStore {
+  /** Proposals answered since an agent last asked (`takeAnswered`). */
+  private readonly answered: Answered[] = [];
   /** clip ID to measure (0-based) to the proposed measure. A measure is in at most one proposal: a new one replaces the old. */
   readonly byClip = new Map<string, Map<number, ProposedMeasure>>();
   constructor(private readonly host: ProposalHost) {}
@@ -60,6 +66,26 @@ export class ProposalStore {
     const all = [...this.byClip.values()].flatMap((m) => [...m.values()]);
     const who = new Map(all.map((p) => [`${p.by}:${p.label}`, { by: p.by, label: p.label }]));
     return { measures: this.measures().length, who: [...who.values()], reasons: [...new Set(all.map((p) => p.reason).filter(Boolean))] };
+  }
+
+  /** The open proposals made by one source, by part: the measures (0-based) still waiting for the person. */
+  pendingBy(by: ProposalSource): { clipId: string; measures: number[] }[] {
+    return [...this.byClip]
+      .map(([clipId, m]) => ({
+        clipId,
+        measures: [...m]
+          .filter(([, p]) => p.by === by)
+          .map(([measure]) => measure)
+          .sort((a, b) => a - b),
+      }))
+      .filter((p) => p.measures.length);
+  }
+
+  /** What the person did with `by`'s proposals since the last call: each answered measure (0-based) once. */
+  takeAnswered(by: ProposalSource): { clipId: string; measure: number; result: ProposalResult }[] {
+    const mine = this.answered.filter((a) => a.by === by);
+    for (const a of mine) this.answered.splice(this.answered.indexOf(a), 1);
+    return mine.map(({ clipId, measure, result }) => ({ clipId, measure, result }));
   }
 
   /** Offer `notes` as the new content of a measure. */
@@ -93,25 +119,35 @@ export class ProposalStore {
     } catch {
       return;
     }
-    this.drop(only, false);
+    this.forget(only, "accepted");
     this.host.changed({ clipId: "", noteIds: touched });
   }
 
-  /** Forget proposed measures; all of them when `only` is absent. */
+  /** Remove proposed measures from the store and note how each one ended. */
+  private forget(only: ProposalKey | undefined, result: ProposalResult): void {
+    for (const [clipId, m] of this.byClip) {
+      if (only?.clipId && only.clipId !== clipId) continue;
+      for (const [measure, p] of m)
+        if (!only || only.measure === measure) {
+          m.delete(measure);
+          this.answered.push({ clipId, measure, by: p.by, result });
+        }
+      if (!m.size) this.byClip.delete(clipId);
+    }
+    if (this.answered.length > 200) this.answered.splice(0, this.answered.length - 200);
+  }
+
+  /** Reject proposed measures; all of them when `only` is absent. */
   drop(only?: ProposalKey, notify = true): void {
-    if (!only) this.byClip.clear();
-    else
-      for (const [clipId, m] of this.byClip) {
-        if (!only.clipId || only.clipId === clipId) m.delete(only.measure);
-        if (!m.size) this.byClip.delete(clipId);
-      }
+    this.forget(only, "rejected");
     if (notify) this.host.changed();
   }
 
   /** A human edit in a proposed measure makes that measure's proposal stale. Returns whether one was dropped. */
   invalidate(clipId: string, measure: number): boolean {
     if (!this.byClip.get(clipId)?.has(measure)) return false;
-    this.drop({ clipId, measure });
+    this.forget({ clipId, measure }, "dropped");
+    this.host.changed();
     return true;
   }
 }

@@ -46,6 +46,7 @@ const tools = agentTools({
       if (entry) entry.measures.push(measureIndex + 1);
       else sent.push({ clipId, measures: [measureIndex + 1] });
     },
+    status: () => ({ pending: proposals.pendingBy("external"), answered: proposals.takeAnswered("external") }),
   },
   save: saveFile,
 });

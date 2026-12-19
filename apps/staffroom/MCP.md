@@ -21,7 +21,7 @@ The agent always works on the **written** score (what the person edits and saves
    ```
 
 3. Open the Staffroom page and turn on 外部 Agent (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
-4. The agent calls `score_guide` first, then `run_operation` with `score.read`.
+4. The agent calls `score_status` (short: the mode, its proposals, the person's selection, the parts), reads `score_guide` once for the manual, then calls `run_operation` with `score.read`.
 
 ### In the page
 
@@ -45,25 +45,47 @@ While connected, every call is one line in the log: the tool in plain words, its
 
 Proposals from `propose_measures` go to the same store as the demo's: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes it wrote flash in the agent colour, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
 
-To connect Claude Code to the page you have open: `claude mcp add staffroom -- npx -y @audiorective/mcp --port 7777` (or the local-build form), restart or reload Claude Code's MCP list, open the page, switch to 外部 Agent (MCP), turn the switch on, then ask Claude Code to call `score_guide` and read the score.
+To connect Claude Code to the page you have open: `claude mcp add staffroom -- npx -y @audiorective/mcp --port 7777` (or the local-build form), restart or reload Claude Code's MCP list, open the page, switch to 外部 Agent (MCP), turn the switch on, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
 
-Code wiring: `src/app/external-session.ts` builds `agentTools({ project, mode, proposals, save })` and `installAgentBridge({ tools, project, url, onStatus, onCall })`. The host supplies the written Project, a `mode()` getter and a `ProposalSink` that writes to `src/proposals.ts`. `export_midi` saves the file through the browser's download.
+Code wiring: `src/app/external-session.ts` builds `agentTools({ project, mode, proposals, save })` and `installAgentBridge({ tools, project, url, onStatus, onCall })`. The host supplies the written Project, a `mode()` getter and a `ProposalSink` that writes to `src/proposals.ts`. The sink also answers `status()` (open proposals and what the person did with the answered ones, each reported once), which `score_status` reads. `export_midi` saves the file through the browser's download.
 
 ## Tools
 
 The list is the same in both modes (an MCP client caches it); the mode is checked at every call.
 
-| tool                 | does                                                                                                                                                                                                                                          |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `score_guide`        | this guide, the parts (index and clip ID), the meter and the current mode                                                                                                                                                                     |
-| `read_project`       | title, tempo, meter, the person's selection and the other writers', the version, undo history, and the operations with their input schemas                                                                                                    |
-| `find`, `read_notes` | locate clips; list a clip's raw notes                                                                                                                                                                                                         |
-| `apply_edits`        | raw project edits as one undo step (live only). Rewriting music with it drops marks: prefer `score.writeRange`                                                                                                                                |
-| `undo`               | undo the agent's own newest edit; the person's edits stay (live only)                                                                                                                                                                         |
-| `select`             | move the agent's own selection pointer; never changes the song (both modes)                                                                                                                                                                   |
-| `run_operation`      | the app's operations: `score.read`, `score.writeRange`, `score.setMark`, `score.setKey`, `score.setTimeSignature`, `score.setTempo`, `score.setRepeat`, `score.exportMusicXml`, `score.proposeKeyAndMeter`. Read-only ones work in both modes |
-| `export_midi`        | the written score as a Standard MIDI File through the page's save handler                                                                                                                                                                     |
-| `propose_measures`   | suggest notes for measures; the person accepts or rejects (propose mode only)                                                                                                                                                                 |
+| tool                 | does                                                                                                                                                                                                                                                           |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `score_guide`        | this guide, the parts (index and clip ID), the meter and the mode at that moment. A manual: call it once, not to learn the mode                                                                                                                                |
+| `score_status`       | short and read-only: the mode now, this agent's proposals that wait (part and measures), what the person did with the last ones since the last call, the person's selection (part and measure) and a one-line list of parts (index, name, instrument, clip ID) |
+| `read_project`       | title, tempo, meter, the person's selection and the other writers', the version, undo history, and the operations with their input schemas                                                                                                                     |
+| `find`, `read_notes` | locate clips; list a clip's raw notes                                                                                                                                                                                                                          |
+| `apply_edits`        | raw project edits as one undo step (live only). Rewriting music with it drops marks: prefer `score.writeRange`                                                                                                                                                 |
+| `undo`               | undo the agent's own newest edit; the person's edits stay (live only)                                                                                                                                                                                          |
+| `select`             | move the agent's own selection pointer; never changes the song (both modes)                                                                                                                                                                                    |
+| `run_operation`      | the app's operations: `score.read`, `score.writeRange`, `score.setMark`, `score.setKey`, `score.setTimeSignature`, `score.setTempo`, `score.setRepeat`, `score.exportMusicXml`, `score.proposeKeyAndMeter`. Read-only ones work in both modes                  |
+| `export_midi`        | the written score as a Standard MIDI File through the page's save handler                                                                                                                                                                                      |
+| `propose_measures`   | suggest notes for measures of a part (index or clip ID); the person accepts or rejects (propose mode only)                                                                                                                                                     |
+
+### `score_status` result
+
+One short JSON line, for example:
+
+```json
+{
+  "mode": "propose",
+  "pending": [{ "part": 0, "measures": [6] }],
+  "lastProposal": [{ "part": 0, "accepted": [3], "rejected": [4], "dropped": [5] }],
+  "selection": { "part": 1, "measure": 2 },
+  "parts": "0 長笛 flute clip2; 1 小提琴 violin clip4"
+}
+```
+
+- `pending`: this agent's proposals the person has not answered, by part index and measure (from 1). Proposals of the scripted demo are not counted.
+- `lastProposal`: what the person did since the last `score_status` call, by part: `accepted`, `rejected`, or `dropped` (the person edited that measure, which drops its proposal). `null` when nothing was answered. Each answer is reported once.
+- `selection`: the person's selected note or input cursor as part index (null when the cursor is on the ruler) and measure; `null` when they have none.
+- `parts`: index, name, instrument and clip ID of every part.
+
+`read_notes` and the `clipId` inside `run_operation` arguments take a part's index as well as its clip ID. Every tool description is under 600 characters with the essentials first, because a client may cut a long one (the library's own `apply_edits` text is about 17,000, so Staffroom replaces it with a short one; the operation types it lists are in the tool's input schema, and a wrong field answers with the allowed list).
 
 Left out on purpose: `listen`, `export_stems` (they render audio, and the written score is not what plays when it has repeats), `read_device_params` and `read_automation` (a score has no devices or lanes), `save_as` (a `.dawproject` file; use `score.exportMusicXml`).
 
@@ -72,7 +94,7 @@ Left out on purpose: `listen`, `export_stems` (they render audio, and the writte
 - **live**: edits land in the score at once, each one an undo step under author `agent`.
 - **propose**: nothing an agent calls may change the written score. `apply_edits`, `undo` and every operation that is not read-only are refused with a message pointing to `propose_measures`; the library's own read-only permission backs this up. `propose_measures` validates each measure against the score's measure map (a note must start and end inside its measure) and hands it to the host's `ProposalSink`.
 
-The host can switch the mode at any time; the next call sees it, with no reconnect.
+The host can switch the mode at any time; the next call sees it, with no reconnect. The agent learns the mode from `score_status` (a few lines), not from `score_guide` (the whole manual), and a refused edit names both `propose_measures` and `score_status`.
 
 ## Guide the agent receives
 
@@ -85,6 +107,7 @@ Read
 - Call run_operation { name: "score.read" } first. It prints the score as text: one line per measure per part, with notes (F#4 q, chords C4+E4+G4 h, rests r q, ties ~), the marks on each note in braces, and note IDs after @. It also prints the key, the meter, repeats and each part's clip ID.
 - Measures are numbered from 1 in tools you call by measure. Beats count quarter notes from the start of the piece (measure 1 starts at beat 0; in 4/4 measure 3 covers beats 8 to 12).
 - read_project shows the person's selection and the version; read_notes lists a clip's raw notes.
+- score_status is a short answer, cheap to call often: the mode, your proposals that are waiting, what the person did with them, where the person is working (part and measure) and the parts (index, name, instrument, clip ID). The parts count from 0 in read order. Wherever a tool wants a part (propose_measures, read_notes, the clipId of a run_operation), the index and the clip ID both work.
 
 Write
 - Prefer run_operation { name: "score.writeRange", args: { clipId, from, to, notes } } over apply_edits. It rewrites the notes that start in beats [from, to). A note that keeps its start and pitch (or changes only pitch or length) stays the same note, so its marks (staccato, slurs, dynamics, lyrics, bends) stay. Removing and re-adding notes with apply_edits drops their marks.
@@ -99,6 +122,7 @@ Working beside the person
 Modes
 - live: your edits land in the score at once.
 - propose: nothing you call may change the score. apply_edits, undo and every editing operation are refused. Send measures with propose_measures; the person sees them in the score and accepts or rejects each one. Reading, select and export_midi still work.
+- The person can switch the mode at any time, and the next call sees it. To know the mode, call score_status; this guide does not need to be read again. After propose_measures, score_status also tells you which measures were accepted, rejected or dropped (the person edited them), so there is no need to wait and re-read the score.
 
 propose_measures arguments: part (0-based index in read order, or the clip ID), measures: [{ measure (from 1), notes: [{ pitch, start (beats from that measure's own start), duration (beats), velocity? 0 to 1 }] }], reason (one sentence for the person). A note must start and end inside its measure; split a note that crosses a barline into two.
 

@@ -5,10 +5,11 @@
 import { untracked } from "@audiorective/core";
 import { mcpTools, type McpTool, type McpToolResult } from "@audiorective/daw/mcp";
 import type { Project } from "@audiorective/daw/project";
-import { AGENT, measureCount, measureMapOf, readParts, type Part } from "../binding/parts";
-import { meterText } from "../score/meter";
+import { selectionsOf } from "@audiorective/daw/selection";
+import { AGENT, YOU, measureCount, measureMapOf, midiClip, readParts, type Part } from "../binding/parts";
+import { measureAtBeat, meterText } from "../score/meter";
 import { GUIDE } from "./guide";
-import type { AgentBridgeHost, AgentMode, ProposedNote } from "./types";
+import type { AgentBridgeHost, AgentMode, ProposalResult, ProposedNote } from "./types";
 import { writtenWorkspace } from "./written-workspace";
 
 export type AgentTool = McpTool;
@@ -24,11 +25,26 @@ const SERVED = ["read_project", "find", "read_notes", "apply_edits", "undo", "se
 /** Tools that only look; the same set that `allow: ["read", "export"]` keeps, plus `select`, which moves the agent's own pointer and never the song. */
 const SAFE_IN_PROPOSE = new Set(["read_project", "find", "read_notes", "run_operation", "export_midi", "select"]);
 
-const ADDENDA: Record<string, string> = {
+/**
+ * What the agent reads about each served library tool. The library's own texts are long (`apply_edits` alone lists every operation of a DAW, about 17,000
+ * characters) and a client may cut a long description, so these are short, with the essentials first. Each stays under `MAX_DESCRIPTION`.
+ */
+export const MAX_DESCRIPTION = 600;
+const DESCRIPTIONS: Record<string, string> = {
+  read_project:
+    "Read the project as text: title, tempo, meter, tracks and clips, your selection and the other writers', the current `version`, undo labels, and the app's operations with their input schemas. Call it again after a conflict. Positions are beats (quarter notes from the start). To read the music use run_operation score.read; for the mode and your proposals use score_status.",
+  find: 'Locate content. `{ type: "clips", name?, trackId?, trackName?, range?, relation? }` returns the matching clips (names are not unique: check `count`). `{ type: "marker", name, occurrence? }` returns one marker. Ranges are half-open beats.',
+  read_notes:
+    "List one clip's raw notes as rows `id,pitch,start,duration,velocity,hidden` (pitch is a MIDI number; start and duration are content beats). `clipId` is the clip ID or the part's index counting from 0 (score_status lists both). Optional `range` { startBeat, endBeat } keeps notes overlapping it. For the music as text use run_operation score.read.",
   apply_edits:
-    "\nStaffroom: this edits raw notes. Removing and adding a note drops the marks (slurs, dynamics, lyrics) it carried, so to rewrite music prefer run_operation score.writeRange (see score_guide).",
+    "Raw project edits as ONE undo step, live mode only: { ops: [{ type, ...fields }], expectedVersion?, label? }. All or nothing; a conflict means read_project and re-plan. Note edits: addNotes{clip:{clipId},notes}, removeNotes{clip,noteIds}, editNotes{clip,notes}. They drop the marks (slurs, dynamics, lyrics) of notes removed and re-added, so to rewrite music use run_operation score.writeRange. Other types (tempo, meter, tracks, clips) are in the input schema; a wrong field answers with the allowed list. In propose mode it is refused: use propose_measures (score_status shows the mode).",
+  undo: 'Undo your own newest edit (author "agent"); the person\'s edits stay. If anything it touched changed since, the answer is status "conflict" and nothing happens: read again and decide. With nothing of yours left: "nothing-to-undo". No arguments. Live mode only; in propose mode it is refused (use propose_measures; score_status shows the mode).',
+  select:
+    'Move your own pointer and selection (author "agent"); the person sees it as the agent cursor. It never changes the song or their selection. Give any of: trackId, clipIds, openClipId, noteIds, notes [{ clipId, noteId }], range { startBeat, endBeat }, pointer { beat, trackId? } (null clears). Fields you leave out keep their value. Works in both modes.',
   run_operation:
-    "\nStaffroom: start with name score.read to see the score as text. score.writeRange rewrites a beat range and keeps the marks of notes that stay. In propose mode only the read-only operations run.",
+    "Run one of the app's operations: { name, args, expectedVersion? }. Start with name score.read (the score as text, with each part's clip ID). score.writeRange rewrites a beat range and keeps the marks of notes that stay; others set marks, key, meter, tempo and repeats (their fields are in read_project under operations). `args.clipId` may also be the part's index. In propose mode only read-only operations run; the rest are refused (use propose_measures).",
+  export_midi:
+    "Save the written score's MIDI tracks as a Standard MIDI File through the page's save handler: { name, ppq?, expectedVersion? }. Tempo and time signatures, notes, controllers and pitch bend are in it; audio, volume, pan and devices are not. Works in both modes.",
 };
 
 function partsText(project: Project): string {
@@ -46,6 +62,43 @@ function resolvePart(project: Project, value: unknown): Part | string {
   }
   if (typeof value === "string") return parts.find((p) => p.clipId === value) ?? `There is no part with clip ID "${value}". ${list}`;
   return `"part" must be a part's index (counting from 0) or its clip ID. ${list}`;
+}
+
+const isIndex = (value: unknown): value is number | string => typeof value === "number" || (typeof value === "string" && /^\d+$/.test(value));
+
+/** Replace a part index in `clipId` by the clip's ID, in `args` (read_notes) or `args.args` (run_operation). An unknown index is left for the tool to refuse. */
+function withClipId(project: Project, args: unknown, nested: boolean): unknown {
+  const holder = nested && isRecord(args) ? args.args : args;
+  if (!isRecord(holder) || !isIndex(holder.clipId)) return args;
+  const part = resolvePart(project, holder.clipId);
+  if (typeof part === "string") return args;
+  const fixed = { ...holder, clipId: part.clipId };
+  return nested ? { ...(args as Record<string, unknown>), args: fixed } : fixed;
+}
+
+const partName = (project: Project, part: Part) => project.tracks.find((t) => t.id === part.trackId)?.name ?? part.instrument;
+
+/** The person's selection as a part (index) and a measure (from 1): their selected note, or their input pointer. Null when they have none. */
+function personSelection(project: Project): { part: number | null; measure: number } | null {
+  const mine = selectionsOf(project).value[YOU];
+  if (!mine) return null;
+  const parts = readParts(project);
+  const map = measureMapOf(project, parts);
+  const note = mine.notes[0];
+  if (note) {
+    const clip = midiClip(project, note.clipId);
+    const at = clip?.midi.notes.value.find((n) => n.id === note.noteId);
+    const measure = at && measureAtBeat(map, at.start);
+    if (measure) return { part: parts.findIndex((p) => p.clipId === note.clipId), measure: measure.index + 1 };
+  }
+  const pointer = mine.pointer;
+  const measure = pointer && measureAtBeat(map, pointer.beat);
+  if (pointer && measure)
+    return {
+      part: parts.findIndex((p) => p.trackId === pointer.trackId) < 0 ? null : parts.findIndex((p) => p.trackId === pointer.trackId),
+      measure: measure.index + 1,
+    };
+  return null;
 }
 
 type Checked = { clipId: string; measureIndex: number; notes: ProposedNote[] };
@@ -106,24 +159,36 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
   const look = new Map(mcpTools(workspace, { ...common, allow: ["read", "export"] }).map((t) => [t.name, t]));
   const mode = (): AgentMode => host.mode();
 
-  const proposeNote = `In propose mode the editing tools are refused; use propose_measures.`;
   const served: AgentTool[] = SERVED.map((name) => {
     const tool = live.get(name);
     if (!tool) throw new Error(`agent-bridge: mcpTools no longer offers "${name}".`);
+    const takesIndex = name === "read_notes" || name === "run_operation";
     return {
       ...tool,
-      description: tool.description + (ADDENDA[name] ?? "") + (name === "apply_edits" || name === "undo" ? `\nStaffroom: ${proposeNote}` : ""),
-      async call(args: unknown): Promise<McpToolResult> {
+      description: DESCRIPTIONS[name] ?? tool.description,
+      ...(name === "read_notes"
+        ? {
+            inputSchema: {
+              ...tool.inputSchema,
+              properties: {
+                ...(tool.inputSchema.properties as object),
+                clipId: { type: ["string", "integer"], description: "Clip ID, or the part's index from 0." },
+              },
+            },
+          }
+        : {}),
+      async call(raw: unknown): Promise<McpToolResult> {
+        const args = takesIndex ? withClipId(project, raw, name === "run_operation") : raw;
         if (mode() === "live") return tool.call(args);
         if (!SAFE_IN_PROPOSE.has(name))
           return refused(
-            `Propose mode is on: the person reviews every change before it enters the score, so "${name}" is refused and nothing changed. Send the measures with propose_measures instead (see score_guide).`,
+            `Propose mode is on: the person reviews every change before it enters the score, so "${name}" is refused and nothing changed. Send the measures with propose_measures instead; score_status shows the mode and what the person did with earlier proposals.`,
           );
         if (name === "run_operation" && isRecord(args) && typeof args.name === "string") {
           const op = untracked(() => project.operations.list()).find((o) => o.name === args.name);
           if (op && !op.readOnly)
             return refused(
-              `Propose mode is on: operation "${op.name}" changes the score, so it is refused and nothing changed. Read with score.read and send your measures with propose_measures instead (see score_guide).`,
+              `Propose mode is on: operation "${op.name}" changes the score, so it is refused and nothing changed. Read with score.read and send your measures with propose_measures instead; score_status shows the mode and what the person did with earlier proposals.`,
             );
         }
         return (look.get(name) ?? tool).call(args);
@@ -134,12 +199,44 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
   const guide: AgentTool = {
     name: "score_guide",
     category: "read",
-    description: "How this page works, in a musician's terms, with the parts, the meter and the current mode. Call it first.",
+    description:
+      "The manual: how this page works in a musician's terms (reading, writing, the two modes, examples). It is long, so call it once. You do not need it to learn the mode or the parts: score_status answers those in a few lines and the mode can change at any time.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async call() {
       const map = untracked(() => measureMapOf(project));
-      const text = `${GUIDE}\n\nThis score: ${untracked(() => measureCount(project))} measures in ${meterText(map)}. Parts (index = instrument, clip ID): ${partsText(project)}.\nCurrent mode: ${mode()}.`;
+      const text = `${GUIDE}\n\nThis score: ${untracked(() => measureCount(project))} measures in ${meterText(map)}. Parts (index = instrument, clip ID): ${partsText(project)}.\nMode now: ${mode()} (it can change at any time: score_status shows it, so do not call score_guide again for that).`;
       return { content: text, data: { mode: mode() } };
+    },
+  };
+
+  const status: AgentTool = {
+    name: "score_status",
+    category: "read",
+    description:
+      "Short, read-only. Returns the mode now (live or propose; the person can change it at any time), whether your proposals are waiting and for which parts and measures, what the person did with them since your last call (accepted, rejected, dropped because they edited those measures), the person's selection as part and measure, and the parts (index, name, instrument, clip ID). Call it instead of score_guide to learn the mode, and after propose_measures instead of sleeping or re-reading the score.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    async call() {
+      const value = untracked(() => {
+        const parts = readParts(project);
+        const index = (clipId: string) => parts.findIndex((p) => p.clipId === clipId);
+        const asked = host.proposals.status?.() ?? { pending: [], answered: [] };
+        const outcome = new Map<number, Record<ProposalResult, number[]>>();
+        for (const a of asked.answered) {
+          const row = outcome.get(index(a.clipId)) ?? { accepted: [], rejected: [], dropped: [] };
+          row[a.result].push(a.measure + 1);
+          outcome.set(index(a.clipId), row);
+        }
+        const pick = (row: Record<ProposalResult, number[]>) =>
+          Object.fromEntries((Object.keys(row) as ProposalResult[]).filter((k) => row[k].length).map((k) => [k, row[k].sort((x, y) => x - y)]));
+        return {
+          mode: mode(),
+          pending: asked.pending.map((p) => ({ part: index(p.clipId), measures: p.measures.map((m) => m + 1) })),
+          lastProposal: outcome.size ? [...outcome].map(([part, row]) => ({ part, ...pick(row) })) : null,
+          selection: personSelection(project),
+          parts: parts.map((p, i) => `${i} ${partName(project, p)} ${p.instrument} ${p.clipId}`).join("; ") || "none",
+        };
+      });
+      return { content: JSON.stringify(value), data: value };
     },
   };
 
@@ -147,7 +244,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     name: "propose_measures",
     category: "edit",
     description:
-      "Suggest the notes of one or more measures of a part. Nothing in the score changes until the person accepts. Use it in propose mode (live mode refuses it: write with score.writeRange). Arguments: part (0-based index, or the clip ID from score.read), measures [{ measure (from 1), notes [{ pitch (MIDI), start (beats from the measure's own start), duration (beats), velocity? (0 to 1) }] }], reason (one sentence). Each listed measure is replaced as a whole by its notes; an empty list means a measure of rests. A note must start and end inside its measure.",
+      "Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI), start (beats from the measure's own start), duration (beats), velocity? 0 to 1 }] }] (empty notes = rests), reason (one sentence). A note must start and end inside its measure. Afterwards call score_status to see the mode and what the person did.",
     inputSchema: {
       type: "object",
       properties: {
@@ -182,7 +279,9 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     },
     async call(args) {
       if (mode() !== "propose")
-        return refused(`Live mode is on: write the notes yourself with run_operation score.writeRange. propose_measures is for propose mode.`);
+        return refused(
+          `Live mode is on: write the notes yourself with run_operation score.writeRange. propose_measures is for propose mode (score_status shows the mode).`,
+        );
       if (!isRecord(args)) return fail("Arguments must be a JSON object.");
       const checked = checkProposal(project, args);
       if (typeof checked === "string") return fail(`${checked} Nothing was proposed.`);
@@ -200,10 +299,10 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
         status: "proposed",
         measures: checked.items.map((i) => i.measureIndex + 1),
         notes: checked.items.reduce((n, i) => n + i.notes.length, 0),
-        next: "Nothing in the score has changed. The person will accept or reject each measure; read the score again later to see the outcome.",
+        next: "Nothing in the score has changed. Use score_status to see the mode and what the person did with this proposal; no need to wait or re-read the score.",
       });
     },
   };
 
-  return [guide, ...served, propose];
+  return [guide, status, ...served, propose];
 }

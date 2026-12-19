@@ -3,7 +3,7 @@
  * `?relay=ws://127.0.0.1:<port>` picks the relay. `window.harness` is what the script uses to switch mode and look at the score.
  */
 import { untracked } from "@audiorective/core";
-import { agentTools, installAgentBridge, type AgentCall, type AgentMode, type ProposedNote } from "../../src/agent-bridge";
+import { agentTools, installAgentBridge, type AgentCall, type AgentMode, type ProposalResult, type ProposedNote } from "../../src/agent-bridge";
 import { YOU, readParts } from "../../src/binding";
 import { scoreApp } from "./score-app";
 
@@ -11,12 +11,26 @@ const { project } = scoreApp();
 let mode: AgentMode = "live";
 const proposals: { clipId: string; measureIndex: number; notes: readonly ProposedNote[]; reason: string }[] = [];
 const calls: AgentCall[] = [];
+/** What the person did with proposed measures since the agent last asked (the page's proposal card does this in the real app). */
+const answered: { clipId: string; measure: number; result: ProposalResult }[] = [];
+
+const settled = new Set<string>();
+const pendingOf = () => {
+  const by = new Map<string, number[]>();
+  for (const p of proposals) if (!settled.has(`${p.clipId}:${p.measureIndex}`)) by.set(p.clipId, [...(by.get(p.clipId) ?? []), p.measureIndex]);
+  return [...by].map(([clipId, measures]) => ({ clipId, measures }));
+};
 
 const bridge = installAgentBridge({
   tools: agentTools({
     project,
     mode: () => mode,
-    proposals: { propose: (clipId, measureIndex, notes, reason) => void proposals.push({ clipId, measureIndex, notes, reason }) },
+    proposals: {
+      propose: (clipId, measureIndex, notes, reason) => void proposals.push({ clipId, measureIndex, notes, reason }),
+      status: () => {
+        return { pending: pendingOf(), answered: answered.splice(0) };
+      },
+    },
     save: () => {},
   }),
   project,
@@ -42,6 +56,12 @@ const notesOf = (clipId: string) =>
       .filter((n) => n.start >= from && n.start < to)
       .map((n) => ({ pitch: n.pitch, start: n.start, duration: n.duration })),
   bpm: () => project.tempoMap.initialBpm,
+  /** The person answers a proposed measure (0-based) of the flute: the agent hears of it in score_status. */
+  personAnswers: (measure: number, result: ProposalResult) => {
+    const clipId = readParts(project)[0].clipId;
+    settled.add(`${clipId}:${measure}`);
+    answered.push({ clipId, measure, result });
+  },
   /** A person's edit, as author "you". */
   personSetsTempo: (bpm: number) => project.edit("person tempo", () => project.setTempoChanges([{ beat: 0, bpm }]), { author: YOU }),
 };

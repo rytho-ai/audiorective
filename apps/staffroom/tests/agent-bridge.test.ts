@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { untracked } from "@audiorective/core";
-import { AGENT, YOU, readParts } from "../src/binding";
+import { selectionFor } from "@audiorective/daw/selection";
+import { AGENT, YOU, midiClip, readParts } from "../src/binding";
 import { GUIDE, agentTools, installAgentBridge, observeCalls, type AgentCall, type AgentMode, type ProposedNote } from "../src/agent-bridge";
+import { MAX_DESCRIPTION } from "../src/agent-bridge/tools";
+import { ProposalStore } from "../src/proposals";
 import { scoreApp } from "./harness/score-app";
 
 type Sent = { clipId: string; measureIndex: number; notes: readonly ProposedNote[]; reason: string };
@@ -37,6 +40,7 @@ describe("the tool list", () => {
     expect(names("live")).toEqual(names("propose"));
     expect(names("live")).toEqual([
       "score_guide",
+      "score_status",
       "read_project",
       "find",
       "read_notes",
@@ -69,10 +73,24 @@ describe("the tool list", () => {
     const { call, setMode } = setup();
     const live = (await call("score_guide")).content;
     expect(live).toContain(GUIDE);
-    expect(live).toContain("Current mode: live");
+    expect(live).toContain("Mode now: live");
+    expect(live).toContain("score_status");
     expect(live).toMatch(/0 = flute \(clip /);
     setMode("propose");
-    expect((await call("score_guide")).content).toContain("Current mode: propose");
+    expect((await call("score_guide")).content).toContain("Mode now: propose");
+  });
+
+  it("keeps every description short enough for a client that cuts long ones, with the essentials first", () => {
+    for (const tool of setup().tools) {
+      expect(tool.description.length, tool.name).toBeLessThanOrEqual(MAX_DESCRIPTION);
+      expect(tool.description.length, tool.name).toBeGreaterThan(40);
+    }
+    const text = (name: string) => setup().tools.find((t) => t.name === name)!.description;
+    expect(text("score_guide")).toContain("score_status");
+    expect(text("score_status")).toMatch(/^Short, read-only/);
+    expect(text("propose_measures")).toContain("score_status");
+    expect(text("read_notes")).toContain("index");
+    expect(text("apply_edits")).toContain("score.writeRange");
   });
 
   it("keeps the guide in MCP.md equal to the one the tool serves", () => {
@@ -88,6 +106,7 @@ describe("propose mode", () => {
     const edits = await call("apply_edits", { expectedVersion: v, label: "x", ops: [{ type: "setMarkers", markers: [] }] });
     expect(edits.isError).toBe(true);
     expect(edits.content).toContain("propose_measures");
+    expect(edits.content).toContain("score_status");
     const undo = await call("undo");
     expect(undo.isError).toBe(true);
     expect(undo.content).toContain("propose_measures");
@@ -95,6 +114,7 @@ describe("propose mode", () => {
     expect(op.isError).toBe(true);
     expect(op.content).toContain("score.writeRange");
     expect(op.content).toContain("propose_measures");
+    expect(op.content).toContain("score_status");
     expect(version()).toBe(v);
   });
 
@@ -145,6 +165,7 @@ describe("propose_measures", () => {
       ],
     });
     expect(res.isError).toBeFalsy();
+    expect((res.data as { next: string }).next).toContain("score_status");
     expect(version()).toBe(v);
     expect(sent).toHaveLength(2);
     expect(sent[0]).toMatchObject({ clipId: flute, measureIndex: 2, reason: "Stepwise rise." });
@@ -218,6 +239,101 @@ describe("propose_measures", () => {
     expect(res.isError).toBe(true);
     expect(res.content).toContain("score.writeRange");
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("score_status", () => {
+  /** The real proposal store behind the tools, as the page wires it. */
+  function withStore(initial: AgentMode = "propose") {
+    const { project } = scoreApp();
+    const store = new ProposalStore({ project, span: (m) => [m * 4, m * 4 + 4], changed: () => {} });
+    let mode: AgentMode = initial;
+    const tools = agentTools({
+      project,
+      mode: () => mode,
+      proposals: {
+        propose: (clipId, measure, notes, reason) => store.add(clipId, measure, notes, { by: "external", reason, label: "外部 Agent 的提議" }),
+        status: () => ({ pending: store.pendingBy("external"), answered: store.takeAnswered("external") }),
+      },
+    });
+    const call = (name: string, args: unknown = {}) => tools.find((t) => t.name === name)!.call(args);
+    const status = async () => (await call("score_status")).data as Record<string, unknown>;
+    return { project, store, call, status, setMode: (m: AgentMode) => (mode = m), flute: readParts(project)[0].clipId };
+  }
+  const bars = (...measure: number[]) => measure.map((m) => ({ measure: m, notes: [{ pitch: 72, start: 0, duration: 1 }] }));
+
+  it("names the mode, the parts and a quiet state in a few lines", async () => {
+    const { status, call, setMode, flute } = withStore();
+    const first = await status();
+    expect(first).toMatchObject({ mode: "propose", pending: [], lastProposal: null, selection: null });
+    expect(first.parts).toMatch(new RegExp(`^0 長笛 flute ${flute}; 1 小提琴 violin `));
+    setMode("live");
+    expect((await status()).mode).toBe("live");
+    expect((await call("score_status")).content.length).toBeLessThan(400);
+  });
+
+  it("shows what is waiting, then what the person did with it, once", async () => {
+    const { status, call, store, flute } = withStore();
+    await call("propose_measures", { part: 0, reason: "r", measures: bars(3, 4, 5, 6) });
+    expect(await status()).toMatchObject({ pending: [{ part: 0, measures: [3, 4, 5, 6] }], lastProposal: null });
+
+    store.accept({ clipId: flute, measure: 2 }); // measure 3 accepted
+    store.drop({ clipId: flute, measure: 3 }); // measure 4 rejected
+    store.invalidate(flute, 4); // the person typed in measure 5
+    expect(await status()).toMatchObject({
+      pending: [{ part: 0, measures: [6] }],
+      lastProposal: [{ part: 0, accepted: [3], rejected: [4], dropped: [5] }],
+    });
+    expect((await status()).lastProposal).toBeNull(); // reported once
+    store.accept();
+    expect(await status()).toMatchObject({ pending: [], lastProposal: [{ part: 0, accepted: [6] }] });
+  });
+
+  it("does not count the scripted agent's proposals as this agent's", async () => {
+    const { status, store, flute } = withStore();
+    store.add(flute, 0, [], { by: "scripted", reason: "demo", label: "demo" });
+    store.accept();
+    expect(await status()).toMatchObject({ pending: [], lastProposal: null });
+  });
+
+  it("reports the person's selected note, or their input pointer, as part and measure", async () => {
+    const { status, project, flute } = withStore();
+    const mine = selectionFor(project, YOU);
+    const note = untracked(() => midiClip(project, flute)!.midi.notes.value.find((n) => n.start >= 8)!);
+    mine.selectClipNotes([{ clipId: flute, noteId: note.id }]);
+    expect((await status()).selection).toEqual({ part: 0, measure: Math.floor(note.start / 4) + 1 });
+    mine.selectClipNotes([]);
+    mine.point({ trackId: readParts(project)[1].trackId, beat: 13 });
+    expect((await status()).selection).toEqual({ part: 1, measure: 4 });
+    mine.point(null);
+    expect((await status()).selection).toBeNull();
+  });
+
+  it("is read-only and works in both modes without changing the version", async () => {
+    const { call, project, setMode } = withStore();
+    const v = untracked(() => project.cells.version.value);
+    for (const m of ["propose", "live"] as const) {
+      setMode(m);
+      expect((await call("score_status")).isError).toBeFalsy();
+    }
+    expect(untracked(() => project.cells.version.value)).toBe(v);
+  });
+});
+
+describe("a part by index or clip ID", () => {
+  it("read_notes and the clipId of run_operation accept the index as well", async () => {
+    const { call, flute } = setup("live");
+    const byId = (await call("read_notes", { clipId: flute })).content;
+    expect((await call("read_notes", { clipId: 0 })).content).toBe(byId);
+    expect((await call("read_notes", { clipId: "0" })).content).toBe(byId);
+    const bad = await call("read_notes", { clipId: 9 });
+    expect(bad.isError).toBe(true);
+    const write = await call("run_operation", {
+      name: "score.writeRange",
+      args: { clipId: 0, from: 8, to: 12, notes: [{ pitch: 72, start: 8, duration: 4 }] },
+    });
+    expect(write.isError).toBeFalsy();
+    expect(String((await call("read_notes", { clipId: flute })).content)).toMatch(/,72,8,4,/);
   });
 });
 

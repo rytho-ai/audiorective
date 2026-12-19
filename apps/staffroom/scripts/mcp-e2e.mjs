@@ -79,14 +79,41 @@ try {
   await step("tools/list shows the score tools (and no audio-rendering ones)", async () => {
     const names = (await client.listTools()).tools.map((t) => t.name);
     console.log(`      ${names.join(", ")}`);
-    for (const n of ["score_guide", "read_project", "apply_edits", "undo", "select", "run_operation", "export_midi", "propose_measures"])
+    for (const n of [
+      "score_guide",
+      "score_status",
+      "read_project",
+      "apply_edits",
+      "undo",
+      "select",
+      "run_operation",
+      "export_midi",
+      "propose_measures",
+    ])
       expect(names.includes(n), `missing ${n}`);
     for (const n of ["listen", "export_stems", "save_as"]) expect(!names.includes(n), `${n} should not be served`);
   });
 
-  await step("score_guide returns the guide and says the mode is live", async () => {
+  await step("every tool description is short enough for a client that cuts long ones", async () => {
+    const tools = (await client.listTools()).tools;
+    const long = tools.filter((t) => (t.description ?? "").length > 600).map((t) => `${t.name} (${t.description.length})`);
+    expect(long.length === 0, `too long: ${long.join(", ")}`);
+  });
+
+  await step("score_guide returns the guide and says to use score_status for the mode", async () => {
     const r = await call("score_guide");
-    expect(!r.isError && r.text.includes("Current mode: live") && r.text.includes("score.writeRange"), r.text.slice(0, 200));
+    expect(
+      !r.isError && r.text.includes("Mode now: live") && r.text.includes("score_status") && r.text.includes("score.writeRange"),
+      r.text.slice(0, 200),
+    );
+  });
+
+  await step("score_status answers in a few lines: mode, nothing pending, the parts", async () => {
+    const r = await call("score_status");
+    const s = JSON.parse(r.text);
+    expect(!r.isError && r.text.length < 500, r.text);
+    expect(s.mode === "live" && s.pending.length === 0 && s.lastProposal === null, r.text);
+    expect(/^0 長笛 flute clip\d+; 1 /.test(s.parts), s.parts);
   });
 
   await step("score.read returns the score as text", async () => {
@@ -118,8 +145,9 @@ try {
     await h(() => window.harness.setMode("propose"));
     versionBefore = await h(() => window.harness.version());
     const w = await op("score.writeRange", { clipId: flute, from: 12, to: 16, notes: [{ pitch: 74, start: 12, duration: 4 }] });
-    expect(w.isError && w.text.includes("propose_measures"), w.text);
+    expect(w.isError && w.text.includes("propose_measures") && w.text.includes("score_status"), w.text);
     expect((await h(() => window.harness.version())) === versionBefore, "version moved");
+    expect(JSON.parse((await call("score_status")).text).mode === "propose", "score_status does not show propose");
     const r = await op("score.read");
     expect(!r.isError, "score.read must still work in propose mode");
   });
@@ -147,10 +175,19 @@ try {
         },
       ],
     });
-    expect(!ok.isError && ok.text.includes('"proposed"'), ok.text);
+    expect(!ok.isError && ok.text.includes('"proposed"') && ok.text.includes("score_status"), ok.text);
     const sent = await h(() => window.harness.proposals());
     expect(sent.length === 1 && sent[0].clipId === flute && sent[0].measureIndex === 3 && sent[0].notes[1].start === 14, JSON.stringify(sent));
     expect((await h(() => window.harness.version())) === versionBefore, "the proposal changed the score");
+  });
+
+  await step("score_status shows the proposal waiting, then what the person did with it", async () => {
+    const waiting = JSON.parse((await call("score_status")).text);
+    expect(JSON.stringify(waiting.pending) === '[{"part":0,"measures":[4]}]' && waiting.lastProposal === null, JSON.stringify(waiting));
+    await h(() => window.harness.personAnswers(3, "accepted"));
+    const after = JSON.parse((await call("score_status")).text);
+    expect(after.pending.length === 0 && JSON.stringify(after.lastProposal) === '[{"part":0,"accepted":[4]}]', JSON.stringify(after));
+    expect(JSON.parse((await call("score_status")).text).lastProposal === null, "the outcome is reported once");
   });
 
   await step("back to live: undo takes back the agent's write and keeps the person's tempo", async () => {

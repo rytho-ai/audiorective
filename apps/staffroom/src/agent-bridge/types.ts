@@ -13,7 +13,18 @@ export interface ProposalSink {
    * note starts and ends inside it. Throw (or reject) with a sentence the agent can act on to refuse, for example when another proposal is still open.
    */
   propose(clipId: string, measureIndex: number, notes: readonly ProposedNote[], reason: string): void | Promise<void>;
+  /**
+   * What `score_status` reports about this agent's proposals: the ones still waiting for the person (measures from 0), and what became of the ones
+   * answered since the last call (each reported once). Without it the status says nothing is pending and nothing was answered.
+   */
+  status?(): {
+    pending: readonly { clipId: string; measures: readonly number[] }[];
+    answered: readonly { clipId: string; measure: number; result: ProposalResult }[];
+  };
 }
+
+/** How the person answered one proposed measure: accepted it, rejected it, or edited it (the edit drops the proposal). */
+export type ProposalResult = "accepted" | "rejected" | "dropped";
 
 /** What the page supplies to serve its score to an agent. */
 export interface AgentBridgeHost {
