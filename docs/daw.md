@@ -177,17 +177,17 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 ### `@audiorective/daw/score`
 
 ```text
-values: applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, exportScore, fretsExt, importScore,
-  instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf, partsExt,
-  proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc, readTempo,
-  repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setNaturalVibrato,
-  setRepeat, setRepeatOperation, setSpelling, setSpellingOperation, setTempo, setTempoOperation, setTimeSignature,
-  setTimeSignatureOperation, spellingExt, syncScore, trimRepeatMarks, writeDrumPatternOperation, writeRange,
-  writeRangeOperation
+values: MAX_MEASURES, applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, exportScore, fretsExt,
+  importScore, instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf,
+  partsExt, proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc,
+  readTempo, repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setMeasureCount,
+  setMeasureCountOperation, setNaturalVibrato, setRepeat, setRepeatOperation, setSpelling, setSpellingOperation,
+  setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, spellingExt, syncScore, trimRepeatMarks,
+  writeDrumPatternOperation, writeRange, writeRangeOperation
 types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, ProposeKeyAndMeterArgs, ScoreEnv,
-  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetRepeatArgs, SetRepeatResult, SetSpellingArgs, SetSpellingResult,
-  SetTempoArgs, SetTempoResult, SetTimeSignatureArgs, SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult,
-  WrittenNote
+  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs, SetMeasureCountResult, SetRepeatArgs,
+  SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs, SetTempoResult, SetTimeSignatureArgs,
+  SetTimeSignatureResult, WriteDrumPatternResult, WriteRangeResult, WrittenNote
 ```
 
 ## Common errors

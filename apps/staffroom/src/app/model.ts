@@ -19,6 +19,7 @@ import {
   readParts,
   repeatsExt,
   setKeyOperation,
+  setMeasureCountOperation,
   setMarkOperation,
   setRepeatOperation,
   setSpellingOperation,
@@ -61,6 +62,7 @@ project.operations.register(writeRangeOperation(scoreEnv, { label: "改寫小節
 project.operations.register(writeDrumPatternOperation(scoreEnv, { label: "寫入鼓型" }));
 project.operations.register(setTimeSignatureOperation({ label: "拍號" }));
 project.operations.register(setKeyOperation({ label: "調號" }));
+project.operations.register(setMeasureCountOperation({ label: "小節數" }));
 project.operations.register(setSpellingOperation({ label: "寫法" }));
 project.operations.register(proposeKeyAndMeterOperation());
 project.operations.register(exportMusicXmlOperation());

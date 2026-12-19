@@ -7,12 +7,12 @@
 import { $ } from "../app/dom";
 import { context, map, marksCell, measures, parts, partsCell, project, syncMine, syncSound } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { midiClip, trimRepeatMarks } from "@audiorective/daw/score";
+import { midiClip, setMeasureCount } from "@audiorective/daw/score";
 import { roomAmount, setRoom } from "../room";
 import { YOU } from "../authors";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
-import { beatsOf, drumForKey, type InstrumentId, INSTRUMENTS, isKit, toTicks } from "@audiorective/score";
+import { drumForKey, type InstrumentId, INSTRUMENTS, isKit, toTicks } from "@audiorective/score";
 import { meterWords } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
@@ -97,17 +97,8 @@ export async function changeInstrument(part: number, id: InstrumentId) {
 export function resizePiece(delta: 1 | -1) {
   const next = measures() + delta;
   if (next < 1 || next > 32) return;
-  // A new bar copies the last one's signature; removing a bar drops the last one.
-  const last = map().measures[measures() - 1];
-  const end = delta > 0 ? last.startBeat + last.beats + beatsOf(last.numerator, last.denominator) : last.startBeat;
-  project.edit(
-    delta > 0 ? "加一小節" : "刪最後一小節",
-    () => {
-      parts().forEach((p) => project.resizeClip(p.clipId, { end }));
-      trimRepeatMarks(project);
-    },
-    { author: YOU },
-  );
+  project.edit(delta > 0 ? "加一小節" : "刪最後一小節", () => setMeasureCount(project, { count: next }), { author: YOU });
+  const end = map().totalBeats;
   if (state.input && state.input.pos >= toTicks(end)) state.input = null;
   scheduleRender();
   refreshPanel();

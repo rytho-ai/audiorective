@@ -8,6 +8,8 @@ export type { SetKeyArgs } from "./key";
 export { lyricOf, setLyric } from "./lyrics";
 export { readOperation, setDynamicsMode, setMark, setMarkOperation, setNaturalVibrato } from "./marks";
 export type { SetMarkArgs } from "./marks";
+export { MAX_MEASURES, setMeasureCount, setMeasureCountOperation } from "./measures";
+export type { SetMeasureCountArgs, SetMeasureCountResult } from "./measures";
 export { readMeter, setTimeSignature, setTimeSignatureOperation } from "./meter";
 export type { SetTimeSignatureArgs, SetTimeSignatureResult } from "./meter";
 export { applyScoreDoc, exportMusicXmlOperation, exportScore, importScore, instrumentsOf, readScoreDoc } from "./musicxml";

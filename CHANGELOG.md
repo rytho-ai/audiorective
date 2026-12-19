@@ -21,6 +21,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **score, daw:** A note's written name is any spelling of its pitch within double accidentals. `Spelling` is `"sharp"`, `"flat"` or a name such as `"Cb"`, `"B#"`, `"F##"`; songs that hold only `"sharp"` and `"flat"` read as before. New in `@audiorective/score`: `spellingsOf`, `resolveSpelling`, `spellingOf`, `spellingFits`, `parseSpelledName`, `pitchOfName`, `alterText`, `asciiName`; the layout, `readScore` and MusicXML (step and alter, including `flat-flat` and `double-sharp`) honour it. New in `@audiorective/daw/score`: the `score.setSpelling` operation, and `score.writeRange` takes a written `name` (`"Cb6"`) in place of `pitch`.
 
+- **daw:** `score.setMeasureCount` (and `setMeasureCount`, `MAX_MEASURES`) grows or shrinks every part to a number of measures in one undo step; a shorter piece also loses the time signature changes and repeat marks past the end.
+
 - **daw:** `selectClipNotes` and `toggleClipNote` on `ProjectSelection` select notes across clips as `{ clipId, noteId }` pairs, per writer and outside undo and the file. `state.notes` holds them; `noteIds` stays and lists the entries of the open clip. The MCP `select` tool takes and reports `notes`. See [Share what is selected](docs/daw-editing.md#share-what-is-selected).
 
 - **daw:** an author's undo and redo judge a MIDI clip's notes one note at a time, and an extension record that is a plain JSON object one top-level key at a time. **Behaviour change:** `undo({ author })` used to report a conflict whenever anyone's later edit touched the same clip; it now applies unless a later edit changed one of the notes (or keys) the entry changed. Clip-level fields and edits that add or remove a clip keep the whole-value check.
