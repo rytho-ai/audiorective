@@ -15,5 +15,5 @@ export function staffMiddle(instrument: InstrumentId, staff: number): number {
   if (voice !== undefined) return voice;
   const spec = INSTRUMENTS[instrument].staves[staff];
   if (isTab(spec)) return spec.tab[Math.floor(spec.tab.length / 2)] + INSTRUMENTS[instrument].transpose;
-  return spec.clef === "treble" ? 71 : spec.clef === "alto" ? 60 : 50;
+  return spec.clef === "treble" ? 71 : spec.clef === "alto" ? 60 : spec.clef === "percussion" ? 38 : 50;
 }

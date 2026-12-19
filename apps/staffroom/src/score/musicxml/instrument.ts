@@ -93,4 +93,5 @@ export const MXML_INSTRUMENT: Readonly<Record<InstrumentId, { name: string; soun
   electric: { name: "Electric Guitar", sound: "pluck.guitar.electric-guitar", program: 28 },
   drive: { name: "Distortion Guitar", sound: "pluck.guitar.electric-guitar", program: 31 },
   bassguitar: { name: "Electric Bass", sound: "pluck.bass.electric", program: 34 },
+  drums: { name: "Drum Set", sound: "drum.group.set", program: 1 },
 };

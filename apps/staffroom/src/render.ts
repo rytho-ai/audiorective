@@ -32,7 +32,8 @@ import {
   type StemmableNote,
   type Tickable,
 } from "vexflow/bravura";
-import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
+import { INSTRUMENTS, finger, isKit, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
+import { drawDrumEvent, layoutDrumStaff, type DrumEvent } from "./score/drums";
 import { measureAtTick, signatureName, toTicks, type MeasureMap } from "./score/meter";
 import { KEY_NAMES } from "./score/key";
 import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
@@ -168,7 +169,14 @@ export function measuresPerSystem(width: number): number {
   return width >= 1000 ? 4 : width >= 700 ? 3 : 2;
 }
 
-/** One drawn staff: a five-line staff carrying one or two parts as voices, or a tab staff for one part. */
+/**
+ * One voice of a drawn staff: the part and staff it belongs to and its events per measure. A drum staff has two lanes of one
+ * part (hands stem up, feet stem down); every other staff has one lane per part voice.
+ */
+type Lane = { part: number; staff: number; events: readonly (readonly WrittenEvent[])[]; drum: boolean };
+const isDrumSpec = (spec: StaffSpec) => spec.clef === "percussion";
+
+/** One drawn staff: a five-line staff carrying one or two parts as voices, a drum staff, or a tab staff for one part. */
 type Row = { spec: StaffSpec; voices: { part: number; staff: number }[]; height: number; group: number; label: string; short: string };
 
 const ROMAN = ["I", "II", "III", "IV"];
@@ -247,11 +255,22 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
 
   // Written events for every voice of every row; a tab row lays out the same notes at sounding pitch.
   const fingering = new Map<string, { string: number; fret: number }>();
-  const written = list.map((row) =>
-    row.voices.map(({ part, staff }) => {
+  const written: Lane[][] = list.map((row) =>
+    row.voices.flatMap(({ part, staff }): Lane[] => {
       const p = parts[part];
+      if (isKit(p.instrument)) {
+        const kit = layoutDrumStaff(p.notes, map);
+        return (["up", "down"] as const).map((voice) => ({ part, staff, drum: true, events: kit.measures.map((m) => m[voice]) }));
+      }
       const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
-      return layoutStaff(notes, map, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]);
+      return [
+        {
+          part,
+          staff,
+          drum: false,
+          events: layoutStaff(notes, map, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]),
+        },
+      ];
     }),
   );
 
@@ -261,8 +280,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const before = map.measures[m - 1];
     return !before || before.numerator !== bar.numerator || before.denominator !== bar.denominator;
   };
-  const widestKey = Math.max(0, ...list.filter((r) => !isTab(r.spec)).map((r) => Math.abs(keyOf(r.voices[0].part))));
-  const busiest = Math.max(1, ...written.flatMap((r) => r.flatMap((v) => v.map((m) => m.length))));
+  const widestKey = Math.max(0, ...list.filter((r) => !isTab(r.spec) && !isDrumSpec(r.spec)).map((r) => Math.abs(keyOf(r.voices[0].part))));
+  const busiest = Math.max(1, ...written.flatMap((r) => r.flatMap((lane) => lane.events.map((m) => m.length))));
   const fit = Math.max(1, Math.floor((width - gutter - 80) / (busiest * 24 + 40)));
   const perSystem = Math.max(1, Math.min(measuresPerSystem(width), fit));
   const systems = Math.ceil(measures / perSystem);
@@ -463,7 +482,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           stave = new Stave(x, rowTop[k], w);
           if (m === first) {
             stave.addClef(spec.clef, "default", spec.octave);
-            const key = keyOf(row.voices[0].part);
+            const key = isDrumSpec(spec) ? 0 : keyOf(row.voices[0].part);
             if (key !== 0) stave.addKeySignature(KEY_NAMES[key]);
           }
           if (showsTime(m)) stave.addTimeSignature(signatureName(map.measures[m].numerator, map.measures[m].denominator));
@@ -495,12 +514,14 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const voiceRow: number[] = [];
       const beams: Beam[] = [];
       const tuplets: Tuplet[] = [];
-      const drawn: { row: number; voice: number; events: WrittenEvent[]; notes: Tickable[] }[] = [];
+      const drawn: { row: number; voice: number; events: readonly WrittenEvent[]; notes: Tickable[] }[] = [];
       const tabIds = new Map<Tickable, string[]>();
+      /** The note ids of a drum event in the order its heads are drawn (bottom up). */
+      const drumIds = new Map<Tickable, string[]>();
       list.forEach((row, k) => {
-        row.voices.forEach((_, v) => {
-          const events = written[k][v][m];
-          const two = row.voices.length > 1;
+        written[k].forEach((lane, v) => {
+          const events = lane.events[m];
+          const two = written[k].length > 1;
           let notes: Tickable[];
           if (isTab(row.spec)) {
             const tuning = row.spec.tab;
@@ -541,19 +562,26 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           } else {
             const clef = row.spec.clef;
             notes = events.map((ev) => {
+              // A drum event is drawn from its description: keys with noteheads, bottom up.
+              const drum = lane.drum ? drawDrumEvent(ev as DrumEvent, ev.length === bar.ticks) : undefined;
               const note = new StaveNote({
-                keys: ev.rest ? [restKey(row.spec, v, row.voices.length)] : ev.keys.map((key) => key.key),
+                keys: drum ? [...drum.keys] : ev.rest ? [restKey(row.spec, v, row.voices.length)] : ev.keys.map((key) => key.key),
                 duration: ev.duration + (ev.rest ? "r" : ""),
                 dots: ev.dots,
                 clef,
                 ...(two ? { stemDirection: v === 0 ? 1 : -1 } : { autoStem: true }),
-                ...(ev.rest && ev.length === bar.ticks && !two ? { alignCenter: true } : {}),
+                ...(ev.rest && ev.length === bar.ticks && (!two || lane.drum) ? { alignCenter: true } : {}),
               });
               if (ev.dots) Dot.buildAndAttach([note], { all: true });
-              ev.keys.forEach((key, i) => {
-                if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
-              });
-              const tech = ev.rest || ev.tiedFrom ? undefined : techOf(ev.keys.map((key) => key.noteId));
+              if (drum) {
+                for (const i of drum.open) note.addModifier(new Articulation("ao").setPosition(ModifierPosition.ABOVE), i);
+                drumIds.set(note, [...drum.noteIds]);
+              }
+              if (!drum)
+                ev.keys.forEach((key, i) => {
+                  if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+                });
+              const tech = ev.rest || ev.tiedFrom || lane.drum ? undefined : techOf(ev.keys.map((key) => key.noteId));
               if (tech?.bend)
                 note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
               if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
@@ -561,7 +589,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 const ids = ev.keys.map((key) => key.noteId);
                 for (const mark of Object.keys(ARTICULATION_CODE))
                   if (ids.some((id) => input.marks.notes[id]?.[mark]))
-                    note.addModifier(new Articulation(ARTICULATION_CODE[mark]).setPosition(ModifierPosition.ABOVE), 0);
+                    note.addModifier(
+                      new Articulation(ARTICULATION_CODE[mark]).setPosition(lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE),
+                      0,
+                    );
                 const text = plainText(ids);
                 if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
               }
@@ -614,7 +645,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       });
       for (const { row: k, voice: v, events, notes } of drawn) {
         const row = list[k];
-        const { part, staff } = row.voices[v];
+        const { part, staff } = written[k][v];
         const tab = isTab(row.spec);
         events.forEach((ev, i) => {
           const note = notes[i];
@@ -629,7 +660,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             start: ev.start,
             x: nx,
             ys,
-            noteIds: tabIds.get(note) ?? ev.keys.map((key) => key.noteId),
+            noteIds: tabIds.get(note) ?? drumIds.get(note) ?? ev.keys.map((key) => key.noteId),
             rest: ev.rest,
             tab,
             tuplet: !!ev.tuplet,

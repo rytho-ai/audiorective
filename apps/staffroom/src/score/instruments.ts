@@ -1,6 +1,6 @@
 import type { Vibrato } from "./vibrato";
 
-export type Clef = "treble" | "bass" | "alto";
+export type Clef = "treble" | "bass" | "alto" | "percussion";
 /** One staff of an instrument: a five-line staff with a clef, or a tablature staff with a tuning. */
 export type StaffSpec = Readonly<{ clef: Clef; octave?: "8vb"; tab?: undefined } | { clef?: undefined; tab: readonly number[] }>;
 
@@ -21,6 +21,11 @@ export type Instrument = Readonly<{
   release: number;
   /** The vibrato the instrument plays by itself on a long note (see `score/vibrato.ts`); absent for none (clarinet, piano, guitars, bass guitar). */
   vibrato?: Vibrato;
+  /**
+   * A drum kit: the notes are MIDI keys of a drum map (`score/drums.ts`), not pitches. Its staff is the percussion clef, it is never transposed or
+   * given a key signature, its notes are laid out by `layoutDrumStaff`, and a note's written length does not shorten its sound.
+   */
+  kit?: true;
 }>;
 
 export type InstrumentId =
@@ -38,7 +43,8 @@ export type InstrumentId =
   | "guitar"
   | "electric"
   | "drive"
-  | "bassguitar";
+  | "bassguitar"
+  | "drums";
 
 const GUITAR = [64, 59, 55, 50, 45, 40]; // strings 1-6, high E to low E (sounding)
 const BASS = [43, 38, 33, 28];
@@ -183,7 +189,20 @@ export const INSTRUMENTS: Record<InstrumentId, Instrument> = {
     sample: "bass",
     release: 0.15,
   },
+  drums: {
+    id: "drums",
+    name: "鼓組",
+    short: "Dr.",
+    staves: [{ clef: "percussion" }],
+    transpose: 0,
+    sample: "drums",
+    release: 0.3,
+    kit: true,
+  },
 };
+
+/** Whether an instrument is a drum kit (its notes are drum-map keys). */
+export const isKit = (id: InstrumentId): boolean => !!INSTRUMENTS[id].kit;
 
 /** Notes at or above this pitch sit on a split instrument's upper staff. */
 export const SPLIT_PITCH = 60;

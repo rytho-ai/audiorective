@@ -227,6 +227,45 @@ export function layoutDrumStaff(
   return { measures, problems };
 }
 
+/** VexFlow's key suffix for each notehead: `x` a cross, `di` a diamond, `tu` a triangle (up). A normal head needs none. */
+export const VEX_NOTEHEAD: Readonly<Record<Notehead, string>> = { normal: "", x: "x", diamond: "di", triangle: "tu" };
+/** The VexFlow key of a drum key on the percussion clef: position and notehead, `"g/5/x"`. */
+export const vexKey = (k: Pick<DrumKey, "key" | "notehead">): string => (k.notehead === "normal" ? k.key : `${k.key}/${VEX_NOTEHEAD[k.notehead]}`);
+/** Where a rest is drawn: high in the staff for the up voice, low for the down voice, the middle line for a whole-bar rest. */
+export const REST_POSITION = { up: "d/5", down: "g/4", bar: "b/4" } as const;
+
+/** What the renderer needs to draw one drum event; a plain description with no VexFlow object. */
+export type DrumDraw = Readonly<{
+  rest: boolean;
+  /** VexFlow value code, `"q"`, `"8"`; rests do not carry the `r` suffix. */
+  duration: string;
+  dots: number;
+  /** 1 stems up (hands), -1 stems down (feet). */
+  stem: 1 | -1;
+  /** VexFlow keys from the bottom of the staff up, the order VexFlow draws a chord in; a rest has the one rest position. */
+  keys: readonly string[];
+  /** The note ids in that same order, so the n-th drawn head is the n-th id. */
+  noteIds: readonly string[];
+  /** Indexes into `keys` that carry the open-hi-hat circle. */
+  open: readonly number[];
+  tuplet?: DrumEvent["tuplet"];
+}>;
+
+/** Describe an event for drawing: keys and noteheads bottom-up, the stem of its voice, and which heads carry the open-hi-hat circle. `wholeBar` is for a rest that fills the measure. */
+export function drawDrumEvent(ev: DrumEvent, wholeBar = false): DrumDraw {
+  const stem = ev.voice === "up" ? 1 : -1;
+  const base = { duration: ev.duration, dots: ev.dots, stem, ...(ev.tuplet ? { tuplet: ev.tuplet } : {}) } as const;
+  if (ev.rest) return { ...base, rest: true, keys: [wholeBar ? REST_POSITION.bar : REST_POSITION[ev.voice]], noteIds: [], open: [] };
+  const ordered = [...ev.keys].sort((a, b) => staffStep(a.key) - staffStep(b.key));
+  return {
+    ...base,
+    rest: false,
+    keys: ordered.map(vexKey),
+    noteIds: ordered.map((k) => k.noteId),
+    open: ordered.flatMap((k, i) => (k.articulation === "open" ? [i] : [])),
+  };
+}
+
 const VALUE: Record<string, string> = { w: "w", h: "h", q: "q", "8": "e", "16": "s", "32": "32", "64": "64" };
 
 /**

@@ -14,7 +14,7 @@
  * measure lengths other than the time signatures'), and what it holds but this file format has no place for is
  * counted in `skipped`.
  */
-import { finger, isTab, writtenKey, type Fret, type StaffSpec } from "../instruments";
+import { finger, isTab, writtenKey, type Clef, type Fret, type StaffSpec } from "../instruments";
 import type { MarksData } from "../marks";
 import { TICKS_PER_BEAT, type Measure } from "../meter";
 import { layoutStaff, type WrittenKey } from "../notation";
@@ -127,7 +127,8 @@ function pitchXml(k: WrittenKey): string {
 
 const ACCIDENTAL = { "#": "sharp", b: "flat", n: "natural" } as const;
 
-function clefXml(spec: { clef?: "treble" | "bass" | "alto"; octave?: "8vb" }, number: number | undefined): string {
+function clefXml(spec: { clef?: Clef; octave?: "8vb" }, number: number | undefined): string {
+  if (spec.clef === "percussion") return el("clef", el("sign", "percussion") + el("line", "2"), { number });
   const c = spec.clef === "bass" ? ["F", 4] : spec.clef === "alto" ? ["C", 3] : ["G", 2];
   return el("clef", el("sign", String(c[0])) + el("line", String(c[1])) + (spec.octave ? el("clef-octave-change", "-1") : ""), { number });
 }
