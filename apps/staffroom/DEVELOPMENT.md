@@ -55,14 +55,28 @@ Imports point one way and have no cycles. The one upward call, "redraw", goes th
 
 ## Samples
 
-The instrument sounds are in `public/samples/`, one mono MP3 every four semitones per instrument, with a `manifest.json` of the roots. They are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path:
+The instrument sounds are in `public/samples/`, with a `manifest.json` that says how each set is built; [src/samples.ts](./src/samples.ts) turns it into sampler zones. A set is one of two kinds:
+
+- A list of roots: one mono MP3 every four semitones (`<set>/<root>.mp3`) that plays once. These are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path.
+- Layers: mono FLACs (`<set>/<layer>/<root>.flac`) with a sustain loop per zone (`loopStart`, `loopEnd`) and one set of zones per dynamic (`lowVelocity`, `highVelocity`). The clarinet and trumpet are recordings from VSCO-2 CE (CC0; credits and licence note in `public/samples/vsco-credits.md`). How they are made, and how to redo them, is in [scripts/sample-prep/](./scripts/sample-prep/README.md).
 
 ```sh
-python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all instruments
-python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 flute    # one
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2          # all one-shot instruments
+python3 scripts/render-samples.py /usr/share/sounds/sf2/FluidR3_GM.sf2 piano    # one
 ```
 
 FluidR3 is distributed under the MIT license by its author; the license text and credits ship in `public/samples/fluid-license.txt`. Keep that file with the samples.
+
+### Dynamics and layers
+
+A note chooses its layer by velocity, compared as the MIDI byte over 127. A note without a mark has velocity 0.8; with the default base of 0.8, `pp p mp mf f ff` come out at 0.36, 0.48, 0.64, 0.8, 0.96 and 1.0 (velocity and hairpin mode; the `gain` mode leaves velocity at 0.8 and only scales level). The splits in [build_manifest.py](./scripts/sample-prep/build_manifest.py) are set against those numbers:
+
+| Instrument | Layers                                                          |
+| ---------- | --------------------------------------------------------------- |
+| clarinet   | soft `pp p`, medium `mp mf` (and an unmarked note), loud `f ff` |
+| trumpet    | soft `pp p mp mf` (and an unmarked note), loud `f ff`           |
+
+So `mf` is in the soft layer of the two-layer trumpet, as an unmarked note is. A hairpin changes layer where its velocity crosses a split.
 
 ## MusicXML
 
