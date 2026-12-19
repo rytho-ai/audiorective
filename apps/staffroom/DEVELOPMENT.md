@@ -55,6 +55,8 @@ FluidR3 is distributed under the MIT license by its author; the license text and
 
 The converter reads and writes score-partwise MusicXML 4.0: parts, clefs, transposition, key and time signatures (a pickup or a bar split in two keeps its own length), tempo, ties, triplets down to 32nds, 32nd and 64th notes, articulations, dynamics, hairpins, slurs, lyrics, chord symbols, guitar techniques, tablature, and repeats with endings, Segno, Coda and jumps. What the score cannot hold is counted in `dropped` on import (the dialog shows it) and in `skipped` on export. Notes are written from the whole note down to the 64th, with dots down to the 32nd, and as triplets from the quarter to the 32nd (48 ticks to a quarter note, so every one of those is a whole tick). Known limits: a start or length that is not on the 64th grid or a 3:2 triplet grid (a 128th note, a quintuplet, a septuplet, a nested tuplet) cannot be written. The import keeps such a note at its true place and lists it in `dropped` as `approximated note: ...` (the dialog shows the count in its own section); the export writes the nearest value and lists every note it moved, shortened or lengthened in `skipped` with its part, measure and the amount (the toast counts them). Grace notes, ornaments, a tempo change after the first, and a key or clef change after the start are dropped on import.
 
+Repeats follow where a mark sits in its measure: a jump (To Coda, D.C., D.S., Fine) above the first note of measure N belongs to the end of measure N-1, one after the last note belongs to N; a Segno or Coda after the last note of N is the start of N+1. The exporter writes targets before a measure's notes and jumps after them, each with `<words>` and `<sound>`. The rule is documented on `placeMarks` in `score/musicxml/import.ts`.
+
 Unit tests are in `tests/musicxml-*.test.ts` and `tests/mxl.test.ts`, with small files under `tests/fixtures/musicxml/`.
 
 ### Check an export with music21
@@ -67,7 +69,7 @@ MUSICXML_DUMP_DIR=/tmp/xml-dump npx vitest run tests/musicxml-oracle-dump.test.t
 /tmp/m21env/bin/python scripts/check-musicxml-music21.py /tmp/xml-dump
 ```
 
-[check-musicxml-music21.py](./scripts/check-musicxml-music21.py) compares, for each file and each part: the notes with sounding pitch, offset and length (ties merged), written key, time signatures, measure count, lyrics, dynamics, hairpins, slurs, chord symbols, tempo and the length of the repeat expansion. It prints every mismatch and exits 1 if there is one. Where music21 itself is wrong (its `stripTies` merges notes of two voices, its repeat expander gives up on some structures) the script says so in a dotted note instead of counting it.
+[check-musicxml-music21.py](./scripts/check-musicxml-music21.py) compares, for each file and each part: the notes with sounding pitch, offset and length (ties merged), written key, time signatures, measure count, lyrics, dynamics, hairpins, slurs, chord symbols, tempo and the order of the repeat expansion. It prints every mismatch and exits 1 if there is one. Where music21 itself is wrong (its `stripTies` merges notes of two voices, its repeat expander gives up on some structures) the script says so in a dotted note instead of counting it.
 
 ### Try real files
 

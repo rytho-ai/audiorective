@@ -238,9 +238,10 @@ describe("repeats, endings and a D.S. al Coda", () => {
     expect(doc.repeats).toEqual({
       0: { startRepeat: true, segno: true },
       2: { endRepeat: { times: 2 }, volta: { passes: [1], measures: 1 } },
-      3: { volta: { passes: [2], measures: 1 } },
-      4: { toCoda: true },
-      5: { jump: "dsAlCoda" },
+      // To Coda and D.S. al Coda are written above the first note of measures 5 and 6, so they take effect before those
+      // measures sound: they belong to the ends of measures 4 and 5 (see jump-positions.test.ts)
+      3: { volta: { passes: [2], measures: 1 }, toCoda: true },
+      4: { jump: "dsAlCoda" },
       6: { coda: true },
     });
     expect(dropped).toEqual([]);
@@ -248,12 +249,12 @@ describe("repeats, endings and a D.S. al Coda", () => {
   it("plays in the order the repeat rules define", () => {
     const { order, problems } = playbackOrder(doc.measureCount, doc.repeats);
     expect(problems).toEqual([]);
-    // A A B1 | A A B2 C(to coda) D.S. -> segno (measure 0) ... then to coda -> 6
-    expect(order.slice(0, 5)).toEqual([0, 1, 2, 0, 1]);
-    expect(order.at(-1)).toBe(6);
+    // measures 1 2 3(ending 1) | 1 2 4(ending 2, To Coda: leaves for the Coda) then the Coda, measure 7;
+    // D.S. al Coda at the end of measure 5 is never reached on the first pass, and "To Coda" is ignored before a jump.
+    expect(order).toEqual([0, 1, 2, 0, 1, 3, 4, 0, 1, 3, 6]);
   });
   const small = (words: string, sound = "") =>
-    `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>${q("C", "", 5)}</measure><measure number="2"><direction><direction-type><words>${words}</words></direction-type>${sound}</direction>${q("D", "", 5)}</measure></part></score-partwise>`;
+    `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>${q("C", "", 5)}</measure><measure number="2">${q("D", "", 5)}<direction><direction-type><words>${words}</words></direction-type>${sound}</direction></measure></part></score-partwise>`;
   it.each([
     ["D.C. al Fine", { jump: "dcAlFine" }],
     ["D.C. al Coda", { jump: "dcAlCoda" }],

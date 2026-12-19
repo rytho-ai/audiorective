@@ -294,12 +294,20 @@ export function importMusicXml(text: string): ImportResult {
     const clefSeen = new Set<number>();
     const bar = (div: number) => r9(div / divisions);
 
+    const measureTotal = partEl.children.filter((e) => e.name === "measure").length;
     partEl.children
       .filter((e) => e.name === "measure")
       .forEach((meas, m) => {
         p.measures = m + 1;
         cursor = 0;
         let contentBeats = 0;
+        // Jump marks and targets found in this measure, with where in it they sit; placed once the measure's length is known.
+        const found: { off: number; marks: MeasureMarks }[] = [];
+        const at = (off: number): MeasureMarks => {
+          const marks: MeasureMarks = {};
+          found.push({ off, marks });
+          return marks;
+        };
         const track = () => {
           contentBeats = Math.max(contentBeats, r9(cursor / divisions));
         };
@@ -478,7 +486,7 @@ export function importMusicXml(text: string): ImportResult {
               break;
             }
             case "direction":
-              readDirection(el, m, bar(cursor), bar(childNumber(el, "offset") ?? 0), p, where, tempos, marksOf, drop);
+              readDirection(el, m, bar(cursor), bar(childNumber(el, "offset") ?? 0), p, where, tempos, at, drop);
               break;
             case "harmony": {
               const symbol = harmonySymbol(el);
@@ -496,7 +504,7 @@ export function importMusicXml(text: string): ImportResult {
               break;
             }
             case "sound":
-              applySound(el, "", false, m, bar(cursor), where, tempos, marksOf, drop);
+              applySound(el, "", false, m, bar(cursor), where, tempos, at, drop);
               break;
             case "barline": {
               const loc = el.attrs.location ?? "right";
@@ -531,6 +539,7 @@ export function importMusicXml(text: string): ImportResult {
           }
         }
         p.content[m] = contentBeats;
+        placeMarks(found, contentBeats, m, measureTotal, marksOf, (what) => drop(what, where));
       });
     if (openEnding) closeEnding(openEnding, p.measures, p, where, marksOf, drop, true);
     if (openSlurs.size) drop("slur without an end", where, openSlurs.size);
@@ -893,6 +902,55 @@ function metronomeBpm(met: XmlElement): number | undefined {
   return r9(perMinute * unit * (2 - 0.5 ** dots));
 }
 
+/** Beats of slack when comparing a position in a measure with its start or its end. */
+const SLACK = 1e-6;
+
+/**
+ * Where a jump or a target found inside a measure belongs. The repeat model hangs marks on measures and plays the whole
+ * measure before a jump, so the position of the mark in the measure decides which measure carries it:
+ *
+ * - A jump (To Coda, D.C., D.S. and their al Fine / al Coda forms, Fine) written before the first note of measure N
+ *   (and not at its end) takes effect before N sounds, so it belongs to the end of measure N-1. A jump after the last
+ *   note, or placed there with an offset, or anywhere in the middle, belongs to measure N, which then plays in full. A
+ *   start-of-measure jump in measure 1 has no measure before it: it stays on measure 1 and is reported.
+ * - A target (Segno, Coda) written at the end of measure N, after its last note, is where measure N+1 starts, so it
+ *   belongs to N+1 (to N when N is the last measure). A target at the start or in the middle belongs to N.
+ * - A measure with no content has no start and end to tell apart: its marks stay on it.
+ *
+ * `found` holds the marks of each direction in the measure with their offset from the measure start, in beats.
+ */
+function placeMarks(
+  found: readonly { off: number; marks: MeasureMarks }[],
+  content: number,
+  m: number,
+  total: number,
+  marksOf: (m: number) => MeasureMarks,
+  report: (what: string) => void,
+) {
+  const atStart = (off: number) => content > SLACK && off < SLACK;
+  const atEnd = (off: number) => content > SLACK && off > content - SLACK;
+  for (const { off, marks } of found) {
+    const { segno, coda, ...jumps } = marks;
+    if (Object.keys(jumps).length) {
+      let to = m;
+      if (atStart(off)) {
+        to = m - 1;
+        if (to < 0) {
+          to = 0;
+          report("jump mark at the start of measure 1 (kept on measure 1)");
+        }
+      }
+      Object.assign(marksOf(to), jumps);
+    }
+    if (segno || coda) {
+      const to = atEnd(off) && m + 1 < total ? m + 1 : m;
+      const target = marksOf(to);
+      if (segno) target.segno = true;
+      if (coda) target.coda = true;
+    }
+  }
+}
+
 const SOUND_HANDLED = new Set(["tempo", "segno", "coda", "tocoda", "dalsegno", "dacapo", "fine"]);
 
 /**
@@ -907,7 +965,7 @@ function applySound(
   off: number,
   where: string,
   tempos: Tempos,
-  marksOf: (m: number) => MeasureMarks,
+  at: (off: number) => MeasureMarks,
   drop: DropFn,
   signSegno = false,
 ): boolean {
@@ -918,7 +976,7 @@ function applySound(
   const ds = a.dalsegno !== undefined || /\bd\.?\s?s\b|dal segno|del segno/i.test(w);
   const alFine = /al\s+fine/i.test(w);
   const alCoda = /al\s+(coda|[\u2295\u2666\u{1D10C}])/iu.test(w);
-  const target = marksOf(m);
+  const target = at(off);
   let usedWords = false;
   let toCoda = a.tocoda !== undefined;
   if (dc || ds) {
@@ -957,7 +1015,7 @@ function readDirection(
   p: PartBuild,
   where: string,
   tempos: Tempos,
-  marksOf: (m: number) => MeasureMarks,
+  at: (off: number) => MeasureMarks,
   drop: DropFn,
 ) {
   const off = Math.max(0, r9(cursor + offset));
@@ -1019,7 +1077,7 @@ function readDirection(
       }
     }
   }
-  const usedWords = applySound(sound, words, signCoda, m, off, where, tempos, marksOf, drop, signSegno);
+  const usedWords = applySound(sound, words, signCoda, m, off, where, tempos, at, drop, signSegno);
   if (metBpm !== undefined && !tempos.has(`${m}|${off}`)) tempos.set(`${m}|${off}`, { m, off, bpm: metBpm });
   if (words && !usedWords) {
     if (el.attrs.id?.startsWith("chord-"))

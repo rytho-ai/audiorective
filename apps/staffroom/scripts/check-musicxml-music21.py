@@ -199,17 +199,30 @@ def check_case(path, expect):
                 bass = cs.bass().name if cs.bass() is not None and cs.bass().name != cs.root().name else None
                 got_ch.append([offset_of(cs, s), cs.root().name, cs.chordKind, bass])
         diff(f"{tag} chord symbols (offset, root, kind, bass)", sorted(ep["chords"]), sorted(got_ch), problems)
-        # repeats: the number of measures played
+        # repeats: the order the measures play in. Our convention (and MuseScore's default) is that repeats and endings
+        # are not taken again after a D.C. or D.S. jump; music21 takes them again. Where the two orders differ for that
+        # reason alone (ours with repeats taken again after the jump is music21's order), both are printed and the case
+        # counts as neither a match nor a mismatch.
         if ep is exp_parts[0]:
             try:
-                played = len(list(first.expandRepeats().getElementsByClass(stream.Measure)))
+                expanded = first.expandRepeats().getElementsByClass(stream.Measure)
+                # the expander renumbers its copies; the origin of each copy is the written measure it plays
+                played = [(m.derivation.origin if m.derivation.origin is not None else m).number for m in expanded]
             except Exception as e:  # music21 gives up on some jump forms
                 played = f"{type(e).__name__}: {e}"
-            if played != expect["playedMeasures"]:
-                line = f"{tag} repeat expansion: playbackOrder plays {expect['playedMeasures']} measures, music21 {played}"
+            ours = expect["order"]
+            if played == ours:
+                pass
+            elif isinstance(played, list) and expect.get("hasJump") and played == expect["orderRepeatsAfterJump"]:
+                notes.append(
+                    f"{tag} repeat expansion differs by convention (neither match nor mismatch): music21 takes repeats again after the "
+                    f"D.C./D.S. jump, we do not (we match MuseScore's default)\n          ours   {ours}\n          music21 {played}"
+                )
+            else:
+                line = f"{tag} repeat expansion: playbackOrder plays {ours}, music21 {played}"
                 if expect["expansion"]["check"]:
                     problems.append(line)
-                else:  # a known difference of convention, shown but not counted
+                else:  # a known difference of another kind, shown but not counted
                     notes.append(f"{line} (not counted: {expect['expansion']['note']})")
     marks = [m.number for m in score.recurse().getElementsByClass(tempo.MetronomeMark)]
     if not marks or abs(marks[0] - expect["tempo"]) > 1e-6:

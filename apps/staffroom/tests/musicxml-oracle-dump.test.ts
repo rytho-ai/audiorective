@@ -24,12 +24,17 @@ type Expansion = { check: boolean; note?: string };
 
 function expectation(name: string, d: ScoreDoc, expansion: Expansion) {
   const order = playbackOrder(d.measureCount, d.repeats);
+  // music21 takes repeats and endings again after a D.C. or D.S.; the app, like MuseScore's default, does not
+  const afterJump = playbackOrder(d.measureCount, d.repeats, { repeatsAfterJump: true });
   return {
     name,
     measureCount: d.measureCount,
     tempo: d.tempo,
     timeSignatures: d.timeSignatures.map((t) => [t.measure + 1, t.numerator, t.denominator]),
     playedMeasures: order.order.length,
+    order: order.order.map((m) => m + 1),
+    orderRepeatsAfterJump: afterJump.order.map((m) => m + 1),
+    hasJump: Object.values(d.repeats).some((v) => v.jump),
     expansion,
     parts: d.parts.map((p) => {
       const inst = INSTRUMENTS[p.instrument];
@@ -73,7 +78,12 @@ describe.skipIf(!dir)("oracle dump", () => {
       n,
       loadFixture(n).doc,
       {},
-      n === "repeats" ? { check: false, note: "repeats.musicxml: a volta group together with D.S. al Coda" } : undefined,
+      n === "repeats"
+        ? {
+            check: false,
+            note: "repeats.musicxml: music21 plays the first ending again on the second pass and takes the endings again after the D.S.; we play ending 2 on the second pass and, after the jump, only the last ending",
+          }
+        : undefined,
     ]);
     const withoutJumps = (d: ScoreDoc): ScoreDoc => ({
       ...d,
@@ -107,6 +117,19 @@ describe.skipIf(!dir)("oracle dump", () => {
     cases.push(["jump-dc", jumps({ 3: { jump: "dc" } }), {}]);
     cases.push(["jump-ds-al-fine", jumps({ 0: { segno: true }, 2: { fine: true }, 3: { jump: "dsAlFine" } }), {}]);
     cases.push(["jump-ds-al-coda", jumps({ 0: { segno: true }, 1: { toCoda: true }, 2: { jump: "dsAlCoda" }, 3: { coda: true } }), {}]);
+    // a repeat before the jump: after the D.C. / D.S. we do not take it again (MuseScore's default), music21 does
+    cases.push(["jump-dc-after-repeat", jumps({ 0: { startRepeat: true }, 1: { endRepeat: {} }, 3: { jump: "dc" } }), {}]);
+    cases.push([
+      "jump-ds-al-fine-after-repeat",
+      jumps({ 0: { startRepeat: true }, 1: { endRepeat: {} }, 2: { segno: true }, 3: { fine: true }, 4: { jump: "dsAlFine" } }),
+      {},
+    ]);
+    cases.push(["jump-ds-over-repeat", jumps({ 0: { segno: true }, 1: { startRepeat: true }, 2: { endRepeat: {} }, 4: { jump: "ds" } }), {}]);
+    cases.push([
+      "jump-dc-al-fine-over-repeat",
+      jumps({ 0: { startRepeat: true }, 1: { endRepeat: {} }, 2: { fine: true }, 4: { jump: "dcAlFine" } }),
+      {},
+    ]);
     cases.push(["jump-dc-al-coda", jumps({ 1: { toCoda: true }, 2: { jump: "dcAlCoda" }, 3: { coda: true } }), {}]);
     for (const [name, d] of tripletCases) cases.push([`triplets-${name.replace(/ /g, "-")}`, d, {}]);
     for (const [name, d, options, expansion = { check: true }] of cases) {
