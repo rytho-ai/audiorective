@@ -2460,7 +2460,14 @@ export class Project {
   /** Whether an extension still holds what `side` captured: the keys the edit changed when it has them listed, the whole record otherwise. */
   private extensionCurrent(entry: EditEntry, id: string, current: ExtensionRecord | undefined, side: ExtensionRecord | undefined): boolean {
     const keys = entry.extensionKeys.get(id);
-    if (!keys) return current === side;
+    // Whole record: by content, not identity or key order, because a per-key restore of a later edit rebuilds the record object and may reorder its keys.
+    if (!keys) {
+      if (current === side) return true;
+      if (!current || !side || current.version !== side.version) return false;
+      if (!plainObject(current.data) || !plainObject(side.data)) return sameJson(current.data, side.data);
+      const all = Object.keys(side.data);
+      return Object.keys(current.data).length === all.length && keysMatch(current.data, side.data, all);
+    }
     if (!current || !side || current.version !== side.version || !plainObject(current.data) || !plainObject(side.data)) return false;
     return keysMatch(current.data, side.data, keys);
   }

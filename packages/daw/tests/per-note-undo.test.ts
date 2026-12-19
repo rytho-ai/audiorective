@@ -162,6 +162,24 @@ describe("per-key extension undo", () => {
     expect(handle.value).toEqual({ x: 2, y: 1 });
   });
 
+  test("the edit that first created the record undoes after later edits were undone key by key", () => {
+    const project = new Project({ bpm: 120 });
+    const handle = project.extension(settings);
+    // No record exists before this edit, so it is compared whole; the later undos rebuild the record object.
+    project.edit("create", () => handle.set({ x: 1, w: 1 }), { author: "A" });
+    project.edit("add y", () => handle.update((draft) => void (draft.y = 2)), { author: "A" });
+    // Removing and restoring a key moves it to the end, so the restored record has another key order.
+    project.edit("drop x", () => handle.update((draft) => void delete draft.x), { author: "A" });
+    applied(project.undo({ author: "A" }));
+    applied(project.undo({ author: "A" }));
+    expect(handle.value).toEqual({ x: 1, w: 1 });
+    expect(Object.keys(handle.value)).toEqual(["w", "x"]);
+    applied(project.undo({ author: "A" }));
+    expect(handle.value).toEqual({});
+    applied(project.redo({ author: "A" }));
+    expect(handle.value).toEqual({ x: 1, w: 1 });
+  });
+
   test("an added key is removed on undo and a removed key comes back", () => {
     const project = new Project({ bpm: 120 });
     const handle = project.extension(settings);
