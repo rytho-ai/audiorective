@@ -135,9 +135,10 @@ export class ScriptedAgent {
     const from = measure * BEATS_PER_MEASURE;
     const to = from + BEATS_PER_MEASURE;
     if (mine.pointer && mine.pointer.trackId === part.trackId && mine.pointer.beat >= from && mine.pointer.beat < to) return true;
-    if (!mine.noteIds.length) return false;
+    const chosen = mine.notes.filter((ref) => ref.clipId === part.clipId);
+    if (!chosen.length) return false;
     const clip = midiClip(this.host.project, part.clipId);
-    return !!clip?.midi.notes.value.some((n) => mine.noteIds.includes(n.id) && n.start >= from && n.start < to);
+    return !!clip?.midi.notes.value.some((n) => n.start >= from && n.start < to && chosen.some((ref) => ref.noteId === n.id));
   }
 
   async run(task: AgentTask): Promise<void> {

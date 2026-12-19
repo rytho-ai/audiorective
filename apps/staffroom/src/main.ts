@@ -86,11 +86,10 @@ const scoreHost = $("#score");
 const overlay = $("#overlay");
 
 const parts = () => readParts(project);
-/** Mirror "you"'s note selection into the Project's per-writer selection (a clip must be open first). */
+/** Mirror "you"'s note selection into the Project's per-writer selection. */
 function syncMine(part: number | null, ids: readonly string[]) {
-  const clipId = part === null ? null : (parts()[part]?.clipId ?? null);
-  if (clipId) mine.openClip(clipId);
-  mine.selectNotes(clipId ? ids : []);
+  const clipId = part === null ? undefined : parts()[part]?.clipId;
+  mine.selectClipNotes(clipId ? ids.map((noteId) => ({ clipId, noteId })) : []);
 }
 const measures = () => measureCount(project, parts());
 /** Written pitch = sounding + shift for this part, as currently drawn. */
@@ -852,14 +851,14 @@ function openChordEditor() {
 // ---------------------------------------------------------------- undo
 function undoMine() {
   const r = project.undo({ author: YOU });
-  if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一個聲部。先撤回 Agent 那一步，或直接改回來。");
+  if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一顆音，或同一類記號。先撤回 Agent 那一步，或直接改回來。");
   else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
   selection = null;
   scheduleRender();
 }
 function redoMine() {
   const r = project.redo({ author: YOU });
-  if (r.status === "conflict") toast("重做被擋住了：之後有人改過同一個聲部");
+  if (r.status === "conflict") toast("重做被擋住了：之後有人改過同一顆音，或同一類記號");
   scheduleRender();
 }
 function undoAgentBatch() {
@@ -878,7 +877,9 @@ function undoAgentBatch() {
     undone++;
   }
   toast(
-    blocked ? `撤回了 Agent「${label}」的 ${undone} 步；剩下的被擋住了，因為你之後改過同一個聲部。` : `撤回了 Agent 的「${label}」（${undone} 步）`,
+    blocked
+      ? `撤回了 Agent「${label}」的 ${undone} 步；剩下的被擋住了，因為你之後改過同一顆音或同一類記號。`
+      : `撤回了 Agent 的「${label}」（${undone} 步）`,
   );
   selection = null;
   scheduleRender();
