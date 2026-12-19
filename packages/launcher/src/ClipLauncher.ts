@@ -615,28 +615,51 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private beatTime(beat: number): number {
     return this.timeline!.beatToTime(beat);
   }
-  private barBeats(): number {
-    const [n, d] = this.handle ? untracked(() => this.handle!.meter.value) : [4, 4];
+  /** Quarter-note beats of a bar at `at` (default the beat now, or 0 while the transport is not playing): the signature in force there when the clock reports bars, else the starting meter. */
+  private barBeats(at?: number): number {
+    const handle = this.handle;
+    if (handle?.bars && this.timeline) {
+      const reading = untracked(() => handle.bars!.advanceBars(at ?? this.barsFrom(), 1) - (at ?? this.barsFrom()));
+      return reading;
+    }
+    const [n, d] = handle ? untracked(() => handle.meter.value) : [4, 4];
     return (n * 4) / d;
+  }
+  private barsFrom(): number {
+    return this.isPlaying() ? this.nowBeat() : 0;
+  }
+  /** A note value in beats: bars are counted through the clock's signature changes from `at`; "4n" and the like are fixed. */
+  private noteLength(value: string, at?: number): number {
+    const m = /^(\d+)m$/.exec(value);
+    const bars = this.handle?.bars;
+    if (m && bars && this.timeline) {
+      const from = at ?? this.barsFrom();
+      return untracked(() => bars.advanceBars(from, Number(m[1]))) - from;
+    }
+    return noteBeats(value, this.barBeats(at));
   }
   /** @internal */ _tempoNow(): number {
     const tl = this.timeline;
     return tl ? untracked(() => tl.bpm.value) : 120;
   }
   /** @internal The material of a clip is [0, this): a buffer's own length (a shorter `length` cuts it), `length` for a factory or scheduler, null when endless. */
-  _materialBeats(clip: Clip, cfg: ClipSettings = clip._opts.value): number | null {
+  _materialBeats(clip: Clip, cfg: ClipSettings = clip._opts.value, at?: number): number | null {
     const src = clip._src;
     const bufBeats = src.kind === "buffer" ? (src.buffer.duration * cfg.bpm) / 60 : null;
     if (cfg.length == null) return bufBeats;
-    const beats = bufBeats != null && typeof cfg.length === "number" ? (cfg.length * cfg.bpm) / 60 : this._beats(cfg.length);
+    const beats = bufBeats != null && typeof cfg.length === "number" ? (cfg.length * cfg.bpm) / 60 : this._beats(cfg.length, undefined, at);
     return bufBeats == null ? beats : Math.min(beats, bufBeats);
   }
-  /** @internal */ _beats(len: ClipLength, tempo = this._tempoNow()): number {
-    return typeof len === "number" ? (len * tempo) / 60 : noteBeats(len, this.barBeats());
+  /** @internal */ _beats(len: ClipLength, tempo = this._tempoNow(), at?: number): number {
+    return typeof len === "number" ? (len * tempo) / 60 : this.noteLength(len, at);
   }
   private boundary(q: Quantize, base: number): number {
     if (q === "none") return base;
-    const size = noteBeats(q, this.barBeats());
+    const bars = this.handle?.bars;
+    const m = /^(\d+)m$/.exec(q);
+    // a whole number of bars is a bar line of the clock, wherever its signature changes; "4n" and fractions stay a fixed size
+    if (m && bars && Number(m[1]) >= 1) return untracked(() => bars.ceilToBar(base, Number(m[1])));
+    const size = noteBeats(q, this.barBeats(base));
     return Math.ceil(base / size - EPS) * size;
   }
   private whenOf(beat: number): number {
@@ -857,13 +880,13 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (tempo != null) this.addSceneTempo(base, tempo);
   }
   // A chain scene lasts as long as its longest clip.
-  private sceneBeats(scene: number): number {
+  private sceneBeats(scene: number, at?: number): number {
     let beats = 0;
     for (const t of Object.values(this.tracks)) {
       const clip = t._clips[scene];
-      if (clip) beats = Math.max(beats, this._materialBeats(clip) ?? 0);
+      if (clip) beats = Math.max(beats, this._materialBeats(clip, undefined, at) ?? 0);
     }
-    return beats > EPS ? beats : this.barBeats();
+    return beats > EPS ? beats : this.barBeats(at);
   }
   // When the transport reaches the beat an entry begins (it is sounding, so no track's commit can still be withdrawn), report it and queue the next entry, or every
   // track's stop, on the beat it ends. Driven by the chain's own beats, it advances through empty scenes and launches dropped by `chance` or `transform`.
@@ -876,7 +899,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       return true;
     }
     const index = run.entry;
-    const end = run.start + this.sceneBeats(run.scenes[index]);
+    const end = run.start + this.sceneBeats(run.scenes[index], run.start);
     this.chainCell.value = Object.freeze({ scenes: run.scenes, index });
     run.entry = index + 1;
     run.start = end;
@@ -1147,7 +1170,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const wmode = this.modeFor(clip, cfg);
     const pf = wmode === "stretch" ? 1 : semis(clip.pitch.value);
     const loopSetting = cfg.loop;
-    const lengthBeats = this._materialBeats(clip, cfg);
+    const lengthBeats = this._materialBeats(clip, cfg, startBeat);
     const loop =
       src.kind === "buffer" && loopSetting
         ? typeof loopSetting === "object"
@@ -1196,7 +1219,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.buildSource(inst, when);
     this.addItem(when, 1, inst, () => this.onStarted(inst));
     this.armEnd(inst);
-    if (cfg.follow) inst.follow = { beat: startBeat + this._beats(cfg.follow.after) };
+    if (cfg.follow) inst.follow = { beat: startBeat + this._beats(cfg.follow.after, undefined, startBeat) };
     if (cfg.mode === "repeat") inst.repeatBeat = startBeat + cfg.repeatBeats;
     return inst;
   }
@@ -1489,7 +1512,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         const f = clip._opts.value.follow;
         inst.follow = null;
         if (f) {
-          const due = inst.startBeat + this._beats(f.after);
+          const due = inst.startBeat + this._beats(f.after, undefined, inst.startBeat);
           inst.follow = { beat: Math.max(due, this.isPlaying() ? this.nowBeat() : due) };
         }
       }
@@ -1505,7 +1528,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const lead = 0.02;
     for (const inst of clip.track.insts) {
       if (inst.clip !== clip || inst.state === "ended" || inst.kind !== "buffer") continue;
-      const lengthBeats = this._materialBeats(clip, inst.cfg)!;
+      const lengthBeats = this._materialBeats(clip, inst.cfg, inst.startBeat)!;
       const setting = inst.cfg.loop;
       const region = inst.loop
         ? typeof setting === "object"
@@ -1572,7 +1595,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private swapAtWrap(inst: Inst, now: number): void {
     const next = inst.clip._opts.value.loop;
     const buf = (inst.clip._src as { buffer: AudioBuffer }).buffer;
-    const bufBeats = this._materialBeats(inst.clip, inst.cfg)!;
+    const bufBeats = this._materialBeats(inst.clip, inst.cfg, inst.startBeat)!;
     const pos = this.posOf(inst, now);
     const wrapAt = inst.loop ? inst.loop.end : (inst.endMat ?? bufBeats);
     const remBeats = wrapAt - pos;
@@ -1711,8 +1734,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
             legato: target._opts.value.legato,
           });
           if (!(inst.stopBeat != null || inst.track.pending || inst.track.commit?.kind === "start") && again)
-            inst.follow = { beat: F + this._beats(f.after) };
-        } else if (again) inst.follow = { beat: F + this._beats(f.after) };
+            inst.follow = { beat: F + this._beats(f.after, undefined, F) };
+        } else if (again) inst.follow = { beat: F + this._beats(f.after, undefined, F) };
         changed = true;
       }
     }

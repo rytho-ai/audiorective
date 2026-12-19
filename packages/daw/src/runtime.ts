@@ -231,6 +231,8 @@ export class Workspace {
    * The Workspace's beat transport: `transport.timeline` maps beats and time, `transport.attach(scheduler)` follows its windows
    * and `transport.refresh()` re-queues the look-ahead. Pass it wherever a structural transport is accepted, for example the `transport`
    * option of `@audiorective/sequencer`. Play, pause, seek and tempo stay with the Workspace; pause, stop and seek reset attached schedulers.
+   * Its bars follow the Project's time signatures, through a loop and a seek, and an edit made while playing: `transport.bars` answers the bar and place in the bar at any beat and the next bar line,
+   * and `transport.clicks(window)` gives the metronome clicks and downbeats of a window (see `@audiorective/clock`).
    */
   get transport(): Clock {
     return this.clock;
@@ -288,7 +290,7 @@ export class Workspace {
      * Adding, duplicating, renaming, moving or removing a scene changes the launcher in place: clips in other scenes keep playing, a launch already waiting keeps its clips and `clip.index` follows the move; only a clip in a removed scene stops. Other edits replace only the clips they change, and a Session clip whose slot clip is replaced or cleared is stopped at once.
      * The launcher follows `workspace.transport`: a launch made while stopped waits for `play()`, Pause freezes it and Play starts fresh (clips are silent, waiting launches keep their place), Stop and Seek clear it, a tempo change moves waiting boundaries with the beat and keeps playing clips going.
      * It is built the first time `session` or `sessionClip` is read (an app that never launches clips never copies their audio), and a clip's audio is read when the launcher is built or the clip is replaced. What is launched or queued is runtime state and is not saved.
-     * A launched clip plays through the track's devices, inserts and mixer and takes that track away from Arrangement until it is stopped or a one-shot ends; tracks that are not launched keep playing as before. Its `quantize` cell defaults to a bar of the Project's time signature.
+     * A launched clip plays through the track's devices, inserts and mixer and takes that track away from Arrangement until it is stopped or a one-shot ends; tracks that are not launched keep playing as before. Its `quantize` cell defaults to a bar: the next bar line of the Project's time signatures, so a launch lands on the right line after a change.
      */
     session: ReadonlyCell<ClipLauncher>;
     /** The id of the audio clip `auditionAudioClip` is playing or loading, or null. Also `workspace.auditioningClip`. */
@@ -482,6 +484,9 @@ export class Workspace {
       lookAhead: 0.15,
       tickInterval: 0.025,
       tickSource: options.tickSource,
+      meterChanges: project.meterMap.changes,
+      // bar lines follow the song beat the transport plays, so a loop that wraps keeps the bar count
+      fold: () => this.fold,
       onTick: (window) => this.schedule(window),
     });
     this.songClock = createSongClock(this.clock, { fold: () => this.fold });
@@ -1108,7 +1113,7 @@ export class Workspace {
       this.appliedProject = project;
       this.appliedRevision = builtRevision;
       this.activeTempoMap = project.tempoMap;
-      this.clock.meter.value = [...project.signature];
+      this.syncMeter(project);
       // A track the Project gained while this loaded has no runtime yet: routing wires the ones built, and the edit applied after the swap reports the rest.
       const wired = (id: string | null) => id === null || built.has(id);
       this.mixer.applyRouting(
@@ -1135,6 +1140,35 @@ export class Workspace {
     if (!this.isCurrentProject()) this.scheduleProjectEdit();
   }
 
+  /**
+   * Gives the clock the Project's time signatures, so every bar it counts (quantized launches, "1m" lengths, `transport.bars`, `transport.clicks`, the song clock's bar pulse) follows the meter map.
+   * Returns whether the clock's bar lines changed within the next few seconds of the playhead (always when the whole song's signatures changed before the playhead), so the caller knows whether queued
+   * bar-aligned events are stale.
+   */
+  private syncMeter(project: Project): boolean {
+    const [numerator, denominator] = project.signature;
+    const changes = project.meterMap.changes;
+    const before = untracked(() => ({ meter: this.clock.meter.value, changes: this.clock.meterChanges.value }));
+    if (before.meter[0] === numerator && before.meter[1] === denominator && before.changes === changes) return false;
+    batch(() => {
+      if (before.meter[0] !== numerator || before.meter[1] !== denominator) this.clock.meter.value = [numerator, denominator];
+      if (before.changes !== changes) this.clock.meterChanges.value = changes;
+    });
+    // The first beat where the two maps differ: the starting signature, or the first change that is not in both.
+    let first = before.meter[0] !== numerator || before.meter[1] !== denominator ? 0 : Infinity;
+    for (let i = 0; first > 0 && i < Math.max(before.changes.length, changes.length); i++) {
+      const a = before.changes[i];
+      const b = changes[i];
+      if (a && b && a.beat === b.beat && a.numerator === b.numerator && a.denominator === b.denominator) continue;
+      first = Math.min(a?.beat ?? Infinity, b?.beat ?? Infinity);
+      break;
+    }
+    if (this.clock.state.value !== "playing") return true;
+    if (this.fold.region) return true;
+    const reach = this.timeline.timeToBeat(this.context.currentTime + this.clock.lookAhead.value + 0.1);
+    return first <= reach;
+  }
+
   private async rebuildTracks(position = this.position): Promise<void> {
     if (this.disposed) throw new Error("Workspace is disposed.");
     this.recordCurrentProject();
@@ -1143,7 +1177,7 @@ export class Workspace {
     this.audition.stopForRebuild();
     this.stop();
     this.activeTempoMap = this.project.tempoMap;
-    this.clock.meter.value = [...this.project.signature];
+    this.syncMeter(this.project);
     await this.captureStates();
     this.disposeTracks();
     try {
@@ -1779,9 +1813,7 @@ export class Workspace {
     }
     const position = this.position;
     const tempoChanged = this.activeTempoMap !== project.tempoMap;
-    const [numerator, denominator] = project.signature;
-    // Bars the clock counts (quantized launches, "1m") follow the starting signature; later changes are in the Project's meter map.
-    if (this.clock.meter.value[0] !== numerator || this.clock.meter.value[1] !== denominator) this.clock.meter.value = [numerator, denominator];
+    const meterChanged = this.syncMeter(project);
     let clipsChanged = false;
     let refreshClips = false;
     const invalidatedAudio = new Set<string>();
@@ -1876,6 +1908,9 @@ export class Workspace {
     }
     if (gainEdits.size) this.scheduler.setGainAutomation(gainEdits);
     if (tempoChanged && !live && refreshClips) this.bindNotes();
+    // A signature edit that reaches the look-ahead re-queues what schedulers placed on the old bar lines (a metronome, the song clock's bar pulse).
+    if (meterChanged && this.clock.state.value === "playing" && !this.resumingSeek && !refreshClips && !(live && !deferred))
+      void this.clock.refresh();
     this.topologyPending.value = false;
   }
 

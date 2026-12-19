@@ -1,4 +1,7 @@
-import { batch, Cell, readonlyCell, type BeatTiming, type CancellableEvent, type ReadonlyCell } from "@audiorective/core";
+import { batch, Cell, readonlyCell, untracked, type BeatTiming, type CancellableEvent, type ReadonlyCell } from "@audiorective/core";
+import { BarMap, clickPoints, foldBars } from "./bars";
+import type { BarLines, Click, ClickOptions, MeterChange } from "./bars";
+import type { SongFold } from "./song-clock";
 import { Timeline } from "./Timeline";
 import type { Ruler } from "./rulers/Ruler";
 import type { TempoParam } from "./TempoParam";
@@ -115,8 +118,12 @@ export interface SchedulerHandle {
   readonly timeline: Timeline;
   /** The transport state, the same cell as `clock.state`. */
   readonly state: ReadonlyCell<TransportState>;
-  /** The clock's time signature, the same cell as `clock.meter`. */
+  /** The clock's starting time signature, the same cell as `clock.meter`. */
   readonly meter: ReadonlyCell<TimeSignature>;
+  /** The bar arithmetic over `clock.meter` and `clock.meterChanges`, in song beats: a new value (so a subscriber re-runs) whenever either changes. */
+  readonly meterMap: ReadonlyCell<BarMap>;
+  /** The bar lines of the transport axis, the same object as `clock.bars`: they follow every signature change and the clock's `fold`. Ask it at the moment you need a bar; do not keep its answers across a meter edit. */
+  readonly bars: BarLines;
   /** Re-queue the transport's look-ahead from now; resolves after its coalesced refills, including synchronous callback edits, or transport cancellation. Detached: resolves without touching the host. Use instead of cancelFrom, not after it. */
   refresh(): Promise<void>;
   /**
@@ -142,6 +149,10 @@ export interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unkn
   bpm?: number;
   /** Time signature, `clock.meter`'s starting value. Default `[4, 4]`. */
   meter?: TimeSignature;
+  /** Later time signatures, `clock.meterChanges`' starting value. Default none: every bar is in `meter`. */
+  meterChanges?: readonly MeterChange[];
+  /** Maps the transport's beats onto song beats when the transport runs on past a loop (see `SongFold`); the signature changes are placed on song beats. Default: the transport beat is the song beat. */
+  fold?: () => SongFold | undefined;
   /**
    * Scheduling horizon in seconds; defaults to 0.1. It is the starting size: after a tick arrives later than the window covers (the main thread was busy),
    * the window grows to cover that stall, up to `maxLookAhead`, and `clock.lookAhead` shows the current size.
@@ -174,8 +185,17 @@ export interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unkn
 export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Record<never, never>> {
   /** Transport state: `"stopped"`, `"playing"` or `"paused"` (not the AudioContext's `"running"`). Read-only: only `start/pause/resume/stop` change it. Shared with `timeline.state`. */
   readonly state: ReadonlyCell<TransportState>;
-  /** The time signature that bars (`"1m"`) are measured in. Default `[4, 4]`; writable. Attached schedulers read it through their handle. */
+  /** The starting time signature: the one bars (`"1m"`) are measured in from beat 0 until the first of `meterChanges`. Default `[4, 4]`; writable. Attached schedulers read it through their handle. */
   readonly meter: Cell<TimeSignature>;
+  /**
+   * The signatures that take over later, each at a quarter-note beat above 0 (`{ beat, numerator, denominator }`, a bar starts where a change sits). Default none; writable, also while playing:
+   * bars read after the edit (`bars`, a launch's quantization, `clicks`) follow it, and a scheduler that places bar-aligned events watches `handle.meterMap`. An invalid list makes the next bar reading throw a `RangeError`.
+   */
+  readonly meterChanges: Cell<readonly MeterChange[]>;
+  /** The bar arithmetic over `meter` and `meterChanges` in song beats, replaced whenever either changes. */
+  readonly meterMap: ReadonlyCell<BarMap>;
+  /** Where the bar lines of this transport are, through every signature change (and the `fold`, when one was passed). Always current: read it where you need a bar. */
+  readonly bars: BarLines;
   /**
    * The latest error thrown by an attached scheduler's `schedule`, `reset` or `transport` hook; null until one throws. Only that call is
    * skipped: the other schedulers and the transport keep running, and the console still logs it. A thrown non-`Error` is wrapped with
@@ -246,6 +266,16 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
       throw new RangeError(`Clock meter must be [numerator, denominator] positive integers, got [${meter[0]}, ${meter[1]}].`);
     }
     this.meter = new Cell<TimeSignature>(meter);
+    this.meterChanges = new Cell<readonly MeterChange[]>(options.meterChanges ?? []);
+    this.meterMap = readonlyCell(() => new BarMap(this.meter.value, this.meterChanges.value));
+    this.bars = foldBars(
+      {
+        barAt: (beat) => untracked(() => this.meterMap.value).barAt(beat),
+        ceilToBar: (beat, every) => untracked(() => this.meterMap.value).ceilToBar(beat, every),
+        advanceBars: (beat, bars) => untracked(() => this.meterMap.value).advanceBars(beat, bars),
+      },
+      options.fold ?? (() => undefined),
+    );
     this.error = readonlyCell(this._error);
     this._stopTempoWatch = this._timeline.bpm._onChange((when) => this._notify({ type: "tempo", when, beat: this._timeline.timeToBeat(when) }));
     this._tickSource.start(() => this._tick());
@@ -267,6 +297,15 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
   /** The beat/time mapping this clock plays. */
   get timeline(): Timeline<TRulers> {
     return this._timeline;
+  }
+
+  /**
+   * The clicks of a window: one per pulse of every bar in `window.beat`, at their audio time, with the bar's number, the pulse's place in it and `downbeat` on the first. Pass the window an `onTick`
+   * callback or a scheduler's `schedule` receives; each click is handed out once, so a metronome built on it never doubles a click. Bars follow `meter`, `meterChanges` and the tempo.
+   * `options.pulse` picks what counts as one pulse (see `ClickPulse`).
+   */
+  clicks(window: Readonly<{ beat: Readonly<{ start: number; end: number }> }>, options?: ClickOptions): Generator<Click> {
+    return clickPoints(this.bars, window.beat.start, window.beat.end, this._timeline, options);
   }
 
   /**
@@ -296,6 +335,8 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
           timeline: this._timeline as unknown as Timeline,
           state: this.state,
           meter: readonlyCell(this.meter),
+          meterMap: this.meterMap,
+          bars: this.bars,
           refresh: () => (this._schedulers.has(scheduler) ? this.refresh() : Promise.resolve()),
           cancelFrom: (time: number) => {
             if (!detached) this._cancelSchedulerFrom(scheduler, time);

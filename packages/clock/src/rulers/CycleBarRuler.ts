@@ -1,4 +1,5 @@
 import type { BeatTiming } from "@audiorective/core";
+import type { BarLines } from "../bars";
 import type { CoreTickWindow } from "../types";
 import { assertFiniteOffset, assertPositiveLength, beatsPerBar, cycleGridPoints } from "./Ruler";
 import type { CycleGridPoint, Ruler } from "./Ruler";
@@ -12,6 +13,11 @@ export interface CycleBarRulerOptions {
   bars: number;
   /** Axis beat where the cycle region starts. Default 0. */
   from?: number;
+  /**
+   * The bar lines to measure the cycle in, or a function that returns them; pass `clock.bars` to follow the clock's signature changes. The cycle is `bars` bars long counted from `from`, so its length in beats
+   * is read at `from` on every reading. `numerator` and `denominator` are then unused. Default: every bar is `numerator`/`denominator`.
+   */
+  lines?: BarLines | (() => BarLines);
 }
 
 export interface CycleBarPoint {
@@ -61,22 +67,42 @@ export interface CycleBarWindow extends CycleBarPoint {
  */
 export class CycleBarRuler implements Ruler<CycleBarWindow, CycleBarPoint> {
   private readonly _beatsPerBar: number;
-  private readonly _regionLength: number;
+  private _regionLength: number;
+  private readonly _bars: number;
   private readonly _from: number;
+  private readonly _lines: (() => BarLines) | undefined;
 
   constructor(options: CycleBarRulerOptions) {
     assertPositiveLength(options.bars, "bars");
     assertFiniteOffset(options.from ?? 0, "from");
     this._beatsPerBar = beatsPerBar(options.numerator, options.denominator);
     this._regionLength = options.bars * this._beatsPerBar;
+    this._bars = options.bars;
     this._from = options.from ?? 0;
+    const lines = options.lines;
+    this._lines = lines === undefined ? undefined : typeof lines === "function" ? lines : () => lines;
+  }
+
+  /** The region's length in beats: fixed, or `bars` bars measured on the current bar lines from `from`. */
+  private _syncLength(): void {
+    const lines = this._lines?.();
+    if (!lines) return;
+    const length = lines.advanceBars(this._from, this._bars) - this._from;
+    if (length > 0) this._regionLength = length;
   }
 
   /** Cycle, bar, beat-in-bar and phase (0 up to 1) at absolute `beat`; reads the beat modulo the region length. */
   at(beat: number): CycleBarPoint {
+    this._syncLength();
     const rel = beat - this._from;
     const cycle = Math.floor(rel / this._regionLength);
     const cyclePosition = rel - cycle * this._regionLength;
+    const lines = this._lines?.();
+    if (lines) {
+      const origin = this._from + cycle * this._regionLength;
+      const here = lines.barAt(origin + cyclePosition);
+      return { cycle, barInCycle: here.bar - lines.barAt(origin).bar, beatInBar: here.beatInBar, phase: cyclePosition / this._regionLength };
+    }
     const barInCycle = Math.floor(cyclePosition / this._beatsPerBar);
     const beatInBar = cyclePosition - barInCycle * this._beatsPerBar;
     const phase = cyclePosition / this._regionLength;
@@ -85,6 +111,7 @@ export class CycleBarRuler implements Ruler<CycleBarWindow, CycleBarPoint> {
 
   /** The window's start reading plus `grid(division)` points and the cycle-relative `spans` of its beat range. */
   read(window: Pick<CoreTickWindow, "beat">, timeline: BeatTiming): CycleBarWindow {
+    this._syncLength();
     const point = this.at(window.beat.start);
     return {
       ...point,

@@ -1,4 +1,5 @@
-import { defineModule, jack, param, type BeatTiming, type CancellableEvent, type ModuleType } from "@audiorective/core";
+import { defineModule, jack, param, untracked, type BeatTiming, type CancellableEvent, type ModuleType } from "@audiorective/core";
+import type { BarMap } from "./bars";
 import type { Clock, ResetReason, Scheduler, SchedulerHandle, SchedulerWindow, TransportChange } from "./Clock";
 import type { Timeline } from "./Timeline";
 
@@ -35,7 +36,7 @@ export interface SongClockOptions {
 
 const EPS = 1e-9;
 
-/** The phase ramp's lengths: a beat is a quarter note; a bar follows `clock.meter`. */
+/** The phase ramp's lengths: a beat is a quarter note; a bar follows `clock.meter` and `clock.meterChanges`. */
 const DIVISIONS = ["1/4 beat", "1/2 beat", "1 beat", "2 beats", "4 beats", "1 bar", "2 bars", "4 bars"] as const;
 type Division = (typeof DIVISIONS)[number];
 
@@ -45,27 +46,21 @@ type Output = (typeof OUTPUTS)[number];
 /** Clock outputs: the period, in beats, of each square wave (high for its first half). */
 const SQUARES: Readonly<Record<"x4" | "x2" | "x1" | "d2" | "d4", number>> = { x4: 0.25, x2: 0.5, x1: 1, d2: 2, d4: 4 };
 
-/** The length of one division in beats, for a bar of `perBar` beats. */
-function divisionBeats(division: Division, perBar: number): number {
-  switch (division) {
-    case "1/4 beat":
-      return 0.25;
-    case "1/2 beat":
-      return 0.5;
-    case "1 beat":
-      return 1;
-    case "2 beats":
-      return 2;
-    case "4 beats":
-      return 4;
-    case "1 bar":
-      return perBar;
-    case "2 bars":
-      return perBar * 2;
-    case "4 bars":
-      return perBar * 4;
+/** The cycle of `division` that holds song `beat`: a quarter-note division is a multiple of its length from beat 0; one, two or four bars run from the bar line (a multiple of that many bars) at or before it, so they follow signature changes. */
+function cycleAt(division: Division, beat: number, bars: BarMap): { start: number; end: number } {
+  const length = FIXED_DIVISIONS[division];
+  if (length !== undefined) {
+    const start = Math.floor(beat / length + EPS) * length;
+    return { start, end: start + length };
   }
+  const count = division === "1 bar" ? 1 : division === "2 bars" ? 2 : 4;
+  const reading = bars.barAt(beat);
+  let start = reading.barStart;
+  for (let back = ((reading.bar % count) + count) % count; back > 0; back--) start = bars.barAt(start - 1e-6).barStart;
+  return { start, end: bars.advanceBars(start, count) };
 }
+
+const FIXED_DIVISIONS: Readonly<Partial<Record<Division, number>>> = { "1/4 beat": 0.25, "1/2 beat": 0.5, "1 beat": 1, "2 beats": 2, "4 beats": 4 };
 
 /** One AudioParam event of an output: a step to `value` at `time`, or (`ramp`) a linear ramp that reaches it there. */
 type Op = Readonly<{ time: number; value: number; ramp?: true }>;
@@ -91,16 +86,39 @@ function pulseOps(a0: number, a1: number, period: number, width: number, high: n
 const RAMP_STEPS = 16;
 
 /** The phase ramp over song beats `[a0, a1)`: a step to the phase at `a0`, then linear ramps to each subdivision of the cycle, and a jump back to 0 where one cycle ends. */
-function phaseOps(a0: number, a1: number, cycle: number, high: number, at: (beat: number) => number): Op[] {
-  const step = cycle / RAMP_STEPS;
-  const ops: Op[] = [{ time: at(a0), value: (within(a0, cycle) / cycle) * high }];
+function phaseOps(
+  a0: number,
+  a1: number,
+  cycleOf: (beat: number) => { start: number; end: number },
+  high: number,
+  at: (beat: number) => number,
+): Op[] {
+  const first = cycleOf(a0);
+  const ops: Op[] = [{ time: at(a0), value: ((a0 - first.start) / (first.end - first.start)) * high }];
   let here = a0;
   while (here < a1 - EPS) {
-    const next = Math.min(a1, (Math.floor(here / step + EPS) + 1) * step);
-    const end = within(next, cycle) < EPS || cycle - within(next, cycle) < EPS;
-    ops.push({ time: at(next), value: end ? high : (within(next, cycle) / cycle) * high, ramp: true });
+    const { start, end: cycleEnd } = cycleOf(here);
+    const length = cycleEnd - start;
+    const step = length / RAMP_STEPS;
+    const next = Math.min(a1, cycleEnd, start + (Math.floor((here - start) / step + EPS) + 1) * step);
+    const end = next >= cycleEnd - EPS;
+    ops.push({ time: at(next), value: end ? high : ((next - start) / length) * high, ramp: true });
     if (end && next < a1 - EPS) ops.push({ time: at(next), value: 0 });
     here = next;
+  }
+  return ops;
+}
+
+/** The bar pulse over song beats `[a0, a1)`: high for `gate` beats (at most half the bar) from each bar line, whatever the bar's length. */
+function barPulseOps(a0: number, a1: number, bars: BarMap, gate: number, high: number, at: (beat: number) => number): Op[] {
+  const width = (reading: { barStart: number; barEnd: number }) => Math.min(gate, (reading.barEnd - reading.barStart) / 2);
+  const first = bars.barAt(a0);
+  const ops: Op[] = [{ time: at(a0), value: first.beatInBar < width(first) - EPS ? high : 0 }];
+  for (let reading = first; reading.barStart < a1 - EPS; reading = bars.barAt(reading.barEnd)) {
+    const fall = reading.barStart + width(reading);
+    if (reading.barStart > a0 + EPS) ops.push({ time: at(reading.barStart), value: high });
+    if (fall > a0 + EPS && fall < a1 - EPS) ops.push({ time: at(fall), value: 0 });
+    if (!(reading.barEnd > reading.barStart)) break;
   }
   return ops;
 }
@@ -130,16 +148,11 @@ class SongClockScheduler implements Scheduler {
   attached(handle: SchedulerHandle): () => void {
     this.handle = handle;
     // a new signature moves the bar lines and the length of a bar-long phase ramp
-    return handle.meter.subscribe(() => this.restate(this.context.currentTime));
+    return handle.meterMap.subscribe(() => this.restate(this.context.currentTime));
   }
 
   private get timeline(): Timeline {
     return this.handle!.timeline;
-  }
-
-  private perBar(): number {
-    const [numerator, denominator] = this.handle!.meter.value;
-    return (numerator * 4) / denominator;
   }
 
   schedule(window: SchedulerWindow, timing: BeatTiming): void {
@@ -156,8 +169,7 @@ class SongClockScheduler implements Scheduler {
     const fold = this.options.fold?.();
     const segments = fold ? fold.segments(from, to) : [{ transportStart: from, transportEnd: to, beatStart: from, beatEnd: to }];
     const { division, gate } = this.read();
-    const perBar = this.perBar();
-    const cycle = divisionBeats(division, perBar);
+    const bars = untracked(() => this.handle!.meterMap.value);
     const high = this.options.high;
     const ops = Object.fromEntries(OUTPUTS.map((name) => [name, [] as Op[]])) as Record<Output, Op[]>;
     for (const segment of segments) {
@@ -166,8 +178,8 @@ class SongClockScheduler implements Scheduler {
       if (!(a1 > a0 + EPS)) continue;
       const at = (beat: number) => timing.beatToTime(segment.transportStart + (beat - a0));
       ops.beat.push(...pulseOps(a0, a1, 1, gate, high, at));
-      ops.bar.push(...pulseOps(a0, a1, perBar, Math.min(gate, perBar / 2), high, at));
-      ops.phase.push(...phaseOps(a0, a1, cycle, high, at));
+      ops.bar.push(...barPulseOps(a0, a1, bars, gate, high, at));
+      ops.phase.push(...phaseOps(a0, a1, (beat) => cycleAt(division, beat, bars), high, at));
       ops.run.push({ time: at(a0), value: high });
       for (const [name, period] of Object.entries(SQUARES)) ops[name as keyof typeof SQUARES].push(...pulseOps(a0, a1, period, period / 2, high, at));
     }
@@ -249,7 +261,7 @@ class SongClockScheduler implements Scheduler {
  * Makes the song-clock module type that follows `clock`: the song position as signals, scheduled on the audio clock against the clock's timeline, so edges land on exact
  * samples and stay right across a seek, a loop (with `options.fold`), a pause and a tempo change. Every output is 0 while the transport is stopped or paused.
  *
- * Params: `division` is the length of the `phase` ramp (a quarter, half, one, two or four beats, or one, two or four bars of `clock.meter`); `gate` is the width of the `beat` and
+ * Params: `division` is the length of the `phase` ramp (a quarter, half, one, two or four beats, or one, two or four bars of the song's signatures); `gate` is the width of the `beat` and
  * `bar` pulses in beats. Outputs: `beat` and `bar` pulse on every beat and bar line; `phase` ramps 0 to 1 over `division`; `run` is high while playing; `x4`, `x2`, `x1`, `d2` and
  * `d4` are 50 % square waves with one rising edge every quarter, half, one, two and four beats (a synth `Lfo` set to Sync follows any of them on its `clock` input).
  * A module built on a context other than the clock's has no meaning: build it on the context the clock runs on (an offline render builds its own clock and its own type).

@@ -95,6 +95,8 @@ vi.mock("@audiorective/clock", async () => {
     refresh = vi.fn();
     dispose = vi.fn();
     meter = cell<readonly [number, number]>([4, 4]);
+    meterChanges = cell<readonly unknown[]>([]);
+    lookAhead = cell(0.1);
     attach = vi.fn(() => () => undefined);
     constructor() {
       fakes.clocks.push(this);
