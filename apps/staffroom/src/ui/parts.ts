@@ -37,7 +37,7 @@ export function renderMixer() {
 
 export async function changeInstrument(part: number, id: InstrumentId) {
   const p = parts()[part];
-  if (p.instrument === id) return;
+  if (p.instrument === id) return renderMixer(); // the menu was closed in state: draw it closed
   toast(`載入${INSTRUMENTS[id].name}音色…`);
   const zones = await loadZones(context, id);
   project.edit(
