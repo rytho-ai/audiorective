@@ -132,6 +132,27 @@ try {
   });
 
   await step(
+    "MCP: a wrong mark call names what is accepted with an example; setTitle, setTempo and setSpelling work and show in the page",
+    async () => {
+      await page.click('#modeSeg button[data-mode="live"]');
+      const bad = await op("score.setMark", { mark: "hairpin", range: { from: "x", to: "y" }, data: {} });
+      expect(bad.isError && bad.text.includes('"direction" is required') && bad.text.includes("Example:"), bad.text);
+      const title = await op("score.setTitle", { title: "E2E title" });
+      expect(!title.isError, title.text);
+      const tempo = await op("score.setTempo", { bpm: 70, measure: 3 });
+      expect(!tempo.isError && tempo.text.includes('"measure": 3'), tempo.text);
+      const read = (await op("score.read")).text;
+      const white = /(?:^|[ |+])B(\d) \w+\.?(?:~)? (?:\{[^}]*\} )?@(note-\d+)/m.exec(read);
+      if (white) {
+        const sp = await op("score.setSpelling", { spellings: { [white[2]]: "Cb" } });
+        expect(!sp.isError && sp.text.includes(`Cb${Number(white[1]) + 1}`), sp.text);
+      }
+      await until(() => document.querySelector("#tempoMore") && !document.querySelector("#tempoMore").hidden);
+      await page.click('#modeSeg button[data-mode="live"]');
+    },
+  );
+
+  await step(
     "先提議: propose_measures for the cello's bars 1-2 draws the purple boxes and the card with the reason; the score is unchanged",
     async () => {
       await page.click('#modeSeg button[data-mode="propose"]');

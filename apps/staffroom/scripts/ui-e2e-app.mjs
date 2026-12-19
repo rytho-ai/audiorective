@@ -77,6 +77,49 @@ try {
     expect((await h(() => window.__score.parts()[0].instrument)) === instrument, "the instrument changed");
   });
 
+  await step("J cycles a note through its written names (C-flat and B for a B), and the tempo field edits the tempo in force", async () => {
+    // a note that is a B (or an E, F or C, which also have another name): find one in the first part and select it with a real click
+    const at = await h(() => {
+      const s = window.__score;
+      const clip = s.project.tracks[0].clips[0];
+      const note = clip.midi.notes.value.find((n) => [11, 4, 5, 0].includes(n.pitch % 12));
+      const hit = s.layout.hits.find((x) => x.part === 0 && x.noteIds.includes(note.id));
+      const box = document.getElementById("wrap").getBoundingClientRect();
+      return { id: note.id, x: box.left + hit.x, y: box.top + hit.ys[0] + 4 };
+    });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForFunction(() => window.__score.selection?.kind === "notes");
+    const name = () =>
+      h((id) => {
+        const text = window.__score.project.operations.call("score.read", {});
+        const piece = text.split(/ \| |\n/).find((x) => new RegExp(`@(?:[^ ]*,)?${id}(?:,|$| )`).test(x + " "));
+        return piece?.replace(/^[\w-]+ m\d+: /, "").split(" ")[0];
+      }, at.id);
+    const first = await name();
+    await page.keyboard.press("j");
+    await page.waitForTimeout(150);
+    const second = await name();
+    expect(first && second && first !== second, `J did not change the written name: ${first} then ${second}`);
+    await page.keyboard.press("j");
+    await page.waitForTimeout(150);
+    expect((await name()) === first, "a second J did not come back to the first name");
+    // the tempo field: select nothing, type a tempo; a change from a later measure keeps the first
+    await page.click("#tempoBtn");
+    await page.fill("#tempoEdit", "100");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    expect((await h(() => window.__score.project.tempoMap.initialBpm)) === 100, "the tempo field did not set the starting tempo");
+    await h(() => window.__score.project.operations.call("score.setTempo", { bpm: 80, measure: 2 }, { author: "agent" }));
+    await page.waitForTimeout(200);
+    expect(await page.locator("#tempoMore").isVisible(), "the tempo field does not show that changes exist");
+    await page.click("#tempoBtn");
+    await page.fill("#tempoEdit", "90");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    const tm = await h(() => [window.__score.project.tempoMap.initialBpm, ...window.__score.project.tempoMap.changes.map((c) => c.bpm)]);
+    expect(tm.length === 2 && tm[1] === 80, `the change after the field's stretch was disturbed: ${tm}`);
+  });
+
   await step("Ctrl L: keys typed in the same tick, before any frame, land in the lyric field", async () => {
     await selectFirstNote();
     const result = await h(async () => {

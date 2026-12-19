@@ -6,10 +6,13 @@ import {
   proposeKeyAndMeterOperation,
   readOperation,
   setKeyOperation,
+  setMeasureCountOperation,
   setMarkOperation,
   setRepeatOperation,
+  setSpellingOperation,
   setTempoOperation,
   setTimeSignatureOperation,
+  setTitleOperation,
   syncScore,
   writeRangeOperation,
 } from "@audiorective/daw/score";
@@ -26,6 +29,9 @@ export function scoreApp(templateId = "demo") {
   project.operations.register(writeRangeOperation(env));
   project.operations.register(setTimeSignatureOperation());
   project.operations.register(setKeyOperation());
+  project.operations.register(setMeasureCountOperation());
+  project.operations.register(setSpellingOperation());
+  project.operations.register(setTitleOperation());
   project.operations.register(proposeKeyAndMeterOperation());
   project.operations.register(exportMusicXmlOperation());
   syncScore(project, env());

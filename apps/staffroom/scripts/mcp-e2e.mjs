@@ -116,6 +116,32 @@ try {
     expect(/^0 長笛 flute clip\d+; 1 /.test(s.parts), s.parts);
   });
 
+  await step("a wrong mark call answers with the accepted data and an example, and the new operations work", async () => {
+    const bad = await op("score.setMark", { mark: "hairpin", range: { from: "x", to: "y" }, data: { type: "crescendo" } });
+    expect(
+      bad.isError &&
+        bad.text.includes("unknown property") &&
+        bad.text.includes("direction (one of crescendo, diminuendo; required)") &&
+        bad.text.includes("Example:"),
+      bad.text,
+    );
+    const badKey = await op("score.setKey", { fifths: 12 });
+    expect(badKey.isError && badKey.text.includes("Example args"), badKey.text);
+    const tempo = await op("score.setTempo", {
+      changes: [
+        { measure: 1, bpm: 90 },
+        { measure: 3, bpm: 70 },
+      ],
+    });
+    expect(!tempo.isError && tempo.text.includes('"measure": 3'), tempo.text);
+    const count = await op("score.setMeasureCount", { count: 10 });
+    expect(!count.isError && count.text.includes('"measures": 10'), count.text);
+    const read = await op("score.read");
+    expect(read.text.includes("Score: 10 measures") && read.text.includes("Tempo: 90 bpm. Changes: 70 at m3"), read.text.slice(0, 300));
+    const undo = await op("score.setMeasureCount", { count: 8 });
+    expect(!undo.isError, undo.text);
+  });
+
   await step("score.read returns the score as text", async () => {
     const r = await op("score.read");
     expect(!r.isError, r.text);
