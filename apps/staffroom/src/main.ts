@@ -17,6 +17,8 @@ import {
   setDynamicsMode,
   setMark,
   setMarkOperation,
+  setTimeSignature,
+  setTimeSignatureOperation,
   syncScore,
   writeRangeOperation,
   midiClipsOf,
@@ -25,7 +27,19 @@ import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
-import { TICKS_PER_BEAT, beatsOf, locate, measureAtBeat, measureAtTick, measureSpan, toBeats, toTicks } from "./score/meter";
+import {
+  TICKS_PER_BEAT,
+  beatsOf,
+  describeMeter,
+  isThroughout,
+  locate,
+  measureAtBeat,
+  measureAtTick,
+  measureSpan,
+  signatureName,
+  toBeats,
+  toTicks,
+} from "./score/meter";
 import { DURATIONS, clearSpan, pitchForLetter, pitchName, spell, type SourceNote, type Spelling } from "./score/notation";
 import { onStaff, staffMiddle } from "./score/staff";
 import { withNoteMark, type DynamicsMode } from "./score/marks";
@@ -51,6 +65,7 @@ function syncSound(part: number) {
 project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
 project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
+project.operations.register(setTimeSignatureOperation());
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -310,6 +325,7 @@ function renderStatus() {
   $("#dynBtn").toggleAttribute("disabled", !chosen);
   $("#dynBtn").setAttribute("aria-pressed", String(!!chosen && !!marksCell.value.notes[chosen.notes[0].id]?.dynamic));
   renderDynMenu();
+  renderMeterMenu();
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
 
@@ -890,7 +906,7 @@ function renderPanel() {
     : mode === "live"
       ? "Agent 邊寫邊落到譜上。不滿意就撤回它那一批。"
       : "Agent 先畫紫色草稿，你聽過再接受或拒絕，草稿不會動到譜。";
-  document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => (b.disabled = !mode || agent.busy || !!agent.proposal));
+  renderChips();
   ($("#chatInput") as HTMLInputElement).disabled = agent.busy;
   $("#agentSt").textContent = agent.busy ? "正在寫" : agent.proposal ? "等你看提議" : "閒置";
   $("#agentChip").classList.toggle("busy", agent.busy);
@@ -902,6 +918,19 @@ function renderPanel() {
   }
   renderHistory();
   renderMixer();
+}
+
+/** The agent's suggestion buttons: the ones that fit this piece's instruments, and none when the piece is not in 4/4. */
+function renderChips() {
+  const fit = scriptsFit();
+  document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => {
+    if (b.dataset.ask) b.hidden = !fit || !parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
+    else {
+      const task = TASKS.find((t) => t.id === b.dataset.task);
+      b.hidden = !fit || !task || !parts().some((p) => p.instrument === task.instrument);
+    }
+    b.disabled = !mode || agent.busy || !!agent.proposal;
+  });
 }
 
 function renderChat() {
@@ -950,7 +979,7 @@ function renderMixer() {
       </div>`;
     })
     .join("");
-  $("#barCount").textContent = `${measures()} 小節`;
+  $("#barCount").textContent = `${measures()} 小節 · ${meterWords()}`;
 }
 
 async function changeInstrument(part: number, id: InstrumentId) {
@@ -1029,11 +1058,26 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-// ---------------------------------------------------------------- dynamics menu
-function closeDynMenu() {
-  $("#dynMenu").classList.remove("on");
-  $("#dynBtn").setAttribute("aria-expanded", "false");
+// ---------------------------------------------------------------- menus
+/** The toolbar's drop-down menus: button id, menu id. At most one is open. */
+const POPS = [
+  ["dynBtn", "dynMenu"],
+  ["meterBtn", "meterMenu"],
+] as const;
+function closePops(except?: string) {
+  for (const [button, menu] of POPS) {
+    if (button === except) continue;
+    $(`#${menu}`).classList.remove("on");
+    $(`#${button}`).setAttribute("aria-expanded", "false");
+  }
 }
+function togglePop(button: string, menu: string) {
+  closePops(button);
+  const el = $(`#${menu}`);
+  el.classList.toggle("on");
+  $(`#${button}`).setAttribute("aria-expanded", String(el.classList.contains("on")));
+}
+const closeDynMenu = () => closePops();
 function renderDynMenu() {
   const current = marksCell.value.settings.dynamicsMode ?? "default";
   const here = (() => {
@@ -1049,6 +1093,92 @@ function renderDynMenu() {
       .map(([id, name]) => `<button role="menuitemradio" data-dynmode="${id}" aria-checked="${id === current}">${name}</button>`)
       .join("") +
     `<p class="menunote">預設：跨音符的力度走力度值，單一長音上的漸強走音量曲線。</p>`;
+}
+
+// ---------------------------------------------------------------- time signature
+const METERS: readonly [number, number][] = [
+  [2, 4],
+  [3, 4],
+  [4, 4],
+  [6, 8],
+  [12, 8],
+];
+/** Whether the menu changes the whole piece or only from the selected measure on. */
+let meterScope: "all" | "from" = "all";
+
+/** The measure the person is working in: the input cursor, or the selected note or rest. */
+function selectedMeasure(): number | undefined {
+  if (input) return measureAtTick(map(), input.pos)?.index;
+  if (selection?.kind === "rest") return measureAtTick(map(), selection.start)?.index;
+  if (selection?.kind === "notes") {
+    const first = selectedNotes()?.notes[0];
+    return first ? measureAtBeat(map(), first.start)?.index : undefined;
+  }
+  return undefined;
+}
+
+/** The piece's meter in words: "4/4" or "4/4，第 5 小節起 6/8". */
+function meterWords(): string {
+  const { initial, changes } = describeMeter(map());
+  return [signatureName(initial[0], initial[1])]
+    .concat(changes.map((c) => `第 ${(measureAtBeat(map(), c.beat)?.index ?? 0) + 1} 小節起 ${signatureName(c.numerator, c.denominator)}`))
+    .join("，");
+}
+
+function renderMeterMenu() {
+  const here = selectedMeasure();
+  if (here === undefined && meterScope === "from") meterScope = "all";
+  const bar = map().measures[here ?? 0];
+  const shown = meterScope === "from" && here !== undefined ? bar : map().measures[0];
+  $("#meterLabel").textContent = signatureName(shown.numerator, shown.denominator);
+  const inForce = (n: number, d: number) =>
+    meterScope === "from" && here !== undefined ? bar.numerator === n && bar.denominator === d : isThroughout(map(), n, d);
+  $("#meterMenu").innerHTML =
+    `<p class="menuhead">套用範圍</p>` +
+    `<button role="menuitemradio" data-meter-scope="all" aria-checked="${meterScope === "all"}">整首</button>` +
+    `<button role="menuitemradio" data-meter-scope="from" aria-checked="${meterScope === "from"}"${here === undefined ? " disabled" : ""}>從選取的小節開始<span class="where">${here === undefined ? "先選一個小節" : `第 ${here + 1} 小節`}</span></button>` +
+    `<p class="menuhead">拍號 <span>${meterWords()}</span></p>` +
+    METERS.map(
+      ([n, d]) =>
+        `<button class="sigitem" role="menuitemradio" data-meter="${n}/${d}" aria-checked="${inForce(n, d)}"><span class="sig">${n}/${d}</span><em>${d === 8 ? "每拍三個八分音符" : "每拍一個四分音符"}</em></button>`,
+    ).join("");
+}
+
+/** Whether the scripted agent's tasks apply: they are written for 4/4. */
+const scriptsFit = () => isThroughout(map(), 4, 4);
+
+function changeMeter(numerator: number, denominator: number) {
+  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再改拍號");
+  const here = selectedMeasure();
+  const fromMeasure = meterScope === "from" && here !== undefined ? here + 1 : undefined;
+  const fitBefore = scriptsFit();
+  try {
+    project.edit(
+      `拍號 ${signatureName(numerator, denominator)}`,
+      () => void setTimeSignature(project, { numerator, denominator, ...(fromMeasure ? { fromMeasure } : {}) }),
+      { author: YOU },
+    );
+  } catch (error) {
+    return toast((error as Error).message);
+  }
+  workspace?.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
+  selection = null;
+  input = null;
+  syncMine(null, []);
+  mine.point(null);
+  if (fitBefore !== scriptsFit())
+    messages.push({
+      who: "agent",
+      text: scriptsFit()
+        ? "又是 4/4 了，我的劇本回來了。"
+        : "拍號不是 4/4 了，我的劇本是照 4/4 寫的，先收起來。你可以自己寫，或請我用 score.setTimeSignature 改拍號。",
+    });
+  toast(
+    fromMeasure ? `從第 ${fromMeasure} 小節起改成 ${signatureName(numerator, denominator)}` : `整首改成 ${signatureName(numerator, denominator)}`,
+  );
+  renderChat();
+  renderPanel();
+  scheduleRender();
 }
 
 // ---------------------------------------------------------------- events
@@ -1241,7 +1371,7 @@ document.addEventListener("click", (ev) => {
     $("#tplMenu").classList.remove("on");
     $("#newBtn").setAttribute("aria-expanded", "false");
   }
-  if (!t.closest(".dynpick")) closeDynMenu();
+  if (!t.closest(".dynpick")) closePops();
   if (!t.closest(".chordedit") && !t.closest("#chordBtn")) closeChordEditor();
   if (!t.closest(".pick")) {
     if (openMenu !== null) {
@@ -1274,10 +1404,15 @@ document.addEventListener("click", (ev) => {
     if (d.range === "slur") toggleRangeMark("slur");
     else toggleRangeMark("hairpin", { direction: d.range }, HAIRPIN_NAMES[d.range as keyof typeof HAIRPIN_NAMES]);
   } else if (btn.id === "chordBtn") openChordEditor();
-  else if (btn.id === "dynBtn") {
-    const menu = $("#dynMenu");
-    menu.classList.toggle("on");
-    btn.setAttribute("aria-expanded", String(menu.classList.contains("on")));
+  else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
+  else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
+  else if (d.meterScope) {
+    meterScope = d.meterScope as "all" | "from";
+    renderMeterMenu();
+  } else if (d.meter) {
+    closePops();
+    const [n, den] = d.meter.split("/").map(Number);
+    changeMeter(n, den);
   } else if (d.dyn !== undefined) {
     closeDynMenu();
     setDynamic(d.dyn || null);
@@ -1349,7 +1484,7 @@ peek.addEventListener("pointerdown", () => setPeek(true));
 
 function runTask(id: string) {
   const task = TASKS.find((t) => t.id === id);
-  if (!task || !mode) return;
+  if (!task || !mode || !scriptsFit()) return;
   messages.push({ who: "you", text: task.label === "長笛第 5–6 小節裝飾" ? "幫長笛第 5–6 小節加一點裝飾。" : `幫我寫${task.label}。` });
   renderChat();
   void agent.run(task).then(renderPanel);
@@ -1364,6 +1499,7 @@ $("#chatForm").addEventListener("submit", (ev) => {
   field.value = "";
   messages.push({ who: "you", text });
   if (!mode) messages.push({ who: "agent", text: "先在上面選我要「直接寫入」還是「先提議」。" });
+  else if (!scriptsFit()) messages.push({ who: "agent", text: "這首不是 4/4，我的劇本是照 4/4 寫的，先不動。你可以改回 4/4，或自己寫。" });
   else {
     if (/推弦|滑音|搥|勾弦|悶音|顫音|技巧|bend|slide|vibrato|palm/i.test(text)) {
       messages.push({ who: "agent", text: agentTechniques() });
@@ -1413,16 +1549,14 @@ document.title = `${template.title} · Staffroom`;
 $("#concertBtn").hidden = !parts().some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
 const hasGuitar = parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
 document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
-document.querySelectorAll<HTMLButtonElement>(".chips button").forEach((b) => {
-  if (b.dataset.ask) {
-    b.hidden = !parts().some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
-    return;
-  }
-  const task = TASKS.find((t) => t.id === b.dataset.task);
-  b.hidden = !task || !parts().some((p) => p.instrument === task.instrument);
-});
+renderChips();
 if (![...document.querySelectorAll<HTMLButtonElement>(".chips button")].some((b) => !b.hidden))
-  messages.push({ who: "agent", text: "這個範本還沒有寫好的劇本；你可以先自己寫，或回到「小練習曲」看我怎麼一起編。" });
+  messages.push({
+    who: "agent",
+    text: scriptsFit()
+      ? "這個範本還沒有寫好的劇本；你可以先自己寫，或回到「小練習曲」看我怎麼一起編。"
+      : "這首不是 4/4，我的劇本是照 4/4 寫的，先不提供；你可以自己寫，或回到「小練習曲」看我怎麼一起編。",
+  });
 renderChat();
 renderPanel();
 requestAnimationFrame(frame);

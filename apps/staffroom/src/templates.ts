@@ -115,6 +115,40 @@ const LICK: FretNote[] = [
   g(4, 5, 21.5, 0.5, { pm: true }),
   g(3, 7, 22, 2, { vibrato: true }),
 ];
+// A waltz in 3/4: melody over an oom-pah-pah left hand (C | G | Am | F | C | G | G7 | C).
+const WALTZ_RIGHT = ["E5:1 G5:1 C6:1", "B5:1 A5:1 G5:1", "A5:1 C6:1 E6:1", "A5:3", "G5:1 E5:1 G5:1", "B5:1 G5:1 B5:1", "D6:1 C6:1 B5:1", "C6:3"];
+const WALTZ_LEFT = [
+  "C3:1 E3+G3:1 E3+G3:1",
+  "G2:1 B2+D3:1 B2+D3:1",
+  "A2:1 C3+E3:1 C3+E3:1",
+  "F2:1 A2+C3:1 A2+C3:1",
+  "C3:1 E3+G3:1 E3+G3:1",
+  "G2:1 B2+D3:1 B2+D3:1",
+  "G2:1 B2+D3+F3:1 B2+D3+F3:1",
+  "C3+G3:3",
+];
+// A jig in 6/8 (two dotted-quarter beats a bar): a flute tune over a bass-and-chord guitar (G | Am | G | D | G | C | D | G).
+const JIG_TUNE = [
+  "G5:0.5 B5:0.5 D6:0.5 G5:0.5 B5:0.5 D6:0.5",
+  "C6:1.5 A5:1.5",
+  "B5:0.5 A5:0.5 G5:0.5 F#5:0.5 G5:0.5 A5:0.5",
+  "D5:1.5 r:1.5",
+  "G5:0.5 B5:0.5 D6:0.5 G6:0.5 D6:0.5 B5:0.5",
+  "C6:1 B5:0.5 A5:1 G5:0.5",
+  "F#5:0.5 G5:0.5 A5:0.5 D5:1.5",
+  "G5:3",
+];
+const JIG_GUITAR = [
+  "G2:1.5 D3+G3+B3:1.5",
+  "A2:1.5 E3+A3+C4:1.5",
+  "G2:1.5 D3+G3+B3:1.5",
+  "D3:1.5 A3+D4+F#4:1.5",
+  "G2:1.5 D3+G3+B3:1.5",
+  "C3:1.5 G3+C4+E4:1.5",
+  "D3:1.5 A3+D4+F#4:1.5",
+  "G2+D3+G3+B3:3",
+];
+
 export type Template = { id: string; name: string; hint: string; title: string; bpm: number; signature?: readonly [number, number]; parts: Seed[] };
 
 export const TEMPLATES: Template[] = [
@@ -133,6 +167,27 @@ export const TEMPLATES: Template[] = [
     title: "鋼琴小品",
     bpm: 88,
     parts: [{ instrument: "piano", notes: [...lines(MELODY, -12), ...lines(["C3:4", "A2:4", "F2:4", "G2:4", "C3:4", "D3:4", "G2:4", "C3:4"])] }],
+  },
+  {
+    id: "waltz",
+    name: "圓舞曲 3/4",
+    hint: "鋼琴，三拍子：右手旋律，左手一低兩高",
+    title: "小圓舞曲",
+    bpm: 138,
+    signature: [3, 4],
+    parts: [{ instrument: "piano", notes: [...lines(WALTZ_RIGHT, 0, 3), ...lines(WALTZ_LEFT, 0, 3)] }],
+  },
+  {
+    id: "jig",
+    name: "吉格舞曲 6/8",
+    hint: "長笛和吉他，複拍子：每拍一個附點四分音符",
+    title: "小吉格",
+    bpm: 150,
+    signature: [6, 8],
+    parts: [
+      { instrument: "flute", notes: lines(JIG_TUNE, 0, 3) },
+      { instrument: "guitar", notes: lines(JIG_GUITAR, 0, 3) },
+    ],
   },
   {
     id: "satb",

@@ -1057,3 +1057,37 @@ h3 {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* time signature menu */
+.sig {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-weight: 500;
+  font-size: 13px;
+}
+.metermenu {
+  min-width: 220px;
+}
+.metermenu button.sigitem {
+  gap: 10px;
+  align-items: baseline;
+}
+.metermenu button.sigitem .sig {
+  min-width: 34px;
+}
+.metermenu button.sigitem em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+}
+.metermenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.metermenu button:disabled:hover {
+  background: transparent;
+}
+.metermenu button span.where {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+}

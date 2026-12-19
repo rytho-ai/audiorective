@@ -4,3 +4,4 @@ export * from "./parts";
 export * from "./range";
 export * from "./sync";
 export * from "./marks";
+export * from "./meter";

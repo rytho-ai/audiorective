@@ -29,7 +29,7 @@ import {
   type Tickable,
 } from "vexflow/bravura";
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
-import { measureAtTick, toTicks, type MeasureMap } from "./score/meter";
+import { measureAtTick, signatureName, toTicks, type MeasureMap } from "./score/meter";
 import { KEY_NAMES, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
 import type { MarkRegistry, MarksData } from "./score/marks";
@@ -119,6 +119,10 @@ export type Layout = {
 const SLOT = 86;
 const TAB_SLOT = 100;
 const SYSTEM_PAD = 30;
+const CLEF_ROOM = 34;
+const KEY_ROOM = 8;
+const KEY_STEP = 9;
+const TIME_ROOM = 28;
 
 export function measuresPerSystem(width: number): number {
   return width >= 1000 ? 4 : width >= 700 ? 3 : 2;
@@ -187,6 +191,13 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     }),
   );
 
+  // A time signature is drawn where the piece starts and wherever the meter changes.
+  const showsTime = (m: number) => {
+    const bar = map.measures[m];
+    const before = map.measures[m - 1];
+    return !before || before.numerator !== bar.numerator || before.denominator !== bar.denominator;
+  };
+  const widestKey = Math.max(0, ...list.filter((r) => !isTab(r.spec)).map((r) => Math.abs(keyOf(r.voices[0].part))));
   const busiest = Math.max(1, ...written.flatMap((r) => r.flatMap((v) => v.map((m) => m.length))));
   const fit = Math.max(1, Math.floor((width - gutter - 80) / (busiest * 24 + 40)));
   const perSystem = Math.max(1, Math.min(measuresPerSystem(width), fit));
@@ -283,8 +294,15 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const rowTop: number[] = [];
     list.reduce((y, r) => (rowTop.push(y), y + r.height), top);
     const usable = width - gutter - 2;
-    const extra = system === 0 ? 96 : 56; // clef, key and time signature room in the first measure
-    const unit = (usable - extra) / (last - first + 1);
+    // Room each measure needs before its first note: clef and key signature at the start of a system, a time signature
+    // where the piece starts and wherever it changes. The first measure keeps at least its old fixed room.
+    const room = (m: number) => {
+      const need = (m === first ? CLEF_ROOM + (widestKey ? KEY_ROOM + KEY_STEP * widestKey : 0) : 0) + (showsTime(m) ? TIME_ROOM : 0);
+      return Math.max(m === first ? (system === 0 ? 96 : 56) : 0, need);
+    };
+    let fixed = 0;
+    for (let m = first; m <= last; m++) fixed += room(m);
+    const unit = (usable - fixed) / (last - first + 1);
     layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + list[list.length - 1].height - 46 });
     list.forEach((row, k) => {
       if (!row.label) return;
@@ -295,7 +313,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
 
     let x = gutter;
     for (let m = first; m <= last; m++) {
-      const w = unit + (m === first ? extra : 0);
+      const bar = map.measures[m];
+      const w = unit + room(m);
       const staves = list.map((row, k) => {
         const spec = row.spec;
         let stave: Stave;
@@ -310,7 +329,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             const key = keyOf(row.voices[0].part);
             if (key !== 0) stave.addKeySignature(KEY_NAMES[key]);
           }
-          if (m === first && system === 0) stave.addTimeSignature("4/4");
+          if (showsTime(m)) stave.addTimeSignature(signatureName(map.measures[m].numerator, map.measures[m].denominator));
         }
         if (m === measures - 1) stave.setEndBarType(BarlineType.END);
         stave.setContext(ctx);
@@ -374,7 +393,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 dots: ev.dots,
                 clef,
                 ...(two ? { stemDirection: v === 0 ? 1 : -1 } : { autoStem: true }),
-                ...(ev.rest && ev.length === map.measures[m].ticks && !two ? { alignCenter: true } : {}),
+                ...(ev.rest && ev.length === bar.ticks && !two ? { alignCenter: true } : {}),
               });
               if (ev.dots) Dot.buildAndAttach([note], { all: true });
               ev.keys.forEach((key, i) => {
@@ -400,9 +419,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               return note;
             });
             const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
-            beams.push(...Beam.generateBeams(stemmed, two ? { stemDirection: v === 0 ? 1 : -1 } : {}));
+            const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
+            beams.push(...Beam.generateBeams(stemmed, { groups, ...(two ? { stemDirection: v === 0 ? 1 : -1 } : {}) }));
           }
-          const voice = new Voice({ numBeats: 4, beatValue: 4 }).setMode(Voice.Mode.SOFT);
+          const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
           voice.addTickables(notes);
           voices.push(voice);
           voiceRow.push(k);
@@ -443,7 +463,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const note = notes[i];
           if (note instanceof GhostNote) return;
           const nx = note.getAbsoluteX() + (note instanceof StaveNote ? note.getGlyphWidth() / 2 : 6);
-          if (!(ev.rest && ev.length === map.measures[m].ticks) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
+          if (!(ev.rest && ev.length === bar.ticks) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
           const ys = (note as StaveNote | TabNote).getYs();
           layout.hits.push({
             part,

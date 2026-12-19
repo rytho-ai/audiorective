@@ -100,6 +100,7 @@ export function pitchForLetter(letter: string, reference: number): number {
 
 /** Written values, longest first, with their length in ticks. */
 const VALUES: readonly { length: number; code: string; dots: number }[] = [
+  { length: 72, code: "w", dots: 1 },
   { length: 48, code: "w", dots: 0 },
   { length: 36, code: "h", dots: 1 },
   { length: 24, code: "h", dots: 0 },
@@ -111,25 +112,62 @@ const VALUES: readonly { length: number; code: string; dots: number }[] = [
 ];
 
 /**
- * Split a span inside one measure into written values that respect the beat grid: a value starts on a
- * multiple of its own (undotted) length; rests never take dots; a dotted note stays inside its half bar
- * unless it starts the bar.
+ * The rules that decide which written value may sit at a place in a measure. `offset` is ticks from the measure start.
+ * They keep the beats readable: a value does not hide a beat onset it does not start on.
+ *
+ * Every meter
+ * - A value is aligned to its own size: an undotted value starts on a multiple of its length, a dotted one on a multiple
+ *   of its undotted length. This gives the usual binary hierarchy (a half on a half-note boundary, an eighth on an eighth).
+ * - A rest never takes a dot, except the beat of a compound meter (the dotted-quarter rest of 6/8).
+ * - A completely empty measure is not split at all: it is one whole-measure rest (see `layoutStaff`).
+ *
+ * 4/4 keeps the rules the app always had: a value does not cross the middle of the bar (beat 3), except that a value
+ * starting the bar may run through it (whole note, dotted half, and also a dotted quarter on beat 1).
+ *
+ * Other simple meters (2/4, 3/4, 2/2, 3/8, 5/4 ...) are stricter: a value does not cross a beat onset, except one that
+ * starts the bar and fills it. So in 3/4 only quarters, their subdivisions and a dotted half that starts on beat 1
+ * are allowed: a half note, a dotted quarter or a tied value never hides beat 2 or 3. In 2/4 the half note is the
+ * whole bar. In 2/2 the beat is the half note: half notes sit on the beats, a quarter or a dotted quarter stays
+ * inside one of them, and only the whole note starts the bar.
+ *
+ * Compound meters (6/8, 9/8, 12/8) count the dotted quarter as the beat. A value is either smaller than the beat and
+ * inside one beat (eighth, quarter, dotted eighth, sixteenth), or a whole number of beats starting on a beat: a
+ * dotted quarter anywhere, a dotted half (two beats) when it fills the bar (6/8) or sits on a half-bar boundary of
+ * 12/8, a dotted whole when it fills 12/8. 9/8 has no two-beat value except as a tie of dotted quarters.
  */
+function allowed(measure: Measure, offset: number, v: { length: number; dots: number }, rest: boolean): boolean {
+  const { beatTicks: beat, compound } = measure;
+  if (v.dots && rest && !(compound && v.length === beat)) return false;
+  const fills = offset === 0 && v.length === measure.ticks;
+  if (compound) {
+    if (v.length % beat === 0) {
+      if (offset % beat !== 0) return false;
+      if (v.length === beat || fills) return true;
+      // two beats of 12/8 on a half-bar boundary
+      return measure.ticks === beat * 4 && v.length === beat * 2 && offset % (beat * 2) === 0;
+    }
+    // Inside one beat a note starts on the beat's eighth subdivision (or on its own size, when smaller), so a quarter
+    // may start on the second eighth of the beat and end with it. A rest keeps to its own size: eighth rests there.
+    const local = offset % beat;
+    const base = v.dots ? (v.length / 3) * 2 : v.length;
+    return local % (rest ? base : Math.min(base, beat / 3)) === 0 && local + v.length <= beat;
+  }
+  const base = v.dots ? (v.length / 3) * 2 : v.length;
+  if (offset % base !== 0) return false;
+  const legacy = measure.numerator === 4 && measure.denominator === 4;
+  const limit = legacy ? measure.ticks / 2 : beat;
+  const crosses = Math.floor(offset / limit) !== Math.floor((offset + v.length - 1) / limit);
+  return !crosses || (legacy ? offset === 0 : fills);
+}
+
+/** Split a span inside one measure into the written values `allowed` lets sit there, longest first. */
 function splitValues(measure: Measure, start: number, length: number, rest = false) {
   const out: { start: number; length: number; code: string; dots: number }[] = [];
   let pos = start;
   let left = length;
   while (left > 0) {
-    const inMeasure = pos - measure.startTick;
-    const value =
-      VALUES.find((v) => {
-        if (v.length > left) return false;
-        if (!v.dots) return inMeasure % v.length === 0;
-        if (rest) return false;
-        const base = (v.length / 3) * 2;
-        const half = measure.ticks / 2;
-        return inMeasure % base === 0 && (inMeasure === 0 || Math.floor(inMeasure / half) === Math.floor((inMeasure + v.length - 1) / half));
-      }) ?? VALUES[VALUES.length - 1];
+    const offset = pos - measure.startTick;
+    const value = VALUES.find((v) => v.length <= left && allowed(measure, offset, v, rest)) ?? VALUES[VALUES.length - 1];
     out.push({ start: pos, length: value.length, code: value.code, dots: value.dots });
     pos += value.length;
     left -= value.length;

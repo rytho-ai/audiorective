@@ -103,6 +103,14 @@
             <div class="menu dynmenu" id="dynMenu" role="menu"></div>
           </div>
           <button class="tool wide" id="chordBtn" title="和弦記號（Ctrl K）">和弦 <kbd>Ctrl K</kbd></button>
+          <span class="sep"></span>
+          <div class="pick dynpick">
+            <button class="tool wide" id="meterBtn" aria-expanded="false" aria-haspopup="menu" title="拍號：整首或從選取的小節開始">
+              拍號 <b class="sig" id="meterLabel">4/4</b
+              ><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+            </button>
+            <div class="menu dynmenu metermenu" id="meterMenu" role="menu"></div>
+          </div>
           <span class="sep techgroup"></span>
           <span class="techgroup" style="display: contents">
             <button class="tool wide tech" data-tech="bend" title="推弦：按一次半音、再按全音、再按取消（Shift B）"><span>推弦</span></button>
