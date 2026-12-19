@@ -399,6 +399,8 @@ h3 {
   color: var(--muted);
 }
 .menu {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   position: absolute;
   left: 0;
   top: calc(100% + 4px);
@@ -1054,14 +1056,13 @@ h3 {
   z-index: 20;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
+  padding: 5px;
   border-radius: 10px;
   background: var(--panel);
   box-shadow: var(--menu-shadow);
 }
 .chordedit input {
-  width: 168px;
+  width: 150px;
   border: 1px solid var(--line2);
   border-radius: 7px;
   background: var(--hover);
@@ -1074,10 +1075,6 @@ h3 {
 .chordedit input:focus {
   border-color: var(--you);
   box-shadow: 0 0 0 3px var(--you-soft);
-}
-.chordedit span {
-  font-size: 11px;
-  color: var(--muted);
 }
 
 /* the syllable being typed, on the verse line under its note */
@@ -1380,4 +1377,80 @@ h3 {
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* palette groups: the 記號 menu, and the score settings in the parts card */
+.menu button.techgroup[hidden],
+.menuhead.techgroup[hidden] {
+  display: none;
+}
+.markmenu {
+  min-width: 230px;
+}
+.markmenu .menuhead {
+  margin: 8px 10px 2px;
+}
+.markmenu .menuhead:first-child {
+  margin-top: 4px;
+}
+.menu button.tool.row {
+  height: 32px;
+  gap: 10px;
+  padding: 0 10px;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.tool.row > :is(.smufl, svg) {
+  flex: none;
+  width: 22px;
+  text-align: center;
+}
+.tool.row kbd {
+  margin-left: auto;
+}
+.tool.row[aria-pressed="true"] {
+  background: var(--you-soft);
+  color: var(--you);
+}
+.scoreset {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.scoreset .pick {
+  display: block;
+}
+.scoreset .tool {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 10px;
+}
+@media (max-width: 1240px) {
+  .scoreset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .scoreset .pick {
+    display: inline-flex;
+  }
+  .scoreset .tool {
+    width: auto;
+    gap: 6px;
+  }
+}
+
+/* the palette is one row at 1440 px: tools sit a little closer together */
+.palette {
+  gap: 1px;
+}
+.palette > .tool,
+.palette > .pick > .tool {
+  min-width: 32px;
+  padding: 0 6px;
 }

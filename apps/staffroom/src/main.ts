@@ -147,7 +147,7 @@ const tabOf = (part: number, staff: number) => {
 };
 /**
  * A triplet being entered: the cursor fills `unit` ticks at a time until `end`, then the value the person had comes back
- * (Ctrl+3, as in MuseScore). While it runs, `duration` shows the unit's note (an eighth for an eighth triplet).
+ * (Ctrl+3 as in MuseScore, or Alt+3). While it runs, `duration` shows the unit's note (an eighth for an eighth triplet).
  */
 let tripletRun: { end: number; unit: number; restore: { duration: string; dotted: boolean } } | null = null;
 /** Length in beats of the next entry: the triplet's unit while one is being entered, otherwise the palette value. */
@@ -239,6 +239,7 @@ function render() {
     ...(lyricEntry ? { lyricEdit: { part: lyricEntry.part, verses: lyricEntry.verses, noteId: lyricEntry.noteId, verse: lyricEntry.verse } } : {}),
   });
   wrap.style.height = `${layout.height}px`;
+  fitMenus();
   renderOverlay();
   renderStatus();
   placeLyricField();
@@ -718,7 +719,7 @@ function makeTriplet() {
   } else if (selection?.kind === "rest") {
     where = { part: selection.part, staff: selection.staff, pos: selection.start };
     span = toTicks(DURATIONS[duration] * (dotted ? 1.5 : 1));
-  } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3");
+  } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3 或 Alt 3");
   const triplet = TRIPLET_UNIT[span];
   if (!triplet) return toast(span === 3 ? "十六分音符沒有更短的三連音可以寫" : "三連音從八分、四分或二分音符開始，不附點");
   const bar = measureAtTick(map(), where.pos);
@@ -963,10 +964,7 @@ function openChordEditor() {
   if (!hit || !box) return;
   const el = document.createElement("div");
   el.className = "chordedit";
-  el.style.left = `${Math.max(4, hit.x - 44)}px`;
-  // Above the staff when there is room, below it otherwise (the first system sits close to the top).
-  el.style.top = `${box.top - 86 >= 0 ? box.top - 86 : box.bottom + 34}px`;
-  el.innerHTML = `<input type="text" maxlength="12" placeholder="和弦，例如 Am7" aria-label="和弦記號" /><span>Enter 確定 · Esc 取消 · 留空清除</span>`;
+  el.innerHTML = `<input type="text" maxlength="12" placeholder="和弦，例如 Am7" aria-label="和弦記號" title="Enter 確定 · Esc 取消 · 留空清除" />`;
   const field = el.querySelector("input")!;
   field.value = String(marksCell.value.notes[first.id]?.[CHORD_MARK]?.symbol ?? "");
   field.addEventListener("keydown", (ev) => {
@@ -991,10 +989,47 @@ function openChordEditor() {
       scheduleRender();
     }
   });
+  el.style.visibility = "hidden";
   wrap.appendChild(el);
   chordEditor = el;
-  field.focus();
+  const spot = freeSpot(el.offsetWidth, el.offsetHeight, { x: hit.x, y: (box.top + box.bottom) / 2 });
+  el.style.left = `${spot.left}px`;
+  el.style.top = `${spot.top}px`;
+  el.style.visibility = "";
+  field.focus({ preventScroll: true });
   field.select();
+  el.scrollIntoView({ block: "nearest", inline: "nearest" });
+  toast("和弦：Enter 確定 · Esc 取消 · 留空清除");
+}
+
+/**
+ * Where a `w`×`h` box goes on the score so that it covers no staff (with room for the notes and stems around it), stays inside
+ * the score, and is as near `near` as it can be. When no such place exists, the one that covers least.
+ */
+function freeSpot(w: number, h: number, near: { x: number; y: number }): { left: number; top: number } {
+  const width = wrap.clientWidth;
+  const height = Math.max(layout?.height ?? 0, wrap.clientHeight);
+  const left = Math.min(Math.max(4, near.x - 44), Math.max(4, width - w - 4));
+  // One rectangle for each staff of each system, with the room that notes, stems and ledger lines take around it.
+  const rows = new Map<string, { x0: number; x1: number; top: number; bottom: number }>();
+  for (const st of layout?.staves ?? []) {
+    const key = `${st.system}:${st.part}:${st.staff}`;
+    const r = rows.get(key) ?? { x0: st.x, x1: st.x + st.width, top: st.top, bottom: st.bottom };
+    r.x0 = Math.min(r.x0, st.x);
+    r.x1 = Math.max(r.x1, st.x + st.width);
+    rows.set(key, r);
+  }
+  const PAD = 14;
+  const covered = (top: number) =>
+    [...rows.values()].reduce((sum, r) => {
+      const across = left < r.x1 && left + w > r.x0;
+      const overlap = Math.min(top + h, r.bottom + PAD) - Math.max(top, r.top - PAD);
+      return across && overlap > 0 ? sum + overlap : sum;
+    }, 0);
+  const tops = [...rows.values()].flatMap((r) => [r.top - PAD - h - 4, r.bottom + PAD + 14]).filter((t) => t >= 2 && t + h <= height - 2);
+  if (!tops.length) return { left, top: Math.max(2, near.y - h / 2) };
+  tops.sort((a, b) => covered(a) - covered(b) || Math.abs(a + h / 2 - near.y) - Math.abs(b + h / 2 - near.y));
+  return { left, top: tops[0] };
 }
 
 // ---------------------------------------------------------------- lyrics (Ctrl L, as in MuseScore)
@@ -1067,10 +1102,11 @@ function placeLyricField() {
     e.field = field;
   }
   const width = 84;
-  e.field.style.left = `${Math.max(2, hit.x - width / 2)}px`;
+  e.field.style.left = `${Math.min(Math.max(2, hit.x - width / 2), Math.max(2, wrap.clientWidth - width - 2))}px`;
   e.field.style.top = `${slot.y + e.verse * LYRIC_LINE - 15}px`;
   e.field.style.width = `${width}px`;
   if (e.shown !== `${e.noteId}:${e.verse}`) fillLyricField();
+  e.field.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 /** Show the stored syllable of the note and verse being typed. Done as soon as the cursor moves, not on the next frame, so fast typing lands in the right place. */
@@ -1423,11 +1459,28 @@ $("#tempoEdit").addEventListener("blur", () => endTempoEdit(true));
 // ---------------------------------------------------------------- menus
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
+  ["markBtn", "markMenu"],
   ["dynBtn", "dynMenu"],
   ["meterBtn", "meterMenu"],
   ["keyBtn", "keyMenu"],
   ["repBtn", "repMenu"],
 ] as const;
+/**
+ * Keep every open drop-down inside the window: no taller than the room below it (it scrolls inside itself when it
+ * has more), and moved left when it would pass the right edge.
+ */
+function fitMenus() {
+  document.querySelectorAll<HTMLElement>(".menu.on").forEach((el) => {
+    el.style.maxHeight = "";
+    el.style.left = "";
+    const r = el.getBoundingClientRect();
+    el.style.maxHeight = `${Math.max(140, Math.floor(innerHeight - r.top - 12))}px`;
+    const over = r.right - (innerWidth - 8);
+    if (over > 0) el.style.left = `${-Math.min(Math.ceil(over), Math.max(0, r.left - 8))}px`;
+  });
+}
+window.addEventListener("resize", fitMenus);
+window.addEventListener("scroll", fitMenus, { passive: true });
 function closePops(except?: string) {
   for (const [button, menu] of POPS) {
     if (button === except) continue;
@@ -2123,7 +2176,8 @@ document.addEventListener("keydown", (ev) => {
     startLyric();
     return;
   }
-  if (mod && !ev.shiftKey && !ev.altKey && k === "3") {
+  // Ctrl 3 as in MuseScore, and Alt 3 for the browsers that keep Ctrl 3 for switching tabs.
+  if ((mod && !ev.shiftKey && !ev.altKey && k === "3") || (ev.altKey && !mod && !ev.shiftKey && ev.code === "Digit3")) {
     ev.preventDefault();
     makeTriplet();
     return;
@@ -2195,6 +2249,7 @@ function closeTplMenu() {
   $("#newBtn").setAttribute("aria-expanded", "false");
 }
 document.addEventListener("click", (ev) => {
+  requestAnimationFrame(fitMenus);
   const t = ev.target as HTMLElement;
   const btn = t.closest<HTMLElement>("button, [data-pick]");
   if (!t.closest(".tplwrap")) closeTplMenu();
@@ -2208,6 +2263,7 @@ document.addEventListener("click", (ev) => {
   }
   if (!btn) return;
   const d = btn.dataset;
+  if (btn.closest("#markMenu")) closePops();
   if (d.analysis !== undefined) openAnalysis();
   else if (btn.id === "analysisCancel") closeAnalysis();
   else if (btn.id === "analysisAccept") acceptAnalysis();
@@ -2240,6 +2296,7 @@ document.addEventListener("click", (ev) => {
   } else if (btn.id === "chordBtn") openChordEditor();
   else if (btn.id === "lyricBtn") startLyric();
   else if (btn.id === "tempoBtn") editTempo();
+  else if (btn.id === "markBtn") togglePop("markBtn", "markMenu");
   else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
   else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
   else if (btn.id === "keyBtn") togglePop("keyBtn", "keyMenu");
