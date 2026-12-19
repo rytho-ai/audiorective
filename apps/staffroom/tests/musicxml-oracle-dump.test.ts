@@ -10,7 +10,7 @@ import { describe, it } from "vitest";
 import { INSTRUMENTS, writtenKey } from "../src/score/instruments";
 import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "../src/score/musicxml";
 import { playbackOrder } from "../src/score/repeats";
-import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletLayout } from "./musicxml-export-helpers";
+import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const dir = process.env.MUSICXML_DUMP_DIR;
 const r6 = (x: number) => Math.round(x * 1e6) / 1e6;
@@ -69,7 +69,7 @@ describe.skipIf(!dir)("oracle dump", () => {
     const cases: [string, ScoreDoc, object, Expansion?][] = FIXTURES.map((n) => [
       n,
       loadFixture(n).doc,
-      n === "tuplets" ? { layout: tripletLayout } : {},
+      {},
       n === "repeats" ? { check: false, note: "repeats.musicxml: a volta group together with D.S. al Coda" } : undefined,
     ]);
     const withoutJumps = (d: ScoreDoc): ScoreDoc => ({
@@ -99,22 +99,7 @@ describe.skipIf(!dir)("oracle dump", () => {
     cases.push(["jump-ds-al-fine", jumps({ 0: { segno: true }, 2: { fine: true }, 3: { jump: "dsAlFine" } }), {}]);
     cases.push(["jump-ds-al-coda", jumps({ 0: { segno: true }, 1: { toCoda: true }, 2: { jump: "dsAlCoda" }, 3: { coda: true } }), {}]);
     cases.push(["jump-dc-al-coda", jumps({ 1: { toCoda: true }, 2: { jump: "dcAlCoda" }, 3: { coda: true } }), {}]);
-    cases.push([
-      "triplets",
-      doc({
-        measureCount: 2,
-        parts: [
-          part("P1", "Flute", "flute", [
-            note("a", 72, 0, 1),
-            note("t0", 69, 1, 1 / 3),
-            note("t1", 71, 1 + 1 / 3, 1 / 3),
-            note("t2", 72, 1 + 2 / 3, 1 / 3),
-            note("b", 74, 2, 2),
-          ]),
-        ],
-      }),
-      { layout: tripletLayout },
-    ]);
+    for (const [name, d] of tripletCases) cases.push([`triplets-${name.replace(/ /g, "-")}`, d, {}]);
     for (const [name, d, options, expansion = { check: true }] of cases) {
       const xml = exportMusicXml(d, options);
       importMusicXml(xml); // must read back

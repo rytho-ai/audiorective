@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { exportMusicXml, exportMusicXmlReport, importMusicXml, parseChordSymbol, parseXml, type ScoreDoc } from "../src/score/musicxml";
 import { playbackOrder } from "../src/score/repeats";
-import { FIXTURES, canonical, doc, loadFixture, note, part, randomDoc, richDoc, tripletLayout } from "./musicxml-export-helpers";
+import { FIXTURES, canonical, doc, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "./musicxml-export-helpers";
 
 const roundTrip = (d: ScoreDoc, options = {}) => importMusicXml(exportMusicXml(d, options));
 
@@ -47,17 +47,11 @@ describe("round trip of the fixtures", () => {
   for (const name of FIXTURES) {
     it(`${name}: import, export, import gives the same doc and loses nothing`, () => {
       const first = loadFixture(name).doc;
-      const second = importMusicXml(exportMusicXml(first, name === "tuplets" ? { layout: tripletLayout } : {}));
+      const second = importMusicXml(exportMusicXml(first));
       expect(second.dropped).toEqual([]);
       expect(canonical(second.doc)).toEqual(canonical(first));
     });
   }
-  it("tuplets: the layout of today snaps triplets to sixteenths, so the plain export moves them (until the tuplet layout lands)", () => {
-    const first = loadFixture("tuplets").doc;
-    const plain = canonical(importMusicXml(exportMusicXml(first)).doc);
-    const starts = plain.parts[0].notes.map((n) => n.start);
-    expect(starts).toContain(6.25); // the second triplet note, at 6 + 1/3 in the file
-  });
 });
 
 describe("round trip of built docs", () => {
@@ -245,7 +239,7 @@ describe("triplets", () => {
       ]),
     ],
   });
-  const xml = exportMusicXml(d, { layout: tripletLayout });
+  const xml = exportMusicXml(d, {});
   it("writes time-modification and a bracket from the first to the last note of the group", () => {
     expect(xml.match(/<time-modification><actual-notes>3<\/actual-notes><normal-notes>2<\/normal-notes><\/time-modification>/g)).toHaveLength(3);
     expect(xml.match(/<tuplet type="start" number="1" bracket="yes"\/>/g)).toHaveLength(1);
@@ -257,6 +251,24 @@ describe("triplets", () => {
     const back = importMusicXml(xml);
     expect(back.dropped).toEqual([]);
     expect(canonical(back.doc)).toEqual(canonical(d));
+  });
+});
+
+describe("triplets through the real layout", () => {
+  const cases = tripletCases;
+  for (const [name, d] of cases) {
+    it(`${name}: exports and reads back exactly`, () => {
+      const xml = exportMusicXml(d);
+      expect(xml).toContain("<time-modification>");
+      const back = importMusicXml(xml);
+      expect(back.dropped).toEqual([]);
+      expect(canonical(back.doc)).toEqual(canonical(d));
+    });
+  }
+  it("writes a bracket that starts and stops once per group", () => {
+    const xml = exportMusicXml(cases[1][1]);
+    expect(xml.match(/<tuplet type="start"/g)).toHaveLength(1);
+    expect(xml.match(/<tuplet type="stop"/g)).toHaveLength(1);
   });
 });
 

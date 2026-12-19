@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ScoreDoc } from "../src/score/musicxml";
 import { importMusicXml } from "../src/score/musicxml";
-import { layoutStaff, type SourceNote, type WrittenEvent } from "../src/score/notation";
 
 export const fixtureText = (name: string) => readFileSync(join(import.meta.dirname, "fixtures/musicxml", `${name}.musicxml`), "utf8");
 export const FIXTURES = ["melody", "clarinet", "dynamics", "guitar", "messy", "piano", "repeats", "satb", "tuplets"] as const;
@@ -69,51 +68,6 @@ export function canonical(doc: ScoreDoc) {
     repeats,
   };
 }
-
-/**
- * The layout of the day plus triplets: the real layout snaps a triplet to the sixteenth grid, so this stands in for
- * the layout that will carry `tuplet`. A beat holding three notes of a third of a beat each becomes three triplet
- * eighths; everything else goes through `layoutStaff`.
- */
-export function tripletLayout(
-  notes: readonly SourceNote[],
-  map: Parameters<typeof layoutStaff>[1],
-  spelling: Parameters<typeof layoutStaff>[2],
-  key = 0,
-  transpose = 0,
-): WrittenEvent[][] {
-  const third = (n: SourceNote) => Math.abs(n.duration - 1 / 3) < 1e-6;
-  const trip = notes.filter(third);
-  const rest = notes.filter((n) => !third(n));
-  const result = layoutStaff(rest, map, spelling, key, transpose).map((m) => [...m]);
-  const beats = [...new Set(trip.map((n) => Math.floor(n.start + 1e-6)))];
-  for (const beat of beats) {
-    const group = trip.filter((n) => Math.floor(n.start + 1e-6) === beat).sort((a, b) => a.start - b.start);
-    const tick = beat * 12;
-    const measure = map.measures.findIndex((m) => m.startTick <= tick && tick < m.startTick + m.ticks);
-    const events = result[measure];
-    const at = events.findIndex((e) => e.rest && e.start === tick && e.length === 12);
-    if (at < 0) throw new Error("tripletLayout: expected a quarter rest where the triplet goes");
-    const made = group.map((n, i) => ({
-      id: `n${tick + i * 4}`,
-      measure,
-      start: tick + i * 4,
-      length: 4,
-      duration: "8",
-      dots: 0,
-      rest: false,
-      keys: [{ noteId: n.id, pitch: n.pitch + transpose, key: pitchKey(n.pitch + transpose) }],
-      tieNext: false,
-      tiedFrom: false,
-      tuplet: { actual: 3, normal: 2, id: `t${beat}` },
-    }));
-    events.splice(at, 1, ...(made as unknown as WrittenEvent[]));
-  }
-  return result;
-}
-
-const NAMES = ["c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b"];
-const pitchKey = (p: number) => `${NAMES[p % 12]}/${Math.floor(p / 12) - 1}`;
 
 export const note = (key: string, pitch: number, start: number, duration: number, velocity = 0.8) => ({ key, pitch, start, duration, velocity });
 export const part = (
@@ -285,3 +239,31 @@ export const randomDoc = (seed: number): ScoreDoc => {
   const p = part("P1", instrument === "clarinet" ? "Clarinet" : "Part", instrument, notes);
   return doc({ measureCount, timeSignatures: sigs, key: { fifths: Math.floor(r() * 9) - 4 }, tempo: pick([60, 90, 120.5]), parts: [p] });
 };
+
+const T = 1 / 3;
+const flute = (notes: ReturnType<typeof note>[], measureCount = 2) => doc({ measureCount, parts: [part("P1", "Flute", "flute", notes)] });
+/** Triplets of every kind the layout writes, with rests and ties: each must survive export and import exactly. */
+export const tripletCases: [string, ScoreDoc][] = [
+  [
+    "eighth triplets",
+    flute([note("a", 72, 0, 1), note("t0", 69, 1, T), note("t1", 71, 1 + T, T), note("t2", 72, 1 + 2 * T, T), note("b", 74, 2, 2)]),
+  ],
+  ["quarter triplets", flute([note("t0", 69, 0, 2 * T), note("t1", 71, 2 * T, 2 * T), note("t2", 72, 4 * T, 2 * T), note("b", 74, 2, 2)])],
+  [
+    "sixteenth triplets",
+    flute([
+      note("t0", 69, 0, T / 2),
+      note("t1", 71, T / 2, T / 2),
+      note("t2", 72, T, T / 2),
+      note("t3", 74, 1.5, T / 2),
+      note("t4", 76, 1.5 + T / 2, T / 2),
+      note("t5", 77, 2 - T / 2, T / 2),
+      note("b", 74, 2, 2),
+    ]),
+  ],
+  ["a rest inside the group", flute([note("t0", 69, 1, T), note("t2", 72, 1 + 2 * T, T), note("b", 74, 2, 2)])],
+  ["a leading and a trailing rest", flute([note("t1", 71, 1 + T, T), note("b", 74, 2, 2)])],
+  ["a tie into the group", flute([note("a", 69, 0, 1 + T), note("t1", 71, 1 + T, T), note("t2", 72, 1 + 2 * T, T), note("b", 74, 2, 2)])],
+  ["a tie out of the group", flute([note("t0", 69, 1, T), note("t1", 71, 1 + T, T), note("t2", 72, 1 + 2 * T, 1 + T), note("b", 74, 3, 1)])],
+  ["a half-note quarter-triplet pair", flute([note("t0", 69, 0, 2 * T), note("t1", 71, 2 * T, 4 * T), note("b", 74, 2, 2)])],
+];
