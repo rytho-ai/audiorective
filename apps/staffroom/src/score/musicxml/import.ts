@@ -66,7 +66,6 @@ const GENERIC_DROPS: Record<string, string> = {
   notehead: "notehead shape",
   "notehead-text": "notehead text",
   "figured-bass": "figured bass",
-  harmony: "chord symbol",
   frame: "harmony frame",
   print: "page and system layout",
   fermata: "fermata",
@@ -144,6 +143,7 @@ const KNOWN_ATTRIBUTES = new Set([
 const ARTICULATIONS = new Set(["staccato", "tenuto", "accent"]);
 
 type Rec = Record<string, unknown>;
+type LyricLine = { text: string; syllabic?: "single" | "begin" | "middle" | "end" } | null;
 type Raw = {
   m: number;
   /** Beats from the start of its measure. */
@@ -474,6 +474,21 @@ export function importMusicXml(text: string): ImportResult {
             case "direction":
               readDirection(el, m, bar(cursor), bar(childNumber(el, "offset") ?? 0), p, where, tempos, marksOf, drop);
               break;
+            case "harmony": {
+              const symbol = harmonySymbol(el);
+              if (symbol === undefined) drop("chord symbol", where);
+              else
+                p.dirs.push({
+                  kind: "next",
+                  mark: CHORD_MARK,
+                  data: { symbol: symbol.slice(0, CHORD_MAX) },
+                  m,
+                  off: Math.max(0, r9(bar(cursor) + bar(childNumber(el, "offset") ?? 0))),
+                  staff: childNumber(el, "staff"),
+                });
+              if (symbol !== undefined && symbol.length > CHORD_MAX) drop(`chord symbol longer than ${CHORD_MAX} characters (cut)`, where);
+              break;
+            }
             case "sound":
               applySound(el, "", false, m, bar(cursor), where, tempos, marksOf, drop);
               break;
@@ -564,7 +579,7 @@ export function importMusicXml(text: string): ImportResult {
   const frets: ScoreDoc["frets"] = {};
   const noteMarks: Record<string, Record<string, Rec>> = {};
   const ranges: RangeMark[] = [];
-  const lyrics: ScoreDoc["lyrics"] = [];
+  const lyricLines: Record<string, LyricLine[]> = {};
 
   for (const p of parts) {
     const where = `part ${p.id}`;
@@ -627,18 +642,20 @@ export function importMusicXml(text: string): ImportResult {
       if (r.fret) frets[k] = r.fret;
       if (Object.keys(r.marks).length) noteMarks[k] = { ...r.marks };
     }
-    // lyrics, also from tied continuations
+    // lyrics, also from tied continuations: one `lyric` mark per note holding every verse (index 0 = verse 1)
     for (const r of p.raws) {
       if (!r.lyrics.length) continue;
-      const h = head(r);
-      const k = keys.get(h);
+      const k = keys.get(head(r));
       if (!k) continue;
       for (const ly of r.lyrics) {
-        if (h !== r && lyrics.some((l) => l.note === k && l.data.verse === ly.verse)) {
-          drop("lyric on a tied continuation note", where);
+        const index = (ly.verse ?? 1) - 1;
+        const lines = (lyricLines[k] ??= []);
+        if (lines[index]) {
+          drop(head(r) === r ? "lyric verse written twice" : "lyric on a tied continuation note", where);
           continue;
         }
-        lyrics.push({ mark: "lyric", note: k, data: ly });
+        while (lines.length < index) lines.push(null);
+        lines[index] = { text: ly.text, ...(ly.syllabic ? { syllabic: ly.syllabic } : {}) };
       }
     }
     // slurs
@@ -724,17 +741,11 @@ export function importMusicXml(text: string): ImportResult {
     });
   }
 
-  // lyrics: the lowest verse of each note also goes into the marks
-  const lyricByNote = new Map<string, (typeof lyrics)[number]>();
-  for (const l of lyrics) {
-    const cur = lyricByNote.get(l.note);
-    if (!cur || (l.data.verse ?? 1) < (cur.data.verse ?? 1)) lyricByNote.set(l.note, l);
-  }
-  for (const [k, l] of lyricByNote) (noteMarks[k] ??= {}).lyric = { ...l.data };
+  for (const [k, lines] of Object.entries(lyricLines)) (noteMarks[k] ??= {}).lyric = { lines };
 
   const marks: MarksData = { ...emptyMarks(), notes: noteMarks, ranges };
   const repeatMarks: RepeatMarks = Object.fromEntries(Object.entries(repeats).filter(([, v]) => Object.keys(v).length));
-  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, lyrics, spelling, frets, repeats: repeatMarks };
+  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, spelling, frets, repeats: repeatMarks };
   const list = [...dropped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where));
   return { doc, dropped: list };
 }
@@ -984,11 +995,56 @@ function readDirection(
   const usedWords = applySound(sound, words, signCoda, m, off, where, tempos, marksOf, drop, signSegno);
   if (metBpm !== undefined && !tempos.has(`${m}|${off}`)) tempos.set(`${m}|${off}`, { m, off, bpm: metBpm });
   if (words && !usedWords) {
-    if (PM.test(words)) {
+    if (el.attrs.id?.startsWith("chord-"))
+      p.dirs.push({ kind: "next", mark: CHORD_MARK, data: { symbol: words.slice(0, CHORD_MAX) }, m, off, staff });
+    else if (PM.test(words)) {
       if (!hasDashesStart) p.dirs.push({ kind: "pmNext", m, off });
     } else if (/^\s*(vibrato|vib\.?)\s*$/i.test(words)) p.dirs.push({ kind: "next", mark: "guitar.vibrato", data: {}, m, off, staff });
     else drop("text direction", where);
   }
+}
+
+const CHORD_MARK = "app.chord";
+const CHORD_MAX = 12;
+const KIND_SUFFIX: Record<string, string> = {
+  major: "",
+  minor: "m",
+  dominant: "7",
+  "major-seventh": "maj7",
+  "minor-seventh": "m7",
+  diminished: "dim",
+  "diminished-seventh": "dim7",
+  "half-diminished": "m7b5",
+  augmented: "aug",
+  "augmented-seventh": "aug7",
+  "suspended-fourth": "sus4",
+  "suspended-second": "sus2",
+  "major-sixth": "6",
+  "minor-sixth": "m6",
+  "dominant-ninth": "9",
+  "major-ninth": "maj9",
+  "minor-ninth": "m9",
+  "dominant-11th": "11",
+  "dominant-13th": "13",
+  power: "5",
+  "major-minor": "mM7",
+  none: "N.C.",
+};
+
+/** A `<harmony>` as the symbol the chord mark holds ("Bb/D", "F#m7"); undefined when it has no root. */
+function harmonySymbol(el: XmlElement): string | undefined {
+  const name = (side: XmlElement | undefined, tag: string) => {
+    const step = childText(side, `${tag}-step`);
+    if (!step) return undefined;
+    const alter = Math.round(childNumber(side, `${tag}-alter`) ?? 0);
+    return step + (alter > 0 ? "#".repeat(alter) : alter < 0 ? "b".repeat(-alter) : "");
+  };
+  const root = name(child(el, "root"), "root");
+  if (!root) return undefined;
+  const kind = child(el, "kind");
+  const suffix = kind?.attrs.text ?? KIND_SUFFIX[kind?.text.trim() ?? ""] ?? kind?.text.trim() ?? "";
+  const bass = name(child(el, "bass"), "bass");
+  return root + suffix + (bass ? `/${bass}` : "");
 }
 
 const PM = /^\s*(p\.?\s?m\.?(\s*-+\s*\|?)?|palm[\s-]*mute\.?)\s*$/i;

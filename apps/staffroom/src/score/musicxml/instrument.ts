@@ -53,7 +53,7 @@ export function chooseInstrument(f: PartFacts): InstrumentId {
   const program = (lo: number, hi: number) => programs.some((p) => p >= lo && p <= hi);
 
   const bassGuitar =
-    /bass guitar|electric bass|e\.? ?bass|bass gtr|pluck\.bass/.test(all) ||
+    /bass guitar|electric bass|\be\.? ?bass|bass gtr|pluck\.bass/.test(all) ||
     (f.hasTab && f.tabStrings > 0 && f.tabStrings <= 5) ||
     (program(33, 40) && !/\b(string|choir|voice)/.test(all));
   if (bassGuitar) return "bassguitar";
@@ -75,3 +75,22 @@ export function chooseInstrument(f: PartFacts): InstrumentId {
   if (clef === "C") return "viola";
   return "violin";
 }
+
+/** What the exporter writes for each built-in instrument. `chooseInstrument` maps these back to the same id. */
+export const MXML_INSTRUMENT: Readonly<Record<InstrumentId, { name: string; sound: string; program: number }>> = {
+  flute: { name: "Flute", sound: "wind.flutes.flute", program: 74 },
+  clarinet: { name: "Clarinet in B-flat", sound: "wind.reed.clarinet", program: 72 },
+  trumpet: { name: "Trumpet in B-flat", sound: "brass.trumpet", program: 57 },
+  violin: { name: "Violin", sound: "strings.violin", program: 41 },
+  viola: { name: "Viola", sound: "strings.viola", program: 42 },
+  cello: { name: "Cello", sound: "strings.cello", program: 43 },
+  piano: { name: "Piano", sound: "keyboard.piano", program: 1 },
+  soprano: { name: "Soprano", sound: "voice.soprano", program: 53 },
+  alto: { name: "Alto", sound: "voice.alto", program: 53 },
+  tenor: { name: "Tenor", sound: "voice.tenor", program: 53 },
+  bass: { name: "Bass", sound: "voice.bass", program: 53 },
+  guitar: { name: "Classical Guitar", sound: "pluck.guitar.nylon-string", program: 25 },
+  electric: { name: "Electric Guitar", sound: "pluck.guitar.electric-guitar", program: 28 },
+  drive: { name: "Distortion Guitar", sound: "pluck.guitar.electric-guitar", program: 31 },
+  bassguitar: { name: "Electric Bass", sound: "pluck.bass.electric", program: 34 },
+};
