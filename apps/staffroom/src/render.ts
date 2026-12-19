@@ -29,7 +29,8 @@ import {
   type Tickable,
 } from "vexflow/bravura";
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
-import { KEY_NAMES, MEASURE, SIXTEENTHS_PER_BEAT, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
+import { measureAtTick, toTicks, type MeasureMap } from "./score/meter";
+import { KEY_NAMES, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
 import type { MarkRegistry, MarksData } from "./score/marks";
 
@@ -40,7 +41,8 @@ export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument:
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
 export type RenderInput = Readonly<{
   parts: readonly RenderPart[];
-  measures: number;
+  /** The piece's measures. */
+  map: MeasureMap;
   width: number;
   spelling: Readonly<Record<string, Spelling>>;
   frets: Readonly<Record<string, { string: number; fret: number }>>;
@@ -94,6 +96,7 @@ export type StaffBox = {
   bottom: number;
   tab: boolean;
 };
+/** `start` is in ticks from the piece start. */
 export type Column = { start: number; x: number };
 export type SystemBox = { system: number; first: number; last: number; top: number; bottom: number };
 export type Label = { system: number; text: string; y: number };
@@ -105,6 +108,8 @@ export type Layout = {
   systems: SystemBox[];
   labels: Label[];
   gutter: number;
+  /** The measures this layout was drawn from. */
+  map: MeasureMap;
   /** Written = sounding + this, per part, as drawn. */
   shift: number[];
   /** String and fret each guitar note was drawn with. */
@@ -162,7 +167,8 @@ const restKey = (spec: StaffSpec, voice: number, voices: number) => {
 
 export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   host.innerHTML = "";
-  const { parts, measures, width, paint } = input;
+  const { parts, map, width, paint } = input;
+  const measures = map.measures.length;
   const gutter = width >= 700 ? 72 : 44;
   const list = rows(parts);
   const shift = parts.map((p) => {
@@ -177,7 +183,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     row.voices.map(({ part, staff }) => {
       const p = parts[part];
       const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
-      return layoutStaff(notes, measures, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]);
+      return layoutStaff(notes, map, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]);
     }),
   );
 
@@ -194,7 +200,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
 
-  const layout: Layout = { height, hits: [], staves: [], columns: new Map(), systems: [], labels: [], gutter, shift, fingering };
+  const layout: Layout = { height, hits: [], staves: [], columns: new Map(), systems: [], labels: [], gutter, map, shift, fingering };
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
   const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
   const ties: StaveTie[] = [];
@@ -226,7 +232,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   parts.forEach((p, i) =>
     p.notes.forEach((n) => {
       partOfNote.set(n.id, i);
-      startOfNote.set(n.id, Math.round(n.start * SIXTEENTHS_PER_BEAT));
+      startOfNote.set(n.id, toTicks(n.start));
     }),
   );
   const rangesOf = (part: number) =>
@@ -368,7 +374,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 dots: ev.dots,
                 clef,
                 ...(two ? { stemDirection: v === 0 ? 1 : -1 } : { autoStem: true }),
-                ...(ev.rest && ev.length === MEASURE && !two ? { alignCenter: true } : {}),
+                ...(ev.rest && ev.length === map.measures[m].ticks && !two ? { alignCenter: true } : {}),
               });
               if (ev.dots) Dot.buildAndAttach([note], { all: true });
               ev.keys.forEach((key, i) => {
@@ -437,7 +443,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const note = notes[i];
           if (note instanceof GhostNote) return;
           const nx = note.getAbsoluteX() + (note instanceof StaveNote ? note.getGlyphWidth() / 2 : 6);
-          if (!(ev.rest && ev.length === MEASURE) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
+          if (!(ev.rest && ev.length === map.measures[m].ticks) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
           const ys = (note as StaveNote | TabNote).getYs();
           layout.hits.push({
             part,
@@ -542,7 +548,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           else pendingTies.delete(tieKey);
         });
       }
-      if (!columns.has(m * MEASURE)) columns.set(m * MEASURE, staves[0].getNoteStartX() + 6);
+      const barStart = map.measures[m].startTick;
+      if (!columns.has(barStart)) columns.set(barStart, staves[0].getNoteStartX() + 6);
       layout.columns.set(
         m,
         [...columns].map(([start, cx]) => ({ start, x: cx })).sort((a, b) => a.start - b.start),
@@ -572,9 +579,11 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   return layout;
 }
 
-/** x of a position (sixteenths from the piece start) on the score, interpolating between note columns. */
+/** x of a position (ticks from the piece start) on the score, interpolating between note columns. */
 export function xAt(layout: Layout, position: number): { x: number; system: SystemBox } | undefined {
-  const measure = Math.floor(position / MEASURE);
+  const bar = measureAtTick(layout.map, position);
+  if (!bar) return undefined;
+  const measure = bar.index;
   const columns = layout.columns.get(measure);
   const staff = layout.staves.find((s) => s.measure === measure);
   const system = layout.systems.find((s) => measure >= s.first && measure <= s.last);
@@ -582,7 +591,7 @@ export function xAt(layout: Layout, position: number): { x: number; system: Syst
   // Run on to the next bar's first note when it is on the same line, so the line never jumps at a bar line.
   const next = layout.columns.get(measure + 1);
   const end = next && measure + 1 <= system.last ? next[0].x : staff.x + staff.width - 6;
-  const points = [...columns, { start: (measure + 1) * MEASURE, x: end }];
+  const points = [...columns, { start: bar.startTick + bar.ticks, x: end }];
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i];
     const b = points[i + 1];

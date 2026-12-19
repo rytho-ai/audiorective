@@ -1,7 +1,7 @@
 /** Reading the song as parts and measures. */
 import type { Project, ProjectClip } from "@audiorective/daw/project";
 import type { InstrumentId } from "../score/instruments";
-import { BEATS_PER_MEASURE } from "../score/notation";
+import { buildMeasureMap, buildMeasureMapFor, type MeasureMap } from "../score/meter";
 import { partsExt } from "./extensions";
 
 export type MidiProjectClip = Extract<ProjectClip, { kind: "midi" }>;
@@ -26,7 +26,13 @@ export function readParts(project: Project): Part[] {
     .map((t) => ({ trackId: t.id, clipId: t.clips[0].id, instrument: map[t.id] ?? "piano" }));
 }
 
-export function measureCount(project: Project, parts: readonly Part[]): number {
+/** The piece's measures: the Project's meter map laid over the length of the first part's clip (8 measures without one). */
+export function measureMapOf(project: Project, parts: readonly Part[] = readParts(project)): MeasureMap {
   const clip = parts.length ? midiClip(project, parts[0].clipId) : undefined;
-  return clip ? Math.max(1, Math.round(clip.duration / BEATS_PER_MEASURE)) : 8;
+  const { initial, changes } = project.meterMap;
+  return clip ? buildMeasureMapFor(initial, changes, clip.duration) : buildMeasureMap(initial, changes, 8);
+}
+
+export function measureCount(project: Project, parts: readonly Part[] = readParts(project)): number {
+  return measureMapOf(project, parts).measures.length;
 }

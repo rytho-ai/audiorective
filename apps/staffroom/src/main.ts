@@ -7,7 +7,7 @@ import {
   AGENT,
   YOU,
   fretsExt,
-  measureCount,
+  measureMapOf,
   midiClip,
   partsExt,
   readParts,
@@ -25,18 +25,8 @@ import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
-import {
-  BEATS_PER_MEASURE,
-  DURATIONS,
-  MEASURE,
-  SIXTEENTHS_PER_BEAT,
-  clearSpan,
-  pitchForLetter,
-  pitchName,
-  spell,
-  type SourceNote,
-  type Spelling,
-} from "./score/notation";
+import { TICKS_PER_BEAT, beatsOf, locate, measureAtBeat, measureAtTick, measureSpan, toBeats, toTicks } from "./score/meter";
+import { DURATIONS, clearSpan, pitchForLetter, pitchName, spell, type SourceNote, type Spelling } from "./score/notation";
 import { onStaff, staffMiddle } from "./score/staff";
 import { withNoteMark, type DynamicsMode } from "./score/marks";
 import { TEMPLATES, createScore } from "./templates";
@@ -91,7 +81,9 @@ function syncMine(part: number | null, ids: readonly string[]) {
   const clipId = part === null ? undefined : parts()[part]?.clipId;
   mine.selectClipNotes(clipId ? ids.map((noteId) => ({ clipId, noteId })) : []);
 }
-const measures = () => measureCount(project, parts());
+/** The piece's measures: the Project's meter laid over the parts' length. */
+const map = () => measureMapOf(project, parts());
+const measures = () => map().measures.length;
 /** Written pitch = sounding + shift for this part, as currently drawn. */
 const shiftOf = (part: number) => layout?.shift[part] ?? INSTRUMENTS[parts()[part].instrument].transpose;
 const tabOf = (part: number, staff: number) => {
@@ -107,6 +99,7 @@ const agent = new ScriptedAgent({
   project,
   parts,
   measures,
+  span: (m) => measureSpan(map(), m),
   mode: () => mode ?? "propose",
   say: (text) => {
     messages.push({ who: "agent", text, actions: !!agent.proposal });
@@ -146,8 +139,8 @@ function renderParts(): RenderPart[] {
     const proposed = proposal?.byClip.get(p.clipId);
     if (proposed) {
       for (const [m, add] of proposed) {
-        const from = m * BEATS_PER_MEASURE;
-        notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= from + BEATS_PER_MEASURE - 1e-9);
+        const [from, to] = measureSpan(map(), m);
+        notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= to - 1e-9);
         add.forEach((n, i) => notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration }));
       }
     }
@@ -164,7 +157,7 @@ function render() {
   for (const p of rp) for (const n of p.notes) if (n.id.startsWith("p:")) agentNotes.add(n.id);
   layout = renderScore(scoreHost, {
     parts: rp,
-    measures: measures(),
+    map: map(),
     width,
     spelling: spellingCell.value,
     frets: fretsCell.value,
@@ -208,7 +201,7 @@ function renderOverlay() {
   // input cursor
   if (input) {
     const at = xAt(layout, input.pos);
-    const box = staffBox(input.part, input.staff, Math.floor(input.pos / MEASURE));
+    const box = staffBox(input.part, input.staff, measureAtTick(map(), input.pos)?.index ?? 0);
     if (at && box && box.tab) {
       const lines = tabOf(input.part, input.staff)?.length ?? 6;
       const y = box.top + ((box.bottom - box.top) / (lines - 1)) * (input.string - 1);
@@ -242,7 +235,7 @@ function renderOverlay() {
   const ap = others.value[AGENT]?.pointer;
   if (ap && agent.busy) {
     const part = parts().findIndex((p) => p.trackId === ap.trackId);
-    const b = partBox(part, Math.floor(ap.beat / BEATS_PER_MEASURE));
+    const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);
     if (b)
       html.push(
         `<div class="agentcur" style="left:${b.x + 3}px;top:${b.top - 16}px;width:${b.width - 6}px;height:${b.bottom - b.top + 32}px"><span>Agent</span></div>`,
@@ -253,10 +246,11 @@ function renderOverlay() {
 }
 
 const DUR_NAME: Record<string, string> = { "16": "十六分音符", "8": "八分音符", q: "四分音符", h: "二分音符", w: "全音符" };
-function where(part: number, start16: number) {
-  const m = Math.floor(start16 / MEASURE);
-  const beat = (start16 % MEASURE) / SIXTEENTHS_PER_BEAT + 1;
-  return `${INSTRUMENTS[parts()[part].instrument].name} · 第 ${m + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
+/** "Flute · bar 3 beat 2" for a tick position; beats count in the meter's own unit (dotted quarters in 6/8). */
+function where(part: number, ticks: number) {
+  const bar = measureAtTick(map(), ticks) ?? map().measures[0];
+  const beat = (ticks - bar.startTick) / bar.beatTicks + 1;
+  return `${INSTRUMENTS[parts()[part].instrument].name} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
 }
 function noteName(part: number, pitch: number, id: string) {
   const shift = shiftOf(part);
@@ -275,7 +269,7 @@ function renderStatus() {
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
     el.textContent = notes.length
-      ? `${where(sel.part, Math.round(notes[0].start * SIXTEENTHS_PER_BEAT))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}`
+      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}`
       : "點一顆音符開始編輯";
   } else if (selection?.kind === "rest") el.textContent = `${where(selection.part, selection.start)} · 休止符 · 按 A–G 填入音符`;
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
@@ -355,9 +349,9 @@ function partClip(part: number) {
 function afterHumanEdit(part: number, starts: number[]) {
   const p = parts()[part];
   let dropped = false;
-  for (const s of starts) dropped = agent.invalidate(p.clipId, Math.floor(s / BEATS_PER_MEASURE)) || dropped;
+  for (const s of starts) dropped = agent.invalidate(p.clipId, measureAtBeat(map(), s)?.index ?? 0) || dropped;
   if (dropped) toast("你改了 Agent 提議中的小節，那一小節的提議作廢了");
-  mine.point(input ? { trackId: p.trackId, beat: input.pos / SIXTEENTHS_PER_BEAT } : null);
+  mine.point(input ? { trackId: p.trackId, beat: toBeats(input.pos) } : null);
 }
 function audition(part: number, pitches: number[]) {
   if (!workspace) return;
@@ -372,10 +366,10 @@ function audition(part: number, pitches: number[]) {
   }
 }
 
-function insertAt(part: number, staff: number, pos16: number, pitch: number | null, fret?: { string: number; fret: number }) {
+function insertAt(part: number, staff: number, pos: number, pitch: number | null, fret?: { string: number; fret: number }) {
   const { p, clip } = partClip(part);
-  const start = pos16 / SIXTEENTHS_PER_BEAT;
-  const end = measures() * BEATS_PER_MEASURE;
+  const start = toBeats(pos);
+  const end = map().totalBeats;
   const length = Math.min(noteLength(), end - start);
   if (length <= 0) return;
   project.edit(
@@ -401,7 +395,7 @@ function insertAt(part: number, staff: number, pos16: number, pitch: number | nu
     syncMine(part, created ? [created.id] : []);
     audition(part, [pitch]);
   }
-  if (input) input = { ...input, pos: Math.min(end * SIXTEENTHS_PER_BEAT - 1, pos16 + Math.round(length * SIXTEENTHS_PER_BEAT)) };
+  if (input) input = { ...input, pos: Math.min(toTicks(end) - 1, pos + toTicks(length)) };
   scheduleRender();
 }
 
@@ -457,7 +451,7 @@ function changeDuration() {
   const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!));
   if (!notes.length) return;
   const start = notes[0].start;
-  const end = measures() * BEATS_PER_MEASURE;
+  const end = map().totalBeats;
   const length = Math.min(noteLength(), end - start);
   project.edit(
     "改時值",
@@ -489,7 +483,7 @@ function deleteSelected() {
     { author: YOU },
   );
   afterHumanEdit(sel.part, starts);
-  selection = starts.length ? { kind: "rest", part: sel.part, staff: sel.staff, start: Math.round(starts[0] * SIXTEENTHS_PER_BEAT) } : null;
+  selection = starts.length ? { kind: "rest", part: sel.part, staff: sel.staff, start: toTicks(starts[0]) } : null;
   syncMine(null, []);
   scheduleRender();
 }
@@ -593,23 +587,23 @@ function toggleInput() {
     if (sel.kind === "rest") pos = sel.start;
     else {
       const n = partClip(sel.part).clip.midi.notes.value.find((x) => sel.ids.includes(x.id));
-      pos = n ? Math.round(n.start * SIXTEENTHS_PER_BEAT) : 0;
+      pos = n ? toTicks(n.start) : 0;
     }
     const f = sel.kind === "notes" ? (fretsCell.value[sel.ids[0]] ?? layout?.fingering.get(sel.ids[0])) : undefined;
     input = { part: sel.part, staff: sel.staff, pos, string: f?.string ?? 1 };
   } else input = { part: 0, staff: 0, pos: 0, string: 1 };
   const p = input && parts()[input.part];
-  mine.point(input && p ? { trackId: p.trackId, beat: input.pos / SIXTEENTHS_PER_BEAT } : null);
+  mine.point(input && p ? { trackId: p.trackId, beat: toBeats(input.pos) } : null);
   scheduleRender();
 }
 
 function moveSelection(dir: 1 | -1) {
   if (!layout) return;
   if (input) {
-    const step = Math.round(noteLength() * SIXTEENTHS_PER_BEAT);
-    const max = measures() * MEASURE - 1;
+    const step = toTicks(noteLength());
+    const max = map().totalTicks - 1;
     input = { ...input, pos: Math.max(0, Math.min(max, input.pos + dir * step)) };
-    mine.point({ trackId: parts()[input.part].trackId, beat: input.pos / SIXTEENTHS_PER_BEAT });
+    mine.point({ trackId: parts()[input.part].trackId, beat: toBeats(input.pos) });
     scheduleRender();
     return;
   }
@@ -626,7 +620,7 @@ function selectHit(h: Layout["hits"][number], keyIndex?: number) {
   if (h.rest) {
     selection = { kind: "rest", part: h.part, staff: h.staff, start: h.start };
     syncMine(null, []);
-    mine.point({ trackId: parts()[h.part].trackId, beat: h.start / SIXTEENTHS_PER_BEAT });
+    mine.point({ trackId: parts()[h.part].trackId, beat: toBeats(h.start) });
   } else {
     const ids = keyIndex === undefined ? h.noteIds.filter((id) => !id.startsWith("p:")) : [h.noteIds[keyIndex]].filter((id) => !id.startsWith("p:"));
     if (!ids.length) {
@@ -663,7 +657,7 @@ function agentTechniques(): string {
   const part = parts().findIndex((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
   if (part < 0) return "譜上沒有吉他或貝斯。";
   const clip = partClip(part).clip;
-  const bar = clip.midi.notes.value.filter((n) => n.start < BEATS_PER_MEASURE).sort((a, b) => a.start - b.start);
+  const bar = clip.midi.notes.value.filter((n) => n.start < measureSpan(map(), 0)[1]).sort((a, b) => a.start - b.start);
   if (bar.length < 2) return "第 1 小節的音太少，先寫幾個音再叫我。";
   const mutes = bar.slice(0, Math.min(4, bar.length - 1)).map((n) => n.id);
   const bend = bar[bar.length - 1].id;
@@ -984,13 +978,12 @@ async function changeInstrument(part: number, id: InstrumentId) {
 function resizePiece(delta: 1 | -1) {
   const next = measures() + delta;
   if (next < 1 || next > 32) return;
-  project.edit(
-    delta > 0 ? "加一小節" : "刪最後一小節",
-    () => parts().forEach((p) => project.resizeClip(p.clipId, { end: next * BEATS_PER_MEASURE })),
-    { author: YOU },
-  );
-  workspace?.loop.setRegion({ startBeat: 0, endBeat: next * BEATS_PER_MEASURE });
-  if (input && input.pos >= next * MEASURE) input = null;
+  // A new bar copies the last one's signature; removing a bar drops the last one.
+  const last = map().measures[measures() - 1];
+  const end = delta > 0 ? last.startBeat + last.beats + beatsOf(last.numerator, last.denominator) : last.startBeat;
+  project.edit(delta > 0 ? "加一小節" : "刪最後一小節", () => parts().forEach((p) => project.resizeClip(p.clipId, { end })), { author: YOU });
+  workspace?.loop.setRegion({ startBeat: 0, endBeat: end });
+  if (input && input.pos >= toTicks(end)) input = null;
   scheduleRender();
   renderPanel();
 }
@@ -1002,7 +995,7 @@ async function togglePlay() {
   await context.resume();
   if (workspace.transport.state.value === "playing") workspace.pause();
   else {
-    workspace.loop.setRegion({ startBeat: 0, endBeat: measures() * BEATS_PER_MEASURE });
+    workspace.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
     workspace.loop.setEnabled(loopOn);
     await workspace.play();
   }
@@ -1015,16 +1008,17 @@ function frame() {
   const pos = $("#pos");
   if (workspace && layout) {
     const beat = project.tempoMap.secondsToBeat(workspace.position);
-    const total = measures() * BEATS_PER_MEASURE;
+    const total = map().totalBeats;
     const b = loopOn ? ((beat % total) + total) % total : Math.min(beat, total);
-    pos.textContent = `${Math.floor(b / BEATS_PER_MEASURE) + 1}.${Math.floor(b % BEATS_PER_MEASURE) + 1}`;
+    const here = locate(map(), b);
+    pos.textContent = here ? `${here.measure.index + 1}.${Math.floor(here.meterBeat + 1e-9) + 1}` : "1.1";
     const playing = workspace.transport.state.value === "playing";
     $("#playBtn").setAttribute("aria-label", playing ? "暫停" : "播放");
     $("#playIcon").innerHTML = playing
       ? '<rect x="2.5" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/><rect x="8.1" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/>'
       : '<path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/>';
     if (ph) {
-      const at = playing || b > 0 ? xAt(layout, b * SIXTEENTHS_PER_BEAT) : undefined;
+      const at = playing || b > 0 ? xAt(layout, b * TICKS_PER_BEAT) : undefined;
       if (at) {
         ph.style.display = "block";
         ph.style.transform = `translate(${at.x - 1}px, ${at.system.top + 22}px)`;
@@ -1113,8 +1107,8 @@ wrap.addEventListener("pointerdown", (ev) => {
     const target = rowParts.length > 1 && y > (box.top + box.bottom) / 2 ? rowParts[1] : rowParts[0];
     const tuning = tabOf(target.part, target.staff);
     const string = tuning ? Math.max(1, Math.min(tuning.length, Math.round(((y - box.top) / (box.bottom - box.top)) * (tuning.length - 1)) + 1)) : 1;
-    input = { part: target.part, staff: target.staff, pos: col ? col.start : box.measure * MEASURE, string };
-    mine.point({ trackId: parts()[target.part].trackId, beat: input.pos / SIXTEENTHS_PER_BEAT });
+    input = { part: target.part, staff: target.staff, pos: col ? col.start : map().measures[box.measure].startTick, string };
+    mine.point({ trackId: parts()[target.part].trackId, beat: toBeats(input.pos) });
     scheduleRender();
     return;
   }
@@ -1452,7 +1446,7 @@ requestAnimationFrame(frame);
     ps.forEach((_, i) => syncSound(i));
     project.clearHistory();
     workspace = await Workspace.create(context, project, { destination: context.destination });
-    workspace.loop.setRegion({ startBeat: 0, endBeat: measures() * BEATS_PER_MEASURE });
+    workspace.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
     workspace.loop.setEnabled(true);
     status.textContent = "";
     status.hidden = true;

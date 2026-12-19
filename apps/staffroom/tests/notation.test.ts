@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { uniformMap } from "../src/score/meter";
 import { clearSpan, keyAlter, layoutStaff, pitchForLetter, pitchName, spell, type SourceNote } from "../src/score/notation";
 
 let next = 0;
 const note = (pitch: number, start: number, duration: number): SourceNote => ({ id: `n${next++}`, pitch, start, duration });
 /** Compact view of one staff: "key[acc]:duration[.][~]" per event, "r" for rests, one string per measure. */
 const show = (notes: SourceNote[], measures = 2, key = 0, transpose = 0, spelling = {}) =>
-  layoutStaff(notes, measures, spelling, key, transpose).map((m) =>
+  layoutStaff(notes, uniformMap([4, 4], measures), spelling, key, transpose).map((m) =>
     m
       .map(
         (e) =>
@@ -29,7 +30,7 @@ describe("layoutStaff: rhythm", () => {
   });
 
   it("splits a note at the bar line with a tie", () => {
-    const [m1, m2] = layoutStaff([note(69, 3, 2)], 2, {});
+    const [m1, m2] = layoutStaff([note(69, 3, 2)], uniformMap([4, 4], 2), {});
     expect(m1.at(-1)).toMatchObject({ duration: "q", tieNext: true, tiedFrom: false });
     expect(m2[0]).toMatchObject({ duration: "q", tieNext: false, tiedFrom: true });
   });

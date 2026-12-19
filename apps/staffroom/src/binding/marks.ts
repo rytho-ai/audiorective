@@ -3,7 +3,7 @@ import { defineOperation, type Project } from "@audiorective/daw/project";
 import { validateData, withNoteMark, withRangeMark, type DynamicsMode, type MarkRegistry } from "../score/marks";
 import { readScore } from "../score/read";
 import { marksExt, spellingExt } from "./extensions";
-import { measureCount, midiClip, readParts, type MidiProjectClip } from "./parts";
+import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
 
 export type SetMarkArgs = {
@@ -133,7 +133,7 @@ export function readOperation(env: () => ScoreEnv) {
       if (clipId && !parts.some((p) => p.clipId === clipId)) throw new RangeError(`No part with clip "${clipId}".`);
       return readScore({
         parts,
-        measures: measureCount(project, readParts(project)),
+        map: measureMapOf(project),
         marks: project.extension(marksExt).value,
         registry: env().registry,
         spelling: project.extension(spellingExt).value,

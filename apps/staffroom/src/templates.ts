@@ -1,7 +1,7 @@
 import { Project } from "@audiorective/daw/project";
 import { fretsExt, marksExt, partsExt } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
-import { BEATS_PER_MEASURE } from "./score/notation";
+import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
 
 /** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
@@ -21,10 +21,10 @@ const n = (name: string): number => {
   const pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]]!;
   return (Number(m[3]) + 1) * 12 + pc + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
 };
-/** Build notes from "pitch:beats" tokens, chords as "C4+E4+G4:2", rests as "r:1". */
-export function phrase(bar: number, tokens: string): NoteInit[] {
+/** Build notes from "pitch:beats" tokens, chords as "C4+E4+G4:2", rests as "r:1". `barBeats` is the length of a bar in beats (4 for 4/4). */
+export function phrase(bar: number, tokens: string, barBeats = 4): NoteInit[] {
   const out: NoteInit[] = [];
-  let at = bar * BEATS_PER_MEASURE;
+  let at = bar * barBeats;
   for (const token of tokens.trim().split(/\s+/)) {
     const [pitches, beats] = token.split(":");
     const duration = Number(beats);
@@ -33,7 +33,8 @@ export function phrase(bar: number, tokens: string): NoteInit[] {
   }
   return out;
 }
-const lines = (bars: string[], shift = 0): NoteInit[] => bars.flatMap((t, i) => phrase(i, t)).map((x) => ({ ...x, pitch: x.pitch + shift }));
+const lines = (bars: string[], shift = 0, barBeats = 4): NoteInit[] =>
+  bars.flatMap((t, i) => phrase(i, t, barBeats)).map((x) => ({ ...x, pitch: x.pitch + shift }));
 
 const MELODY = [
   "E5:1 G5:1 C6:2",
@@ -114,7 +115,7 @@ const LICK: FretNote[] = [
   g(4, 5, 21.5, 0.5, { pm: true }),
   g(3, 7, 22, 2, { vibrato: true }),
 ];
-export type Template = { id: string; name: string; hint: string; title: string; bpm: number; parts: Seed[] };
+export type Template = { id: string; name: string; hint: string; title: string; bpm: number; signature?: readonly [number, number]; parts: Seed[] };
 
 export const TEMPLATES: Template[] = [
   {
@@ -218,7 +219,8 @@ export const TEMPLATES: Template[] = [
 
 export function createScore(templateId: string): { project: Project; template: Template } {
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];
-  const project = new Project({ title: template.title, bpm: template.bpm, signature: [4, 4] });
+  const signature = template.signature ?? ([4, 4] as const);
+  const project = new Project({ title: template.title, bpm: template.bpm, signature });
   const map: Record<string, InstrumentId> = {};
   const frets: Record<string, Fret> = {};
   const marks: Record<string, Record<string, Record<string, unknown>>> = {};
@@ -226,7 +228,7 @@ export function createScore(templateId: string): { project: Project; template: T
     const inst = INSTRUMENTS[seed.instrument];
     const track = project.addTrack(inst.name, "midi");
     const notes = seed.notes ?? seed.frets?.map(({ pitch, velocity, start, duration }) => ({ pitch, velocity, start, duration })) ?? [];
-    const clip = project.addMidiClip(track.id, { notes, duration: 8 * BEATS_PER_MEASURE }, 0, { name: inst.name });
+    const clip = project.addMidiClip(track.id, { notes, duration: 8 * beatsOf(...signature) }, 0, { name: inst.name });
     map[track.id] = seed.instrument;
     if (seed.frets && clip.kind === "midi") {
       // Notes keep the order they were given; pair each written note with its chosen string and fret.

@@ -1,11 +1,11 @@
 /**
  * Notation recipe: turn a part's MIDI notes (beats) into measures of written events, and back.
- * Pure functions, no audio and no VexFlow. Grid: sixteenth notes in 4/4.
+ * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a sixteenth grid.
  */
+import { TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
 
-export const SIXTEENTHS_PER_BEAT = 4;
-export const BEATS_PER_MEASURE = 4;
-export const MEASURE = SIXTEENTHS_PER_BEAT * BEATS_PER_MEASURE;
+/** Ticks in the finest value the score writes today, a sixteenth note. */
+export const GRID = TICKS_PER_BEAT / 4;
 
 export type Spelling = "sharp" | "flat";
 export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
@@ -23,8 +23,9 @@ export type WrittenEvent = Readonly<{
   /** Stable within one layout: measure, start and kind. */
   id: string;
   measure: number;
-  /** Start in sixteenths from the piece start. */
+  /** Start in ticks from the piece start. */
   start: number;
+  /** Length in ticks. */
   length: number;
   /** VexFlow duration code without the rest suffix: "w", "h", "q", "8", "16", optionally dotted ("hd"). */
   duration: string;
@@ -97,15 +98,16 @@ export function pitchForLetter(letter: string, reference: number): number {
   return best;
 }
 
+/** Written values, longest first, with their length in ticks. */
 const VALUES: readonly { length: number; code: string; dots: number }[] = [
-  { length: 16, code: "w", dots: 0 },
-  { length: 12, code: "h", dots: 1 },
-  { length: 8, code: "h", dots: 0 },
-  { length: 6, code: "q", dots: 1 },
-  { length: 4, code: "q", dots: 0 },
-  { length: 3, code: "8", dots: 1 },
-  { length: 2, code: "8", dots: 0 },
-  { length: 1, code: "16", dots: 0 },
+  { length: 48, code: "w", dots: 0 },
+  { length: 36, code: "h", dots: 1 },
+  { length: 24, code: "h", dots: 0 },
+  { length: 18, code: "q", dots: 1 },
+  { length: 12, code: "q", dots: 0 },
+  { length: 9, code: "8", dots: 1 },
+  { length: 6, code: "8", dots: 0 },
+  { length: 3, code: "16", dots: 0 },
 ];
 
 /**
@@ -113,19 +115,19 @@ const VALUES: readonly { length: number; code: string; dots: number }[] = [
  * multiple of its own (undotted) length; rests never take dots; a dotted note stays inside its half bar
  * unless it starts the bar.
  */
-function splitValues(start: number, length: number, rest = false) {
+function splitValues(measure: Measure, start: number, length: number, rest = false) {
   const out: { start: number; length: number; code: string; dots: number }[] = [];
   let pos = start;
   let left = length;
   while (left > 0) {
-    const inMeasure = pos % MEASURE;
+    const inMeasure = pos - measure.startTick;
     const value =
       VALUES.find((v) => {
         if (v.length > left) return false;
         if (!v.dots) return inMeasure % v.length === 0;
         if (rest) return false;
         const base = (v.length / 3) * 2;
-        const half = MEASURE / 2;
+        const half = measure.ticks / 2;
         return inMeasure % base === 0 && (inMeasure === 0 || Math.floor(inMeasure / half) === Math.floor((inMeasure + v.length - 1) / half));
       }) ?? VALUES[VALUES.length - 1];
     out.push({ start: pos, length: value.length, code: value.code, dots: value.dots });
@@ -135,7 +137,7 @@ function splitValues(start: number, length: number, rest = false) {
   return out;
 }
 
-const q = (beats: number) => Math.round(beats * SIXTEENTHS_PER_BEAT);
+const q = (beats: number) => Math.round((beats * TICKS_PER_BEAT) / GRID) * GRID;
 
 /**
  * Lay out one staff. Notes are quantized to sixteenths; notes sharing a start form a chord with the
@@ -143,12 +145,12 @@ const q = (beats: number) => Math.round(beats * SIXTEENTHS_PER_BEAT);
  */
 export function layoutStaff(
   notes: readonly SourceNote[],
-  measures: number,
+  map: MeasureMap,
   spelling: Readonly<Record<string, Spelling>>,
   key = 0,
   transpose = 0,
 ): WrittenEvent[][] {
-  const end = measures * MEASURE;
+  const end = map.totalTicks;
   const byStart = new Map<number, SourceNote[]>();
   for (const n of notes) {
     const s = q(n.start);
@@ -168,7 +170,8 @@ export function layoutStaff(
     let pos = s;
     let left = length;
     while (left > 0) {
-      const room = MEASURE - (pos % MEASURE);
+      const bar = measureAtTick(map, pos)!;
+      const room = bar.startTick + bar.ticks - pos;
       const take = Math.min(room, left);
       pieces.push({ start: pos, length: take, notes: group, first: pos === s, last: take === left });
       pos += take;
@@ -176,17 +179,18 @@ export function layoutStaff(
     }
   });
 
-  const result: WrittenEvent[][] = Array.from({ length: measures }, () => []);
+  const result: WrittenEvent[][] = map.measures.map(() => []);
   let cursor = 0;
   const emitRest = (from: number, to: number) => {
     while (from < to) {
-      const m = Math.floor(from / MEASURE);
-      const stop = Math.min(to, (m + 1) * MEASURE);
+      const bar = measureAtTick(map, from)!;
+      const m = bar.index;
+      const stop = Math.min(to, bar.startTick + bar.ticks);
       // A whole empty measure is one whole rest.
       const spans =
-        from % MEASURE === 0 && stop - from === MEASURE
-          ? [{ start: from, length: MEASURE, code: "w", dots: 0 }]
-          : splitValues(from, stop - from, true);
+        from === bar.startTick && stop - from === bar.ticks
+          ? [{ start: from, length: bar.ticks, code: "w", dots: 0 }]
+          : splitValues(bar, from, stop - from, true);
       for (const v of spans) {
         result[m].push({
           id: `r${v.start}`,
@@ -206,9 +210,9 @@ export function layoutStaff(
   };
   for (const p of pieces) {
     if (p.start > cursor) emitRest(cursor, p.start);
-    const values = splitValues(p.start, p.length);
+    const values = splitValues(measureAtTick(map, p.start)!, p.start, p.length);
     values.forEach((v, k) => {
-      const m = Math.floor(v.start / MEASURE);
+      const m = measureAtTick(map, v.start)!.index;
       result[m].push({
         id: `n${v.start}`,
         measure: m,

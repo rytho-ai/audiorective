@@ -7,6 +7,7 @@
 import { INSTRUMENTS, type InstrumentId } from "./instruments";
 import type { MarkInstance, MarkRegistry, MarksData } from "./marks";
 import { instancesIn } from "./marks";
+import { meterText, type MeasureMap } from "./meter";
 import { layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
 import { onStaff } from "./staff";
 
@@ -23,7 +24,8 @@ export function asciiName(pitch: number, spelling?: Spelling): string {
 
 export function readScore(input: {
   parts: readonly ReadPart[];
-  measures: number;
+  /** The measures of the piece. */
+  map: MeasureMap;
   marks: MarksData;
   registry: MarkRegistry;
   spelling: Readonly<Record<string, Spelling>>;
@@ -42,7 +44,9 @@ export function readScore(input: {
   };
   const lines: string[] = [];
   const mode = input.marks.settings.dynamicsMode;
-  lines.push(`Score: ${input.measures} measures of 4/4. Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`);
+  lines.push(
+    `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
+  );
   lines.push(
     'Tokens: pitch and value (w h q e s, "." dotted), "r" a rest, "+" a chord, "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
   );
@@ -54,7 +58,7 @@ export function readScore(input: {
       const label = inst.split ? `${p.instrument}-${staff === 0 ? "right" : "left"}` : p.instrument;
       const measures = layoutStaff(
         p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch)),
-        input.measures,
+        input.map,
         input.spelling,
       );
       measures.forEach((events, m) => {

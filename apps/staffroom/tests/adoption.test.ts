@@ -61,6 +61,7 @@ describe("selection across clips (daw)", () => {
       project,
       parts: () => readParts(project),
       measures: () => 8,
+      span: (m) => [m * 4, m * 4 + 4],
       mode: () => "live",
       say: (text) => said.push(text),
       changed: () => {},

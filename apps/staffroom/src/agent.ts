@@ -7,13 +7,15 @@ import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { AGENT, YOU, type Part, type WriteRangeResult, midiClip } from "./binding";
 import type { InstrumentId } from "./score/instruments";
-import { BEATS_PER_MEASURE } from "./score/notation";
 import { phrase, type NoteInit } from "./templates";
 
 export type AgentMode = "live" | "propose";
 /** One measure the agent writes; `instrument` targets another part than the task's own. */
 type Step = { measure: number; notes: NoteInit[]; instrument?: InstrumentId };
 export type AgentTask = { id: string; label: string; instrument: InstrumentId; pace: number; steps: Step[]; reply: string };
+
+/** The scripted tasks are written for 4/4: a bar of them is four beats. The app only offers them when the piece is in 4/4 throughout. */
+const BAR = 4;
 
 const bars = (lines: string[], from = 0): Step[] => lines.map((t, i) => ({ measure: from + i, notes: phrase(from + i, t) }));
 
@@ -61,7 +63,7 @@ export const TASKS: AgentTask[] = [
     ]).map((s) => ({
       ...s,
       // Left-hand notes (below middle C) hold the whole bar.
-      notes: s.notes.map((x) => (x.pitch < 60 ? { ...x, duration: BEATS_PER_MEASURE } : x)),
+      notes: s.notes.map((x) => (x.pitch < 60 ? { ...x, duration: BAR } : x)),
     })),
   },
   {
@@ -116,6 +118,8 @@ export type AgentHost = {
   project: Project;
   parts: () => readonly Part[];
   measures: () => number;
+  /** `[from, to)` in beats of a measure. */
+  span: (measure: number) => readonly [number, number];
   mode: () => AgentMode;
   say: (text: string) => void;
   changed: (info?: { clipId: string; noteIds: readonly string[] }) => void;
@@ -132,8 +136,7 @@ export class ScriptedAgent {
   private youAreHere(part: Part, measure: number): boolean {
     const mine = selectionsOf(this.host.project).value[YOU];
     if (!mine) return false;
-    const from = measure * BEATS_PER_MEASURE;
-    const to = from + BEATS_PER_MEASURE;
+    const [from, to] = this.host.span(measure);
     if (mine.pointer && mine.pointer.trackId === part.trackId && mine.pointer.beat >= from && mine.pointer.beat < to) return true;
     const chosen = mine.notes.filter((ref) => ref.clipId === part.clipId);
     if (!chosen.length) return false;
@@ -159,7 +162,7 @@ export class ScriptedAgent {
     for (const step of task.steps) {
       const part = partFor(step);
       if (!part || step.measure >= this.host.measures()) continue;
-      pointer.point({ trackId: part.trackId, beat: step.measure * BEATS_PER_MEASURE });
+      pointer.point({ trackId: part.trackId, beat: this.host.span(step.measure)[0] });
       this.host.changed();
       await sleep(task.pace);
       if (this.youAreHere(part, step.measure)) {
@@ -221,13 +224,13 @@ export class ScriptedAgent {
 
   /** Rewrite one measure in place, so the marks of the notes that stay stay. */
   private rewrite(clipId: string, measure: number, notes: readonly NoteInit[]): WriteRangeResult {
-    const from = measure * BEATS_PER_MEASURE;
+    const [from, to] = this.host.span(measure);
     return this.host.project.operations.call(
       "score.writeRange",
       {
         clipId,
         from,
-        to: from + BEATS_PER_MEASURE,
+        to,
         notes: notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity })),
       },
       { author: AGENT },
