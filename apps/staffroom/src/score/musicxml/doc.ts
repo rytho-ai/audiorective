@@ -4,9 +4,12 @@
  * `score.frets` and the repeat marks), keyed by the importer's local note keys.
  */
 import type { InstrumentId, Fret } from "../instruments";
-import type { MarkInstance, MarksData } from "../marks";
+import type { MarksData } from "../marks";
 import type { Spelling } from "../notation";
 import type { RepeatMarks } from "../repeats";
+
+/** The data of the `lyric` note mark: one entry per verse (index 0 = verse 1), `null` where the note has no syllable. */
+export type LyricData = { lines: ({ text: string; syllabic?: "single" | "begin" | "middle" | "end" } | null)[] };
 
 export type ScoreNote = {
   /** A stable local id such as "p0n12": part index, then the note's index in time order. */
@@ -44,11 +47,10 @@ export type ScoreDoc = {
   parts: ScorePart[];
   /**
    * Note marks by note key then mark id, range marks (slurs, hairpins), and settings: the shape of the `score.marks`
-   * extension. Holds the first lyric verse of each note; all verses are in `lyrics`.
+   * extension. Lyrics are the note mark `lyric` with data `{ lines }`: every verse of the note, index 0 = verse 1,
+   * `null` for a verse the note has no syllable in.
    */
   marks: MarksData;
-  /** Every lyric syllable as a `lyric` note mark. A note holds one mark per id in `marks`, so extra verses live here. */
-  lyrics: MarkInstance<{ text: string; verse?: number; syllabic?: "single" | "begin" | "middle" | "end" }>[];
   /** Enharmonic choices by note key, only where the written note differs from the default spelling. */
   spelling: Record<string, Spelling>;
   /** String and fret by note key, from tablature staves. */

@@ -144,6 +144,7 @@ const KNOWN_ATTRIBUTES = new Set([
 const ARTICULATIONS = new Set(["staccato", "tenuto", "accent"]);
 
 type Rec = Record<string, unknown>;
+type LyricLine = { text: string; syllabic?: "single" | "begin" | "middle" | "end" } | null;
 type Raw = {
   m: number;
   /** Beats from the start of its measure. */
@@ -564,7 +565,7 @@ export function importMusicXml(text: string): ImportResult {
   const frets: ScoreDoc["frets"] = {};
   const noteMarks: Record<string, Record<string, Rec>> = {};
   const ranges: RangeMark[] = [];
-  const lyrics: ScoreDoc["lyrics"] = [];
+  const lyricLines: Record<string, LyricLine[]> = {};
 
   for (const p of parts) {
     const where = `part ${p.id}`;
@@ -627,18 +628,20 @@ export function importMusicXml(text: string): ImportResult {
       if (r.fret) frets[k] = r.fret;
       if (Object.keys(r.marks).length) noteMarks[k] = { ...r.marks };
     }
-    // lyrics, also from tied continuations
+    // lyrics, also from tied continuations: one `lyric` mark per note holding every verse (index 0 = verse 1)
     for (const r of p.raws) {
       if (!r.lyrics.length) continue;
-      const h = head(r);
-      const k = keys.get(h);
+      const k = keys.get(head(r));
       if (!k) continue;
       for (const ly of r.lyrics) {
-        if (h !== r && lyrics.some((l) => l.note === k && l.data.verse === ly.verse)) {
-          drop("lyric on a tied continuation note", where);
+        const index = (ly.verse ?? 1) - 1;
+        const lines = (lyricLines[k] ??= []);
+        if (lines[index]) {
+          drop(head(r) === r ? "lyric verse written twice" : "lyric on a tied continuation note", where);
           continue;
         }
-        lyrics.push({ mark: "lyric", note: k, data: ly });
+        while (lines.length < index) lines.push(null);
+        lines[index] = { text: ly.text, ...(ly.syllabic ? { syllabic: ly.syllabic } : {}) };
       }
     }
     // slurs
@@ -724,17 +727,11 @@ export function importMusicXml(text: string): ImportResult {
     });
   }
 
-  // lyrics: the lowest verse of each note also goes into the marks
-  const lyricByNote = new Map<string, (typeof lyrics)[number]>();
-  for (const l of lyrics) {
-    const cur = lyricByNote.get(l.note);
-    if (!cur || (l.data.verse ?? 1) < (cur.data.verse ?? 1)) lyricByNote.set(l.note, l);
-  }
-  for (const [k, l] of lyricByNote) (noteMarks[k] ??= {}).lyric = { ...l.data };
+  for (const [k, lines] of Object.entries(lyricLines)) (noteMarks[k] ??= {}).lyric = { lines };
 
   const marks: MarksData = { ...emptyMarks(), notes: noteMarks, ranges };
   const repeatMarks: RepeatMarks = Object.fromEntries(Object.entries(repeats).filter(([, v]) => Object.keys(v).length));
-  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, lyrics, spelling, frets, repeats: repeatMarks };
+  const doc: ScoreDoc = { title, tempo, key, timeSignatures, measureCount, parts: outParts, marks, spelling, frets, repeats: repeatMarks };
   const list = [...dropped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where));
   return { doc, dropped: list };
 }

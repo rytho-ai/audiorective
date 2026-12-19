@@ -147,21 +147,40 @@ describe("SATB with lyrics on two verses", () => {
     near(doc, [["p3n0", 41, 0, 4]], 3);
     expect(doc.spelling).toEqual({ p1n1: "sharp" }); // G-sharp in F major (flats by default)
   });
-  it("holds every verse in `lyrics` and the first one as a note mark", () => {
-    const first = doc.lyrics.filter((l) => l.note.startsWith("p0")).map((l) => [l.note, l.data.verse, l.data.text, l.data.syllabic]);
-    expect(first).toEqual([
-      ["p0n0", 1, "Hap", "begin"],
-      ["p0n0", 2, "Now", "single"],
-      ["p0n1", 1, "py", "end"],
-      ["p0n1", 2, "sing", "begin"],
-      ["p0n2", 1, "days", "single"],
-      ["p0n2", 2, "ing", "end"],
-      ["p0n3", 1, "are", "single"],
-    ]);
-    expect(doc.lyrics.every((l) => l.mark === "lyric")).toBe(true);
-    expect(doc.marks.notes.p0n0).toEqual({ lyric: { text: "Hap", verse: 1, syllabic: "begin" } });
-    expect(doc.marks.notes.p1n0).toEqual({ lyric: { text: "Ah", verse: 1, syllabic: "single" } });
+  it("holds every verse of a note in one `lyric` mark", () => {
+    expect(doc.marks.notes.p0n0).toEqual({
+      lyric: {
+        lines: [
+          { text: "Hap", syllabic: "begin" },
+          { text: "Now", syllabic: "single" },
+        ],
+      },
+    });
+    expect(doc.marks.notes.p0n1.lyric).toEqual({
+      lines: [
+        { text: "py", syllabic: "end" },
+        { text: "sing", syllabic: "begin" },
+      ],
+    });
+    expect(doc.marks.notes.p0n2.lyric).toEqual({
+      lines: [
+        { text: "days", syllabic: "single" },
+        { text: "ing", syllabic: "end" },
+      ],
+    });
+    expect(doc.marks.notes.p0n3.lyric).toEqual({ lines: [{ text: "are", syllabic: "single" }] });
+    expect(doc.marks.notes.p1n0).toEqual({ lyric: { lines: [{ text: "Ah", syllabic: "single" }] } });
     expect(dropped).toEqual([{ what: "part group (brackets)", where: "score", count: 1 }]);
+  });
+  it("leaves a null where a note skips a verse", () => {
+    const r = importMusicXml(
+      wrap(
+        q("C", `<lyric number="2"><syllabic>single</syllabic><text>two</text></lyric>`) +
+          q("D", `<lyric><text>one</text></lyric><lyric number="3"><text>three</text></lyric>`),
+      ),
+    );
+    expect(r.doc.marks.notes.p0n0.lyric).toEqual({ lines: [null, { text: "two", syllabic: "single" }] });
+    expect(r.doc.marks.notes.p0n1.lyric).toEqual({ lines: [{ text: "one" }, null, { text: "three" }] });
   });
 });
 
