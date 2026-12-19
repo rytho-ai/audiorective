@@ -49,6 +49,7 @@ import {
   type MarkRegistry,
   type MarksData,
   measureAtTick,
+  type Measure,
   type MeasureMap,
   type MeasureMarks,
   onStaff,
@@ -63,6 +64,7 @@ import {
   writtenKey,
 } from "@audiorective/score";
 import { instrumentName } from "./names";
+import { systemBreaks } from "./render-fit";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -108,9 +110,15 @@ const DRAWN = new Set([
   "slur",
   "dynamic",
   "hairpin",
+  "pedal",
+  "rit",
+  "accel",
+  "fermata",
   LYRIC_MARK,
 ]);
-const ARTICULATION_CODE: Record<string, string> = { staccato: "a.", tenuto: "a-", accent: "a>" };
+/** The marks that run from one note to another and are drawn as a line or bracket. */
+const RANGE_DRAWN = new Set(["slur", "hairpin", "pedal", "rit", "accel"]);
+const ARTICULATION_CODE: Record<string, string> = { staccato: "a.", tenuto: "a-", accent: "a>", fermata: "a@a" };
 
 export type NoteHit = {
   part: number;
@@ -167,6 +175,8 @@ const LYRIC_GAP = 36;
 /** A shared staff has down stems from its second voice: its verses start lower still. */
 const gapBelow = (row: { voices: readonly unknown[] }) => LYRIC_GAP + (row.voices.length > 1 ? 14 : 0);
 
+/** Distance from the staff edge to the middle of a hairpin. */
+const HAIRPIN_GAP = 18;
 const SLOT = 86;
 const TAB_SLOT = 100;
 const SYSTEM_PAD = 30;
@@ -186,6 +196,27 @@ const JUMP_TYPE = {
   dsAlFine: Repetition.type.DS_AL_FINE,
   dsAlCoda: Repetition.type.DS_AL_CODA,
 } as const;
+
+/** The narrowest width, in pixels, VexFlow's formatter can set one measure of one staff in. */
+function minWidthOf(events: readonly WrittenEvent[], bar: Measure, spec: StaffSpec): number {
+  const notes = events.map((ev) => {
+    const note = new StaveNote({
+      keys: ev.rest ? [restKey(spec, 0, 1)] : ev.keys.map((key) => key.key),
+      duration: ev.duration + (ev.rest ? "r" : ""),
+      dots: ev.dots,
+      clef: spec.clef,
+      autoStem: true,
+    });
+    if (ev.dots) Dot.buildAndAttach([note], { all: true });
+    ev.keys.forEach((key, i) => {
+      if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+    });
+    return note;
+  });
+  const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
+  voice.addTickables(notes);
+  return new Formatter().joinVoices([voice]).preCalculateMinTotalWidth([voice]);
+}
 
 export function measuresPerSystem(width: number): number {
   return width >= 1000 ? 4 : width >= 700 ? 3 : 2;
@@ -303,10 +334,20 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     return !before || before.numerator !== bar.numerator || before.denominator !== bar.denominator;
   };
   const widestKey = Math.max(0, ...list.filter((r) => !isTab(r.spec) && !isDrumSpec(r.spec)).map((r) => Math.abs(keyOf(r.voices[0].part))));
-  const busiest = Math.max(1, ...written.flatMap((r) => r.flatMap((lane) => lane.events.map((m) => m.length))));
-  const fit = Math.max(1, Math.floor((width - gutter - 80) / (busiest * 24 + 40)));
-  const perSystem = Math.max(1, Math.min(measuresPerSystem(width), fit));
-  const systems = Math.ceil(measures / perSystem);
+  // The narrowest each measure can be set in is what VexFlow's formatter says for its busiest staff, plus a margin for stems and the bar line.
+  const narrowest = map.measures.map(
+    (bar, m) =>
+      Math.max(
+        60,
+        ...written.flatMap((lane, k) =>
+          lane.map((l) => (isTab(list[k].spec) ? 0 : l.drum ? (l.events[m]?.length ?? 0) * 18 : minWidthOf(l.events[m] ?? [], bar, list[k].spec))),
+        ),
+      ) + 22,
+  );
+  const lead = map.measures.map((_, m) => (showsTime(m) ? TIME_ROOM : 0));
+  const leadFirst = CLEF_ROOM + (widestKey ? KEY_ROOM + KEY_STEP * widestKey : 0);
+  const firsts = systemBreaks(narrowest, lead, leadFirst, width - gutter - 2, measuresPerSystem(width));
+  const systems = firsts.length;
   // Verses written under a row (a second voice on a shared staff goes under the first voice's verses) make the row taller.
   const verses = list.map((row) =>
     row.voices.map(({ part, staff }) => {
@@ -388,7 +429,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   );
   const rangesOf = (part: number) =>
     input.marks.ranges
-      .filter((r) => (r.mark === "slur" || r.mark === "hairpin") && partOfNote.get(r.from) === part && partOfNote.get(r.to) === part)
+      .filter((r) => RANGE_DRAWN.has(r.mark) && partOfNote.get(r.from) === part && partOfNote.get(r.to) === part)
       .map((r) => {
         const a = startOfNote.get(r.from)!;
         const b = startOfNote.get(r.to)!;
@@ -414,6 +455,15 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       extras.push(new Curve(from, to, {}));
       return;
     }
+    if (range.mark === "pedal" || range.mark === "rit" || range.mark === "accel") {
+      const text = span.continued ? "" : range.mark === "pedal" ? "Ped." : range.mark === "rit" ? "rit." : "accel.";
+      const bracket = new TextBracket({ start: first, stop: last, text, position: range.mark === "pedal" ? -1 : 1 });
+      bracket.setLine(range.mark === "pedal" ? 1 : 0);
+      bracket.renderOptions.showBracket = range.mark === "pedal" && !continues;
+      bracket.renderOptions.dashed = range.mark !== "pedal";
+      extras.push(bracket);
+      return;
+    }
     const type = range.data.direction === "diminuendo" ? StaveHairpin.type.DECRESC : StaveHairpin.type.CRESC;
     const stave = last.getStave();
     const right = continues && stave ? stave.getX() + stave.getWidth() - 10 - last.getAbsoluteX() : first === last ? 44 : 6;
@@ -421,6 +471,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const hairpin = new StaveHairpin({ firstNote: first, lastNote: last }, type)
       .setPosition(span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW)
       .setRenderOptions({ height: 10, yShift: 0, leftShiftPx: left, rightShiftPx: Math.max(6, right) });
+    // Sit just outside the staff of the notes it spans (the stave of its first note), whatever the heights of the notes are.
+    const home = first.getStave();
+    if (home) hairpin.setLayoutBaseline(span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP);
     extras.push(hairpin);
   };
   /** The text of the marks on a note that this file does not draw: what `describe` says. */
@@ -445,8 +498,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
 
   for (let system = 0; system < systems; system++) {
-    const first = system * perSystem;
-    const last = Math.min(measures, first + perSystem) - 1;
+    const first = firsts[system];
+    const last = (firsts[system + 1] ?? measures) - 1;
     const top = 12 + abovePad + system * systemHeight;
     const rowTop: number[] = [];
     rowHeight.reduce((y, h) => (rowTop.push(y), y + h), top);
@@ -459,7 +512,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     };
     let fixed = 0;
     for (let m = first; m <= last; m++) fixed += room(m);
-    const unit = (usable - fixed) / (last - first + 1);
+    // The room left after the fixed parts is shared in proportion to what each measure needs at the least.
+    const share = (usable - fixed) / narrowest.slice(first, last + 1).reduce((a, b) => a + b, 0);
     layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + rowHeight[rowHeight.length - 1] - 46 });
     list.forEach((row, k) => {
       if (!row.label) return;
@@ -492,7 +546,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     let x = gutter;
     for (let m = first; m <= last; m++) {
       const bar = map.measures[m];
-      const w = unit + room(m);
+      const w = narrowest[m] * share + room(m);
       const staves = list.map((row, k) => {
         const spec = row.spec;
         let stave: Stave;
