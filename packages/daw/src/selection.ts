@@ -10,6 +10,14 @@ export type ProjectPointer = Readonly<{
   beat: number;
 }>;
 
+/** One selected note: a note ID together with the arrangement clip that holds it. */
+export type ProjectNoteRef = Readonly<{
+  /** Opaque ID of the arrangement MIDI clip holding the note. */
+  clipId: string;
+  /** Opaque ID of the note in that clip. */
+  noteId: string;
+}>;
+
 /** What a person or agent has selected. JSON-serializable, never saved, and not part of undo or the Project version. */
 export type ProjectSelectionState = Readonly<{
   /** Opaque selected track ID, or null when no track is selected. */
@@ -18,8 +26,10 @@ export type ProjectSelectionState = Readonly<{
   clipIds: readonly string[];
   /** Opaque arrangement clip ID open in an editor, or null when no clip is open. */
   openClipId: string | null;
-  /** Opaque selected note IDs in the open MIDI clip; empty without selected notes. */
+  /** Opaque selected note IDs in the open MIDI clip; empty without selected notes. Always the entries of `notes` whose clip is `openClipId`, in the same order. */
   noteIds: readonly string[];
+  /** Selected notes across any MIDI clips, in selection order; empty without selected notes. The single source of truth for selected notes: `noteIds` is its view of the open clip. */
+  notes: readonly ProjectNoteRef[];
   /** Half-open project-beat range selected on the ruler, or null when no range is selected. */
   range: BeatRange | null;
   /** Where the writer is pointing on the timeline, or null. A live position, not a selection of content; `clear()` clears it too. */
@@ -34,9 +44,13 @@ const emptySelection: Content = Object.freeze({
   clipIds: Object.freeze([]),
   openClipId: null,
   noteIds: Object.freeze([]),
+  notes: Object.freeze([]),
   range: null,
 });
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+const sameNotes = (a: readonly ProjectNoteRef[], b: readonly ProjectNoteRef[]) =>
+  a.length === b.length && a.every((ref, index) => ref.clipId === b[index].clipId && ref.noteId === b[index].noteId);
+const inClip = (notes: readonly ProjectNoteRef[], clipId: string | null) => notes.filter((ref) => ref.clipId === clipId).map((ref) => ref.noteId);
 const samePointer = (a: ProjectPointer | null, b: ProjectPointer | null) =>
   a?.trackId === b?.trackId && a?.beat === b?.beat && (a === null) === (b === null);
 const sameSelection = (a: Content, b: Content) =>
@@ -44,6 +58,7 @@ const sameSelection = (a: Content, b: Content) =>
   a.openClipId === b.openClipId &&
   sameIds(a.clipIds, b.clipIds) &&
   sameIds(a.noteIds, b.noteIds) &&
+  sameNotes(a.notes, b.notes) &&
   a.range?.startBeat === b.range?.startBeat &&
   a.range?.endBeat === b.range?.endBeat;
 
@@ -108,12 +123,22 @@ export class ProjectSelection {
     const tracks = this.project.tracks;
     const clips = new Map<string, ProjectClip>(tracks.flatMap((track) => track.clips.map((clip) => [clip.id, clip] as const)));
     const open = wanted.openClipId === null ? undefined : clips.get(wanted.openClipId);
-    const notes = open?.kind === "midi" ? new Set(open.midi.notes.value.map(({ id }) => id)) : undefined;
+    const known = new Map<string, Set<string>>();
+    const noteSet = (clipId: string) => {
+      const clip = clips.get(clipId);
+      if (clip?.kind !== "midi") return undefined;
+      let ids = known.get(clipId);
+      if (!ids) known.set(clipId, (ids = new Set(clip.midi.notes.value.map(({ id }) => id))));
+      return ids;
+    };
+    const notes = Object.freeze(wanted.notes.filter((ref) => noteSet(ref.clipId)?.has(ref.noteId)));
+    const openClipId = open ? wanted.openClipId : null;
     return Object.freeze({
       trackId: wanted.trackId !== null && tracks.some(({ id }) => id === wanted.trackId) ? wanted.trackId : null,
       clipIds: Object.freeze(wanted.clipIds.filter((id) => clips.has(id))),
-      openClipId: open ? wanted.openClipId : null,
-      noteIds: Object.freeze(notes ? wanted.noteIds.filter((id) => notes.has(id)) : []),
+      openClipId,
+      noteIds: Object.freeze(inClip(notes, openClipId)),
+      notes,
       range: wanted.range,
     });
   }
@@ -123,7 +148,8 @@ export class ProjectSelection {
   }
 
   private write(patch: Partial<Content>): void {
-    this.store.value = Object.freeze({ ...untracked(() => this.store.value), ...patch });
+    const next = { ...untracked(() => this.store.value), ...patch };
+    this.store.value = Object.freeze({ ...next, noteIds: Object.freeze(inClip(next.notes, next.openClipId)) });
   }
 
   /** Replace the selected clips; also selects the first clip's track. */
@@ -163,15 +189,15 @@ export class ProjectSelection {
     this.write({ range: range && Object.freeze({ startBeat: range.startBeat, endBeat: range.endBeat }) });
   }
 
-  /** Open a clip for detailed editing, or close it with `null`. Changing the open clip clears the note selection. */
+  /** Open a clip for detailed editing, or close it with `null`. Changing the open clip clears the note selection, in every clip. */
   openClip(clipId: string | null): void {
     untracked(() => {
       if (clipId !== null && !this.owner(clipId)) throw new Error("ProjectSelection needs an existing clip.");
-      if (this.store.value.openClipId !== clipId) this.write({ openClipId: clipId, noteIds: Object.freeze([]) });
+      if (this.store.value.openClipId !== clipId) this.write({ openClipId: clipId, notes: Object.freeze([]) });
     });
   }
 
-  /** Replace the selected notes of the open MIDI clip. */
+  /** Replace the selected notes of the open MIDI clip; selected notes of other clips stay. */
   selectNotes(noteIds: readonly string[]): void {
     untracked(() => {
       if (noteIds.length) {
@@ -181,7 +207,46 @@ export class ProjectSelection {
         const known = new Set(open.midi.notes.value.map(({ id }) => id));
         if (noteIds.some((id) => !known.has(id))) throw new Error("ProjectSelection needs existing notes of the open clip.");
       }
-      this.write({ noteIds: Object.freeze([...new Set(noteIds)]) });
+      const { openClipId, notes } = this.store.value;
+      const others = notes.filter((ref) => ref.clipId !== openClipId);
+      const mine = [...new Set(noteIds)].map((noteId) => Object.freeze({ clipId: openClipId!, noteId }));
+      this.write({ notes: Object.freeze([...others, ...mine]) });
+    });
+  }
+
+  private checkedNotes(refs: readonly ProjectNoteRef[]): readonly ProjectNoteRef[] {
+    const seen = new Set<string>();
+    const unique: ProjectNoteRef[] = [];
+    for (const { clipId, noteId } of refs) {
+      const clip = this.owner(clipId)?.clips.find(({ id }) => id === clipId);
+      if (!clip) throw new Error("ProjectSelection needs existing clips.");
+      if (clip.kind !== "midi") throw new Error("ProjectSelection note selection needs MIDI clips.");
+      if (!clip.midi.notes.value.some(({ id }) => id === noteId)) throw new Error("ProjectSelection needs existing notes of their clips.");
+      const key = JSON.stringify([clipId, noteId]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push(Object.freeze({ clipId, noteId }));
+    }
+    return unique;
+  }
+
+  /**
+   * Replace the selected notes with notes of any MIDI clips of the Project. Throws, changing nothing, for a clip that does not exist, an audio clip or a note not in its clip.
+   * `noteIds` follows: it holds the given notes that sit in the open clip. `openClipId` is not changed.
+   */
+  selectClipNotes(notes: readonly ProjectNoteRef[]): void {
+    untracked(() => this.write({ notes: Object.freeze(this.checkedNotes(notes)) }));
+  }
+
+  /** Add the note to the selection, or remove it if already selected. Same checks as `selectClipNotes`. */
+  toggleClipNote(note: ProjectNoteRef): void {
+    untracked(() => {
+      const { notes } = this.store.value;
+      const [ref] = this.checkedNotes([note]);
+      const present = notes.some((item) => item.clipId === ref.clipId && item.noteId === ref.noteId);
+      this.write({
+        notes: Object.freeze(present ? notes.filter((item) => item.clipId !== ref.clipId || item.noteId !== ref.noteId) : [...notes, ref]),
+      });
     });
   }
 

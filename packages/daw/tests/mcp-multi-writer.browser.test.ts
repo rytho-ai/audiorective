@@ -119,9 +119,53 @@ describe("mcpTools with an author", () => {
       clipIds: [],
       openClipId: null,
       noteIds: [],
+      notes: [],
       range: null,
       pointer: null,
     });
+  });
+
+  test("select sets notes across clips, reports them, and rejects bad references", async () => {
+    const { project, a, b, set } = await setup();
+    const audioTrack = project.addTrack("Vox", "audio");
+    const audio = project.addAudioClip(audioTrack.id, { sampleRate: 100, channels: [new Float32Array(100)] }, 0).id;
+    const bot = set({ author: "bot" });
+    const other = set({ author: "other" });
+    const second = (project.tracks[0].clips.find(({ id }) => id === b) as { midi: { edit(fn: (n: unknown[]) => void): void } }).midi;
+    second.edit((notes) => void notes.push({ id: "m1", pitch: 64, velocity: 0.5, start: 0, duration: 1, channel: 0 }));
+    const result = await bot.call("select", {
+      openClipId: a,
+      notes: [
+        { clipId: a, noteId: "n1" },
+        { clipId: b, noteId: "m1" },
+      ],
+    });
+    expect(JSON.parse(result.content).selection).toMatchObject({
+      openClipId: a,
+      noteIds: ["n1"],
+      notes: [
+        { clipId: a, noteId: "n1" },
+        { clipId: b, noteId: "m1" },
+      ],
+    });
+    expect(selectionFor(project, "bot").state.value.notes).toHaveLength(2);
+    expect(selectionFor(project).state.value.notes).toEqual([]);
+    const view = decode((await other.call("read_project")).content) as { selections: Record<string, { notes: unknown }> };
+    expect(view.selections.bot.notes).toEqual([
+      { clipId: a, noteId: "n1" },
+      { clipId: b, noteId: "m1" },
+    ]);
+    for (const notes of [
+      [{ clipId: "nope", noteId: "n1" }],
+      [{ clipId: audio, noteId: "n1" }],
+      [{ clipId: a, noteId: "zzz" }],
+      "n1",
+      [{ clipId: a }],
+    ]) {
+      expect((await bot.call("select", { notes })).isError, JSON.stringify(notes)).toBe(true);
+    }
+    expect(selectionFor(project, "bot").state.value.notes).toHaveLength(2);
+    expect(JSON.parse((await bot.call("select", { notes: [] })).content).selection.notes).toEqual([]);
   });
 
   test("select sets the pointer, read_project shows it to others, and a bad pointer is an error", async () => {

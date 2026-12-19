@@ -96,7 +96,7 @@ Linked clips share notes, so an edit reaches every placement.
 
 `project.edit(label, () => { ... })` groups synchronous calls into one edit and rolls them all back if the callback throws. Mixer value setters called directly, outside an edit, make no Undo step and no new `project.cells.version`.
 
-`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed. Passing `expectedVersion` makes any later change a conflict.
+`project.undo()` and `project.redo()` step through one history shared by every caller; `project.cells.history` holds the next labels. Undo returns `conflict` and leaves the Project alone when a later change touched what that edit changed (for notes and extension keys, only the ones it changed; see [Several writers on one song](#several-writers-on-one-song)). Passing `expectedVersion` makes any later change a conflict.
 
 ### Clip selector
 
@@ -194,6 +194,12 @@ type ProjectEditReceipt = Readonly<
 
 Several people and agents can work on one `Project` in one page. Each names itself as an `author` on `project.edit`, `applyEdits`, `undo` and `redo`, so one writer takes back its own work without touching the others' later edits. `project.cells.historyEntries` lists the steps that can be undone and redone.
 
+An out-of-order undo judges notes and extension data in small units, so writers on one clip or one extension rarely block each other:
+
+- **Notes.** An edit's undo conflicts only when a later change touched a note that edit added, removed or changed. Undo restores just those notes, with their ids; other notes of the clip stay as they are now, and so do the notes of a clip linked to it.
+- **Extension data.** When the data is a plain JSON object, each top-level key is its own unit. A nested object or an array under a key is one value, and data that is not an object is compared whole.
+- **Still whole.** Everything else the edit changed is compared whole: a clip's position, length, name, loop and track, and a later note edit still conflicts with an edit that only replaced the clip (a loop or range change) or added or removed it.
+
 The scope is one `Project` in one page. There is no merging across machines and no locking.
 
 ## Share what is selected
@@ -201,6 +207,8 @@ The scope is one `Project` in one page. There is no merging across machines and 
 `selectionFor(project)` from `@audiorective/daw/selection` returns the one shared `ProjectSelection` of that Project, so separate views and agent tools share it by passing the Project. It is plain JSON in a tracked `selection.state`, outside the file, undo and `project.cells.version`. Zoom, scroll and tools stay in the app.
 
 **One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"`, with the same API. `selectionsOf(project)` is a tracked cell of every writer's state, and `releaseSelection(project, "ann")` removes a writer. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
+
+**Notes across clips.** `state.notes` is the selected notes as `{ clipId, noteId }` pairs, so a score or a multi-track piano roll can select notes in several MIDI clips at once. Set it with `selectClipNotes(notes)` or `toggleClipNote(note)`; a missing clip, an audio clip or a missing note throws and changes nothing. `state.noteIds` stays as before: it is always the entries of `notes` that sit in `openClipId`, so `openClip` and `selectNotes` work unchanged (`selectNotes` replaces only the open clip's entries, and opening a different clip clears every selected note).
 
 **A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing, in the same `state`, so every subscriber can draw it. `point` does not throttle; an app that calls it on every mouse move may throttle itself.
 

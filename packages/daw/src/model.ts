@@ -957,6 +957,16 @@ type EditEntry = {
   readonly title: boolean;
   readonly masterVolume: boolean;
   readonly tuning: boolean;
+  /**
+   * For each MIDI clip (by ID) whose note list this edit changed while the clip kept that same list on both sides, the IDs of the notes it added, removed or changed.
+   * The step checks and restores only those notes; a clip not listed here (added, removed or given another note list by the edit) is compared and restored as a whole.
+   */
+  readonly notes: ReadonlyMap<string, readonly string[]>;
+  /**
+   * For each extension whose data was a plain object before and after this edit (same format version), the top-level keys the edit changed.
+   * The step checks and restores only those keys; an extension not listed here is compared and restored as a whole record.
+   */
+  readonly extensionKeys: ReadonlyMap<string, readonly string[]>;
   /** IDs of the devices this edit gave another state; every other device keeps the state it has now when the step is applied. */
   readonly deviceStates: ReadonlySet<string>;
   /** For each device this edit changed parameter values of, the IDs of those parameters; every other parameter keeps the value it has now when the step is applied. */
@@ -1011,26 +1021,67 @@ function sameDevices(a: readonly ProjectDevice[], b: readonly ProjectDevice[], w
   );
 }
 
+/** Whether two notes hold the same id and fields. */
+const sameNote = (note: MidiNote, other: MidiNote): boolean =>
+  note === other ||
+  (note.id === other.id &&
+    note.pitch === other.pitch &&
+    note.velocity === other.velocity &&
+    note.start === other.start &&
+    note.duration === other.duration &&
+    note.channel === other.channel &&
+    note.detune === other.detune &&
+    (note.expression === other.expression || sameJson(note.expression, other.expression)));
 /** `MidiClip.setNotes` makes a new array, so history compares notes by content. */
 const sameNotes = (a: readonly MidiNote[] | undefined, b: readonly MidiNote[] | undefined): boolean =>
-  a === b ||
-  (!!a &&
-    !!b &&
-    a.length === b.length &&
-    a.every((note, index) => {
-      const other = b[index];
-      return (
-        note === other ||
-        (note.id === other.id &&
-          note.pitch === other.pitch &&
-          note.velocity === other.velocity &&
-          note.start === other.start &&
-          note.duration === other.duration &&
-          note.channel === other.channel &&
-          note.detune === other.detune &&
-          (note.expression === other.expression || sameJson(note.expression, other.expression)))
-      );
-    }));
+  a === b || (!!a && !!b && a.length === b.length && a.every((note, index) => sameNote(note, b[index])));
+/** The IDs of the notes that differ between two lists: present in only one, or present in both with other fields. */
+function changedNoteIds(before: readonly MidiNote[], after: readonly MidiNote[]): string[] {
+  const was = new Map(before.map((note) => [note.id, note] as const));
+  const now = new Map(after.map((note) => [note.id, note] as const));
+  return [...new Set([...was.keys(), ...now.keys()])].filter((id) => {
+    const a = was.get(id);
+    const b = now.get(id);
+    return !a || !b || !sameNote(a, b);
+  });
+}
+/** Whether every note in `ids` is in `current` as it is in `side` (equal fields, or absent from both). */
+function noteIdsMatch(current: readonly MidiNote[], side: readonly MidiNote[], ids: readonly string[]): boolean {
+  const wanted = new Set(ids);
+  const here = new Map(current.filter((note) => wanted.has(note.id)).map((note) => [note.id, note] as const));
+  const there = new Map(side.filter((note) => wanted.has(note.id)).map((note) => [note.id, note] as const));
+  if (here.size !== there.size) return false;
+  for (const [id, note] of there) {
+    const other = here.get(id);
+    if (!other || !sameNote(other, note)) return false;
+  }
+  return true;
+}
+/**
+ * `current` with the notes in `ids` taken from `side`: one `side` holds is put in place (a changed one where it stands, a missing one appended), one it lacks is dropped,
+ * and every other note stays as it is. Returns `current` itself when nothing changes.
+ */
+function patchNotes(current: readonly MidiNote[], side: readonly MidiNote[], ids: readonly string[]): readonly MidiNote[] {
+  if (noteIdsMatch(current, side, ids)) return current;
+  const wanted = new Set(ids);
+  const target = new Map(side.filter((note) => wanted.has(note.id)).map((note) => [note.id, note] as const));
+  const next = current.flatMap((note) => (!wanted.has(note.id) ? [note] : target.has(note.id) ? [target.get(note.id)!] : []));
+  const here = new Set(current.map((note) => note.id));
+  for (const [id, note] of target) if (!here.has(id)) next.push(note);
+  return next;
+}
+const plainObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+/** The top-level keys whose value differs between two plain objects, or that only one holds. */
+function changedKeys(before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>): string[] {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (key) => Object.hasOwn(before, key) !== Object.hasOwn(after, key) || !sameJson(before[key], after[key]),
+  );
+}
+/** Whether `current` holds every key in `keys` as `side` does (equal value, or absent from both). */
+function keysMatch(current: Readonly<Record<string, unknown>>, side: Readonly<Record<string, unknown>>, keys: readonly string[]): boolean {
+  return keys.every((key) => Object.hasOwn(current, key) === Object.hasOwn(side, key) && sameJson(current[key], side[key]));
+}
 /** The same clip, or an audio clip record rebuilt with identical fields (a move to its own place rebuilds the record). */
 const sameClipRecord = (a: ProjectClip, b: ProjectClip): boolean => {
   if (a === b) return true;
@@ -1038,7 +1089,8 @@ const sameClipRecord = (a: ProjectClip, b: ProjectClip): boolean => {
   const left = Object.entries(a);
   return left.length === Object.keys(b).length && left.every(([key, value]) => Object.is((b as unknown as Record<string, unknown>)[key], value));
 };
-const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefined): boolean =>
+/** Whether two placements agree on everything; `withNotes: false` leaves the note list out (a per-note check judges it). */
+const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefined, withNotes = true): boolean =>
   a === b ||
   (!!a &&
     !!b &&
@@ -1047,7 +1099,7 @@ const samePlacement = (a: EditPlacement | undefined, b: EditPlacement | undefine
     sameClipRecord(a.clip, b.clip) &&
     a.time === b.time &&
     a.name === b.name &&
-    sameNotes(a.notes, b.notes));
+    (!withNotes || sameNotes(a.notes, b.notes)));
 const clipFrameTolerance = (clip: ProjectClip) => (clip.kind === "audio" ? 1 / clip.sampleRate : 1e-9);
 /** Whether two plain data values have the same content (key order included, which the Project's own normalisers keep stable). */
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
@@ -1972,6 +2024,10 @@ export class Project {
    * With `expectedVersion`, any later change to the Project is a conflict.
    * With `author`, undo that author's newest edit instead, even when others edited after it; an edit that touches anything a later edit also touched is a `conflict`,
    * as is one that added or removed a track a later edit used, or moved kept file content (a `rippleDelete` or inserting `copyRange` on a song opened from a `.dawproject` that keeps content the model does not carry): undo those from the top. With no edit by that author, `rejected` with `nothing-to-undo`.
+   * Notes are judged per note: an edit that added, removed or changed notes of a MIDI clip conflicts only when a later change touched one of those notes (every one must still be as the edit left it), and undo puts back only those notes, with their ids,
+   * so other notes of the same clip, changed by anyone since, stay as they are (also in clips that share the note list). The rest of the clip (position, length, name, loop, track) is still compared whole.
+   * An edit that did not change a note but replaced the clip (a loop or range change), one that added or removed the clip, and one that gave it another note list are compared with the whole note list.
+   * Extension data is judged per key when it is a plain JSON object before and after the edit (same format version): the edit conflicts only when a later change touched a top-level key it changed, and undo restores only those keys; a nested value is one unit, and an array or other data is compared whole.
    * The history is shared by every caller and holds up to 50 edits. An unrelated change, such as a fader move, does not block an undo, and a mixer edit is judged per value: an edit that set a track's level conflicts with a later change to that level only, not with a later mute, macro or insert change on the same track, which Undo leaves in place (the same for the title and the master level).
    * An entry undone out of order goes to the top of the redo stack. A new edit clears the redo stack.
    */
@@ -2079,6 +2135,16 @@ export class Project {
           const ids = [...new Set([...before.clips.keys(), ...after.clips.keys()])].filter(
             (id) => !samePlacement(before.clips.get(id), after.clips.get(id)),
           );
+          const notes = new Map<string, readonly string[]>();
+          for (const id of ids) {
+            const was = before.clips.get(id);
+            const now = after.clips.get(id);
+            if (!was?.notes || !now?.notes || !(was.clip instanceof MidiClip) || !(now.clip instanceof MidiClip) || was.clip.midi !== now.clip.midi)
+              continue;
+            const touched = changedNoteIds(was.notes, now.notes);
+            // An edit that replaced the clip object without touching a note (a loop or range change) keeps the whole-list check: later note edits stay a conflict for it.
+            if (touched.length || was.clip === now.clip) notes.set(id, Object.freeze(touched));
+          }
           const trackIds = [...new Set([...before.tracks.keys(), ...after.tracks.keys()])].filter(
             (id) => before.tracks.has(id) !== after.tracks.has(id),
           );
@@ -2102,6 +2168,13 @@ export class Project {
           const extensions = [...new Set([...before.extensions.keys(), ...after.extensions.keys()])].filter(
             (id) => before.extensions.get(id) !== after.extensions.get(id),
           );
+          const extensionKeys = new Map<string, readonly string[]>();
+          for (const id of extensions) {
+            const was = before.extensions.get(id);
+            const now = after.extensions.get(id);
+            if (was && now && was.version === now.version && plainObject(was.data) && plainObject(now.data))
+              extensionKeys.set(id, Object.freeze(changedKeys(was.data, now.data)));
+          }
           const scenes = [
             ...new Set([
               ...[...before.scenes.keys(), ...after.scenes.keys()].filter((id) => before.scenes.get(id) !== after.scenes.get(id)),
@@ -2172,6 +2245,8 @@ export class Project {
             title,
             masterVolume,
             tuning,
+            notes,
+            extensionKeys,
             deviceStates,
             deviceParameters,
             before,
@@ -2371,10 +2446,29 @@ export class Project {
     return true;
   }
 
+  /**
+   * Whether the clip `id` still holds what `side` captured for it. When the edit changed the notes of a clip that kept its note list, only the notes it touched are compared
+   * (each must be present and equal, or absent, as in `side`) and the rest of the placement is compared whole; otherwise the whole placement is compared, notes included.
+   */
+  private placementCurrent(entry: EditEntry, id: string, current: EditPlacement | undefined, side: EditPlacement | undefined): boolean {
+    const touched = entry.notes.get(id);
+    if (!touched) return samePlacement(current, side);
+    if (!current?.notes || !side?.notes) return false;
+    return samePlacement(current, side, false) && noteIdsMatch(current.notes, side.notes, touched);
+  }
+
+  /** Whether an extension still holds what `side` captured: the keys the edit changed when it has them listed, the whole record otherwise. */
+  private extensionCurrent(entry: EditEntry, id: string, current: ExtensionRecord | undefined, side: ExtensionRecord | undefined): boolean {
+    const keys = entry.extensionKeys.get(id);
+    if (!keys) return current === side;
+    if (!current || !side || current.version !== side.version || !plainObject(current.data) || !plainObject(side.data)) return false;
+    return keysMatch(current.data, side.data, keys);
+  }
+
   private sideIsCurrent(entry: EditEntry, side: EditSide): boolean {
     const current = this.captureSide();
     return (
-      entry.ids.every((id) => samePlacement(current.clips.get(id), side.clips.get(id))) &&
+      entry.ids.every((id) => this.placementCurrent(entry, id, current.clips.get(id), side.clips.get(id))) &&
       (!entry.tempo || current.tempoMap === side.tempoMap) &&
       (!entry.meter || current.meterMap === side.meterMap) &&
       (!entry.markers || current.markers === side.markers) &&
@@ -2401,7 +2495,7 @@ export class Project {
           )
         );
       }) &&
-      entry.extensions.every((id) => current.extensions.get(id) === side.extensions.get(id)) &&
+      entry.extensions.every((id) => this.extensionCurrent(entry, id, current.extensions.get(id), side.extensions.get(id))) &&
       entry.scenes.every((id) => current.scenes.get(id) === side.scenes.get(id)) &&
       // A scene moved outside history leaves the order this step captured; undoing would put it back over that move.
       (!entry.scenes.length || sameSceneOrder(current.session.scenes, side.session.scenes)) &&
@@ -2494,7 +2588,10 @@ export class Project {
       const placement = side.clips.get(id);
       if (placement?.clip instanceof MidiClip) {
         midiClipTimes.get(placement.clip)!.value = placement.time;
-        if (!sameNotes(placement.clip.midi.notes.value, placement.notes)) placement.clip.midi.setNotes(placement.notes!);
+        const touched = entry.notes.get(id);
+        const now = placement.clip.midi.notes.value;
+        const next = touched ? patchNotes(now, placement.notes!, touched) : placement.notes!;
+        if (touched ? next !== now : !sameNotes(now, next)) placement.clip.midi.setNotes(next);
       }
       if (placement) this.ids.add(id);
       else this.ids.delete(id);
@@ -2626,15 +2723,25 @@ export class Project {
       ...(entry.tempo ? { tempoMap: side.tempoMap } : {}),
       ...(entry.meter ? { meterMap: side.meterMap } : {}),
       ...(entry.markers ? { markers: side.markers } : {}),
-      ...(entry.extensions.length ? { extensions: this.withExtensions(entry.extensions, side.extensions) } : {}),
+      ...(entry.extensions.length ? { extensions: this.withExtensions(entry, side.extensions) } : {}),
     });
   }
 
-  private withExtensions(ids: readonly string[], from: ReadonlyMap<string, ExtensionRecord>): ReadonlyMap<string, ExtensionRecord> {
+  private withExtensions(entry: EditEntry, from: ReadonlyMap<string, ExtensionRecord>): ReadonlyMap<string, ExtensionRecord> {
     const extensions = new Map(this.s.extensions);
-    for (const id of ids) {
+    for (const id of entry.extensions) {
       const record = from.get(id);
-      if (record) extensions.set(id, record);
+      const keys = entry.extensionKeys.get(id);
+      const now = extensions.get(id);
+      if (keys && record && now && plainObject(record.data) && plainObject(now.data)) {
+        // Only the keys this edit changed come from `from`; the others keep what they hold now.
+        const data: Record<string, unknown> = { ...now.data };
+        for (const key of keys) {
+          if (Object.hasOwn(record.data, key)) data[key] = record.data[key];
+          else delete data[key];
+        }
+        extensions.set(id, Object.freeze({ version: now.version, data: Object.freeze(data) as ExtensionRecord["data"] }));
+      } else if (record) extensions.set(id, record);
       else extensions.delete(id);
     }
     return extensions;
