@@ -10,6 +10,11 @@
  * - If the note's curve or velocity no longer matches what score wrote, someone else changed it since. Score
  *   leaves that part of the note alone and reports the note as detached.
  * Curve and velocity are layered independently, so a note can be managed in one and not the other.
+ *
+ * Natural vibrato (a performance default of the instrument, see `vibrato.ts`) is a layer of its own kind: it is the pitch curve of a
+ * long note that has nothing else to say about pitch. It goes on a note only when no mark of the note makes a pitch curve and the
+ * note carries no curve of its own (the base); an explicit vibrato, bend or slide mark replaces it on that note. A curve someone
+ * else writes over it is theirs from then on, and it is not reported as detached.
  */
 import {
   addPitch,
@@ -23,6 +28,7 @@ import {
   type NoteLike,
   type Point,
 } from "./marks";
+import { longEnough, naturalVibratoCurve, type Vibrato } from "./vibrato";
 
 export { evalAt };
 
@@ -48,6 +54,8 @@ export type LayerInput = Readonly<{
   registry: MarkRegistry;
   layers: Layers;
   beatsPerSecond: number;
+  /** The vibrato this clip's instrument plays by itself on long notes; absent for none. Off when the song's `naturalVibrato` setting is false. */
+  vibrato?: Vibrato;
 }>;
 
 export type LayerResult = Readonly<{
@@ -113,14 +121,22 @@ export function layerClip(input: LayerInput): LayerResult {
   for (const n of notes) {
     const d = derived.get(n.id);
     const layer = layers[n.id];
-    if (!layer && !d) continue; // never managed and nothing to add: not ours
     if (layer && layer.clipId !== clipId) continue; // another clip owns this record
+    const marked = d?.expression;
+    const base = layer?.curve ? layer.curve.manual : ((n.expression as Expression | undefined) ?? null);
+    const natural =
+      input.vibrato && !marked?.pitch && !base && longEnough(n.duration, beatsPerSecond)
+        ? naturalVibratoCurve(n.duration, beatsPerSecond, input.vibrato)
+        : undefined;
+    if (!layer && !d && !natural) continue; // never managed and nothing to add: not ours
     let curve = layer?.curve;
     let velocity = layer?.velocity;
     let touched = false;
 
     // Curve.
-    const wantCurve = d?.expression;
+    const wantCurve: Expression | undefined = natural ? { pitch: natural, ...(marked?.gain ? { gain: marked.gain } : {}) } : marked; // pitch first: curveHash reads the keys in order
+    // Only the default wants a curve here: if someone else rewrote the note's curve, it is theirs, not a conflict to report.
+    const onlyNatural = !!natural && !marked;
     if (!curve) {
       if (wantCurve) {
         const manual = (n.expression as Expression | undefined) ?? null;
@@ -131,7 +147,7 @@ export function layerClip(input: LayerInput): LayerResult {
       }
     } else if (curveHash(n.expression) !== curve.wrote) {
       // Someone else wrote this curve since. With no marks left there is nothing to protect: the curve is theirs now.
-      if (wantCurve) detached.add(n.id);
+      if (wantCurve && !onlyNatural) detached.add(n.id);
       else {
         curve = undefined;
         touched = true;

@@ -5,6 +5,7 @@
  * Pitches are sounding pitches, as the Project holds them.
  */
 import { INSTRUMENTS, type InstrumentId } from "./instruments";
+import { NATURAL_MIN_SECONDS } from "./vibrato";
 import type { MarkInstance, MarkRegistry, MarksData } from "./marks";
 import { instancesIn } from "./marks";
 import { keyName, type KeyData } from "./key";
@@ -54,6 +55,12 @@ export function readScore(input: {
   const mode = input.marks.settings.dynamicsMode;
   lines.push(
     `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Key ${keyName(key)} (${key.fifths === 0 ? "no accidentals" : `${Math.abs(key.fifths)} ${key.fifths > 0 ? "sharps" : "flats"}`}). Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
+  );
+  const vibratoParts = [...new Set(input.parts.filter((p) => INSTRUMENTS[p.instrument].vibrato).map((p) => p.instrument))];
+  lines.push(
+    input.marks.settings.naturalVibrato === false
+      ? "Natural vibrato is off for this song."
+      : `Natural vibrato is on: a note sounding over ${NATURAL_MIN_SECONDS} s gets a gentle vibrato after a short delay${vibratoParts.length ? ` (here: ${vibratoParts.join(", ")}; clarinet, piano, guitars and bass guitar have none)` : ""}, unless the note has its own vibrato, bend or slide mark or a pitch curve of its own, which replaces it.`,
   );
   lines.push(
     'Tokens: pitch and value (w h q e s 32 64: whole, half, quarter, eighth, sixteenth, 32nd, 64th; "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat; "32t" a 32nd triplet worth a twelfth of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',

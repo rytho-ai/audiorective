@@ -1,10 +1,11 @@
 /** Applying score's pure rules to the Project. Call these inside the same `project.edit` or operation as the change. */
 import type { ExtensionDefinition, Project } from "@audiorective/daw/project";
-import { layerClip } from "../score/layers";
+import { INSTRUMENTS } from "../score/instruments";
+import { curveHash, fitToDuration, layerClip } from "../score/layers";
 import { sweepMarks, type Expression, type MarkRegistry } from "../score/marks";
 import { sweepRecords } from "../score/sweep";
 import { fretsExt, layersExt, marksExt, spellingExt } from "./extensions";
-import type { MidiProjectClip } from "./parts";
+import { readParts, type MidiProjectClip } from "./parts";
 
 export const midiClipsOf = (project: Project): MidiProjectClip[] =>
   project.tracks.flatMap((t) => t.clips.filter((c): c is MidiProjectClip => c.kind === "midi"));
@@ -12,16 +13,25 @@ export const midiClipsOf = (project: Project): MidiProjectClip[] =>
 /** What score needs to turn marks into sound: the marks a song may use and the tempo. */
 export type ScoreEnv = Readonly<{ registry: MarkRegistry; beatsPerSecond: number }>;
 
+/** The vibrato the clip's instrument plays by itself on long notes, unless the song turned natural vibrato off. */
+export function vibratoOf(project: Project, clip: MidiProjectClip) {
+  if (project.extension(marksExt).value.settings.naturalVibrato === false) return undefined;
+  const instrument = readParts(project).find((p) => p.clipId === clip.id)?.instrument;
+  return instrument ? INSTRUMENTS[instrument].vibrato : undefined;
+}
+
 /**
  * Write each note the curve and velocity its marks call for, on top of any curve or velocity a person or agent set.
  * Returns the notes it left alone because their curve or velocity changed after score wrote it.
  */
 export function syncExpressions(project: Project, clip: MidiProjectClip, env: ScoreEnv): { detached: readonly string[] } {
   const layersCell = project.extension(layersExt);
+  const vibrato = vibratoOf(project, clip);
   const result = layerClip({
     clipId: clip.id,
     notes: clip.midi.notes.value,
     marks: project.extension(marksExt).value,
+    ...(vibrato ? { vibrato } : {}),
     registry: env.registry,
     layers: layersCell.value,
     beatsPerSecond: env.beatsPerSecond,
@@ -39,6 +49,44 @@ export function syncExpressions(project: Project, clip: MidiProjectClip, env: Sc
     });
   if (result.layers !== layersCell.value) layersCell.set({ ...result.layers });
   return { detached: result.detached };
+}
+
+/**
+ * Change a clip's notes (`change` edits the draft) so that no curve outlasts its note, and bring the sound in step. A curve may not run past
+ * its note, so before `change` the curves score wrote are handed back (what is left is a curve someone drew, if any); afterwards what the
+ * change shortened is cut and score lays its curves over the notes as they now are. Use it for every edit that can shorten a note;
+ * call inside `project.edit`.
+ */
+export function editNotes(
+  project: Project,
+  clip: MidiProjectClip,
+  env: ScoreEnv,
+  change: (draft: Parameters<Parameters<MidiProjectClip["midi"]["edit"]>[0]>[0]) => void,
+): void {
+  const layersCell = project.extension(layersExt);
+  const layers = layersCell.value;
+  const released = new Set<string>();
+  clip.midi.edit((draft) => {
+    for (const n of draft) {
+      const record = layers[n.id!];
+      if (record?.clipId !== clip.id || !record.curve || curveHash(n.expression) !== record.curve.wrote) continue;
+      if (record.curve.manual) n.expression = record.curve.manual as typeof n.expression;
+      else delete n.expression;
+      released.add(n.id!);
+    }
+    change(draft);
+    for (const n of draft) if (n.expression) n.expression = fitToDuration(n.expression, n.duration) as typeof n.expression;
+  });
+  if (released.size) {
+    const next = { ...layers };
+    for (const id of released) {
+      const { curve: _curve, ...rest } = next[id];
+      if (rest.velocity) next[id] = rest;
+      else delete next[id];
+    }
+    layersCell.set(next);
+  }
+  syncScore(project, env, [clip]);
 }
 
 /**

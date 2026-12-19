@@ -4,13 +4,14 @@
  * Reads: the whole app.
  */
 
-import { createPlayback, readParts } from "../binding";
+import { createPlayback, readParts, roomExt } from "../binding";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, isTab } from "../score/instruments";
 import { locate } from "../score/meter";
 import { renderChips } from "../ui/agent-panel";
 import { renderHistory } from "../ui/history";
+import { renderSound } from "../ui/parts";
 import { renderTemplateMenu } from "../ui/menus";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
@@ -52,6 +53,12 @@ export function startApp() {
   effect(() => {
     void project.cells.historyEntries.value;
     renderHistory();
+  });
+  // The 空間感 slider and the 自然抖音 switch show what the song holds, through an undo too.
+  effect(() => {
+    void marksCell.value;
+    void project.extension(roomExt).value;
+    untracked(renderSound);
   });
   // Every change of the written Project (notes, marks that change sound, repeats, meter, tempo, mixer) goes on to the playback Project, at once.
   effect(() => {

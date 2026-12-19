@@ -5,9 +5,24 @@
  */
 
 import { agent } from "../app/agent-session";
-import { context, fretsCell, keyOf, map, mine, partClip, parts, project, shiftOf, spellingCell, syncMine, syncSound, tabOf } from "../app/model";
+import {
+  context,
+  fretsCell,
+  keyOf,
+  map,
+  mine,
+  partClip,
+  parts,
+  project,
+  scoreEnv,
+  shiftOf,
+  spellingCell,
+  syncMine,
+  syncSound,
+  tabOf,
+} from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
-import { YOU } from "../binding";
+import { YOU, editNotes } from "../binding";
 import { INSTRUMENTS, isTab } from "../score/instruments";
 import { measureAtBeat, toBeats, toTicks } from "../score/meter";
 import { type Spelling, clearSpan, pitchForLetter, pitchName, spell } from "../score/notation";
@@ -50,7 +65,7 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
         ? `輸入 ${fret.string} 弦 ${fret.fret} 格`
         : `輸入 ${pitchName(pitch + shiftOf(part), undefined, keyOf(part))}`,
     () => {
-      clip.midi.edit((draft) => {
+      editNotes(project, clip, scoreEnv(), (draft) => {
         clearSpan(draft, start, length, (n) => onStaff(p.instrument, staff, n.pitch));
         if (pitch != null) draft.push({ pitch, velocity: 0.78, start, duration: length });
       });
@@ -134,12 +149,11 @@ export function changeDuration() {
   project.edit(
     "改時值",
     () => {
-      clip.midi.edit((draft) => {
+      editNotes(project, clip, scoreEnv(), (draft) => {
         // clear what the longer note now covers, then set every selected note's length
         clearSpan(draft, start + 1e-6, length - 1e-6, (n) => !sel.ids.includes(n.id!) && onStaff(p.instrument, sel.staff, n.pitch));
         for (const n of draft) if (sel.ids.includes(n.id!)) n.duration = length;
       });
-      syncSound(sel.part);
     },
     { author: YOU },
   );

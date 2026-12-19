@@ -9,7 +9,7 @@ import { wrap } from "../app/dom";
 import { marksCell, parts, project, registry, scoreEnv, syncSound } from "../app/model";
 import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
-import { YOU, midiClipsOf, setDynamicsMode, setMark } from "../binding";
+import { YOU, midiClipsOf, setDynamicsMode, setMark, setNaturalVibrato } from "../binding";
 import { INSTRUMENTS, isTab } from "../score/instruments";
 import { type DynamicsMode, withNoteMark } from "../score/marks";
 import { staffBox } from "../ui/overlay";
@@ -125,6 +125,12 @@ export function setDynamic(level: string | null) {
 }
 
 /** How dynamics sound in this song: velocity, gain curve, both, or the default (velocity for steps, gain for a swell on one note). */
+/** The song-wide 自然抖音 switch: on gives long notes of instruments that have a vibrato a gentle delayed one. */
+export function setNaturalVibratoSwitch(on: boolean) {
+  if ((marksCell.value.settings.naturalVibrato !== false) === on) return;
+  project.edit("自然抖音", () => setNaturalVibrato(project, scoreEnv(), on), { author: YOU });
+}
+
 export function setDynamicsSound(mode: DynamicsMode | undefined) {
   if (marksCell.value.settings.dynamicsMode === mode) return;
   project.edit("力度的發聲方式", () => setDynamicsMode(project, scoreEnv(), mode), { author: YOU });

@@ -5,9 +5,10 @@
  */
 
 import { $ } from "../app/dom";
-import { context, map, measures, parts, partsCell, project, syncMine } from "../app/model";
+import { context, map, marksCell, measures, parts, partsCell, project, syncMine, syncSound } from "../app/model";
 import { endTriplet, state } from "../app/state";
 import { YOU, roomAmount, setRoom, trimRepeatMarks } from "../binding";
+import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, type InstrumentId } from "../score/instruments";
 import { beatsOf, toTicks } from "../score/meter";
@@ -36,7 +37,7 @@ export function renderMixer() {
   renderSound();
 }
 
-/** The room slider, from what the song holds. */
+/** The room slider and the natural-vibrato switch, from what the song holds. */
 export function renderSound() {
   const slider = $<HTMLInputElement>("#roomSlider");
   const percent = Math.round(roomAmount(project) * 100);
@@ -44,6 +45,7 @@ export function renderSound() {
   slider.style.setProperty("--v", `${percent}%`);
   slider.setAttribute("aria-valuetext", `${percent}%`);
   $("#roomVal").textContent = `${percent}%`;
+  $("#vibBtn").setAttribute("aria-pressed", String(marksCell.value.settings.naturalVibrato !== false));
 }
 
 export async function changeInstrument(part: number, id: InstrumentId) {
@@ -58,6 +60,7 @@ export async function changeInstrument(part: number, id: InstrumentId) {
       partsCell.update((d) => {
         d[p.trackId] = id;
       });
+      syncSound(part); // the new instrument may play (or not play) a natural vibrato
     },
     { author: YOU },
   );
@@ -93,8 +96,12 @@ export function resizePiece(delta: 1 | -1) {
   refreshPanel();
 }
 
-/** The volume sliders in the mixer and the room slider. */
+/** The volume sliders in the mixer, the room slider and the natural-vibrato switch. */
 export function bindParts() {
+  $("#vibBtn").addEventListener("click", () => {
+    setNaturalVibratoSwitch($("#vibBtn").getAttribute("aria-pressed") !== "true");
+    renderSound();
+  });
   document.addEventListener("input", (ev) => {
     const t = ev.target as HTMLInputElement;
     if (t.id === "roomSlider") {

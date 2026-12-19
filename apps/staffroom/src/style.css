@@ -1481,6 +1481,9 @@ h3 {
     monospace;
   color: var(--ink);
 }
+.soundset .toggle {
+  justify-self: start;
+}
 @media (max-width: 1240px) {
   .soundset {
     display: flex;
