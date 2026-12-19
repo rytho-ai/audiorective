@@ -12,9 +12,10 @@ import {
   partsExt,
   readParts,
   spellingExt,
-  syncExpressions,
+  syncScore,
   techniqueOperation,
   techniquesExt,
+  writeRangeOperation,
 } from "./binding";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
@@ -47,11 +48,11 @@ const beatsPerSecond = () => template.bpm / 60;
 /** Keep a guitar part's note expressions (the technique sound) in step with its marks; call inside the edit. */
 function syncSound(part: number) {
   const p = readParts(project)[part];
-  if (!p || !INSTRUMENTS[p.instrument].staves.some(isTab)) return;
-  const clip = midiClip(project, p.clipId);
-  if (clip) syncExpressions(clip, techniquesCell.value, beatsPerSecond());
+  const clip = p && INSTRUMENTS[p.instrument].staves.some(isTab) ? midiClip(project, p.clipId) : undefined;
+  syncScore(project, beatsPerSecond(), clip ? [clip] : []);
 }
 project.operations.register(techniqueOperation((pr) => readParts(pr).flatMap((p) => midiClip(pr, p.clipId) ?? []), beatsPerSecond));
+project.operations.register(writeRangeOperation(beatsPerSecond));
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);

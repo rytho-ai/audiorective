@@ -9,9 +9,12 @@ function sources(dir: string): string[] {
 }
 
 /** Every module specifier a file imports or re-exports, however it is written. */
-const specifiersOf = (text: string): string[] => [
-  ...new Set([...text.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g)].map((m) => m[1])),
+const FORMS = [
+  /^\s*(?:import|export)\b[^"';]*?\bfrom\s*["']([^"']+)["']/gm, // import x from "m", export * from "m", multi-line lists
+  /^\s*import\s*["']([^"']+)["']/gm, // import "m"
+  /\b(?:import|require)\s*\(\s*["']([^"']+)["']/g, // import("m"), require("m")
 ];
+const specifiersOf = (text: string): string[] => [...new Set(FORMS.flatMap((re) => [...text.matchAll(re)].map((m) => m[1])))];
 const specifiers = (file: string): string[] => specifiersOf(readFileSync(file, "utf8"));
 
 describe("the score/ boundary", () => {
@@ -52,5 +55,7 @@ describe("the score/ boundary", () => {
     expect(specifiersOf('import "side-effect";')).toEqual(["side-effect"]);
     expect(specifiersOf('const m = await import("@audiorective/core");')).toEqual(["@audiorective/core"]);
     expect(specifiersOf('export * from "@audiorective/daw/project";')).toEqual(["@audiorective/daw/project"]);
+    expect(specifiersOf('import {\n  a,\n  b,\n} from "vexflow";')).toEqual(["vexflow"]);
+    expect(specifiersOf('required: ["clipId", "from", "to"]')).toEqual([]);
   });
 });

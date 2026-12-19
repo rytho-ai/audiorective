@@ -1,41 +1,9 @@
-/**
- * Guitar technique sound: technique marks (the score.techniques extension) become per-note `expression`
- * curves, which daw's samplers play (pitch in cents onto the voice's detune, gain as a level multiplier).
- * The marks stay the notation's source; the curves are derived and rewritten in the same edit.
- */
+/** The agent-facing operation for guitar technique marks; the curves they sound as come from `syncScore`. */
 import { defineOperation, type Project } from "@audiorective/daw/project";
-import { expressionFor, type Expression, type NoteLike, type Technique } from "../score/technique";
+import type { Technique } from "../score/technique";
 import { techniquesExt } from "./extensions";
 import type { MidiProjectClip } from "./parts";
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
-/**
- * Rewrite the expression of every note in a guitar clip to match its marks. Call it inside the same
- * `project.edit` (or operation) as the change, so marks and sound undo together.
- */
-export function syncExpressions(clip: MidiProjectClip, techniques: Readonly<Record<string, Technique>>, beatsPerSecond: number): void {
-  const notes = [...clip.midi.notes.value].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
-  // The next attack after each note, taking the top note of a chord.
-  const nextOf = new Map<string, NoteLike>();
-  const landed = new Set<string>();
-  notes.forEach((n, i) => {
-    const next = notes.slice(i + 1).find((m) => m.start > n.start + 1e-6);
-    if (next) nextOf.set(n.id, next);
-    if (next && techniques[n.id]?.legato) landed.add(next.id);
-  });
-  const want = new Map<string, Expression | undefined>();
-  for (const n of notes) want.set(n.id, expressionFor(n, techniques[n.id], nextOf.get(n.id), landed.has(n.id), beatsPerSecond));
-  if (notes.every((n) => same(n.expression, want.get(n.id)))) return;
-  clip.midi.edit((draft) => {
-    for (const n of draft) {
-      const e = want.get(n.id!);
-      if (same(n.expression, e)) continue;
-      if (e) (n as { expression?: Expression }).expression = e;
-      else delete (n as { expression?: Expression }).expression;
-    }
-  });
-}
+import { syncScore } from "./sync";
 
 /**
  * The operation agents call (through MCP `run_operation` or `project.operations.call`) to mark guitar notes.
@@ -73,8 +41,11 @@ export function techniqueOperation(clipsOf: (project: Project) => MidiProjectCli
           else delete d[id];
         }
       });
-      for (const clip of clipsOf(project))
-        if (clip.midi.notes.value.some((n) => noteIds.includes(n.id))) syncExpressions(clip, ext.value, beatsPerSecond());
+      syncScore(
+        project,
+        beatsPerSecond(),
+        clipsOf(project).filter((clip) => clip.midi.notes.value.some((n) => noteIds.includes(n.id))),
+      );
       return { marked: noteIds.length };
     },
   });

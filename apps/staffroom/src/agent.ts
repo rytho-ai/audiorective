@@ -1,10 +1,11 @@
 /**
- * A scripted stand-in for an agent. It edits through `applyEdits` as author "agent", exactly the JSON
- * route a real agent uses over MCP, and shows where it works with its own selection pointer.
+ * A scripted stand-in for an agent. It rewrites a measure through the `score.writeRange` operation as author
+ * "agent", the same call a real agent makes over MCP, so notes that stay keep their marks, and it shows where
+ * it works with its own selection pointer.
  */
 import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
-import { AGENT, YOU, midiClip, type Part } from "./binding";
+import { AGENT, YOU, type Part, type WriteRangeResult, midiClip } from "./binding";
 import type { InstrumentId } from "./score/instruments";
 import { BEATS_PER_MEASURE } from "./score/notation";
 import { phrase, type NoteInit } from "./templates";
@@ -72,6 +73,14 @@ export const TASKS: AgentTask[] = [
     steps: bars(["E5:0.25 F5:0.25 G5:0.25 A5:0.25 G5:1 C6:1 E6:1", "D6:1 C6:0.5 B5:0.5 A5:0.5 G5:0.5 A5:1"], 4),
   },
   {
+    id: "guitar5",
+    label: "吉他第 5 小節改節奏",
+    instrument: "guitar",
+    pace: 520,
+    reply: "第 5 小節的音符沒有刪掉重寫，我是就地改：把幾個音縮短一點，最後一個音從 G 改成 A。推弦、連音、滑音和弦格還掛在原本那幾顆音上。",
+    steps: bars(["D4:0.75 r:0.25 C4:0.25 r:0.25 D4:0.5 E4:0.75 r:0.25 A4:1"], 4),
+  },
+  {
     id: "satb",
     label: "合唱第 5–8 小節",
     instrument: "soprano",
@@ -96,6 +105,7 @@ export function matchTask(text: string): AgentTask | undefined {
   if (/小提琴|對位|violin|counter/.test(t)) return TASKS[1];
   if (/鋼琴|和弦|伴奏|piano|chord/.test(t)) return TASKS[2];
   if (/長笛|裝飾|潤飾|flute/.test(t)) return TASKS[3];
+  if (/吉他|guitar/.test(t)) return TASKS.find((x) => x.id === "guitar5");
   if (/合唱|四部|續寫|chorale|satb/.test(t)) return TASKS[4];
   return undefined;
 }
@@ -156,29 +166,15 @@ export class ScriptedAgent {
         continue;
       }
       if (live) {
-        const clip = midiClip(this.host.project, part.clipId);
-        if (!clip) break;
-        const from = step.measure * BEATS_PER_MEASURE;
-        const old = clip.midi.notes.value.filter((x) => x.start >= from - 1e-9 && x.start < from + BEATS_PER_MEASURE - 1e-9).map((x) => x.id);
-        const receipt = this.host.project.applyEdits({
-          expectedVersion: this.host.project.overview().version,
-          label: task.label,
-          author: AGENT,
-          ops: [
-            ...(old.length ? [{ type: "removeNotes" as const, clip: { clipId: part.clipId }, noteIds: old }] : []),
-            {
-              type: "addNotes" as const,
-              clip: { clipId: part.clipId },
-              notes: step.notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity })),
-            },
-          ],
-        });
-        if (receipt.status !== "applied") {
+        if (!midiClip(this.host.project, part.clipId)) break;
+        let result: WriteRangeResult;
+        try {
+          result = this.rewrite(part.clipId, step.measure, step.notes);
+        } catch {
           skipped.push(step.measure + 1);
           continue;
         }
-        const created = receipt.createdNotes?.flatMap((c) => c.ids) ?? [];
-        this.host.changed({ clipId: part.clipId, noteIds: created });
+        this.host.changed({ clipId: part.clipId, noteIds: result.touched });
       } else {
         const m = byClip.get(part.clipId) ?? new Map();
         m.set(step.measure, step.notes);
@@ -202,34 +198,39 @@ export class ScriptedAgent {
   accept(only?: { clipId?: string; measure: number }): void {
     const proposal = this.proposal;
     if (!proposal) return;
-    const ops: Parameters<Project["applyEdits"]>[0]["ops"][number][] = [];
-    for (const [clipId, measures] of proposal.byClip) {
-      const clip = midiClip(this.host.project, clipId);
-      if (!clip) continue;
+    const writes: { clipId: string; measure: number; notes: NoteInit[] }[] = [];
+    for (const [clipId, measures] of proposal.byClip)
       for (const [measure, notes] of measures) {
         if (only && ((only.clipId && only.clipId !== clipId) || only.measure !== measure)) continue;
-        const from = measure * BEATS_PER_MEASURE;
-        const old = clip.midi.notes.value.filter((x) => x.start >= from - 1e-9 && x.start < from + BEATS_PER_MEASURE - 1e-9).map((x) => x.id);
-        if (old.length) ops.push({ type: "removeNotes", clip: { clipId }, noteIds: old });
-        ops.push({
-          type: "addNotes",
-          clip: { clipId },
-          notes: notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity })),
-        });
+        if (midiClip(this.host.project, clipId)) writes.push({ clipId, measure, notes });
       }
+    if (!writes.length) return;
+    let touched: string[];
+    try {
+      // One agent edit for everything accepted together; a measure that cannot be written undoes the lot.
+      touched = this.host.project.edit(proposal.task.label, () => writes.flatMap((w) => this.rewrite(w.clipId, w.measure, w.notes).touched), {
+        author: AGENT,
+      });
+    } catch {
+      return;
     }
-    if (!ops.length) return;
-    const receipt = this.host.project.applyEdits({
-      expectedVersion: this.host.project.overview().version,
-      label: proposal.task.label,
-      author: AGENT,
-      ops,
-    });
-    if (receipt.status === "applied") {
-      const created = receipt.createdNotes?.flatMap((c) => c.ids) ?? [];
-      this.drop(only);
-      this.host.changed({ clipId: "", noteIds: created });
-    }
+    this.drop(only);
+    this.host.changed({ clipId: "", noteIds: touched });
+  }
+
+  /** Rewrite one measure in place, so the marks of the notes that stay stay. */
+  private rewrite(clipId: string, measure: number, notes: readonly NoteInit[]): WriteRangeResult {
+    const from = measure * BEATS_PER_MEASURE;
+    return this.host.project.operations.call(
+      "score.writeRange",
+      {
+        clipId,
+        from,
+        to: from + BEATS_PER_MEASURE,
+        notes: notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity })),
+      },
+      { author: AGENT },
+    ) as WriteRangeResult;
   }
 
   /** Forget proposed measures; all of them when `only` is absent. */

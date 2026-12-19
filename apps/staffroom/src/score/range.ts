@@ -1,0 +1,43 @@
+/**
+ * In-place rewrite of a beat range. Marks hang on note IDs and `addNotes` cannot choose an ID, so removing
+ * a range and adding it back always drops the marks. This plan changes the notes that are really the same
+ * note, adds the new ones and removes only what is really gone.
+ */
+
+export type RangeNote = Readonly<{ id: string; pitch: number; start: number; duration: number; velocity?: number }>;
+export type WantedNote = Readonly<{ pitch: number; start: number; duration: number; velocity?: number }>;
+
+export type RangePlan = Readonly<{
+  /** Old notes that stay, with the values they should have; `changed` is false when nothing differs. */
+  keep: readonly Readonly<{ id: string; pitch: number; duration: number; velocity?: number; changed: boolean }>[];
+  add: readonly WantedNote[];
+  remove: readonly string[];
+}>;
+
+const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+/**
+ * Match the notes starting in `[from, to)` to the wanted notes. The same start and pitch is the same note;
+ * the same start with another pitch is the same note re-pitched (lowest to lowest); the rest is added or removed.
+ */
+export function planRange(notes: readonly RangeNote[], from: number, to: number, wanted: readonly WantedNote[]): RangePlan {
+  const old = notes.filter((n) => n.start >= from - 1e-9 && n.start < to - 1e-9);
+  const left = [...wanted];
+  const matched = new Map<string, WantedNote>();
+  for (const o of old) {
+    const i = left.findIndex((w) => near(w.start, o.start) && w.pitch === o.pitch);
+    if (i >= 0) matched.set(o.id, left.splice(i, 1)[0]);
+  }
+  for (const o of old.filter((x) => !matched.has(x.id)).sort((a, b) => a.pitch - b.pitch)) {
+    const at = left.filter((w) => near(w.start, o.start)).sort((a, b) => a.pitch - b.pitch)[0];
+    if (at) matched.set(o.id, left.splice(left.indexOf(at), 1)[0]);
+  }
+  const keep = old.flatMap((o) => {
+    const w = matched.get(o.id);
+    if (!w) return [];
+    const velocity = w.velocity ?? o.velocity;
+    const changed = w.pitch !== o.pitch || !near(w.duration, o.duration) || (w.velocity !== undefined && w.velocity !== o.velocity);
+    return [{ id: o.id, pitch: w.pitch, duration: w.duration, ...(velocity !== undefined ? { velocity } : {}), changed }];
+  });
+  return { keep, add: left, remove: old.filter((o) => !matched.has(o.id)).map((o) => o.id) };
+}

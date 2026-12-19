@@ -90,13 +90,13 @@ function guitarProject() {
 
 describe("syncExpressions", () => {
   it("writes curves for marked notes, the legato landing and clears them again", () => {
-    const { clip, ids } = guitarProject();
-    syncExpressions(clip, { [ids[0]]: { legato: true }, [ids[2]]: { bend: 1 } }, BPS);
+    const { project, clip, ids } = guitarProject();
+    syncExpressions(project, clip, { [ids[0]]: { legato: true }, [ids[2]]: { bend: 1 } }, BPS);
     const after = clip.midi.notes.value;
     expect(after[0].expression).toBeUndefined(); // the hammer-on itself is not changed
     expect(after[1].expression?.gain?.[0]).toEqual({ time: 0, value: 0.55 }); // the note it lands on
     expect(after[2].expression?.pitch?.at(-1)?.value).toBe(100);
-    syncExpressions(clip, {}, BPS);
+    syncExpressions(project, clip, {}, BPS);
     expect(clip.midi.notes.value.every((x) => x.expression === undefined)).toBe(true);
   });
 });

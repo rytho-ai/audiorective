@@ -1,6 +1,7 @@
 /** The song's notation data: what Staffroom saves in the Project, keyed by note or track ID. */
 import { defineExtension } from "@audiorective/daw/project";
 import type { Fret, InstrumentId } from "../score/instruments";
+import type { Layer } from "../score/layers";
 import type { Spelling } from "../score/notation";
 import type { Technique } from "../score/technique";
 
@@ -26,4 +27,10 @@ export const techniquesExt = defineExtension({
   id: "score.techniques",
   version: 1,
   defaultValue: (): Record<string, Technique> => ({}),
+});
+/** Curves score manages: the manual curve it found on a note and a hash of what it wrote, by note ID. Each record names its clip. */
+export const layersExt = defineExtension({
+  id: "score.layers",
+  version: 1,
+  defaultValue: (): Record<string, Layer> => ({}),
 });
