@@ -8,9 +8,11 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.score.json",
     "test": "vitest run",
-    "test:browser": "vitest run --config vitest.browser.config.ts"
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:mcp-e2e": "node scripts/mcp-e2e.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@vitest/browser": "^4.0.18",
     "@vitest/browser-playwright": "^4.0.18",
     "playwright": "^1.58.2",
@@ -21,6 +23,7 @@
   "dependencies": {
     "@audiorective/core": "workspace:^",
     "@audiorective/daw": "workspace:^",
+    "@audiorective/mcp": "workspace:^",
     "fflate": "^0.8.2",
     "vexflow": "^5.12.0"
   }

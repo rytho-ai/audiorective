@@ -1,0 +1,34 @@
+/** A Staffroom score and its operations, set up the way `src/main.ts` does it, without a page. Shared by the node tests and the e2e harness page. */
+import { appRegistry } from "../../src/app-marks";
+import {
+  exportMusicXmlOperation,
+  midiClipsOf,
+  proposeKeyAndMeterOperation,
+  readOperation,
+  setKeyOperation,
+  setMarkOperation,
+  setRepeatOperation,
+  setTempoOperation,
+  setTimeSignatureOperation,
+  syncScore,
+  writeRangeOperation,
+} from "../../src/binding";
+import { createScore } from "../../src/templates";
+
+export function scoreApp(templateId = "demo") {
+  const { project } = createScore(templateId);
+  const registry = appRegistry();
+  const env = () => ({ registry, beatsPerSecond: project.tempoMap.initialBpm / 60 });
+  project.operations.register(setMarkOperation(midiClipsOf, env));
+  project.operations.register(setRepeatOperation());
+  project.operations.register(setTempoOperation(env));
+  project.operations.register(readOperation(env));
+  project.operations.register(writeRangeOperation(env));
+  project.operations.register(setTimeSignatureOperation());
+  project.operations.register(setKeyOperation());
+  project.operations.register(proposeKeyAndMeterOperation());
+  project.operations.register(exportMusicXmlOperation());
+  syncScore(project, env());
+  project.clearHistory();
+  return { project, env };
+}
