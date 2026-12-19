@@ -2,7 +2,16 @@ import { describe, expect, it } from "vitest";
 import type { Project } from "@audiorective/daw/project";
 import { exportMidiFile, importMidiFile, Project as ProjectClass } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
-import { marksExt, midiClipsOf, readOperation, setDynamicsMode, setMarkOperation, syncScore, type MidiProjectClip } from "../src/binding";
+import {
+  marksExt,
+  midiClipsOf,
+  readOperation,
+  setDynamicsMode,
+  setMarkOperation,
+  syncScore,
+  writeRangeOperation,
+  type MidiProjectClip,
+} from "../src/binding";
 import { builtinMarks } from "../src/score/builtin";
 import { ENV as BASE, guitarProject, soundFor, note } from "./helpers";
 
@@ -128,5 +137,44 @@ describe("a MIDI file carries the velocities score wrote", () => {
   });
   it("both mode: velocity at the square root of the factor", () => {
     expect(exported("both")).toEqual([0.62, 0.62, 0.87, 0.87]); // 0.8 x sqrt(0.6) and 0.8 x sqrt(1.2), as MIDI levels
+  });
+});
+
+describe("an agent rewriting a bar keeps the velocity layer working", () => {
+  function rewriteSetup() {
+    const { project, clip } = guitarProject(four);
+    register(project);
+    project.operations.register(writeRangeOperation(() => ENV));
+    const ids = idsOf(project);
+    call(project, { mark: "accent", noteIds: [ids[1]] }); // 0.8 -> 0.96
+    const write = (velocity: number | undefined) =>
+      project.operations.call(
+        "score.writeRange",
+        { clipId: clip.id, from: 0, to: 4, notes: four.map((n) => ({ ...n, ...(velocity === undefined ? {} : { velocity }) })) },
+        { author: "agent" },
+      );
+    return { project, ids, write };
+  }
+
+  it("a rewrite that gives the base velocity again leaves the scaled velocity and the mark", () => {
+    const { project, ids, write } = rewriteSetup();
+    write(0.8);
+    expect(velocitiesOf(project)).toEqual([0.8, 0.96, 0.8, 0.8]);
+    expect(project.extension(marksExt).value.notes[ids[1]]).toEqual({ accent: {} });
+  });
+
+  it("a rewrite that gives no velocity changes nothing either", () => {
+    const { project, write } = rewriteSetup();
+    write(undefined);
+    expect(velocitiesOf(project)).toEqual([0.8, 0.96, 0.8, 0.8]);
+  });
+
+  it("a rewrite that gives another velocity wins, and score steps back from that note", () => {
+    const { project, write } = rewriteSetup();
+    write(0.5);
+    expect(velocitiesOf(project)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    const result = project.edit("sync", () => syncScore(project, ENV), { author: "you" });
+    expect(result.detached).toEqual([idsOf(project)[1]]);
+    expect(velocitiesOf(project)).toEqual([0.5, 0.5, 0.5, 0.5]);
   });
 });
