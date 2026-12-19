@@ -7,7 +7,7 @@
 import { $ } from "../app/dom";
 import { context, map, measures, parts, partsCell, project, syncMine } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { YOU, trimRepeatMarks } from "../binding";
+import { YOU, roomAmount, setRoom, trimRepeatMarks } from "../binding";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, type InstrumentId } from "../score/instruments";
 import { beatsOf, toTicks } from "../score/meter";
@@ -33,6 +33,17 @@ export function renderMixer() {
     })
     .join("");
   $("#barCount").textContent = `${measures()} 小節 · ${meterWords()}`;
+  renderSound();
+}
+
+/** The room slider, from what the song holds. */
+export function renderSound() {
+  const slider = $<HTMLInputElement>("#roomSlider");
+  const percent = Math.round(roomAmount(project) * 100);
+  slider.value = String(percent);
+  slider.style.setProperty("--v", `${percent}%`);
+  slider.setAttribute("aria-valuetext", `${percent}%`);
+  $("#roomVal").textContent = `${percent}%`;
 }
 
 export async function changeInstrument(part: number, id: InstrumentId) {
@@ -82,10 +93,14 @@ export function resizePiece(delta: 1 | -1) {
   refreshPanel();
 }
 
-/** The volume sliders in the mixer. */
+/** The volume sliders in the mixer and the room slider. */
 export function bindParts() {
   document.addEventListener("input", (ev) => {
     const t = ev.target as HTMLInputElement;
+    if (t.id === "roomSlider") {
+      setRoom(project, Number(t.value) / 100);
+      renderSound();
+    }
     if (t.dataset.vol) {
       const p = parts()[Number(t.dataset.vol)];
       project.setTrackVolume(p.trackId, Number(t.value));

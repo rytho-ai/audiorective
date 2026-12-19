@@ -86,10 +86,14 @@ describe("applying a ScoreDoc", () => {
   it("replaces the parts and their clips, and undoes in one step", () => {
     const project = booted("satb");
     const before = snapshot(project);
+    const parts = (p: Project) => p.tracks.filter((t) => t.kind === "midi");
     const tracks = project.tracks.length;
-    expect(tracks).toBe(4);
+    expect(parts(project)).toHaveLength(4);
     applyScoreDoc(project, d, { env });
-    expect(project.tracks.map((t) => t.name)).toEqual(["長笛"]);
+    expect(parts(project).map((t) => t.name)).toEqual(["長笛"]);
+    // the import replaced every track; the shared room is back, with a send from the new part
+    expect(project.tracks.find((t) => t.id === "room")?.kind).toBe("bus");
+    expect(parts(project)[0].routing.sends.map((s) => s.busId)).toEqual(["room"]);
     expect(project.title).toBe("Two bars");
     expect(readScoreDoc(project).parts[0].notes.map((n) => n.start)).toEqual([0, 5]);
     expect(Object.keys(project.extension(partsExt).value)).toEqual([project.tracks[0].id]);
@@ -97,7 +101,7 @@ describe("applying a ScoreDoc", () => {
     expect(project.tracks).toHaveLength(tracks);
     expect(snapshot(project)).toEqual(before);
     expect(project.redo().status).toBe("applied");
-    expect(project.tracks).toHaveLength(1);
+    expect(parts(project)).toHaveLength(1);
   });
 
   it("records the edit as the person's, with a label", () => {
@@ -126,7 +130,7 @@ describe("applying a ScoreDoc", () => {
     expect(() => applyScoreDoc(project, { ...d, timeSignatures: [{ measure: 0, numerator: 4, denominator: 3 }] }, { env })).toThrow(RangeError);
     expect(() => applyScoreDoc(project, { ...d, tempo: 5000 }, { env })).toThrow(RangeError);
     expect(snapshot(project)).toEqual(before);
-    expect(project.tracks).toHaveLength(4);
+    expect(project.tracks.filter((t) => t.kind === "midi")).toHaveLength(4);
   });
 
   it("throws a MusicXmlError for text that is not MusicXML, and changes nothing", () => {

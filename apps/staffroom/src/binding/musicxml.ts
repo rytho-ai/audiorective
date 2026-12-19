@@ -14,6 +14,7 @@ import { exportMusicXmlReport, importMusicXml, type Dropped, type ExportOptions,
 import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt } from "./extensions";
 import { YOU, measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
+import { syncRoom } from "./room";
 import { syncScore, type ScoreEnv } from "./sync";
 
 /** The text without control characters, which a Project title refuses. */
@@ -156,6 +157,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       };
       project.extension(marksExt).set(marks);
       trimRepeatMarks(project);
+      syncRoom(project); // the import replaced every track, the room's bus included
       syncScore(project, { ...options.env, beatsPerSecond: doc.tempo / 60 });
     },
     { author: options.author ?? YOU },

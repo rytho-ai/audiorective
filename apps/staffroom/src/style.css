@@ -1459,3 +1459,48 @@ h3 {
   min-width: 26px;
   padding: 0 2px;
 }
+
+/* room and natural vibrato, in the parts card */
+.soundset {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.roomrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+.roomrow output {
+  font:
+    600 10.5px "JetBrains Mono",
+    monospace;
+  color: var(--ink);
+}
+@media (max-width: 1240px) {
+  .soundset {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .soundset .roomrow {
+    gap: 8px;
+  }
+  .soundset .vol {
+    width: 120px;
+  }
+}
+@media (max-width: 880px) {
+  .soundset .vol {
+    flex: 1;
+    min-width: 100px;
+  }
+}
