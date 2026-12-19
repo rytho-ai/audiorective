@@ -2,6 +2,7 @@
 import {
   Accidental,
   Annotation,
+  Articulation,
   BarlineType,
   Bend,
   Curve,
@@ -9,9 +10,11 @@ import {
   Dot,
   Formatter,
   GhostNote,
+  ModifierPosition,
   Renderer,
   Stave,
   StaveConnector,
+  StaveHairpin,
   StaveNote,
   StaveLine,
   StaveTie,
@@ -26,9 +29,9 @@ import {
   type Tickable,
 } from "vexflow/bravura";
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
-import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
+import { KEY_NAMES, MEASURE, SIXTEENTHS_PER_BEAT, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
-import type { MarksData } from "./score/marks";
+import type { MarkRegistry, MarksData } from "./score/marks";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -42,6 +45,8 @@ export type RenderInput = Readonly<{
   spelling: Readonly<Record<string, Spelling>>;
   frets: Readonly<Record<string, { string: number; fret: number }>>;
   marks: MarksData;
+  /** Marks the score may hold; one without a drawing here is shown as its `describe` text above the note. */
+  registry: MarkRegistry;
   /** Piece key in fifths (C = 0). */
   key: number;
   /** Show every part at sounding pitch instead of its written transposition. */
@@ -50,6 +55,22 @@ export type RenderInput = Readonly<{
   agentNotes: ReadonlySet<string>;
   paint: Paint;
 }>;
+
+/** Marks this file draws itself. Any other mark is shown as its `describe` text. */
+const DRAWN = new Set([
+  "guitar.bend",
+  "guitar.slide",
+  "guitar.legato",
+  "guitar.pm",
+  "guitar.vibrato",
+  "staccato",
+  "tenuto",
+  "accent",
+  "slur",
+  "dynamic",
+  "hairpin",
+]);
+const ARTICULATION_CODE: Record<string, string> = { staccato: "a.", tenuto: "a-", accent: "a>" };
 
 export type NoteHit = {
   part: number;
@@ -199,6 +220,48 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     }
     return undefined;
   };
+  // Marks that are drawn between notes: slurs and hairpins run from one note to another in a part.
+  const partOfNote = new Map<string, number>();
+  const startOfNote = new Map<string, number>();
+  parts.forEach((p, i) =>
+    p.notes.forEach((n) => {
+      partOfNote.set(n.id, i);
+      startOfNote.set(n.id, Math.round(n.start * SIXTEENTHS_PER_BEAT));
+    }),
+  );
+  const rangesOf = (part: number) =>
+    input.marks.ranges
+      .filter((r) => (r.mark === "slur" || r.mark === "hairpin") && partOfNote.get(r.from) === part && partOfNote.get(r.to) === part)
+      .map((r) => {
+        const a = startOfNote.get(r.from)!;
+        const b = startOfNote.get(r.to)!;
+        return { ...r, s0: Math.min(a, b), s1: Math.max(a, b) };
+      });
+  const rangesByPart = parts.map((_, i) => rangesOf(i));
+  type Span = { range: (typeof rangesByPart)[number][number]; first: StaveNote; last: StaveNote; system: number; above: boolean };
+  const spans = new Map<string, Span>();
+  const finishSpan = (span: Span) => {
+    const { range, first, last } = span;
+    if (range.mark === "slur") {
+      if (first !== last) extras.push(new Curve(first, last, {}));
+      return;
+    }
+    const type = range.data.direction === "diminuendo" ? StaveHairpin.type.DECRESC : StaveHairpin.type.CRESC;
+    const hairpin = new StaveHairpin({ firstNote: first, lastNote: last }, type)
+      .setPosition(span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW)
+      .setRenderOptions({ height: 10, yShift: 0, leftShiftPx: -2, rightShiftPx: first === last ? 44 : 6 });
+    extras.push(hairpin);
+  };
+  /** The text of the marks on a note that this file does not draw: what `describe` says. */
+  const plainText = (ids: readonly string[]): string => {
+    const out: string[] = [];
+    for (const id of ids) {
+      for (const [mark, data] of Object.entries(input.marks.notes[id] ?? {}))
+        if (!DRAWN.has(mark)) out.push(input.registry.get(mark)?.describe(data) ?? mark);
+      for (const r of input.marks.ranges) if (r.from === id && !DRAWN.has(r.mark)) out.push(input.registry.get(r.mark)?.describe(r.data) ?? r.mark);
+    }
+    return [...new Set(out)].join(" · ");
+  };
   const flushPm = (key: string) => {
     const run = pmRuns.get(key);
     if (run) extras.push(new TextBracket({ start: run.first, stop: run.last, text: "P.M.", position: 1 }));
@@ -315,6 +378,14 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               if (tech?.bend)
                 note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
               if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+              if (!ev.rest && !ev.tiedFrom) {
+                const ids = ev.keys.map((key) => key.noteId);
+                for (const mark of Object.keys(ARTICULATION_CODE))
+                  if (ids.some((id) => input.marks.notes[id]?.[mark]))
+                    note.addModifier(new Articulation(ARTICULATION_CODE[mark]).setPosition(ModifierPosition.ABOVE), 0);
+                const text = plainText(ids);
+                if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
+              }
               const color = colorFor(
                 ev.keys.map((key) => key.noteId),
                 ev.rest,
@@ -380,6 +451,37 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             tab,
           });
           const linkKey = `${k}:${v}`;
+          if (!ev.rest && !ev.tiedFrom && !tab && note instanceof StaveNote) {
+            const above = row.voices.length > 1 && v === 0;
+            // Dynamics sit under the staff (above it for the upper voice of a shared staff).
+            const level = ev.keys.map((key) => input.marks.notes[key.noteId]?.dynamic?.level).find((l) => typeof l === "string") as
+              | string
+              | undefined;
+            if (level) {
+              ctx.save();
+              ctx.setFont("Georgia, 'Times New Roman', serif", 16, "bold", "italic");
+              ctx.setFillStyle(paint.ink);
+              const stave = staves[k];
+              const y = above ? stave.getYForLine(0) - 22 : stave.getYForLine(stave.getNumLines() - 1) + 34;
+              ctx.fillText(level, nx - ctx.measureText(level).width / 2, y);
+              ctx.restore();
+            }
+            rangesByPart[part].forEach((range, ri) => {
+              if (ev.start < range.s0 || ev.start > range.s1) return;
+              const key = `${k}:${v}:${range.mark}:${range.from}:${range.to}:${ri}`;
+              let span = spans.get(key);
+              if (span && span.system !== system) {
+                finishSpan(span);
+                span = undefined;
+              }
+              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above }));
+              else span.last = note;
+              if (ev.start === range.s1) {
+                finishSpan(span);
+                spans.delete(key);
+              }
+            });
+          }
           if (!ev.rest) {
             const ids = ev.keys.map((key) => key.noteId);
             const pending = links.get(linkKey);
@@ -463,6 +565,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   }
   ties.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
   for (const key of [...pmRuns.keys()]) flushPm(key);
+  for (const span of spans.values()) finishSpan(span);
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
   extras.forEach((e) => e.setContext(ctx).draw());

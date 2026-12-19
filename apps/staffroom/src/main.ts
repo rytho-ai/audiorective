@@ -14,12 +14,15 @@ import {
   spellingExt,
   marksExt,
   readOperation,
+  setDynamicsMode,
+  setMark,
   setMarkOperation,
   syncScore,
   writeRangeOperation,
   midiClipsOf,
 } from "./binding";
-import { appRegistry } from "./app-marks";
+import { CHORD_MARK, appRegistry } from "./app-marks";
+import { LEVELS } from "./score/dynamics";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
 import {
@@ -35,7 +38,7 @@ import {
   type Spelling,
 } from "./score/notation";
 import { onStaff, staffMiddle } from "./score/staff";
-import { withNoteMark } from "./score/marks";
+import { withNoteMark, type DynamicsMode } from "./score/marks";
 import { TEMPLATES, createScore } from "./templates";
 import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } from "./render";
 
@@ -64,7 +67,8 @@ const others = selectionsOf(project);
 const context = new AudioContext({ latencyHint: "interactive" });
 let workspace: Workspace | undefined;
 
-type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[] };
+/** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */
+type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string };
 type RestSel = { kind: "rest"; part: number; staff: number; start: number };
 let selection: NoteSel | RestSel | null = null;
 let input: { part: number; staff: number; pos: number; string: number } | null = null;
@@ -166,6 +170,7 @@ function render() {
     spelling: spellingCell.value,
     frets: fretsCell.value,
     marks: marksCell.value,
+    registry,
     key: PIECE_KEY,
     concert,
     selected: new Set(selection?.kind === "notes" ? selection.ids : []),
@@ -271,7 +276,7 @@ function renderStatus() {
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
     el.textContent = notes.length
-      ? `${where(sel.part, Math.round(notes[0].start * SIXTEENTHS_PER_BEAT))} · ${notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍`
+      ? `${where(sel.part, Math.round(notes[0].start * SIXTEENTHS_PER_BEAT))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}`
       : "點一顆音符開始編輯";
   } else if (selection?.kind === "rest") el.textContent = `${where(selection.part, selection.start)} · 休止符 · 按 A–G 填入音符`;
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
@@ -288,7 +293,47 @@ function renderStatus() {
       b.querySelector("span")!.textContent = semitones === 1 ? "推弦 ½" : semitones === 2 ? "推弦 全" : "推弦";
     }
   });
+  const chosen = selectedNotes();
+  document.querySelectorAll<HTMLButtonElement>("[data-mark]").forEach((b) => {
+    b.disabled = !chosen;
+    b.setAttribute("aria-pressed", String(!!chosen && chosen.notes.every((n) => !!marksCell.value.notes[n.id]?.[b.dataset.mark!])));
+  });
+  const range = selectedRange();
+  document.querySelectorAll<HTMLButtonElement>("[data-range]").forEach((b) => {
+    const kind = b.dataset.range!;
+    b.disabled = !range;
+    const mark = kind === "slur" ? "slur" : "hairpin";
+    b.setAttribute(
+      "aria-pressed",
+      String(
+        !!range &&
+          marksCell.value.ranges.some(
+            (r) => r.mark === mark && r.from === range.from && r.to === range.to && (kind === "slur" || r.data.direction === kind),
+          ),
+      ),
+    );
+  });
+  ($("#chordBtn") as HTMLButtonElement).disabled = !chosen;
+  $("#dynBtn").toggleAttribute("disabled", !chosen);
+  $("#dynBtn").setAttribute("aria-pressed", String(!!chosen && !!marksCell.value.notes[chosen.notes[0].id]?.dynamic));
+  renderDynMenu();
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
+}
+
+/** What is written on a note, in the words a player uses. */
+function markWords(id: string): string[] {
+  const out = Object.entries(marksCell.value.notes[id] ?? {}).map(([mark, data]) => {
+    if (mark === "dynamic") return String(data.level);
+    if (mark === CHORD_MARK) return String(data.symbol);
+    if (mark.startsWith("guitar.")) return TECH_NAMES[mark.slice(7) as TechKey] ?? mark;
+    return MARK_NAMES[mark] ?? registry.get(mark)?.describe(data) ?? mark;
+  });
+  for (const r of marksCell.value.ranges)
+    if (r.from === id || r.to === id)
+      out.push(
+        `${r.mark === "hairpin" ? HAIRPIN_NAMES[r.data.direction as keyof typeof HAIRPIN_NAMES] : (MARK_NAMES[r.mark] ?? r.mark)}${r.from === id ? "（起）" : "（止）"}`,
+      );
+  return out;
 }
 
 // ---------------------------------------------------------------- toast
@@ -589,7 +634,7 @@ function selectHit(h: Layout["hits"][number], keyIndex?: number) {
       toast("這是 Agent 的提議，還不在譜上：按小節右上角的 ✓ 接受或 ✕ 拒絕，或按 N 直接在這裡輸入蓋過它");
       return;
     }
-    selection = { kind: "notes", part: h.part, staff: h.staff, ids };
+    selection = { kind: "notes", part: h.part, staff: h.staff, ids, anchor: ids[0] };
     syncMine(h.part, ids);
     const clip = partClip(h.part).clip;
     audition(
@@ -661,6 +706,147 @@ function toggleTechnique(kind: TechKey) {
     { author: YOU },
   );
   scheduleRender();
+}
+
+// ---------------------------------------------------------------- articulations, slurs, dynamics, chord symbols
+const MARK_NAMES: Record<string, string> = {
+  staccato: "斷奏",
+  tenuto: "保持音",
+  accent: "重音",
+  slur: "圓滑線",
+  hairpin: "漸強漸弱",
+  dynamic: "力度",
+  [CHORD_MARK]: "和弦記號",
+};
+const HAIRPIN_NAMES = { crescendo: "漸強", diminuendo: "漸弱" } as const;
+const MODE_NAMES: Record<string, string> = { default: "預設", velocity: "力度值", gain: "音量曲線", both: "兩者並用" };
+
+/** The selected notes in time order, with the part's clip. */
+function selectedNotes() {
+  if (selection?.kind !== "notes") return undefined;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id)).sort((a, b) => a.start - b.start || b.pitch - a.pitch);
+  return notes.length ? { sel, notes } : undefined;
+}
+/** The first and last note of a selection of two or more notes: what a slur or a hairpin runs between. */
+function selectedRange(): { from: string; to: string } | undefined {
+  const s = selectedNotes();
+  return s && s.notes.length > 1 ? { from: s.notes[0].id, to: s.notes[s.notes.length - 1].id } : undefined;
+}
+const sameData = (a: Record<string, unknown> | undefined, b: Record<string, unknown>) => !!a && JSON.stringify(a) === JSON.stringify(b);
+
+/** Grow the selection from its anchor note to the clicked note, over every note of the part between them. Shift+click. */
+function extendSelection(clickedId: string) {
+  if (selection?.kind !== "notes") return;
+  const sel = selection;
+  const { clip } = partClip(sel.part);
+  const notes = clip.midi.notes.value;
+  const anchor = notes.find((n) => n.id === (sel.anchor ?? sel.ids[0]));
+  const clicked = notes.find((n) => n.id === clickedId);
+  if (!anchor || !clicked) return;
+  const lo = Math.min(anchor.start, clicked.start);
+  const hi = Math.max(anchor.start, clicked.start);
+  const ids = notes.filter((n) => n.start >= lo - 1e-9 && n.start <= hi + 1e-9).map((n) => n.id);
+  selection = { kind: "notes", part: sel.part, staff: sel.staff, ids, anchor: anchor.id };
+  syncMine(sel.part, ids);
+  scheduleRender();
+}
+
+/** Toggle a note mark on the selected notes (one Undo step by "you"): set it when any note lacks it, clear it when all have it. */
+function toggleNoteMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
+  const s = selectedNotes();
+  if (!s) return toast("先選一顆音符");
+  const all = s.notes.every((n) => sameData(marksCell.value.notes[n.id]?.[mark], data));
+  project.edit(
+    all ? `取消${label}` : label,
+    () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, noteIds: s.notes.map((n) => n.id), data, clear: all }),
+    { author: YOU },
+  );
+  scheduleRender();
+}
+
+/** Toggle a range mark (slur, hairpin) over the selected notes; it needs a Shift+click selection of two or more notes. */
+function toggleRangeMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
+  const range = selectedRange();
+  if (!range) return toast("先選一顆音，再按住 Shift 點最後一顆音，選出一段");
+  const existing = marksCell.value.ranges.find((r) => r.mark === mark && r.from === range.from && r.to === range.to);
+  const all = sameData(existing?.data, data);
+  project.edit(all ? `取消${label}` : label, () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, range, data, clear: all }), {
+    author: YOU,
+  });
+  scheduleRender();
+}
+
+/** A dynamic on the first selected note: "from this note on, in this part". `null` clears it. */
+function setDynamic(level: string | null) {
+  const s = selectedNotes();
+  if (!s) return toast("先選一顆音符");
+  const first = s.notes[0];
+  project.edit(
+    level ? `力度 ${level}` : "取消力度",
+    () =>
+      void setMark(project, midiClipsOf(project), scoreEnv(), { mark: "dynamic", noteIds: [first.id], data: level ? { level } : {}, clear: !level }),
+    { author: YOU },
+  );
+  scheduleRender();
+}
+
+/** How dynamics sound in this song: velocity, gain curve, both, or the default (velocity for steps, gain for a swell on one note). */
+function setDynamicsSound(mode: DynamicsMode | undefined) {
+  if (marksCell.value.settings.dynamicsMode === mode) return;
+  project.edit("力度的發聲方式", () => setDynamicsMode(project, scoreEnv(), mode), { author: YOU });
+  scheduleRender();
+}
+
+// A small text box above the selected note, to type a chord symbol into (Ctrl K).
+let chordEditor: HTMLElement | null = null;
+function closeChordEditor() {
+  chordEditor?.remove();
+  chordEditor = null;
+}
+function openChordEditor() {
+  const s = selectedNotes();
+  if (!s || !layout) return toast("先選一顆音符，再按 Ctrl K 打和弦");
+  closeChordEditor();
+  const first = s.notes[0];
+  const hit = layout.hits.find((h) => h.part === s.sel.part && h.noteIds.includes(first.id));
+  const box = hit && staffBox(hit.part, hit.staff, hit.measure);
+  if (!hit || !box) return;
+  const el = document.createElement("div");
+  el.className = "chordedit";
+  el.style.left = `${Math.max(4, hit.x - 44)}px`;
+  // Above the staff when there is room, below it otherwise (the first system sits close to the top).
+  el.style.top = `${box.top - 86 >= 0 ? box.top - 86 : box.bottom + 34}px`;
+  el.innerHTML = `<input type="text" maxlength="12" placeholder="和弦，例如 Am7" aria-label="和弦記號" /><span>Enter 確定 · Esc 取消 · 留空清除</span>`;
+  const field = el.querySelector("input")!;
+  field.value = String(marksCell.value.notes[first.id]?.[CHORD_MARK]?.symbol ?? "");
+  field.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      ev.stopPropagation();
+      closeChordEditor();
+    } else if (ev.key === "Enter") {
+      ev.preventDefault();
+      const symbol = field.value.trim();
+      project.edit(
+        symbol ? `和弦 ${symbol}` : "取消和弦記號",
+        () =>
+          void setMark(project, midiClipsOf(project), scoreEnv(), {
+            mark: CHORD_MARK,
+            noteIds: [first.id],
+            data: symbol ? { symbol } : {},
+            clear: !symbol,
+          }),
+        { author: YOU },
+      );
+      closeChordEditor();
+      scheduleRender();
+    }
+  });
+  wrap.appendChild(el);
+  chordEditor = el;
+  field.focus();
+  field.select();
 }
 
 // ---------------------------------------------------------------- undo
@@ -848,6 +1034,28 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
+// ---------------------------------------------------------------- dynamics menu
+function closeDynMenu() {
+  $("#dynMenu").classList.remove("on");
+  $("#dynBtn").setAttribute("aria-expanded", "false");
+}
+function renderDynMenu() {
+  const current = marksCell.value.settings.dynamicsMode ?? "default";
+  const here = (() => {
+    const first = selectedNotes()?.notes[0];
+    return first ? String(marksCell.value.notes[first.id]?.dynamic?.level ?? "") : "";
+  })();
+  $("#dynMenu").innerHTML =
+    `<p class="menuhead">力度記號 <span>從選取的音開始</span></p>` +
+    LEVELS.map((l) => `<button role="menuitem" data-dyn="${l}" aria-checked="${l === here}"><i class="dyn">${l}</i></button>`).join("") +
+    `<button role="menuitem" data-dyn="">清除力度</button>` +
+    `<p class="menuhead">發聲方式 <span>整首歌一起</span></p>` +
+    Object.entries(MODE_NAMES)
+      .map(([id, name]) => `<button role="menuitemradio" data-dynmode="${id}" aria-checked="${id === current}">${name}</button>`)
+      .join("") +
+    `<p class="menunote">預設：跨音符的力度走力度值，單一長音上的漸強走音量曲線。</p>`;
+}
+
 // ---------------------------------------------------------------- events
 wrap.addEventListener("pointerdown", (ev) => {
   const t = ev.target as HTMLElement;
@@ -892,6 +1100,10 @@ wrap.addEventListener("pointerdown", (ev) => {
       if (Math.abs(yy - y) < 12 && d < bestD) [best, bestD, bestKey] = [h, d, k];
     });
   }
+  if (ev.shiftKey && !input && best && !best.rest && selection?.kind === "notes" && selection.part === best.part) {
+    extendSelection(best.noteIds[bestKey]);
+    return;
+  }
   if (input) {
     // In input mode a click moves the cursor to the nearest column at or before the click.
     const cols = layout.columns.get(box.measure) ?? [];
@@ -916,6 +1128,18 @@ wrap.addEventListener("pointerdown", (ev) => {
     }
   }
 });
+
+/** MuseScore's Shift keys for articulations; the guitar techniques use other Shift letters (see their button titles). */
+const SHIFT_KEYS: Record<string, () => void> = {
+  S: () => toggleNoteMark("staccato"),
+  V: () => toggleNoteMark("accent"),
+  N: () => toggleNoteMark("tenuto"),
+  B: () => toggleTechnique("bend"),
+  H: () => toggleTechnique("legato"),
+  P: () => toggleTechnique("pm"),
+  L: () => toggleTechnique("slide"),
+  W: () => toggleTechnique("vibrato"),
+};
 
 document.addEventListener("keydown", (ev) => {
   const target = ev.target as HTMLElement;
@@ -953,11 +1177,25 @@ document.addEventListener("keydown", (ev) => {
     else changePitch(up ? 1 : -1, up ? "sharp" : "flat", up ? "升半音" : "降半音");
     return;
   }
-  if (mod || ev.altKey) return;
-  const TECH_KEYS: Record<string, TechKey> = { B: "bend", S: "slide", H: "legato", P: "pm", V: "vibrato" };
-  if (ev.shiftKey && TECH_KEYS[k.toUpperCase()]) {
+  if (mod && k.toLowerCase() === "k") {
     ev.preventDefault();
-    toggleTechnique(TECH_KEYS[k.toUpperCase()]);
+    openChordEditor();
+    return;
+  }
+  if (mod || ev.altKey) return;
+  if (ev.shiftKey && SHIFT_KEYS[k.toUpperCase()]) {
+    ev.preventDefault();
+    SHIFT_KEYS[k.toUpperCase()]();
+    return;
+  }
+  if (k === "<" || k === ">") {
+    ev.preventDefault();
+    toggleRangeMark("hairpin", { direction: k === "<" ? "crescendo" : "diminuendo" }, k === "<" ? "漸強" : "漸弱");
+    return;
+  }
+  if (k === "s" || k === "S") {
+    ev.preventDefault();
+    toggleRangeMark("slur");
     return;
   }
   if (k === "ArrowLeft" || k === "ArrowRight") {
@@ -1008,6 +1246,8 @@ document.addEventListener("click", (ev) => {
     $("#tplMenu").classList.remove("on");
     $("#newBtn").setAttribute("aria-expanded", "false");
   }
+  if (!t.closest(".dynpick")) closeDynMenu();
+  if (!t.closest(".chordedit") && !t.closest("#chordBtn")) closeChordEditor();
   if (!t.closest(".pick")) {
     if (openMenu !== null) {
       openMenu = null;
@@ -1034,7 +1274,22 @@ document.addEventListener("click", (ev) => {
   } else if (d.acc) setAccidental(Number(d.acc) as -1 | 0 | 1);
   else if (btn.id === "respellBtn") respell();
   else if (d.tech) toggleTechnique(d.tech as TechKey);
-  else if (btn.id === "undoYou" || btn.id === "undoMineTool") undoMine();
+  else if (d.mark) toggleNoteMark(d.mark);
+  else if (d.range) {
+    if (d.range === "slur") toggleRangeMark("slur");
+    else toggleRangeMark("hairpin", { direction: d.range }, HAIRPIN_NAMES[d.range as keyof typeof HAIRPIN_NAMES]);
+  } else if (btn.id === "chordBtn") openChordEditor();
+  else if (btn.id === "dynBtn") {
+    const menu = $("#dynMenu");
+    menu.classList.toggle("on");
+    btn.setAttribute("aria-expanded", String(menu.classList.contains("on")));
+  } else if (d.dyn !== undefined) {
+    closeDynMenu();
+    setDynamic(d.dyn || null);
+  } else if (d.dynmode) {
+    setDynamicsSound(d.dynmode === "default" ? undefined : (d.dynmode as DynamicsMode));
+    renderDynMenu();
+  } else if (btn.id === "undoYou" || btn.id === "undoMineTool") undoMine();
   else if (btn.id === "redoMineTool") redoMine();
   else if (btn.id === "undoAgent") undoAgentBatch();
   else if (btn.id === "playBtn") void togglePlay();

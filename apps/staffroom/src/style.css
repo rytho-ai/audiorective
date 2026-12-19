@@ -978,3 +978,82 @@ h3 {
   border-top: 1px solid var(--line);
   padding-top: 8px;
 }
+
+/* marks: dynamics menu and chord symbol box */
+.dyn {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+.tool:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.tool:disabled:hover {
+  background: transparent;
+}
+.dynpick {
+  display: inline-flex;
+}
+.dynmenu {
+  min-width: 190px;
+  top: calc(100% + 6px);
+}
+.dynmenu button {
+  align-items: center;
+}
+.dynmenu button .dyn {
+  font-size: 16px;
+}
+.menuhead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 6px 10px 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+.menuhead span {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 11px;
+}
+.menuhead:first-child {
+  margin-top: 4px;
+}
+.dynmenu .menunote {
+  margin-top: 6px;
+}
+.chordedit {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: var(--menu-shadow);
+}
+.chordedit input {
+  width: 168px;
+  border: 1px solid var(--line2);
+  border-radius: 7px;
+  background: var(--hover);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 9px;
+  outline: none;
+}
+.chordedit input:focus {
+  border-color: var(--you);
+  box-shadow: 0 0 0 3px var(--you-soft);
+}
+.chordedit span {
+  font-size: 11px;
+  color: var(--muted);
+}
