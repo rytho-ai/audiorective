@@ -1,6 +1,6 @@
 /**
  * The score as text an agent can read: one line per measure per part, with musician-style tokens
- * (`F#4 q`, chords `C4+E4+G4 h`, rests `r q`, `~` for a tie into the next piece), the marks on each note in
+ * (`F#4 q`, chords `C4+E4+G4 h`, rests `r q`, `~` for a tie into the next piece, a `t` after the value for a triplet member), the marks on each note in
  * braces (their `describe` text) and the note IDs after `@`, so `score.setMark` can name them.
  * Pitches are sounding pitches, as the Project holds them.
  */
@@ -52,7 +52,7 @@ export function readScore(input: {
     `Score: ${input.map.measures.length} measures in ${meterText(input.map)}. Key ${keyName(key)} (${key.fifths === 0 ? "no accidentals" : `${Math.abs(key.fifths)} ${key.fifths > 0 ? "sharps" : "flats"}`}). Dynamics sound as ${mode ?? "velocity for steps, gain for a swell on one note"}.`,
   );
   lines.push(
-    'Tokens: pitch and value (w h q e s, "." dotted), "r" a rest, "+" a chord, "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
+    'Tokens: pitch and value (w h q e s, "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
   );
   for (const p of parts) lines.push(`Part ${INSTRUMENTS[p.instrument].name} (${p.instrument}), clip ${p.clipId}`);
   for (const p of parts) {
@@ -68,7 +68,7 @@ export function readScore(input: {
       );
       measures.forEach((events, m) => {
         const tokens = events.map((ev) => {
-          const value = `${VALUE[ev.duration] ?? ev.duration}${".".repeat(ev.dots)}`;
+          const value = `${VALUE[ev.duration] ?? ev.duration}${".".repeat(ev.dots)}${ev.tuplet ? "t" : ""}`;
           if (ev.rest) return `r ${value}`;
           const names = ev.keys.map((k) => asciiName(k.pitch, input.spelling[k.noteId], key.fifths)).join("+");
           const ids = ev.keys.map((k) => k.noteId);

@@ -23,8 +23,10 @@ import {
   TabStave,
   TabTie,
   TextBracket,
+  Tuplet,
   Vibrato,
   Voice,
+  type Note,
   type StemmableNote,
   type Tickable,
 } from "vexflow/bravura";
@@ -85,6 +87,8 @@ export type NoteHit = {
   noteIds: string[];
   rest: boolean;
   tab: boolean;
+  /** The note or rest is a member of a triplet. */
+  tuplet: boolean;
 };
 export type StaffBox = {
   part: number;
@@ -165,6 +169,30 @@ function rows(parts: readonly RenderPart[]): Row[] {
   });
   return out;
 }
+
+/**
+ * Group the notes of one voice by the tuplet their events belong to (three in the space of two) and attach them, so the
+ * notes carry their scaled length before beams are made. Brackets are settled once the beams exist (`settleBrackets`).
+ */
+function attachTuplets(events: readonly WrittenEvent[], notes: readonly Tickable[]): Tuplet[] {
+  const out: Tuplet[] = [];
+  for (let i = 0; i < events.length; ) {
+    const id = events[i].tuplet?.id;
+    if (!id) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j + 1 < events.length && events[j + 1].tuplet?.id === id) j++;
+    out.push(
+      new Tuplet(notes.slice(i, j + 1) as Note[], { numNotes: events[i].tuplet!.actual, notesOccupied: events[i].tuplet!.normal, bracketed: true }),
+    );
+    i = j + 1;
+  }
+  return out;
+}
+/** A tuplet whose notes are all under a beam shows only its number; one with a rest or an unbeamed note keeps its bracket. */
+const settleBrackets = (tuplets: readonly Tuplet[]) => tuplets.forEach((t) => t.setBracketed(t.getNotes().some((n) => !n.hasBeam())));
 
 const restKey = (spec: StaffSpec, voice: number, voices: number) => {
   if (isTab(spec)) return "b/4";
@@ -357,6 +385,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const voices: Voice[] = [];
       const voiceRow: number[] = [];
       const beams: Beam[] = [];
+      const tuplets: Tuplet[] = [];
       const drawn: { row: number; voice: number; events: WrittenEvent[]; notes: Tickable[] }[] = [];
       const tabIds = new Map<Tickable, string[]>();
       list.forEach((row, k) => {
@@ -399,6 +428,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               note.setStyle({ fillStyle: color, strokeStyle: color });
               return note;
             });
+            tuplets.push(...attachTuplets(events, notes));
           } else {
             const clef = row.spec.clef;
             notes = events.map((ev) => {
@@ -433,6 +463,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               note.setStyle({ fillStyle: color, strokeStyle: color });
               return note;
             });
+            tuplets.push(...attachTuplets(events, notes));
             const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
             const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
             beams.push(...Beam.generateBeams(stemmed, { groups, ...(two ? { stemDirection: v === 0 ? 1 : -1 } : {}) }));
@@ -450,6 +481,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       formatter.format(voices, staves[0].getNoteEndX() - staves[0].getNoteStartX() - 12);
       voices.forEach((voice, i) => voice.draw(ctx, staves[voiceRow[i]]));
       beams.forEach((b) => b.setStyle(inkStyle).setContext(ctx).draw());
+      settleBrackets(tuplets);
+      tuplets.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
 
       // Geometry and ties.
       const columns = new Map<number, number>();
@@ -490,6 +523,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             noteIds: tabIds.get(note) ?? ev.keys.map((key) => key.noteId),
             rest: ev.rest,
             tab,
+            tuplet: !!ev.tuplet,
           });
           const linkKey = `${k}:${v}`;
           if (!ev.rest && !ev.tiedFrom && !tab && note instanceof StaveNote) {

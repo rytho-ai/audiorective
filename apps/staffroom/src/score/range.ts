@@ -3,6 +3,7 @@
  * a range and adding it back always drops the marks. This plan changes the notes that are really the same
  * note, adds the new ones and removes only what is really gone.
  */
+import { TICKS_PER_BEAT } from "./meter";
 
 export type RangeNote = Readonly<{ id: string; pitch: number; start: number; duration: number; velocity?: number }>;
 export type WantedNote = Readonly<{ pitch: number; start: number; duration: number; velocity?: number }>;
@@ -14,7 +15,8 @@ export type RangePlan = Readonly<{
   remove: readonly string[];
 }>;
 
-const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+/** Same place or length: within half a tick (a twenty-fourth of a beat), so a triplet position written as 0.3333 matches the stored 1/3. */
+const near = (a: number, b: number) => Math.abs(a - b) * TICKS_PER_BEAT < 0.5;
 
 /**
  * Match the notes starting in `[from, to)` to the wanted notes. The same start and pitch is the same note;

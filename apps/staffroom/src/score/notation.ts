@@ -1,9 +1,13 @@
 /**
  * Notation recipe: turn a part's MIDI notes (beats) into measures of written events, and back.
- * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a sixteenth grid.
+ * Pure functions, no audio and no VexFlow. Positions are ticks (see `meter.ts`); notes are written on a sixteenth grid,
+ * or on a triplet grid where a beat calls for one (see `tuplets.ts`).
  */
 import { LETTERS, LETTER_PC, keyAlter } from "./key";
 import { TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
+import { GROUP_VALUES, findGroups, groupAt, groupId, insideGroup, snapTick, type Tuplet, type TupletGroup } from "./tuplets";
+
+export type { Tuplet, TupletGroup } from "./tuplets";
 
 /** Ticks in the finest value the score writes today, a sixteenth note. */
 export const GRID = TICKS_PER_BEAT / 4;
@@ -37,6 +41,11 @@ export type WrittenEvent = Readonly<{
   tieNext: boolean;
   /** This piece continues an earlier one (no new attack). */
   tiedFrom: boolean;
+  /**
+   * Set on every note and rest of a triplet (three in the space of two); `length` is then the sounding length, two
+   * thirds of the written value. `id` is the same for the events of one group and unique within the staff layout.
+   */
+  tuplet?: Tuplet;
 }>;
 
 // Default spelling of a black key in C major (no key signature): sharps for C#, F#, G#; flats for Eb, Bb.
@@ -166,9 +175,26 @@ function splitValues(measure: Measure, start: number, length: number, rest = fal
 
 const q = (beats: number) => Math.round((beats * TICKS_PER_BEAT) / GRID) * GRID;
 
+/** The written values of a span inside one triplet group, one or two units each. */
+function groupValues(group: TupletGroup, start: number, length: number) {
+  const out: { start: number; length: number; code: string; dots: number; tuplet: Tuplet }[] = [];
+  const tuplet: Tuplet = { actual: 3, normal: 2, id: groupId(group) };
+  let left = Math.max(1, Math.round(length / group.unit));
+  let pos = start;
+  while (left > 0) {
+    const units = left >= 2 ? 2 : 1;
+    out.push({ start: pos, length: units * group.unit, code: GROUP_VALUES[group.unit][units - 1], dots: 0, tuplet });
+    pos += units * group.unit;
+    left -= units;
+  }
+  return out;
+}
+
 /**
- * Lay out one staff. Notes are quantized to sixteenths; notes sharing a start form a chord with the
- * shortest of their lengths; a note is cut at the next onset and split at bar lines with ties.
+ * Lay out one staff. Notes are quantized to sixteenths, or to a triplet grid where a beat calls for one (see
+ * `findGroups`: eighth triplets in a beat, quarter triplets in a half note, sixteenth triplets in an eighth); notes
+ * sharing a start form a chord with the shortest of their lengths; a note is cut at the next onset and at the edges of a
+ * triplet group, and split at bar lines with ties.
  */
 export function layoutStaff(
   notes: readonly SourceNote[],
@@ -178,21 +204,36 @@ export function layoutStaff(
   transpose = 0,
 ): WrittenEvent[][] {
   const end = map.totalTicks;
+  // The time points that decide where triplets are written: every start, and every end that is not cut by a later onset.
+  const rawStarts = notes.map((n) => n.start * TICKS_PER_BEAT);
+  const onsetList = [...new Set(rawStarts)].sort((a, b) => a - b);
+  const points: number[] = [];
+  notes.forEach((n, i) => {
+    const later = onsetList.find((o) => o > rawStarts[i] + 0.5);
+    points.push(rawStarts[i], Math.min(rawStarts[i] + n.duration * TICKS_PER_BEAT, later ?? Infinity));
+  });
+  const groups = findGroups(map, points);
+  const lengthOf = (n: SourceNote, start: number) => {
+    const rawEnd = (n.start + n.duration) * TICKS_PER_BEAT;
+    const g = groupAt(groups, start);
+    if (g) return Math.max(g.unit, snapTick(rawEnd, groups) - start);
+    return insideGroup(groups, rawEnd) ? Math.max(1, snapTick(rawEnd, groups) - start) : Math.max(1, q(n.duration));
+  };
   const byStart = new Map<number, SourceNote[]>();
-  for (const n of notes) {
-    const s = q(n.start);
-    if (s < 0 || s >= end) continue;
+  notes.forEach((n, i) => {
+    const s = snapTick(rawStarts[i], groups);
+    if (s < 0 || s >= end) return;
     const group = byStart.get(s) ?? [];
     group.push(n);
     byStart.set(s, group);
-  }
+  });
   const onsets = [...byStart.keys()].sort((a, b) => a - b);
   type Piece = { start: number; length: number; notes: SourceNote[]; first: boolean; last: boolean };
   const pieces: Piece[] = [];
   onsets.forEach((s, i) => {
     const group = byStart.get(s)!.sort((a, b) => a.pitch - b.pitch);
     const next = i + 1 < onsets.length ? onsets[i + 1] : end;
-    const length = Math.max(1, Math.min(...group.map((n) => Math.max(1, q(n.duration))), next - s, end - s));
+    const length = Math.max(1, Math.min(...group.map((n) => lengthOf(n, s)), next - s, end - s));
     // split at bar lines
     let pos = s;
     let left = length;
@@ -206,6 +247,20 @@ export function layoutStaff(
     }
   });
 
+  /** The written values of a span inside one measure: straight values outside triplet groups, group units inside. */
+  const valuesFor = (bar: Measure, start: number, length: number, rest: boolean) => {
+    const out: { start: number; length: number; code: string; dots: number; tuplet?: Tuplet }[] = [];
+    let pos = start;
+    const stop = start + length;
+    while (pos < stop) {
+      const g = groupAt(groups, pos);
+      const upTo = Math.min(stop, g ? g.end : (groups.find((x) => x.start > pos)?.start ?? stop));
+      out.push(...(g ? groupValues(g, pos, upTo - pos) : splitValues(bar, pos, upTo - pos, rest)));
+      pos = upTo;
+    }
+    return out;
+  };
+
   const result: WrittenEvent[][] = map.measures.map(() => []);
   let cursor = 0;
   const emitRest = (from: number, to: number) => {
@@ -217,7 +272,7 @@ export function layoutStaff(
       const spans =
         from === bar.startTick && stop - from === bar.ticks
           ? [{ start: from, length: bar.ticks, code: "w", dots: 0 }]
-          : splitValues(bar, from, stop - from, true);
+          : valuesFor(bar, from, stop - from, true);
       for (const v of spans) {
         result[m].push({
           id: `r${v.start}`,
@@ -230,6 +285,7 @@ export function layoutStaff(
           keys: [],
           tieNext: false,
           tiedFrom: false,
+          ...("tuplet" in v && v.tuplet ? { tuplet: v.tuplet } : {}),
         });
       }
       from = stop;
@@ -237,7 +293,7 @@ export function layoutStaff(
   };
   for (const p of pieces) {
     if (p.start > cursor) emitRest(cursor, p.start);
-    const values = splitValues(measureAtTick(map, p.start)!, p.start, p.length);
+    const values = valuesFor(measureAtTick(map, p.start)!, p.start, p.length, false);
     values.forEach((v, k) => {
       const m = measureAtTick(map, v.start)!.index;
       result[m].push({
@@ -251,6 +307,7 @@ export function layoutStaff(
         keys: p.notes.map((n) => ({ noteId: n.id, pitch: n.pitch + transpose, key: "" })),
         tieNext: k < values.length - 1 || !p.last,
         tiedFrom: k > 0 || !p.first,
+        ...(v.tuplet ? { tuplet: v.tuplet } : {}),
       });
     });
     cursor = p.start + p.length;
