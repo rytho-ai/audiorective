@@ -2,7 +2,7 @@
  * MusicXML in and out of the Project. `readScoreDoc` turns the song into the plain `ScoreDoc` the pure converter
  * writes; `applyScoreDoc` replaces the song's content with a `ScoreDoc` the converter read, as one edit.
  */
-import { defineOperation, type Project, type SamplerZoneInput, type TimeSignatureChange } from "@audiorective/daw/project";
+import { defineOperation, type Project, type SamplerZoneInput, type TimeSignatureChange } from "../project";
 import {
   beatsOf,
   checkBpm,
@@ -17,7 +17,7 @@ import {
 } from "@audiorective/score";
 import { type Dropped, exportMusicXmlReport, type ExportOptions, importMusicXml, type ScoreDoc, type ScoreNote } from "@audiorective/score/musicxml";
 import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt } from "./extensions";
-import { YOU, measureMapOf, readParts } from "./parts";
+import { measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
 import { syncScore, type ScoreEnv } from "./sync";
 
@@ -83,7 +83,7 @@ export type ApplyScoreOptions = {
   env: ScoreEnv;
   /** The sampler zones of each instrument. An instrument without an entry gets a track without a sampler (tests). */
   zones?: ReadonlyMap<InstrumentId, readonly SamplerZoneInput[]>;
-  /** Who makes the edit. Default: the person. */
+  /** Who makes the edit, recorded in the history entry. Default: no author. */
   author?: string;
   /** The label of the Undo step. Default: "Import MusicXML". */
   label?: string;
@@ -170,7 +170,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       options.restore?.(project);
       syncScore(project, { ...options.env, beatsPerSecond: doc.tempo / 60 });
     },
-    { author: options.author ?? YOU },
+    options.author ? { author: options.author } : undefined,
   );
 }
 

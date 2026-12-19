@@ -8,7 +8,7 @@ import { agent, proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
-import { YOU } from "../binding";
+import { YOU } from "../authors";
 import { bpmText, type KeyAndMeterProposal, MAX_BPM, MIN_BPM, signatureName, signatureText } from "@audiorective/score";
 import { afterMeterChange, closePops } from "./menus";
 import { scheduleRender } from "./render-loop";

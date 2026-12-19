@@ -1,9 +1,10 @@
 /** Writing a drum part from a one-line pattern, as one operation an agent calls. */
-import { defineOperation } from "@audiorective/daw/project";
+import { defineOperation } from "../project";
 import { DRUM_CELLS, GM_DRUMS, isKit, parseDrumPattern, type PatternOptions, signatureName } from "@audiorective/score";
 import { midiClip, measureMapOf, readParts } from "./parts";
 import { writeRange, type WriteRangeResult } from "./range";
 import type { ScoreEnv } from "./sync";
+import type { ScoreOperationOptions } from "./options";
 
 export type WriteDrumPatternResult = WriteRangeResult & { measures: { from: number; to: number } };
 
@@ -12,14 +13,14 @@ export type WriteDrumPatternResult = WriteRangeResult & { measures: { from: numb
  * (`hh: xxxxxxxx | sd: ..x...x. | bd: x...x...`: lanes of pieces, `x` a hit and `.` a rest, one cell per eighth by default). The hits that stay keep their
  * marks, as with `score.writeRange`. One Undo step under the caller's author.
  */
-export function writeDrumPatternOperation(env: () => ScoreEnv) {
+export function writeDrumPatternOperation(env: () => ScoreEnv, options: ScoreOperationOptions = {}) {
   return defineOperation<
     { clipId: string; fromMeasure: number; pattern: string; cell?: NonNullable<PatternOptions["cell"]>; repeat?: number },
     WriteDrumPatternResult
   >({
     name: "score.writeDrumPattern",
     description: `Write a drum part from a one-line pattern into the measures from \`fromMeasure\`, replacing the hits there. Pattern: lanes separated by "|", each "<piece>: <cells>" with x a hit and . no hit, spaces ignored, e.g. "hh: xxxxxxxx | sd: ..x...x. | bd: x...x..." (one 4/4 bar of eighths). Pieces: ${GM_DRUMS.map((d) => d.id).join(" ")}. Cells run on across bars, so 16 eighth cells are two bars. cell is "8" (default), "16", "8t" or "16t" (triplets). repeat writes the pattern that many times in a row (default 1).`,
-    label: "寫入鼓型",
+    label: options.label ?? "Write drum pattern",
     input: {
       type: "object",
       properties: {

@@ -4,7 +4,8 @@
  */
 import { untracked } from "@audiorective/core";
 import { agentTools, installAgentBridge, type AgentCall, type AgentMode, type ProposalResult, type ProposedNote } from "../../src/agent-bridge";
-import { YOU, readParts } from "../../src/binding";
+import { readParts } from "@audiorective/daw/score";
+import { YOU } from "../../src/authors";
 import { scoreApp } from "./score-app";
 
 const { project } = scoreApp();

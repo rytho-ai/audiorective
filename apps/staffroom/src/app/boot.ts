@@ -4,7 +4,8 @@
  * Reads: the whole app.
  */
 
-import { createPlayback, readParts, roomExt } from "../binding";
+import { createPlayback, readParts } from "@audiorective/daw/score";
+import { roomExt } from "../room";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";

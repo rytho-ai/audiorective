@@ -9,7 +9,7 @@ import {
   writeDrumPatternOperation,
   writeRangeOperation,
   type WriteDrumPatternResult,
-} from "../src/binding";
+} from "@audiorective/daw/score";
 import { builtinRegistry } from "@audiorective/score";
 import { createScore } from "../src/templates";
 import { instrumentName } from "../src/names";

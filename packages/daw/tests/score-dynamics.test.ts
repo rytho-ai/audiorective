@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Project } from "@audiorective/daw/project";
-import { exportMidiFile, importMidiFile, Project as ProjectClass } from "@audiorective/daw/project";
-import { appRegistry } from "../src/app-marks";
+import { exportMidiFile, importMidiFile, type Project, Project as ProjectClass } from "../src/project";
 import {
   marksExt,
   midiClipsOf,
@@ -11,11 +9,11 @@ import {
   syncScore,
   writeRangeOperation,
   type MidiProjectClip,
-} from "../src/binding";
+} from "../src/score";
 import { builtinRegistry } from "@audiorective/score";
-import { ENV as BASE, guitarProject, soundFor, note } from "./helpers";
+import { ENV as BASE, guitarProject, soundFor, note } from "./helpers/score-fixtures";
 
-const ENV = { registry: appRegistry(), beatsPerSecond: BASE.beatsPerSecond };
+const ENV = { registry: builtinRegistry(), beatsPerSecond: BASE.beatsPerSecond };
 function register(project: Project) {
   project.operations.register(setMarkOperation(midiClipsOf, () => ENV));
   project.operations.register(readOperation(() => ENV));

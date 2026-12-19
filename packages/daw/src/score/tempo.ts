@@ -1,7 +1,8 @@
 /** The piece's tempo: read from the Project's tempo map, and changed through it. */
-import { defineOperation, type Project } from "@audiorective/daw/project";
+import { defineOperation, type Project } from "../project";
 import { checkBpm } from "@audiorective/score";
 import { syncScore, type ScoreEnv } from "./sync";
+import type { ScoreOperationOptions } from "./options";
 
 export type SetTempoArgs = { bpm: number };
 export type SetTempoResult = { bpm: number };
@@ -24,12 +25,12 @@ export function setTempo(project: Project, env: ScoreEnv, args: SetTempoArgs): S
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to set the tempo. One Undo step under the caller's author. */
-export function setTempoOperation(env: () => ScoreEnv) {
+export function setTempoOperation(env: () => ScoreEnv, options: ScoreOperationOptions = {}) {
   return defineOperation<SetTempoArgs, SetTempoResult>({
     name: "score.setTempo",
     description:
       "Set the tempo of the piece in quarter notes per minute, from 30 to 240. Notes stay at their beats; the piece plays faster or slower.",
-    label: "速度",
+    label: options.label ?? "Tempo",
     input: {
       type: "object",
       properties: { bpm: { type: "number", minimum: 30, maximum: 240, description: "Quarter notes per minute." } },

@@ -1,7 +1,8 @@
 import { untracked } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
 import { agentTools } from "../src/agent-bridge";
-import { AGENT, YOU, midiClip, readParts } from "../src/binding";
+import { midiClip, readParts } from "@audiorective/daw/score";
+import { AGENT, YOU } from "../src/authors";
 import { ProposalStore } from "../src/proposals";
 import { scoreApp } from "./harness/score-app";
 

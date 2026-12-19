@@ -2,7 +2,8 @@
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { describe, expect, it } from "vitest";
 import { ScriptedAgent, TASKS } from "../src/agent";
-import { AGENT, YOU, midiClip, readParts, syncScore, writeRangeOperation } from "../src/binding";
+import { midiClip, readParts, syncScore, writeRangeOperation } from "@audiorective/daw/score";
+import { AGENT, YOU } from "../src/authors";
 import { ProposalStore } from "../src/proposals";
 import { builtinRegistry } from "@audiorective/score";
 import { createScore } from "../src/templates";

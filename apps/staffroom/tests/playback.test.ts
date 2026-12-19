@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Project } from "@audiorective/daw/project";
-import { createPlayback, repeatsExt, type MidiProjectClip } from "../src/binding";
+import { createPlayback, repeatsExt, type MidiProjectClip } from "@audiorective/daw/score";
 import { createScore } from "../src/templates";
 import { type RepeatMarks, writtenAt } from "@audiorective/score";
 

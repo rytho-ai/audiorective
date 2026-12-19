@@ -1,14 +1,14 @@
 /**
  * The playback-only Project. A score with repeats sounds in a different order than it is written, and the daw
- * transport has no jumps, so Staffroom plays a second Project that holds the written one unrolled: the same tracks,
- * samplers, mixer and shared room (the effect bus and every part's send to it), the time signatures laid out along the playback order, and each part's notes (with their
+ * transport has no jumps, so an app plays a second Project that holds the written one unrolled: the same tracks,
+ * samplers, mixer, effect buses and sends, the time signatures laid out along the playback order, and each part's notes (with their
  * curves and velocities) in the order they sound. Nothing is ever written back to the written Project.
  *
  * `refresh()` brings the mirror in step with the written Project and is cheap enough to call after every edit
  * (a few milliseconds for a couple of thousand notes). It changes only what differs, so a Workspace playing the
  * mirror hears an edit on its next pass and an untouched mixer is not rewritten.
  */
-import { Project, type ProjectTrack, type TimeSignatureChange } from "@audiorective/daw/project";
+import { Project, type ProjectTrack, type TimeSignatureChange } from "../project";
 import {
   buildMeasureMapFor,
   DRUM_RING_SECONDS,

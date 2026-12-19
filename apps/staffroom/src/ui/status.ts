@@ -8,7 +8,7 @@ import { $ } from "../app/dom";
 import { keyCell, keyOf, map, marksCell, parts, project, shiftOf, spellingCell, tabOf } from "../app/model";
 import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
-import { midiClip } from "../binding";
+import { midiClip } from "@audiorective/daw/score";
 import { TECH_MARK, type TechKey, markWords } from "../edit/marks";
 import { commandApplies, INSTRUMENTS, isKit, isTab, measureAtTick, pitchName, type StaffCommand, toTicks } from "@audiorective/score";
 import { renderDynMenu, renderKeyMenu, renderMeterMenu, renderRepeatMenu } from "./menus";

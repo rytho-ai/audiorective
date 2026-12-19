@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TASKS } from "../src/agent";
-import { fretsExt, measureCount, midiClip, marksExt, readParts } from "../src/binding";
+import { fretsExt, measureCount, midiClip, marksExt, readParts } from "@audiorective/daw/score";
 import { onStaff } from "@audiorective/score";
 import { TEMPLATES, createScore } from "../src/templates";
 

@@ -3,7 +3,7 @@
  * 5 ms): at 0% the render is the same as a song with no bus, at 50% a tail follows the last note while the attack is unchanged.
  */
 import { expect, test } from "vitest";
-import { ROOM_DECAY, ROOM_PREDELAY, roomExt, syncRoom } from "../src/binding";
+import { ROOM_DECAY, ROOM_PREDELAY, roomExt, syncRoom } from "../src/room";
 import { RATE, db, renderProject, rms } from "./render-helpers";
 import { instrumentSong } from "./timbre.helpers";
 

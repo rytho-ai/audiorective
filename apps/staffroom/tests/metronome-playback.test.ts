@@ -6,8 +6,7 @@ import { Clock, ManualTickSource, Timeline } from "@audiorective/clock";
 import { exportMidiFile } from "@audiorective/daw";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, test } from "vitest";
-import { createPlayback, repeatsExt } from "../src/binding";
-import { exportScore } from "../src/binding/musicxml";
+import { createPlayback, exportScore, repeatsExt } from "@audiorective/daw/score";
 import { Metronome } from "../src/metronome";
 import { createScore } from "../src/templates";
 

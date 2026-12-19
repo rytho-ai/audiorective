@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { keyExt, measureMapOf, proposeKeyAndMeterOperation, setKeyOperation, setTempoOperation, setTimeSignatureOperation } from "../src/binding";
+import {
+  keyExt,
+  measureMapOf,
+  proposeKeyAndMeterOperation,
+  setKeyOperation,
+  setTempoOperation,
+  setTimeSignatureOperation,
+} from "@audiorective/daw/score";
 import { type BeatsAnalysis, proposeKeyAndMeter } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

@@ -3,7 +3,7 @@ import { untracked } from "@audiorective/core";
 import { connectMcpBridge, type McpBridgeOptions, type McpTool, type McpToolResult } from "@audiorective/mcp/page";
 import type { Project } from "@audiorective/daw/project";
 import { measureAtBeat } from "@audiorective/score";
-import { measureMapOf, type MidiProjectClip } from "../binding/parts";
+import { measureMapOf, type MidiProjectClip } from "@audiorective/daw/score";
 import type { AgentCall } from "./types";
 
 export const DEFAULT_RELAY_URL = "ws://127.0.0.1:7777";

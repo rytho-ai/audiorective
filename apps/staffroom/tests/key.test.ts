@@ -1,6 +1,16 @@
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 import { describe, expect, it } from "vitest";
-import { keyExt, measureMapOf, midiClip, readKey, readOperation, readParts, setKey, setKeyOperation, setTimeSignature } from "../src/binding";
+import {
+  keyExt,
+  measureMapOf,
+  midiClip,
+  readKey,
+  readOperation,
+  readParts,
+  setKey,
+  setKeyOperation,
+  setTimeSignature,
+} from "@audiorective/daw/score";
 import { builtinRegistry } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

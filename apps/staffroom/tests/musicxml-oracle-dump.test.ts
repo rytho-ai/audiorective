@@ -10,7 +10,7 @@ import { describe, it } from "vitest";
 import { drumForKey, INSTRUMENTS, playbackOrder, writtenKey } from "@audiorective/score";
 import { exportMusicXml, importMusicXml, parseChordSymbol, type ScoreDoc } from "@audiorective/score/musicxml";
 import { appRegistry } from "../src/app-marks";
-import { readScoreDoc, syncScore } from "../src/binding";
+import { readScoreDoc, syncScore } from "@audiorective/daw/score";
 import { TEMPLATES, createScore } from "../src/templates";
 import { doc, FIXTURES, loadFixture, note, part, randomDoc, richDoc, tripletCases } from "../../../packages/score/tests/musicxml-export-helpers";
 

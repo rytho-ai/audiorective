@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Project } from "@audiorective/daw/project";
-import { layersExt, marksExt, syncScore, type MidiProjectClip } from "../src/binding";
+import { Project } from "../src/project";
+import { layersExt, marksExt, syncScore, type MidiProjectClip } from "../src/score";
 import { builtinRegistry, evalAt, defineMark, emptyMarks, type Expression, type MarksData } from "@audiorective/score";
 
 const BPS = 1.4;

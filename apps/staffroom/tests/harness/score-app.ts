@@ -12,7 +12,7 @@ import {
   setTimeSignatureOperation,
   syncScore,
   writeRangeOperation,
-} from "../../src/binding";
+} from "@audiorective/daw/score";
 import { createScore } from "../../src/templates";
 
 export function scoreApp(templateId = "demo") {

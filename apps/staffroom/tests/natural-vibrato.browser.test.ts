@@ -4,9 +4,8 @@
  */
 import { expect, test } from "vitest";
 import { INSTRUMENTS } from "@audiorective/score";
-import { HZ, pitchHz } from "./render-helpers";
+import { HZ, pitchHz, renderProject } from "./render-helpers";
 import { instrumentSong } from "./timbre.helpers";
-import { renderProject } from "./render-helpers";
 
 const cents = (hz: number, ref: number) => 1200 * Math.log2(hz / ref);
 

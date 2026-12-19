@@ -22,7 +22,8 @@ import {
   tabOf,
 } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
-import { YOU, editNotes } from "../binding";
+import { editNotes } from "@audiorective/daw/score";
+import { YOU } from "../authors";
 import {
   clearSpan,
   DRUM_RING_SECONDS,

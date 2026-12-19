@@ -1,9 +1,10 @@
 /** The agent-facing operations on marks: `score.setMark` writes one, `score.read` reads the score as text. */
-import { defineOperation, type Project } from "@audiorective/daw/project";
+import { defineOperation, type Project } from "../project";
 import { type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
 import { keyExt, marksExt, repeatsExt, spellingExt } from "./extensions";
 import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
+import type { ScoreOperationOptions } from "./options";
 
 export type SetMarkArgs = {
   mark: string;
@@ -66,7 +67,7 @@ export function setMark(project: Project, clips: readonly MidiProjectClip[], env
  * The operation agents call (MCP `run_operation` or `project.operations.call`) to set or clear a mark.
  * One Undo step under the caller's author; its sound is layered in the same step.
  */
-export function setMarkOperation(clipsOf: (project: Project) => MidiProjectClip[], env: () => ScoreEnv) {
+export function setMarkOperation(clipsOf: (project: Project) => MidiProjectClip[], env: () => ScoreEnv, options: ScoreOperationOptions = {}) {
   const known = (registry: MarkRegistry) =>
     registry
       .list()
@@ -75,7 +76,7 @@ export function setMarkOperation(clipsOf: (project: Project) => MidiProjectClip[
   return defineOperation<SetMarkArgs, { marked: number }>({
     name: "score.setMark",
     description: `Set or clear a mark by id: on notes (noteIds) for a note mark, between two notes of one part (range) for a range mark. Marks: ${known(env().registry)}. Read the score with score.read to get note IDs.`,
-    label: "記號",
+    label: options.label ?? "Mark",
     input: {
       type: "object",
       properties: {

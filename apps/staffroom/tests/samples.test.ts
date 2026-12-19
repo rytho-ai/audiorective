@@ -3,8 +3,7 @@
  * mean (velocity compared as the MIDI byte over 127, as the sampler does), the zones the loader builds are accepted
  * by the saved sampler, and loops and layers survive a `.dawproject` save and open.
  */
-import { existsSync } from "node:fs";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";

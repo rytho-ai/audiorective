@@ -1,7 +1,7 @@
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { importScore, readScoreDoc } from "../src/binding";
+import { importScore, readScoreDoc } from "@audiorective/daw/score";
 import { summarizeDropped } from "../src/import-report";
 import { exportMusicXmlReport, importMusicXml } from "@audiorective/score/musicxml";
 import { doc, fixtureText, note, part } from "../../../packages/score/tests/musicxml-export-helpers";

@@ -8,7 +8,7 @@ import { proposals } from "../app/agent-session";
 import { scoreHost, wrap } from "../app/dom";
 import { fretsCell, keyCell, map, marksCell, parts, project, registry, repeatsCell, spellingCell } from "../app/model";
 import { state } from "../app/state";
-import { midiClip } from "../binding";
+import { midiClip } from "@audiorective/daw/score";
 import { placeLyricField } from "../edit/lyrics";
 import { type RenderPart, renderScore } from "../render";
 import { measureSpan, type SourceNote } from "@audiorective/score";

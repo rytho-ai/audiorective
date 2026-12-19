@@ -11,12 +11,12 @@ import {
   keyExt,
   marksExt,
   partsExt,
-  syncRoom,
   readParts,
   readScoreDoc,
   spellingExt,
   syncScore,
-} from "../src/binding";
+} from "@audiorective/daw/score";
+import { syncRoom } from "../src/room";
 import { exportMusicXml, importMusicXml, MusicXmlError } from "@audiorective/score/musicxml";
 import { TEMPLATES, createScore } from "../src/templates";
 import { canonical, doc, note, part } from "../../../packages/score/tests/musicxml-export-helpers";
@@ -24,7 +24,7 @@ import { instrumentName } from "../src/names";
 
 const env = { registry: appRegistry(), beatsPerSecond: 1, instrumentName };
 /** How the app applies a doc: its own Undo label, and the shared room put back after the import removed every track. */
-const options = { env, label: "匯入 MusicXML", restore: syncRoom };
+const options = { env, label: "匯入 MusicXML", restore: syncRoom, author: "you" };
 /** What the app does when it boots a template: derive the note sound from the marks. */
 const booted = (id: string) => {
   const { project } = createScore(id);

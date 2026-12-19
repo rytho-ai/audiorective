@@ -7,7 +7,9 @@
 import { $ } from "../app/dom";
 import { context, map, marksCell, measures, parts, partsCell, project, syncMine, syncSound } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { YOU, midiClip, roomAmount, setRoom, trimRepeatMarks } from "../binding";
+import { midiClip, trimRepeatMarks } from "@audiorective/daw/score";
+import { roomAmount, setRoom } from "../room";
+import { YOU } from "../authors";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
 import { beatsOf, drumForKey, type InstrumentId, INSTRUMENTS, isKit, toTicks } from "@audiorective/score";

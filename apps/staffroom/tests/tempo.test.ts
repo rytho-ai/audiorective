@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { layersExt, marksExt, readTempo, setMark, setMarkOperation, setTempo, setTempoOperation, midiClipsOf, createPlayback } from "../src/binding";
+import {
+  layersExt,
+  marksExt,
+  readTempo,
+  setMark,
+  setMarkOperation,
+  setTempo,
+  setTempoOperation,
+  midiClipsOf,
+  createPlayback,
+} from "@audiorective/daw/score";
 import { bpmText, checkBpm, clampBpm } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

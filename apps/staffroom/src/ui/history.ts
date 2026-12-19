@@ -8,7 +8,7 @@ import { agent, noteFitChange } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { project, scriptsFit, syncMine } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { AGENT, YOU } from "../binding";
+import { AGENT, YOU } from "../authors";
 import { scheduleRender } from "./render-loop";
 import { toast } from "./toast";
 

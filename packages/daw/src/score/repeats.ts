@@ -1,9 +1,10 @@
 /** Repeat marks on the Project: `score.setRepeat` writes the marks of one measure, `readRepeats` reports the structure. */
-import { defineOperation, type Project } from "@audiorective/daw/project";
+import { defineOperation, type Project } from "../project";
 import { checkMeasureMarks, trimRepeats, withMeasureMarks } from "@audiorective/score";
 import { type MeasureMarks, playbackOrder, type PlaybackResult, type RepeatMarks } from "@audiorective/score";
 import { repeatsExt } from "./extensions";
 import { measureCount } from "./parts";
+import type { ScoreOperationOptions } from "./options";
 
 export type SetRepeatArgs = {
   /** The measure, counting from 1. */
@@ -50,12 +51,12 @@ export function trimRepeatMarks(project: Project): void {
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to set or clear the repeat marks of a measure. One Undo step under the caller's author. */
-export function setRepeatOperation() {
+export function setRepeatOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetRepeatArgs, SetRepeatResult>({
     name: "score.setRepeat",
     description:
       'Set or clear the repeat marks of one measure (counting from 1); the marks replace what the measure had. Marks: startRepeat, endRepeat { times }, volta { passes: [1], measures } (an ending that starts here), segno, coda, fine, toCoda, jump ("dc", "dcAlFine", "dcAlCoda", "ds", "dsAlFine", "dsAlCoda"). The answer lists problems of the whole structure (such as a D.S. with no Segno); playback ignores the broken part. score.read shows the marks and the order the measures play in.',
-    label: "反覆記號",
+    label: options.label ?? "Repeat marks",
     input: {
       type: "object",
       properties: {

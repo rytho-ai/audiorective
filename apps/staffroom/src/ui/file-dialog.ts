@@ -4,11 +4,13 @@
  * Reads: the Project; the MusicXML binding.
  */
 
+import { YOU } from "../authors";
 import { agent, proposals } from "../app/agent-session";
 import { $, wrap } from "../app/dom";
 import { context, project, scoreEnv, scriptsFit } from "../app/model";
 import { state } from "../app/state";
-import { applyScoreDoc, exportScore, instrumentsOf, syncRoom } from "../binding";
+import { applyScoreDoc, exportScore, instrumentsOf } from "@audiorective/daw/score";
+import { syncRoom } from "../room";
 import { endLyric } from "../edit/lyrics";
 import { closeChordEditor } from "../edit/marks";
 import { exportFileName, isApproximated, summarizeDropped } from "../import-report";
@@ -102,7 +104,7 @@ async function importFile(file: File) {
       applyScoreDoc(
         project,
         { ...result.doc, title: result.doc.title.trim() || file.name.replace(/\.(musicxml|xml|mxl)$/i, "") },
-        { env: scoreEnv(), zones, label: "匯入 MusicXML", restore: syncRoom },
+        { env: scoreEnv(), zones, label: "匯入 MusicXML", restore: syncRoom, author: YOU },
       );
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });

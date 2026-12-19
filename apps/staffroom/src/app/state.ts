@@ -7,7 +7,7 @@
 import type { AgentMode } from "../agent";
 import type { AgentBridgeStatus } from "../agent-bridge/bridge";
 import { ActivityLog, type AgentSource } from "../external-agent";
-import type { PlaybackMirror } from "../binding";
+import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
 import { DURATIONS, type KeyAndMeterProposal, TICKS_PER_BEAT } from "@audiorective/score";

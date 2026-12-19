@@ -8,6 +8,7 @@ export default defineConfig({
     dawproject: "src/dawproject.ts",
     runtime: "src/runtime-entry.ts",
     mcp: "src/mcp.ts",
+    score: "src/score/index.ts",
   },
   format: "esm",
   dts: true,

@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "@audiorective/daw/project";
 import { appRegistry, CHORD_MARK } from "../src/app-marks";
-import { layersExt, marksExt, midiClipsOf, readOperation, readParts, setMarkOperation, syncScore, type MidiProjectClip } from "../src/binding";
+import {
+  layersExt,
+  marksExt,
+  midiClipsOf,
+  readOperation,
+  readParts,
+  setMarkOperation,
+  syncScore,
+  type MidiProjectClip,
+} from "@audiorective/daw/score";
 import { createScore } from "../src/templates";
 import { BPS, guitarProject } from "./helpers";
 

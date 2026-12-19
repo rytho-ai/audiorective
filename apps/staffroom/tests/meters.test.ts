@@ -11,7 +11,7 @@ import {
   setTimeSignature,
   setTimeSignatureOperation,
   writeRangeOperation,
-} from "../src/binding";
+} from "@audiorective/daw/score";
 import { builtinRegistry, measureSpan } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

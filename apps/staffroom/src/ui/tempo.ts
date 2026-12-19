@@ -6,7 +6,8 @@
 
 import { $ } from "../app/dom";
 import { project, scoreEnv } from "../app/model";
-import { YOU, setTempo } from "../binding";
+import { setTempo } from "@audiorective/daw/score";
+import { YOU } from "../authors";
 import { bpmText, clampBpm, MAX_BPM, MIN_BPM } from "@audiorective/score";
 import { scheduleRender } from "./render-loop";
 import { toast } from "./toast";

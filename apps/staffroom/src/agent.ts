@@ -5,7 +5,8 @@
  */
 import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
-import { AGENT, YOU, type Part, type WriteRangeResult, midiClip } from "./binding";
+import { type Part, type WriteRangeResult, midiClip } from "@audiorective/daw/score";
+import { AGENT, YOU } from "./authors";
 import { type ProposalStore, writeMeasure } from "./proposals";
 import type { InstrumentId } from "@audiorective/score";
 import { phrase, type NoteInit } from "./templates";

@@ -1,7 +1,8 @@
 /** The shared room as data: one effect bus with a reverb, a send from every part at the song's amount, kept through edits, the playback mirror and a .dawproject file. */
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROOM, ROOM_BUS, ROOM_SEND_FULL, createPlayback, roomAmount, roomExt, roomGain, setRoom, syncRoom } from "../src/binding";
+import { createPlayback } from "@audiorective/daw/score";
+import { DEFAULT_ROOM, ROOM_BUS, ROOM_SEND_FULL, roomAmount, roomExt, roomGain, setRoom, syncRoom } from "../src/room";
 import { createScore } from "../src/templates";
 
 const parts = (p: ReturnType<typeof createScore>["project"]) => p.tracks.filter((t) => t.kind === "midi");

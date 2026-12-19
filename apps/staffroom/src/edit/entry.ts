@@ -7,7 +7,8 @@
 import { fretsCell, map, mine, partClip, parts, project, scoreEnv, shiftOf, syncMine } from "../app/model";
 import { selectedNotes } from "../app/selection";
 import { endTriplet, noteLength, state } from "../app/state";
-import { YOU, editNotes } from "../binding";
+import { editNotes } from "@audiorective/daw/score";
+import { YOU } from "../authors";
 import type { Layout } from "../render";
 import { DURATIONS, measureAtTick, TICKS_PER_BEAT, toBeats, toTicks } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";

@@ -1,12 +1,11 @@
 /** Natural vibrato as a rule: which notes get it, what replaces it, and that it never overrides a note's own curve. */
-import { Project } from "@audiorective/daw/project";
+import { Project } from "../src/project";
 import { describe, expect, it } from "vitest";
-import { appRegistry } from "../src/app-marks";
-import { editNotes, layersExt, marksExt, partsExt, setMark, setNaturalVibrato, syncScore, type MidiProjectClip } from "../src/binding";
-import { buildMeasureMap, type InstrumentId, INSTRUMENTS, readScore } from "@audiorective/score";
+import { editNotes, layersExt, marksExt, partsExt, setMark, setNaturalVibrato, syncScore, type MidiProjectClip } from "../src/score";
+import { buildMeasureMap, builtinRegistry, type InstrumentId, INSTRUMENTS, readScore } from "@audiorective/score";
 
 const BPM = 120; // two beats to the second
-const env = { registry: appRegistry(), beatsPerSecond: BPM / 60 };
+const env = { registry: builtinRegistry(), beatsPerSecond: BPM / 60 };
 const MANUAL = {
   pitch: [
     { time: 0, value: 0 },

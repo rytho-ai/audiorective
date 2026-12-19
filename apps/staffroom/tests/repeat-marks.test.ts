@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Project } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
-import { readOperation, readParts, readRepeats, repeatsExt, setRepeatOperation, trimRepeatMarks } from "../src/binding";
+import { readOperation, readParts, readRepeats, repeatsExt, setRepeatOperation, trimRepeatMarks } from "@audiorective/daw/score";
 import { problemText, PROBLEM_CODES } from "../src/repeat-text";
 import { createScore } from "../src/templates";
 import { BPS } from "./helpers";

@@ -4,7 +4,7 @@
  * and bars 5-6 are written bars 3-4.
  */
 import { expect, test } from "vitest";
-import { createPlayback, repeatsExt } from "../src/binding";
+import { createPlayback, repeatsExt } from "@audiorective/daw/score";
 import { envelope, renderProject, rms, sineProject } from "./render-helpers";
 
 // Four bars of 4/4 that differ in loudness and shape, so a bar cannot be mistaken for another:

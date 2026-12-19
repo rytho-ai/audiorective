@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marksExt, syncExpressions, readParts, type MidiProjectClip } from "../src/binding";
+import { marksExt, syncScore, readParts, type MidiProjectClip } from "@audiorective/daw/score";
 import { createScore } from "../src/templates";
 import { BPS, ENV, at, guitarProject, note, soundFor } from "./helpers";
 
@@ -73,13 +73,13 @@ describe("syncExpressions", () => {
       ranges: [],
       settings: {},
     });
-    syncExpressions(project, clip, ENV);
+    syncScore(project, ENV, [clip]);
     const after = clip.midi.notes.value;
     expect(after[0].expression).toBeUndefined();
     expect(after[1].expression?.gain?.[0]).toEqual({ time: 0, value: 0.55 });
     expect(after[2].expression?.pitch?.at(-1)?.value).toBe(100);
     project.extension(marksExt).set({ notes: {}, ranges: [], settings: {} });
-    syncExpressions(project, clip, ENV);
+    syncScore(project, ENV, [clip]);
     expect(clip.midi.notes.value.every((x) => x.expression === undefined)).toBe(true);
   });
 });
@@ -88,7 +88,7 @@ describe("the guitar template", () => {
   it("sounds its lick: bend, hammer-on landing, slide, palm mutes and vibrato land in the notes", () => {
     const { project } = createScore("guitar");
     const clip = project.tracks[0].clips[0] as MidiProjectClip;
-    syncExpressions(project, clip, ENV);
+    syncScore(project, ENV, [clip]);
     const lick = clip.midi.notes.value.filter((n) => n.start >= 16);
     expect(lick[0].expression?.pitch?.at(-1)?.value).toBe(200);
     expect(lick.some((n) => n.expression?.gain?.[0].value === 0.55)).toBe(true);

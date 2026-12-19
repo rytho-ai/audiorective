@@ -1,7 +1,8 @@
 /** The piece's key: stored in the `score.key` extension, changed in one undo step. */
-import { defineOperation, type Project } from "@audiorective/daw/project";
+import { defineOperation, type Project } from "../project";
 import { type KeyData, type KeyMode, keyName, MAX_FIFTHS, MIN_FIFTHS, validFifths } from "@audiorective/score";
 import { keyExt } from "./extensions";
+import type { ScoreOperationOptions } from "./options";
 
 export type SetKeyArgs = { fifths: number; mode?: KeyMode };
 
@@ -22,12 +23,12 @@ export function setKey(project: Project, args: SetKeyArgs): { key: string } {
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to set the key. One Undo step under the caller's author. */
-export function setKeyOperation() {
+export function setKeyOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetKeyArgs, { key: string }>({
     name: "score.setKey",
     description:
       "Set the key signature of the whole piece: fifths is the number of sharps (positive) or flats (negative), from -7 to 7 (0 is C major, 2 is D major, -3 is E flat major). Notes are spelled in the key and transposing parts show their own signature; sound does not change.",
-    label: "調號",
+    label: options.label ?? "Key",
     input: {
       type: "object",
       properties: {

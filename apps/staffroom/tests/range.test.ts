@@ -10,7 +10,7 @@ import {
   marksExt,
   writeRangeOperation,
   type WriteRangeResult,
-} from "../src/binding";
+} from "@audiorective/daw/score";
 import { builtinRegistry, planRange, type WantedNote } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

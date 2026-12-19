@@ -9,7 +9,8 @@ import { $ } from "../app/dom";
 import { keyCell, map, marksCell, measures, mine, project, repeatsCell, scriptsFit, syncMine, template } from "../app/model";
 import { selectedMeasure, selectedNotes } from "../app/selection";
 import { endTriplet, state } from "../app/state";
-import { YOU, setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "../binding";
+import { setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "@audiorective/daw/score";
+import { YOU } from "../authors";
 import { problemText } from "../repeat-text";
 import {
   describeMeter,
@@ -17,8 +18,10 @@ import {
   GM_DRUMS,
   isThroughout,
   type JumpKind,
+  jumpText,
   LEVELS,
   MAJOR_KEYS,
+  marksAt,
   measureAtBeat,
   type MeasureMarks,
   playbackOrder,
@@ -26,7 +29,6 @@ import {
   signatureText,
   tonicName,
 } from "@audiorective/score";
-import { jumpText, marksAt } from "@audiorective/score";
 import { TEMPLATES } from "../templates";
 import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";

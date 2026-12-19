@@ -10,7 +10,7 @@ import { chooseSource, reconnectExternal, setExternalOn, setExternalPort } from 
 import { $ } from "../app/dom";
 import { map, partClip, parts, project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
-import { AGENT } from "../binding";
+import { AGENT } from "../authors";
 import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
 import { INSTRUMENTS, isTab, measureSpan } from "@audiorective/score";
 import { renderHistory } from "./history";

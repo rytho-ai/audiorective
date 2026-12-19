@@ -1,5 +1,6 @@
 import { Project } from "@audiorective/daw/project";
-import { fretsExt, keyExt, marksExt, partsExt, repeatsExt, syncRoom } from "./binding";
+import { fretsExt, keyExt, marksExt, partsExt, repeatsExt } from "@audiorective/daw/score";
+import { syncRoom } from "./room";
 import {
   beatsOf,
   DRUM_PATTERNS,

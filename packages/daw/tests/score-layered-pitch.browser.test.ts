@@ -3,15 +3,15 @@
  * sampler with a hand-drawn pitch curve (0 to -50 cents) and a `bend: 2` mark; we measure the pitch of the render.
  */
 import { expect, test } from "vitest";
-import { Workspace, renderMixRange } from "@audiorective/daw";
-import { Project } from "@audiorective/daw/project";
-import { marksExt, syncScore, type MidiProjectClip } from "../src/binding";
+import { Workspace, renderMixRange } from "../src";
+import { Project } from "../src/project";
+import { marksExt, syncScore, type MidiProjectClip } from "../src/score";
 import { builtinRegistry, evalAt, type Point } from "@audiorective/score";
 
 const RATE = 48000;
 const BPM = 120; // 2 beats = 1 second
 const HZ = 440;
-const worklet = "/@fs" + new URL("../../../packages/host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
+const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
 
 /** Mean frequency over [from, to) seconds from the upward zero crossings, with linear interpolation. */
 function hertz(data: Float32Array, from: number, to: number): number {

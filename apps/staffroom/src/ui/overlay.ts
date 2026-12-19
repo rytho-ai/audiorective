@@ -8,7 +8,7 @@ import { agent, proposals } from "../app/agent-session";
 import { overlay } from "../app/dom";
 import { map, others, parts, tabOf } from "../app/model";
 import { type RestSel, state } from "../app/state";
-import { AGENT } from "../binding";
+import { AGENT } from "../authors";
 import { xAt } from "../render";
 import { measureAtBeat, measureAtTick } from "@audiorective/score";
 

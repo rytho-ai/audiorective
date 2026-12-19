@@ -7,7 +7,8 @@
  * `score.writeRange` operation as author "agent", so notes that stay keep their marks, and everything accepted together is one undo step.
  */
 import type { Project } from "@audiorective/daw/project";
-import { AGENT, type WriteRangeResult } from "./binding";
+import { type WriteRangeResult } from "@audiorective/daw/score";
+import { AGENT } from "./authors";
 import type { NoteInit } from "./templates";
 
 export type ProposalSource = "scripted" | "external";

@@ -1,5 +1,5 @@
 import { Project } from "@audiorective/daw/project";
-import type { MidiProjectClip } from "../src/binding";
+import type { MidiProjectClip } from "@audiorective/daw/score";
 import {
   builtinRegistry,
   emptyMarks,

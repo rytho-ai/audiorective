@@ -1,9 +1,10 @@
 /** Rewriting a beat range of a part in place, so the marks of notes that stay keep their notes. */
-import { defineOperation, type Project } from "@audiorective/daw/project";
+import { defineOperation, type Project } from "../project";
 import { fitToDuration, layerClip, planRange, type WantedNote } from "@audiorective/score";
 import { layersExt, marksExt } from "./extensions";
 import { midiClip, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
+import type { ScoreOperationOptions } from "./options";
 
 export type WriteRangeResult = { kept: number; added: number; removed: number; touched: string[] };
 
@@ -78,12 +79,12 @@ export function writeRange(
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to rewrite a range of a part. One Undo step under the caller's author. */
-export function writeRangeOperation(env: () => ScoreEnv) {
+export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperationOptions = {}) {
   return defineOperation<{ clipId: string; from: number; to: number; notes: WantedNote[] }, WriteRangeResult>({
     name: "score.writeRange",
     description:
       "Replace the notes that start in a beat range of a part. Notes that keep their start and pitch, or only change pitch or length, stay the same notes, so their marks stay attached; only notes that are really gone lose their marks.",
-    label: "改寫小節",
+    label: options.label ?? "Rewrite measures",
     input: {
       type: "object",
       properties: {

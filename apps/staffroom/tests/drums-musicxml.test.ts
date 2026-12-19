@@ -3,7 +3,7 @@ import { exportMusicXml, importMusicXml } from "@audiorective/score/musicxml";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { exportScore, importScore, measureMapOf, partsExt, readParts, readScoreDoc, syncScore } from "../src/binding";
+import { exportScore, importScore, measureMapOf, partsExt, readParts, readScoreDoc, syncScore } from "@audiorective/daw/score";
 import { layoutDrumStaff } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

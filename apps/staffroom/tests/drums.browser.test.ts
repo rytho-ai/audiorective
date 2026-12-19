@@ -4,7 +4,7 @@
  * sounding a second later, and an accent plays a louder layer than an unmarked hit. At 120 BPM one beat is half a second.
  */
 import { expect, test } from "vitest";
-import { createPlayback } from "../src/binding";
+import { createPlayback } from "@audiorective/daw/score";
 import { RATE, centroid, db, renderProject, rms } from "./render-helpers";
 import { instrumentSong } from "./timbre.helpers";
 

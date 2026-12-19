@@ -1,8 +1,7 @@
 /** The rock band template gains a drum part; every other template is as it was. */
 import { describe, expect, it } from "vitest";
-import { midiClip, readParts } from "../src/binding";
+import { measureMapOf, midiClip, readParts } from "@audiorective/daw/score";
 import { DRUM_PATTERNS, layoutDrumStaff, parseDrumPattern } from "@audiorective/score";
-import { measureMapOf } from "../src/binding";
 import { TEMPLATES, createScore } from "../src/templates";
 
 const shape = (id: string) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { lyricOf, marksExt, midiClipsOf, readOperation, readParts, setLyric, setMarkOperation, type MidiProjectClip } from "../src/binding";
+import { lyricOf, marksExt, midiClipsOf, readOperation, readParts, setLyric, setMarkOperation, type MidiProjectClip } from "@audiorective/daw/score";
 import { lineOf, lyricTargets } from "@audiorective/score";
 import { createScore } from "../src/templates";
 import { BPS } from "./helpers";

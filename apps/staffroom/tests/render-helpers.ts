@@ -2,7 +2,7 @@
 import { Workspace, renderMixRange } from "@audiorective/daw";
 import { Project } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
-import { marksExt, setMark, syncScore, type MidiProjectClip } from "../src/binding";
+import { marksExt, setMark, syncScore, type MidiProjectClip } from "@audiorective/daw/score";
 import type { DynamicsMode, MarksData } from "@audiorective/score";
 
 export const RATE = 48000;

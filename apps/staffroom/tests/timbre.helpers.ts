@@ -1,7 +1,7 @@
 /** A song of one real instrument for the browser measurements: the app's samples, loops and layers, played through the saved sampler. */
 import { Project } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
-import { marksExt, partsExt, setMark, syncScore, type MidiProjectClip } from "../src/binding";
+import { marksExt, partsExt, setMark, syncScore, type MidiProjectClip } from "@audiorective/daw/score";
 import type { InstrumentId, ScoreSettings } from "@audiorective/score";
 import { loadZones } from "../src/samples";
 import { BPM, RATE, type SongNote } from "./render-helpers";

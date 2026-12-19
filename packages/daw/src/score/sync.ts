@@ -1,5 +1,5 @@
 /** Applying score's pure rules to the Project. Call these inside the same `project.edit` or operation as the change. */
-import type { ExtensionDefinition, Project } from "@audiorective/daw/project";
+import type { ExtensionDefinition, Project } from "../project";
 import {
   curveHash,
   type Expression,

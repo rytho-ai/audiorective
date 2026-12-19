@@ -5,7 +5,7 @@
  */
 import { expect, test } from "vitest";
 import { appRegistry } from "../src/app-marks";
-import { fretsExt, marksExt, measureMapOf, midiClip, readParts, setMark, spellingExt, syncScore } from "../src/binding";
+import { fretsExt, marksExt, measureMapOf, midiClip, readParts, setMark, spellingExt, syncScore } from "@audiorective/daw/score";
 import { renderScore } from "../src/render";
 import { TICKS_PER_BEAT } from "@audiorective/score";
 import { createScore } from "../src/templates";

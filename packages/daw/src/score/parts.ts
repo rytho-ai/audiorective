@@ -1,13 +1,10 @@
 /** Reading the song as parts and measures. */
-import type { Project, ProjectClip } from "@audiorective/daw/project";
+import type { Project, ProjectClip } from "../project";
 import { buildMeasureMap, buildMeasureMapFor, type InstrumentId, type MeasureMap } from "@audiorective/score";
 import { partsExt } from "./extensions";
 
 export type MidiProjectClip = Extract<ProjectClip, { kind: "midi" }>;
 export type Part = Readonly<{ trackId: string; clipId: string; instrument: InstrumentId }>;
-
-export const YOU = "you";
-export const AGENT = "agent";
 
 export function midiClip(project: Project, clipId: string): MidiProjectClip | undefined {
   for (const track of project.tracks) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { measureMapOf, midiClip, readOperation, readParts, writeRangeOperation } from "../src/binding";
+import { measureMapOf, midiClip, readOperation, readParts, writeRangeOperation } from "@audiorective/daw/score";
 import { builtinRegistry, layoutStaff, planRange } from "@audiorective/score";
 import { createScore } from "../src/templates";
 

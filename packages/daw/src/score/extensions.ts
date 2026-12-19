@@ -1,5 +1,5 @@
 /** The song's notation data: what Staffroom saves in the Project, keyed by note or track ID. */
-import { defineExtension } from "@audiorective/daw/project";
+import { defineExtension } from "../project";
 import {
   emptyMarks,
   type Fret,

@@ -1,7 +1,8 @@
 /** The piece's time signatures: read from the Project's meter map, and changed through it. */
-import { defineOperation, type Project, type TimeSignatureChange } from "@audiorective/daw/project";
+import { defineOperation, type Project, type TimeSignatureChange } from "../project";
 import { beatsOf, describeMeter, meterText, type SignatureChange, supportedSignature } from "@audiorective/score";
 import { measureMapOf, readParts } from "./parts";
+import type { ScoreOperationOptions } from "./options";
 
 export type SetTimeSignatureArgs = {
   numerator: number;
@@ -60,12 +61,12 @@ export function setTimeSignature(project: Project, args: SetTimeSignatureArgs): 
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to change the time signature. One Undo step under the caller's author. */
-export function setTimeSignatureOperation() {
+export function setTimeSignatureOperation(options: ScoreOperationOptions = {}) {
   return defineOperation<SetTimeSignatureArgs, SetTimeSignatureResult>({
     name: "score.setTimeSignature",
     description:
       "Set the time signature of the piece, or from a measure to the end. Parts are resized to whole measures, notes stay at their beats and are laid out again in the new bars. Supported: 2/4, 3/4, 4/4, 2/2, 6/8, 9/8, 12/8 and other numerators over 1, 2, 4, 8 or 16.",
-    label: "拍號",
+    label: options.label ?? "Time signature",
     input: {
       type: "object",
       properties: {

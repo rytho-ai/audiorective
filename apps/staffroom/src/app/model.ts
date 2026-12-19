@@ -6,7 +6,6 @@
 
 import { appRegistry } from "../app-marks";
 import {
-  YOU,
   exportMusicXmlOperation,
   fretsExt,
   keyExt,
@@ -28,7 +27,8 @@ import {
   syncScore,
   writeDrumPatternOperation,
   writeRangeOperation,
-} from "../binding";
+} from "@audiorective/daw/score";
+import { YOU } from "../authors";
 import { instrumentName } from "../names";
 import { INSTRUMENTS, isTab, isThroughout } from "@audiorective/score";
 import { createScore } from "../templates";
@@ -51,14 +51,15 @@ export function syncSound(part: number) {
   const clip = p ? midiClip(project, p.clipId) : undefined;
   syncScore(project, scoreEnv(), clip ? [clip] : []);
 }
-project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
-project.operations.register(setRepeatOperation());
-project.operations.register(setTempoOperation(scoreEnv));
+// The operations come from the daw score entry; their Undo labels are Staffroom's own words.
+project.operations.register(setMarkOperation(midiClipsOf, scoreEnv, { label: "記號" }));
+project.operations.register(setRepeatOperation({ label: "反覆記號" }));
+project.operations.register(setTempoOperation(scoreEnv, { label: "速度" }));
 project.operations.register(readOperation(scoreEnv));
-project.operations.register(writeRangeOperation(scoreEnv));
-project.operations.register(writeDrumPatternOperation(scoreEnv));
-project.operations.register(setTimeSignatureOperation());
-project.operations.register(setKeyOperation());
+project.operations.register(writeRangeOperation(scoreEnv, { label: "改寫小節" }));
+project.operations.register(writeDrumPatternOperation(scoreEnv, { label: "寫入鼓型" }));
+project.operations.register(setTimeSignatureOperation({ label: "拍號" }));
+project.operations.register(setKeyOperation({ label: "調號" }));
 project.operations.register(proposeKeyAndMeterOperation());
 project.operations.register(exportMusicXmlOperation());
 export const partsCell = project.extension(partsExt);

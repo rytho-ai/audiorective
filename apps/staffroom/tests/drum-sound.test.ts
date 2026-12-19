@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
 import { KIT_HIHAT_RELEASE, KIT_RELEASE, buildKitZones, type KitManifest } from "../src/samples";
-import { createPlayback, partsExt } from "../src/binding";
+import { createPlayback, partsExt } from "@audiorective/daw/score";
 import { DRUM_RING_SECONDS, GM_DRUMS } from "@audiorective/score";
 
 const dir = new URL("../public/samples/drums/", import.meta.url);
