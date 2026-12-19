@@ -74,3 +74,36 @@ export function hertz(data: Float32Array, from: number, to: number): number {
   return ((crossings.length - 1) * RATE) / (crossings.at(-1)! - crossings[0]!);
 }
 export const cents = (hz: number) => 1200 * Math.log2(hz / HZ);
+
+/** A sine part (A4 = 440 Hz at the root key) in a new Project: the notes as given, a sine sampler, 16 beats long. */
+export function sineProject(notes: readonly SongNote[], duration = 16): Project {
+  const project = new Project({ bpm: BPM });
+  const track = project.addTrack("Part", "midi");
+  project.addMidiClip(track.id, { duration, notes: notes.map((n) => ({ pitch: 69, velocity: 0.6, ...n })) }, 0);
+  const sine = new Float32Array(8 * RATE).map((_, i) => Math.sin((2 * Math.PI * HZ * i) / RATE));
+  project.setTrackSampler(track.id, { zones: [{ rootNote: 69, audio: { sampleRate: RATE, channels: [sine] } }] });
+  return project;
+}
+
+/** Offline render of any Project from 0 to `seconds`: the left channel. */
+export async function renderProject(project: Project, seconds: number): Promise<Float32Array> {
+  const context = new AudioContext({ sampleRate: RATE });
+  const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+  const rendered = await renderMixRange(workspace, {
+    expectedVersion: workspace.project.cells.version.value,
+    range: { startSeconds: 0, endSeconds: seconds },
+    prerollSeconds: 0,
+  });
+  if (rendered.status !== "rendered") throw new Error(`render ${rendered.status}`);
+  const channel = rendered.audio.channels[0]!;
+  workspace.dispose();
+  await context.close();
+  return channel;
+}
+
+/** RMS in consecutive windows of `step` seconds from `from` to `to`. */
+export function envelope(data: Float32Array, from: number, to: number, step = 0.25): number[] {
+  const out: number[] = [];
+  for (let t = from; t < to - 1e-9; t += step) out.push(rms(data, t, t + step));
+  return out;
+}

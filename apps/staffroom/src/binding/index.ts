@@ -6,6 +6,7 @@ export * from "./sync";
 export * from "./marks";
 export * from "./lyrics";
 export * from "./repeats";
+export * from "./playback";
 export * from "./meter";
 export * from "./key";
 export * from "./analysis";

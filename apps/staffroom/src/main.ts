@@ -1,5 +1,5 @@
 import "./style.css";
-import { effect } from "@audiorective/core";
+import { effect, untracked } from "@audiorective/core";
 import { Workspace } from "@audiorective/daw/runtime";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { ScriptedAgent, TASKS, matchTask, type AgentMode } from "./agent";
@@ -32,11 +32,14 @@ import {
   setRepeat,
   setRepeatOperation,
   trimRepeatMarks,
+  createPlayback,
+  type PlaybackMirror,
 } from "./binding";
 import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
 import { problemText } from "./repeat-text";
 import { jumpText, marksAt } from "./score/repeat-edit";
+import { writtenAt } from "./score/unroll";
 import { playbackOrder, type JumpKind, type MeasureMarks } from "./score/repeats";
 import { lineOf, lyricStep, lyricTargets, type LyricKey } from "./score/lyrics";
 import { loadZones } from "./samples";
@@ -91,6 +94,11 @@ const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
 const context = new AudioContext({ latencyHint: "interactive" });
 let workspace: Workspace | undefined;
+/**
+ * What plays is a second Project: the written one with its repeats and jumps unrolled (see binding/playback.ts).
+ * The Workspace plays it; the written Project is what the person edits and what is saved.
+ */
+let playback: PlaybackMirror | undefined;
 
 /** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */
 type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string };
@@ -1277,7 +1285,6 @@ function resizePiece(delta: 1 | -1) {
     },
     { author: YOU },
   );
-  workspace?.loop.setRegion({ startBeat: 0, endBeat: end });
   if (input && input.pos >= toTicks(end)) input = null;
   scheduleRender();
   renderPanel();
@@ -1290,7 +1297,7 @@ async function togglePlay() {
   await context.resume();
   if (workspace.transport.state.value === "playing") workspace.pause();
   else {
-    workspace.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
+    syncLoop();
     workspace.loop.setEnabled(loopOn);
     await workspace.play();
   }
@@ -1298,13 +1305,36 @@ async function togglePlay() {
 function stopPlay() {
   workspace?.stop();
 }
+/** The loop covers the whole unrolled piece. */
+function syncLoop() {
+  if (workspace && playback) workspace.loop.setRegion({ startBeat: 0, endBeat: playback.plan().totalBeats });
+}
+
+/** Bring the playback Project in step with the written one (call after any change to it), and the loop with the new length. */
+function syncPlayback() {
+  if (!playback) return;
+  const before = playback.plan().totalBeats;
+  const plan = playback.refresh();
+  if (plan.totalBeats !== before) syncLoop();
+}
+
+/** Where playback is, as a beat of the written score: through the unrolled order, so a repeat sends it back. */
+function writtenBeatNow(): number | undefined {
+  if (!workspace || !playback) return undefined;
+  const plan = playback.plan();
+  const beat = playback.project.tempoMap.secondsToBeat(workspace.position);
+  const total = plan.totalBeats;
+  const played = loopOn ? ((beat % total) + total) % total : Math.min(beat, total);
+  return writtenAt(plan, played)?.writtenBeat ?? map().totalBeats;
+}
+
 function frame() {
   const ph = document.getElementById("playhead");
   const pos = $("#pos");
   if (workspace && layout) {
-    const beat = project.tempoMap.secondsToBeat(workspace.position);
-    const total = map().totalBeats;
-    const b = loopOn ? ((beat % total) + total) % total : Math.min(beat, total);
+    // The Workspace plays the unrolled Project: map its position back to the written measure.
+    const written = writtenBeatNow();
+    const b = written ?? 0;
     const here = locate(map(), b);
     pos.textContent = here ? `${here.measure.index + 1}.${Math.floor(here.meterBeat + 1e-9) + 1}` : "1.1";
     const playing = workspace.transport.state.value === "playing";
@@ -1442,7 +1472,6 @@ function changeMeter(numerator: number, denominator: number) {
 
 /** What follows any change of meter: the loop, the person's selection and the agent's scripts, which are written for 4/4. */
 function afterMeterChange(fitBefore: boolean) {
-  workspace?.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
   selection = null;
   input = null;
   endTriplet();
@@ -2136,6 +2165,13 @@ effect(() => {
   void project.cells.historyEntries.value;
   renderHistory();
 });
+// Every change of the written Project (notes, marks that change sound, repeats, meter, tempo, mixer) goes on to the playback Project, at once.
+effect(() => {
+  void project.cells.revision.value;
+  void project.cells.content.value;
+  void repeatsCell.value;
+  untracked(syncPlayback);
+});
 new ResizeObserver(() => scheduleRender()).observe(wrap);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender);
 $("#tplMenu").innerHTML =
@@ -2178,8 +2214,9 @@ requestAnimationFrame(frame);
     ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
     ps.forEach((_, i) => syncSound(i));
     project.clearHistory();
-    workspace = await Workspace.create(context, project, { destination: context.destination });
-    workspace.loop.setRegion({ startBeat: 0, endBeat: map().totalBeats });
+    playback = createPlayback(project);
+    workspace = await Workspace.create(context, playback.project, { destination: context.destination });
+    syncLoop();
     workspace.loop.setEnabled(true);
     status.textContent = "";
     status.hidden = true;
@@ -2199,6 +2236,16 @@ Object.assign(window, {
     },
     get selection() {
       return selection;
+    },
+    /** The playback Project (the written one unrolled) and its plan. */
+    get playback() {
+      return playback && { project: playback.project, plan: playback.plan() };
+    },
+    /** Where playback is: the written beat and measure, and the played beat. */
+    position() {
+      const beat = writtenBeatNow();
+      const here = beat === undefined ? undefined : locate(map(), beat);
+      return { writtenBeat: beat, measure: here ? here.measure.index + 1 : undefined, shown: document.getElementById("pos")?.textContent };
     },
     measuresPerSystem,
   },
