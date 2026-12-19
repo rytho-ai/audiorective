@@ -47,6 +47,8 @@ interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unknown>>> 
   audioContext?: TimeSource;
   bpm?: number;
   meter?: TimeSignature;
+  meterChanges?: readonly MeterChange[];
+  fold?: () => SongFold | undefined;
   lookAhead?: number;
   maxLookAhead?: number;
   lateTolerance?: number;
@@ -64,6 +66,8 @@ interface ClockOptions<TRulers extends Record<string, Ruler<unknown, unknown>>> 
 | `audioContext`  | Alternative to context for creating an owned Timeline; omit when supplying timeline.                                                                                                                                                                                                                                                                              |
 | `bpm`           | Starting tempo of the Clock's own Timeline. Default 120. Only with `context`.                                                                                                                                                                                                                                                                                     |
 | `meter`         | Time signature, `clock.meter`'s starting value. Default `[4, 4]`.                                                                                                                                                                                                                                                                                                 |
+| `meterChanges`  | Later time signatures, `clock.meterChanges`' starting value. Default none: every bar is in `meter`.                                                                                                                                                                                                                                                               |
+| `fold`          | Maps the transport's beats onto song beats when the transport runs on past a loop (see `SongFold`); the signature changes are placed on song beats. Default: the transport beat is the song beat.                                                                                                                                                                 |
 | `lookAhead`     | Scheduling horizon in seconds; defaults to 0.1. It is the starting size: after a tick arrives later than the window covers (the main thread was busy), the window grows to cover that stall, up to `maxLookAhead`, and `clock.lookAhead` shows the current size.                                                                                                  |
 | `maxLookAhead`  | The largest the look-ahead may grow to after a late tick, in seconds; defaults to four times `lookAhead`. Pass `lookAhead` itself to keep the window fixed.                                                                                                                                                                                                       |
 | `lateTolerance` | How late an event may be and still be scheduled, in seconds; defaults to 0.25. A tick that arrives after the previous window ended still schedules the beats it missed, so those events sound late (a few milliseconds to this tolerance) instead of never. Beats older than the tolerance are dropped and reported as `lostDuration`. 0 drops every missed beat. |
@@ -188,7 +192,7 @@ const detach = clock.attach({
   reset(reason) {}, // "start" | "stop" | "pause" | "seek" | "detach": owned events are already cancelled
   transport(change) {}, // { type: "start" | "stop" | "pause" | "resume" | "seek" | "tempo", when, beat }
   attached(handle) {
-    // handle.timeline, handle.state, handle.meter, handle.refresh(), handle.cancelFrom(time), handle.detach()
+    // handle.timeline, handle.state, handle.meter, handle.bars, handle.meterMap, handle.refresh(), handle.cancelFrom(time), handle.detach()
     return () => {}; // cleanup on detach or dispose
   },
 });
@@ -196,7 +200,7 @@ const detach = clock.attach({
 
 `onTick` runs first, then each attached scheduler in attach order. Owned events registered by any scheduler are cancelled by `start`, `pause`, `stop`, `seek` and `dispose`, and `refresh()` re-queues every scheduler's pending events. An error thrown by one scheduler hook is logged and the others still run. Use `handle.cancelFrom(time)` to switch a pattern inside the look-ahead: cancel from the boundary, then register the new pattern's events from it with the last window's `own`.
 
-`clock.meter` is a writable `Cell<TimeSignature>` (default `[4, 4]`). A scheduler reads it through `handle.meter`.
+`clock.meter` is a writable `Cell<TimeSignature>` (default `[4, 4]`), the starting signature; `clock.meterChanges` holds the later ones. A scheduler reads bars through `handle.bars` (and re-places bar-aligned events when `handle.meterMap` changes), never from `handle.meter` alone. See [Bars and time signature changes](./clock.md#bars-and-time-signature-changes).
 
 ### Start at an audio time
 
@@ -258,10 +262,10 @@ withBars.rulers.bar.current.value; // tracked read-only point reading, refreshed
 
 `current` is the visual-sync surface: a step sequencer lights its current step, and a DAW draws its playhead, from the `current` of the ruler for the timeline the app shows.
 
-|          | Linear                                       | Cycle                                                    |
-| -------- | -------------------------------------------- | -------------------------------------------------------- |
-| **Bar**  | `LinearBarRuler({ numerator, denominator })` | `CycleBarRuler({ numerator, denominator, bars, from? })` |
-| **Time** | `LinearTimeRuler()`                          | `CycleTimeRuler({ seconds, from? })`                     |
+|          | Linear                                                                               | Cycle                                                            |
+| -------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| **Bar**  | `LinearBarRuler({ numerator, denominator, changes? })` or `LinearBarRuler({ bars })` | `CycleBarRuler({ numerator, denominator, bars, from?, lines? })` |
+| **Time** | `LinearTimeRuler()`                                                                  | `CycleTimeRuler({ seconds, from? })`                             |
 
 Looping is a `CycleBarRuler` reading, not transport state. The beat axis never jumps. `grid()` emits points from both sides of the wrap, and `spans` gives the window's cycle-relative ranges for note content that is not grid-snapped.
 
@@ -637,6 +641,8 @@ interface SchedulerHandle {
   readonly timeline: Timeline;
   readonly state: ReadonlyCell<TransportState>;
   readonly meter: ReadonlyCell<TimeSignature>;
+  readonly meterMap: ReadonlyCell<BarMap>;
+  readonly bars: BarLines;
   refresh(): Promise<void>;
   cancelFrom(time: number): void;
   detach(): void;
@@ -647,7 +653,9 @@ interface SchedulerHandle {
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `timeline`     | The beat/time mapping and tempo (`timeline.bpm`) the clock plays.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `state`        | The transport state, the same cell as `clock.state`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `meter`        | The clock's time signature, the same cell as `clock.meter`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `meter`        | The clock's starting time signature, the same cell as `clock.meter`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `meterMap`     | The bar arithmetic over `clock.meter` and `clock.meterChanges`, in song beats: a new value (so a subscriber re-runs) whenever either changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `bars`         | The bar lines of the transport axis, the same object as `clock.bars`: they follow every signature change and the clock's `fold`. Ask it at the moment you need a bar; do not keep its answers across a meter edit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `refresh()`    | Re-queue the transport's look-ahead from now; resolves after its coalesced refills, including synchronous callback edits, or transport cancellation. Detached: resolves without touching the host. Use instead of cancelFrom, not after it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `cancelFrom()` | Retract the events this scheduler registered with `window.own` whose start time is `time` (audio-context seconds) or later, and only those: other schedulers' events, `onTick` events and this scheduler's earlier events stay. Each is cancelled as on a transport change (`event.cancel(time)`, an error is logged), synchronously; an event already ended is gone already. It does not re-emit any window and does not move the clock's refill point: the span from `time` to the end of the last window this scheduler was given stays empty until the scheduler registers new events for it (through the `own` of the most recent window, valid until the transport jumps). `time` earlier than now also cuts events that are sounding. Does nothing after detach. It does not stop `refresh()`: a later or pending `refresh()` still retracts and re-emits everything from now, so a scheduler that called `cancelFrom` and then `refresh()` must not also re-register by hand. |
 | `detach()`     | Detach this scheduler: the function `attach` returned. Idempotent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -707,7 +715,7 @@ type TransportState = "stopped" | "playing" | "paused";
 
 ### Rulers
 
-<!-- api: clock Ruler TimelineLike GridPoint CycleGridPoint gridPoints cycleGridPoints beatsPerBar LinearBarRuler LinearBarRulerOptions LinearBarPoint LinearBarWindow CycleBarRuler CycleBarRulerOptions CycleBarPoint CycleBarWindow CycleSpan LinearTimeRuler LinearTimePoint CycleTimeRuler CycleTimeRulerOptions CycleTimePoint -->
+<!-- api: clock Ruler TimelineLike GridPoint CycleGridPoint gridPoints cycleGridPoints beatsPerBar LinearBarRuler LinearBarRulerOptions LinearBarPoint LinearBarWindow CycleBarRuler CycleBarRulerOptions CycleBarPoint CycleBarWindow CycleSpan LinearTimeRuler LinearTimePoint CycleTimeRuler CycleTimeRulerOptions CycleTimePoint BarLines BarReading BarMap MeterChange foldBars Click ClickOptions ClickPulse clickPoints countInClicks CountInOptions pulseBeats -->
 <!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/clock. Edit the JSDoc in packages/clock/src, not this block. -->
 
 A ruler projects a beat and the shared timeline into another coordinate system. Rulers hold no playback position: musical readings derive from the beat, time readings from timeline.position, and window readings also use the bounds.
@@ -793,7 +801,7 @@ Axis-unit beats per bar: quarter note is the axis unit (Link/MIDI convention).
 function beatsPerBar(numerator: number, denominator: number): number;
 ```
 
-Bars counted forever from axis beat 0 — the timeline the app is showing.
+Bars counted forever from axis beat 0 — the timeline the app is showing. Follows signature changes when given them or a transport's `bars`.
 
 ```typescript fragment: generated from the declarations
 class LinearBarRuler implements Ruler<LinearBarWindow, LinearBarPoint> {
@@ -803,22 +811,24 @@ class LinearBarRuler implements Ruler<LinearBarWindow, LinearBarPoint> {
 }
 ```
 
-| Member   | What it does                                                                             |
-| -------- | ---------------------------------------------------------------------------------------- |
-| `at()`   | Zero-based bar and beat-in-bar of axis `beat` for this ruler's meter.                    |
-| `read()` | The reading at the window's start beat plus `grid(division)` points over its beat range. |
+| Member   | What it does                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| `at()`   | Zero-based bar and beat-in-bar of axis `beat`, with the signature of that bar.                              |
+| `read()` | The reading at the window's start beat plus `grid(division)` points and the `clicks()` over its beat range. |
+
+A fixed meter, with the signatures that take over later; or the bar lines of a transport (`clock.bars`), which follow every edit of the clock's meter.
 
 ```typescript fragment: generated from the declarations
-interface LinearBarRulerOptions {
-  numerator: number;
-  denominator: number;
-}
+type LinearBarRulerOptions =
+  | {
+      numerator: number;
+      denominator: number;
+      changes?: readonly MeterChange[];
+    }
+  | {
+      bars: BarLines | (() => BarLines);
+    };
 ```
-
-| Member        | What it does                                                          |
-| ------------- | --------------------------------------------------------------------- |
-| `numerator`   | Positive meter numerator, counted in denominator note values per bar. |
-| `denominator` | Positive meter denominator; 4 denotes a quarter note.                 |
 
 ```typescript fragment: generated from the declarations
 interface LinearBarPoint {
@@ -833,18 +843,20 @@ interface LinearBarPoint {
 | ------------- | --------------------------------------------------------------------------------- |
 | `bar`         | Zero-based bar offset: bar 0 is the first bar.                                    |
 | `beatInBar`   | Quarter-note axis beats since the bar began, regardless of the meter denominator. |
-| `numerator`   | Meter numerator, counted in denominator note values per bar.                      |
-| `denominator` | Meter denominator; 4 denotes a quarter note.                                      |
+| `numerator`   | Meter numerator of this bar, counted in denominator note values per bar.          |
+| `denominator` | Meter denominator of this bar; 4 denotes a quarter note.                          |
 
 ```typescript fragment: generated from the declarations
 interface LinearBarWindow extends LinearBarPoint {
   grid(division: number): Generator<GridPoint>;
+  clicks(options?: ClickOptions): Generator<Click>;
 }
 ```
 
-| Member   | What it does                                                              |
-| -------- | ------------------------------------------------------------------------- |
-| `grid()` | Grid points at `division` steps per bar, aligned to bar 0 at axis beat 0. |
+| Member     | What it does                                                                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grid()`   | Grid points at `division` steps per bar, aligned to each bar line (bar 0 at axis beat 0). A bar a signature change cuts short has only the steps that fit. `index` is `bar * division + step`. |
+| `clicks()` | The window's pulses of every bar (a metronome): one `Click` each, with `downbeat` on the first of a bar.                                                                                       |
 
 A repeating N-bar region [from, from + bars\*beatsPerBar) — the Link-style quantum/phase reading, and how looping is expressed: the beat axis never jumps, this ruler just reads it modulo the region length.
 
@@ -867,15 +879,17 @@ interface CycleBarRulerOptions {
   denominator: number;
   bars: number;
   from?: number;
+  lines?: BarLines | (() => BarLines);
 }
 ```
 
-| Member        | What it does                                                          |
-| ------------- | --------------------------------------------------------------------- |
-| `numerator`   | Positive meter numerator, counted in denominator note values per bar. |
-| `denominator` | Positive meter denominator; 4 denotes a quarter note.                 |
-| `bars`        | Cycle length, in bars.                                                |
-| `from`        | Axis beat where the cycle region starts. Default 0.                   |
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `numerator`   | Positive meter numerator, counted in denominator note values per bar.                                                                                                                                                                                                                                                                            |
+| `denominator` | Positive meter denominator; 4 denotes a quarter note.                                                                                                                                                                                                                                                                                            |
+| `bars`        | Cycle length, in bars.                                                                                                                                                                                                                                                                                                                           |
+| `from`        | Axis beat where the cycle region starts. Default 0.                                                                                                                                                                                                                                                                                              |
+| `lines`       | The bar lines to measure the cycle in, or a function that returns them; pass `clock.bars` to follow the clock's signature changes. The cycle is `bars` bars long counted from `from`, so its length in beats is read at `from` on every reading. `numerator` and `denominator` are then unused. Default: every bar is `numerator`/`denominator`. |
 
 ```typescript fragment: generated from the declarations
 interface CycleBarPoint {
@@ -983,6 +997,165 @@ interface CycleTimePoint {
 | `cycle`          | Zero-based repetition of the seconds region; may be negative before its origin. |
 | `secondsInCycle` | Elapsed seconds within this cycle, from 0 up to its duration.                   |
 | `phase`          | Position within the cycle, in [0, 1).                                           |
+
+Where the bar lines of a transport are, on its quarter-note beat axis. `Clock.bars` is one; `BarMap` makes one from a starting signature and its changes. Anything that thinks in bars (a ruler, a quantized launch, a metronome) asks this and never assumes a fixed bar length.
+
+```typescript fragment: generated from the declarations
+interface BarLines {
+  barAt(beat: number): BarReading;
+  ceilToBar(beat: number, every?: number): number;
+  advanceBars(beat: number, bars: number): number;
+}
+```
+
+| Member          | What it does                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `barAt()`       | The bar holding `beat`: its number, its start and end, and the signature in force there.                                                                                 |
+| `ceilToBar()`   | The first bar line at or after `beat`. With `every` above 1, only a line that starts a bar whose number is a multiple of `every` counts (`every: 2` is "2m"). Default 1. |
+| `advanceBars()` | The beat `bars` whole bars after `beat`, keeping `beat`'s place in its bar: a length of `bars` bars measured where it starts. `bars` is a non-negative integer.          |
+
+The bar that holds a beat. Bars count from 0 here, as `LinearBarRuler` does; add 1 to display them.
+
+```typescript fragment: generated from the declarations
+type BarReading = Readonly<{
+  bar: number;
+  barStart: number;
+  barEnd: number;
+  beatInBar: number;
+  numerator: number;
+  denominator: number;
+}>;
+```
+
+| Member        | What it does                                                                                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `bar`         | Zero-based bar number, counted through every signature change. Negative before beat 0 (a count-in).                  |
+| `barStart`    | Quarter-note beat where this bar starts.                                                                             |
+| `barEnd`      | Quarter-note beat where this bar ends: the next bar line, or the beat of a signature change that cuts the bar short. |
+| `beatInBar`   | Quarter-note beats since `barStart`.                                                                                 |
+| `numerator`   | Counted beats in this bar's signature.                                                                               |
+| `denominator` | Note value of one counted beat in this bar's signature.                                                              |
+
+Bar arithmetic over a starting signature and its changes, on the quarter-note axis. Every `Clock` builds one from `clock.meter` and `clock.meterChanges` (`clock.meterMap`). Before beat 0 the starting signature continues backwards, so a count-in has bars too. Bars and beats do not depend on the tempo.
+
+```typescript fragment: generated from the declarations
+class BarMap implements BarLines {
+  readonly initial: TimeSignature;
+  readonly changes: readonly MeterChange[];
+  constructor(initial: TimeSignature, changes?: readonly MeterChange[]);
+  barAt(beat: number): BarReading;
+  ceilToBar(beat: number, every?: number): number;
+  advanceBars(beat: number, bars: number): number;
+}
+```
+
+| Member          | What it does                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `initial`       | The signature in force from beat 0.                                                      |
+| `changes`       | The changes in beat order, frozen.                                                       |
+| `barAt()`       | The bar holding `beat` (finite; negative beats extend the starting signature backwards). |
+| `ceilToBar()`   | The first bar line at or after `beat`; see {@link BarLines.ceilToBar}.                   |
+| `advanceBars()` | The beat `bars` whole bars after `beat`; see {@link BarLines.advanceBars}.               |
+
+A time signature that takes over at a beat of the quarter-note axis. A change starts a new bar where it sits, so a change inside a bar cuts that bar short.
+
+```typescript fragment: generated from the declarations
+type MeterChange = Readonly<{
+  beat: number;
+  numerator: number;
+  denominator: number;
+}>;
+```
+
+| Member        | What it does                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------- |
+| `beat`        | Quarter-note beat where the signature starts; greater than 0 (the starting signature is `clock.meter`). |
+| `numerator`   | Positive integer count of denominator notes per bar.                                                    |
+| `denominator` | Positive integer note value of one counted beat; 4 is a quarter note, 8 an eighth.                      |
+
+Bar lines of a transport whose beats are mapped onto song beats by `fold` (a looped arrangement: the transport runs on past the loop end while the song position wraps back). The bar number and place in the bar at a transport beat are those of the song beat it plays; a bar is cut where the loop wraps, and a quantized line is the first transport beat that plays a bar line of the song. Without a fold (`fold()` returns `undefined`) it is `lines` itself.
+
+```typescript fragment: generated from the declarations
+function foldBars(lines: BarLines, fold: () => SongFold | undefined): BarLines;
+```
+
+A pulse of a bar (a metronome click): where it falls and how strong it is.
+
+```typescript fragment: generated from the declarations
+interface Click {
+  beat: number;
+  when: number;
+  bar: number;
+  pulse: number;
+  pulses: number;
+  downbeat: boolean;
+  numerator: number;
+  denominator: number;
+}
+```
+
+| Member        | What it does                                                                          |
+| ------------- | ------------------------------------------------------------------------------------- |
+| `beat`        | Quarter-note beat of the click on the transport axis.                                 |
+| `when`        | Absolute AudioContext seconds: pass directly to `start(when)` or `trigger({ when })`. |
+| `bar`         | Zero-based bar number, as `BarReading.bar`. Negative in a count-in.                   |
+| `pulse`       | Zero-based index of this pulse in its bar.                                            |
+| `pulses`      | How many pulses this bar has (fewer when a signature change cuts the bar short).      |
+| `downbeat`    | True for the first pulse of a bar: the accent.                                        |
+| `numerator`   | The bar's signature.                                                                  |
+| `denominator` | The bar's signature.                                                                  |
+
+Options of {@link clickPoints}, `Clock.clicks`, `LinearBarWindow.clicks` and {@link countInClicks}.
+
+```typescript fragment: generated from the declarations
+interface ClickOptions {
+  pulse?: ClickPulse;
+}
+```
+
+| Member  | What it does                         |
+| ------- | ------------------------------------ |
+| `pulse` | What one pulse is; default `"beat"`. |
+
+Which note value counts as one pulse of a bar. `"beat"` is one denominator note (6/8 pulses on every eighth); `"compound"` groups a compound meter in threes (6/8 pulses on the dotted quarter); a number is a pulse length in quarter-note beats.
+
+```typescript fragment: generated from the declarations
+type ClickPulse = "beat" | "compound" | number;
+```
+
+The clicks (pulses of every bar) in the half-open beat range `[startBeat, endBeat)`, in order, each at the audio time `timeline.beatToTime(beat)` gives, so a tempo change is followed. A pulse falls every `pulse` beats from each bar line while the bar lasts; the first is the downbeat. Like `gridPoints`, a click belongs to exactly one window of a transport, so iterate it per tick window and nothing is scheduled twice. `timeline` is any `BeatTiming`: a clock's `timeline`, or the `timing` a scheduler receives.
+
+```typescript fragment: generated from the declarations
+function clickPoints(lines: BarLines, startBeat: number, endBeat: number, timeline: BeatTiming, options?: ClickOptions): Generator<Click>;
+```
+
+The clicks of a count-in that ends on `startBeat`: `bars` bars of the signature in force at `startBeat`, at a steady `bpm`, the last pulse one pulse before `when`. Bar numbers are -`bars` to -1. It is independent of the transport, so start the transport at `when`. A count-in placed on the transport itself (`clock.start(when, -4)`) is read with `clickPoints` and counts in the starting signature.
+
+```typescript fragment: generated from the declarations
+function countInClicks(lines: BarLines, startBeat: number, options: CountInOptions): Click[];
+```
+
+What {@link countInClicks} needs besides the bar lines.
+
+```typescript fragment: generated from the declarations
+interface CountInOptions extends ClickOptions {
+  when: number;
+  bpm: number;
+  bars?: number;
+}
+```
+
+| Member | What it does                                                                                 |
+| ------ | -------------------------------------------------------------------------------------------- |
+| `when` | Audio-context time, in seconds, at which `startBeat` sounds: the count-in ends exactly here. |
+| `bpm`  | Tempo of the count-in in quarter-note beats per minute: the song's tempo at `startBeat`.     |
+| `bars` | Whole bars to count. Default 1.                                                              |
+
+Length of one pulse, in quarter-note beats, for a bar of `numerator`/`denominator`.
+
+```typescript fragment: generated from the declarations
+function pulseBeats(numerator: number, denominator: number, pulse?: ClickPulse): number;
+```
 
 <!-- /api -->
 

@@ -1,4 +1,6 @@
 export { Timeline } from "./Timeline";
+export { BarMap, foldBars, clickPoints, countInClicks, pulseBeats } from "./bars";
+export type { BarLines, BarReading, MeterChange, Click, ClickOptions, ClickPulse, CountInOptions } from "./bars";
 export { TempoParam } from "./TempoParam";
 export type { TempoParamOptions } from "./TempoParam";
 export { Clock } from "./Clock";
