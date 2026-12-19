@@ -40,6 +40,19 @@ To look at a change in a real page, use a browser at 1440 px and at 390 px wide,
 
 [boundary.test.ts](./tests/boundary.test.ts) fails when `score/` imports anything that is not its own, and `tsconfig.score.json` compiles `score/` with no package resolvable. A rule that needs the Project, a browser or a package does not belong in `score/`: compute in `score/`, write in `binding/`. So the MusicXML converter in `score/musicxml/` knows nothing about the Project; `binding/musicxml.ts` is the only place that turns one into the other, and `src/mxl.ts` is where a `.mxl` zip is opened (it needs `fflate`).
 
+## The UI modules
+
+[src/main.ts](./src/main.ts) only wires; each module starts with a header saying what it owns and reads. The piece (Project, extension cells, operations, audio context) is [app/model.ts](./src/app/model.ts). What the UI changes as the person works (selection, input cursor, palette value, agent mode, layout, dialog flags) is one object, `state` in [app/state.ts](./src/app/state.ts), which modules import and write directly. There is no context object. A module that listens to events exports a `bindXxx()` that `main.ts` calls once.
+
+| Folder   | Owns                                                                                                                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/`   | `model` (the piece), `state`, `dom`, `selection` (selected notes, range, measure), `agent-session` (the scripted agent), `boot` (effects, sounds, Workspace, `window.__score`)           |
+| `edit/`  | what the person does to the score: `commands` (notes, pitch, length), `entry` (input mode, triplets, selection moves), `marks`, `lyrics`                                                 |
+| `input/` | `keyboard`, `pointer` (hit testing), `toolbar` (one click dispatcher)                                                                                                                    |
+| `ui/`    | views and dialogs: `score-view`, `overlay`, `status`, `menus`, `tempo`, `parts` (mixer), `transport`, `history`, `agent-panel`, `analysis-dialog`, `file-dialog`, `toast`, `render-loop` |
+
+Imports point one way and have no cycles. The one upward call, "redraw", goes through `scheduleRender()`, `refreshPanel()` and `refreshChat()` in `ui/render-loop.ts`, which `main.ts` binds to the real views. A new feature adds a module in the folder it belongs to and, if it has listeners, a `bindXxx()` call in `main.ts`.
+
 ## Samples
 
 The instrument sounds are in `public/samples/`, one mono MP3 every four semitones per instrument, with a `manifest.json` of the roots. They are rendered from FluidR3_GM with [render-samples.py](./scripts/render-samples.py), which needs `fluidsynth` and `ffmpeg` on the path:

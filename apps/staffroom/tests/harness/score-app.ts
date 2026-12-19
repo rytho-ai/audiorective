@@ -1,4 +1,4 @@
-/** A Staffroom score and its operations, set up the way `src/main.ts` does it, without a page. Shared by the node tests and the e2e harness page. */
+/** A Staffroom score and its operations, set up the way `src/app/model.ts` does it, without a page. Shared by the node tests and the e2e harness page. */
 import { appRegistry } from "../../src/app-marks";
 import {
   exportMusicXmlOperation,

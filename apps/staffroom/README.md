@@ -45,7 +45,7 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 
 ## What an agent can do
 
-Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [main.ts](./src/main.ts) and defined in [binding/](./src/binding/):
+Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [binding/](./src/binding/):
 
 | Operation                  | What it does                                                                                     |
 | -------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -81,7 +81,7 @@ A score with repeats sounds in a different order than it is written, and the tra
 
 The person's edits and the agent's carry different authors. Undo for one writer leaves the other's later edits alone, and says so when the two touched the same note.
 
-[Several writers on one song](../../docs/daw-editing.md#several-writers-on-one-song) · [`undoAgentBatch()`](./src/main.ts)
+[Several writers on one song](../../docs/daw-editing.md#several-writers-on-one-song) · [`undoAgentBatch()`](./src/ui/history.ts)
 
 ### Play a score that jumps
 

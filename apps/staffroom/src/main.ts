@@ -1,166 +1,34 @@
-import "./style.css";
+/**
+ * Staffroom's entry: wires the UI modules together and starts the app. It holds no logic of its own.
+ *
+ * How the UI is organised (one pattern, used everywhere):
+ * - The piece (Project, extension cells, score operations, audio context) lives in app/model.ts.
+ * - What the UI changes as the person works (selection, input cursor, palette value, agent mode, layout, dialogs) is one
+ *   object, `state` in app/state.ts. Modules import it and read or write its fields directly; there is no context object
+ *   and there are no module-level mutable variables shared between files.
+ * - Every module imports exactly the functions it calls. app/dom, app/state, app/model, app/selection, ui/render-loop and
+ *   ui/toast are the base that any module may import; ui/, edit/ and input/ import the base and each other with no import
+ *   cycle (checked by a script over src/); only app/boot.ts and this file reach across all of them.
+ * - The one upward call is a redraw. The edit modules ask for it through scheduleRender(), refreshPanel() and refreshChat()
+ *   in ui/render-loop.ts, whose targets are bound once below, so no import cycle is needed.
+ * - A module that listens to events exports a bindXxx() function that main.ts calls once; importing a module has no
+ *   side effect except app/model.ts (which registers the score operations and opens the audio context).
+ */
 
-import { agent } from "./app/agent-session";
-import { $, wrap } from "./app/dom";
-import {
-  context,
-  fretsCell,
-  keyCell,
-  map,
-  marksCell,
-  others,
-  parts,
-  partsCell,
-  project,
-  repeatsCell,
-  scriptsFit,
-  spellingCell,
-  syncSound,
-} from "./app/model";
-import { state } from "./app/state";
-import { createPlayback, readParts } from "./binding";
+import { exposeDebugHandle, startApp } from "./app/boot";
 import { bindKeyboard } from "./input/keyboard";
 import { bindPointer } from "./input/pointer";
 import { bindToolbar } from "./input/toolbar";
-import { measuresPerSystem } from "./render";
-import { loadZones } from "./samples";
-import { INSTRUMENTS, isTab } from "./score/instruments";
-import { locate } from "./score/meter";
-import { bindAgentPanel, renderChat, renderChips, renderPanel } from "./ui/agent-panel";
+import { bindAgentPanel, renderChat, renderPanel } from "./ui/agent-panel";
 import { bindAnalysis } from "./ui/analysis-dialog";
 import { bindFileDialog } from "./ui/file-dialog";
-import { renderHistory } from "./ui/history";
-import { bindMenus, renderTemplateMenu } from "./ui/menus";
+import { bindMenus } from "./ui/menus";
 import { bindParts } from "./ui/parts";
-import { bindRedraw, refreshChat, refreshPanel, scheduleRender } from "./ui/render-loop";
+import { bindRedraw } from "./ui/render-loop";
 import { render } from "./ui/score-view";
 import { bindTempo } from "./ui/tempo";
-import { toast } from "./ui/toast";
-import { frame, syncLoop, syncPlayback, writtenBeatNow } from "./ui/transport";
-import { effect, untracked } from "@audiorective/core";
-import { Workspace } from "@audiorective/daw/runtime";
 
 bindRedraw({ score: render, panel: renderPanel, chat: renderChat });
-
-// ---------------------------------------------------------------- lyrics (Ctrl L, as in MuseScore)
-/** The syllable being typed: which note and verse, and how many verse rows the part keeps free while it is typed. */
-
-effect(() => {
-  void project.cells.content.value;
-  void spellingCell.value;
-  void keyCell.value;
-  void marksCell.value;
-  void repeatsCell.value;
-  void fretsCell.value;
-  void partsCell.value;
-  void others.value;
-  scheduleRender();
-});
-effect(() => {
-  void project.cells.historyEntries.value;
-  renderHistory();
-});
-// Every change of the written Project (notes, marks that change sound, repeats, meter, tempo, mixer) goes on to the playback Project, at once.
-effect(() => {
-  void project.cells.revision.value;
-  void project.cells.content.value;
-  void repeatsCell.value;
-  untracked(syncPlayback);
-});
-new ResizeObserver(() => scheduleRender()).observe(wrap);
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender);
-
-// The parts of the top bar that depend on what the score holds, kept in step through an import, an undo and a redo.
-effect(() => {
-  const title = project.title;
-  const ps = readParts(project);
-  void partsCell.value;
-  untracked(() => {
-    $(".title").textContent = title;
-    document.title = `${title} · Staffroom`;
-    $("#concertBtn").hidden = !ps.some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
-    const hasGuitar = ps.some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
-    document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
-    renderChips();
-  });
-});
-renderChips();
-if (![...document.querySelectorAll<HTMLButtonElement>(".chips button")].some((b) => !b.hidden))
-  state.messages.push({
-    who: "agent",
-    text: scriptsFit()
-      ? "這個範本還沒有寫好的劇本；你可以先自己寫，或回到「小練習曲」看我怎麼一起編。"
-      : "這首不是 4/4，我的劇本是照 4/4 寫的，先不提供；你可以自己寫，或回到「小練習曲」看我怎麼一起編。",
-  });
-refreshChat();
-refreshPanel();
-requestAnimationFrame(frame);
-
-(async () => {
-  await document.fonts.ready;
-  scheduleRender();
-  const status = $("#loadSt");
-  try {
-    const ps = parts();
-    let done = 0;
-    const zones = await Promise.all(
-      ps.map(async (p) => {
-        const z = await loadZones(context, p.instrument);
-        done++;
-        status.textContent = `載入音色 ${done}/${ps.length}`;
-        return z;
-      }),
-    );
-    ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
-    ps.forEach((_, i) => syncSound(i));
-    project.clearHistory();
-    state.playback = createPlayback(project);
-    state.workspace = await Workspace.create(context, state.playback.project, { destination: context.destination });
-    syncLoop();
-    state.workspace.loop.setEnabled(true);
-    // A new set of tracks (an import, or its undo) needs the playing graph rebuilt, which also stops playback.
-    const playing = state.workspace;
-    effect(() => {
-      if (playing.cells.needsSync.value)
-        untracked(() => {
-          void playing
-            .sync()
-            .then(syncLoop)
-            .catch((error: Error) => toast(`播放設定失敗：${error.message}`));
-        });
-    });
-    status.textContent = "";
-    status.hidden = true;
-  } catch (error) {
-    status.textContent = `音色載入失敗：${(error as Error).message}`;
-  }
-  refreshPanel();
-})();
-
-Object.assign(window, {
-  __score: {
-    project,
-    parts,
-    agent,
-    get layout() {
-      return state.layout;
-    },
-    get selection() {
-      return state.selection;
-    },
-    /** The playback Project (the written one unrolled) and its plan. */
-    get playback() {
-      return state.playback && { project: state.playback.project, plan: state.playback.plan() };
-    },
-    /** Where playback is: the written beat and measure, and the played beat. */
-    position() {
-      const beat = writtenBeatNow();
-      const here = beat === undefined ? undefined : locate(map(), beat);
-      return { writtenBeat: beat, measure: here ? here.measure.index + 1 : undefined, shown: document.getElementById("pos")?.textContent };
-    },
-    measuresPerSystem,
-  },
-});
 
 bindTempo();
 bindMenus();
@@ -171,4 +39,6 @@ bindKeyboard();
 bindToolbar();
 bindParts();
 bindAgentPanel();
-renderTemplateMenu();
+
+startApp();
+exposeDebugHandle();
