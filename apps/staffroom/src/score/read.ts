@@ -8,6 +8,8 @@ import { INSTRUMENTS, type InstrumentId } from "./instruments";
 import type { MarkInstance, MarkRegistry, MarksData } from "./marks";
 import { instancesIn } from "./marks";
 import { keyName, type KeyData } from "./key";
+import type { RepeatMarks } from "./repeats";
+import { describeRepeats } from "./repeat-edit";
 import { meterText, type MeasureMap } from "./meter";
 import { layoutStaff, spell, type SourceNote, type Spelling } from "./notation";
 import { onStaff } from "./staff";
@@ -32,6 +34,8 @@ export function readScore(input: {
   marks: MarksData;
   registry: MarkRegistry;
   spelling: Readonly<Record<string, Spelling>>;
+  /** Repeat marks by measure (from 0): listed, with the order the measures play in and any problems, when there are some. */
+  repeats?: RepeatMarks;
   /** Only this part (by clip ID); every part when absent. */
   clipId?: string;
 }): string {
@@ -54,6 +58,7 @@ export function readScore(input: {
   lines.push(
     'Tokens: pitch and value (w h q e s, "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
   );
+  if (input.repeats) lines.push(...describeRepeats(input.repeats, input.map.measures.length));
   for (const p of parts) lines.push(`Part ${INSTRUMENTS[p.instrument].name} (${p.instrument}), clip ${p.clipId}`);
   for (const p of parts) {
     const inst = INSTRUMENTS[p.instrument];

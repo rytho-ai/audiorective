@@ -12,6 +12,7 @@ import {
   GhostNote,
   ModifierPosition,
   Renderer,
+  Repetition,
   Stave,
   StaveConnector,
   StaveHairpin,
@@ -26,6 +27,7 @@ import {
   Tuplet,
   Vibrato,
   Voice,
+  VoltaType,
   type Note,
   type StemmableNote,
   type Tickable,
@@ -36,6 +38,7 @@ import { KEY_NAMES } from "./score/key";
 import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
 import type { MarkRegistry, MarksData } from "./score/marks";
+import type { MeasureMarks, RepeatMarks } from "./score/repeats";
 import { LYRIC_MARK, verseCount, type LyricData, type LyricLine } from "./score/lyrics";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
@@ -51,6 +54,8 @@ export type RenderInput = Readonly<{
   spelling: Readonly<Record<string, Spelling>>;
   frets: Readonly<Record<string, { string: number; fret: number }>>;
   marks: MarksData;
+  /** Repeat bars, endings, Segno, Coda, Fine and jumps by measure (from 0). */
+  repeats: RepeatMarks;
   /** Marks the score may hold; one without a drawing here is shown as its `describe` text above the note. */
   registry: MarkRegistry;
   /** Piece key in fifths (C = 0). */
@@ -146,6 +151,18 @@ const CLEF_ROOM = 34;
 const KEY_ROOM = 8;
 const KEY_STEP = 9;
 const TIME_ROOM = 28;
+/** Room above a system for ending brackets and the Segno, Coda, Fine and jump texts. */
+const REPEAT_ROOM = 30;
+/** Ending brackets and repeat texts are drawn this far lower than VexFlow's default, closer to the staff. */
+const VOLTA_DROP = 14;
+const JUMP_TYPE = {
+  dc: Repetition.type.DC,
+  dcAlFine: Repetition.type.DC_AL_FINE,
+  dcAlCoda: Repetition.type.DC_AL_CODA,
+  ds: Repetition.type.DS,
+  dsAlFine: Repetition.type.DS_AL_FINE,
+  dsAlCoda: Repetition.type.DS_AL_CODA,
+} as const;
 
 export function measuresPerSystem(width: number): number {
   return width >= 1000 ? 4 : width >= 700 ? 3 : 2;
@@ -264,7 +281,14 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const total = verses[k].reduce((a, b) => a + b, 0);
     return row.height + (total && !isTab(row.spec) ? total * LYRIC_LINE + 16 + (row.voices.length > 1 ? 14 : 0) : 0);
   });
-  const systemHeight = rowHeight.reduce((a, h) => a + h, 0) + SYSTEM_PAD;
+  // Endings and the Segno, Coda, Fine and jump texts sit above the top staff: every system gets room for them.
+  const repeatAt = (m: number): MeasureMarks => input.repeats[m] ?? {};
+  const voltas = Object.entries(input.repeats).flatMap(([key, v]) =>
+    v.volta ? [{ from: Number(key), to: Math.min(measures - 1, Number(key) + (v.volta.measures ?? 1) - 1), passes: v.volta.passes }] : [],
+  );
+  const hasNav = Object.values(input.repeats).some((v) => v.segno || v.coda || v.fine || v.toCoda || v.jump);
+  const abovePad = voltas.length || hasNav ? REPEAT_ROOM : 0;
+  const systemHeight = rowHeight.reduce((a, h) => a + h, 0) + SYSTEM_PAD + abovePad;
   const height = systems * systemHeight + 24;
 
   const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
@@ -368,7 +392,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   for (let system = 0; system < systems; system++) {
     const first = system * perSystem;
     const last = Math.min(measures, first + perSystem) - 1;
-    const top = 12 + system * systemHeight;
+    const top = 12 + abovePad + system * systemHeight;
     const rowTop: number[] = [];
     rowHeight.reduce((y, h) => (rowTop.push(y), y + h), top);
     const usable = width - gutter - 2;
@@ -388,6 +412,27 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const y = rowTop[k] + 60 + (span.length > 1 ? (span.length - 1) * row.height * 0.5 : 0);
       layout.labels.push({ system, text: system === 0 && width >= 700 ? row.label : row.short, y });
     });
+
+    // Ending brackets over the top staff; one that goes on after a system break is taken up again with its number.
+    const drawAbove = (stave: Stave, m: number, firstOfSystem: number, here: MeasureMarks) => {
+      const volta = voltas.find((v) => m >= v.from && m <= v.to);
+      if (volta) {
+        const label = `${volta.passes.join(", ")}.`;
+        const starts = m === volta.from;
+        const ends = m === volta.to && !!repeatAt(m).endRepeat;
+        stave.setVoltaType(starts ? (ends ? VoltaType.BEGIN_END : VoltaType.BEGIN) : ends ? VoltaType.END : VoltaType.MID, label, VOLTA_DROP);
+        if (!starts && m === firstOfSystem) continued.push({ stave, label });
+      }
+      const lift = VOLTA_DROP + (volta ? -16 : 0);
+      if (here.segno) stave.setRepetitionType(Repetition.type.SEGNO_LEFT, lift);
+      if (here.coda) stave.setRepetitionType(Repetition.type.CODA_LEFT, lift);
+      const right: number[] = [];
+      if (here.toCoda) right.push(Repetition.type.TO_CODA);
+      if (here.fine) right.push(Repetition.type.FINE);
+      if (here.jump) right.push(JUMP_TYPE[here.jump]);
+      right.forEach((type, i) => stave.setRepetitionType(type, lift - i * 14));
+    };
+    const continued: { stave: Stave; label: string }[] = [];
 
     let x = gutter;
     for (let m = first; m <= last; m++) {
@@ -409,13 +454,28 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           }
           if (showsTime(m)) stave.addTimeSignature(signatureName(map.measures[m].numerator, map.measures[m].denominator));
         }
-        if (m === measures - 1) stave.setEndBarType(BarlineType.END);
+        // Repeat bars: an end repeat meeting a start repeat on the same line is one double-dotted bar.
+        const here = repeatAt(m);
+        const joinedBefore = m > first && !!repeatAt(m - 1).endRepeat && !!here.startRepeat;
+        const joinsNext = m < last && !!here.endRepeat && !!repeatAt(m + 1).startRepeat;
+        if (joinedBefore) stave.setBegBarType(BarlineType.NONE);
+        else if (here.startRepeat) stave.setBegBarType(BarlineType.REPEAT_BEGIN);
+        if (joinsNext) stave.setEndBarType(BarlineType.REPEAT_BOTH);
+        else if (here.endRepeat) stave.setEndBarType(BarlineType.REPEAT_END);
+        else if (m === measures - 1) stave.setEndBarType(BarlineType.END);
+        if (k === 0) drawAbove(stave, m, first, here);
         stave.setContext(ctx);
         return stave;
       });
       const startX = Math.max(...staves.map((s) => s.getNoteStartX()));
       staves.forEach((s) => s.setNoteStartX(startX + (m === first ? 8 : 4)));
       staves.forEach((s) => s.setStyle(inkStyle).draw());
+      for (const { stave, label } of continued.splice(0)) {
+        ctx.save();
+        ctx.setFont("Inter, sans-serif", 11, "normal");
+        ctx.fillText(label, stave.getNoteStartX() - 2, stave.getYForTopText(stave.getNumLines()) + VOLTA_DROP + 15);
+        ctx.restore();
+      }
 
       const voices: Voice[] = [];
       const voiceRow: number[] = [];

@@ -1109,6 +1109,65 @@ h3 {
   color: var(--muted);
 }
 
+/* repeats and jumps menu */
+.repmenu {
+  min-width: 250px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+}
+.repmenu button.repitem {
+  padding: 4px 10px;
+  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.repmenu button.repitem em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+.repmenu button.repitem[aria-checked="true"] em {
+  color: inherit;
+}
+.repmenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.repmenu button:disabled:hover {
+  background: transparent;
+}
+.repwarn {
+  margin: 4px 10px 2px;
+  font-size: 11.5px;
+  color: #b4540a;
+}
+/* what is wrong with the repeat marks, right under the tool bar */
+.repbanner {
+  margin: 10px 14px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(217, 119, 6, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+.repbanner b {
+  font-weight: 600;
+}
+.repbanner ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+:root[data-theme="dark"] .repwarn {
+  color: #f5a65b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .repwarn {
+    color: #f5a65b;
+  }
+}
+
 /* key signature menu */
 .keymenu {
   min-width: 210px;

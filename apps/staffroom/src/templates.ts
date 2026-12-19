@@ -1,8 +1,9 @@
 import { Project } from "@audiorective/daw/project";
-import { fretsExt, keyExt, marksExt, partsExt } from "./binding";
+import { fretsExt, keyExt, marksExt, partsExt, repeatsExt } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { beatsOf } from "./score/meter";
 import { emptyMarks, type MarksData } from "./score/marks";
+import type { RepeatMarks } from "./score/repeats";
 import { LYRIC_MARK, syllablesOf, type LyricLine } from "./score/lyrics";
 
 /** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
@@ -166,6 +167,8 @@ export type Template = {
   signature?: readonly [number, number];
   /** Key signature in fifths (G major is 1); C major without it. */
   key?: number;
+  /** Repeat marks by measure, counting from 0. */
+  repeats?: RepeatMarks;
   parts: Seed[];
 };
 
@@ -193,7 +196,19 @@ export const TEMPLATES: Template[] = [
     title: "小圓舞曲",
     bpm: 138,
     signature: [3, 4],
+    // Bars 1-3 repeat; bar 4 is the first ending and bar 5 the second. Plays 1 2 3 4, 1 2 3 5 6 7 8.
+    repeats: { 0: { startRepeat: true }, 3: { endRepeat: { times: 2 }, volta: { passes: [1] } }, 4: { volta: { passes: [2] } } },
     parts: [{ instrument: "piano", notes: [...lines(WALTZ_RIGHT, 0, 3), ...lines(WALTZ_LEFT, 0, 3)] }],
+  },
+  {
+    id: "dscoda",
+    name: "D.S. al Coda 跳段",
+    hint: "鋼琴：Segno、To Coda、D.S. al Coda 和 Coda，播放時會跳回去再接尾奏",
+    title: "跳房子",
+    bpm: 88,
+    // Plays 1-6, jumps from bar 6 to the Segno at bar 2, plays 2-4 and leaves at "To Coda" for the Coda at bar 7: 1 2 3 4 5 6 2 3 4 7 8.
+    repeats: { 1: { segno: true }, 3: { toCoda: true }, 5: { jump: "dsAlCoda" }, 6: { coda: true } },
+    parts: [{ instrument: "piano", notes: [...lines(MELODY, -12), ...lines(["C3:4", "A2:4", "F2:4", "G2:4", "C3:4", "D3:4", "G2:4", "C3:4"])] }],
   },
   {
     id: "jig",
@@ -331,6 +346,7 @@ export function createScore(templateId: string): { project: Project; template: T
         for (const note of clip.midi.notes.value) if (note.start === start) marks[note.id] = techniqueMarks(tech);
   }
   project.extension(partsExt).set(map);
+  if (template.repeats) project.extension(repeatsExt).set(template.repeats);
   project.extension(fretsExt).set(frets);
   if (template.key) project.extension(keyExt).set({ fifths: template.key });
   const data: MarksData = { ...emptyMarks(), notes: marks };

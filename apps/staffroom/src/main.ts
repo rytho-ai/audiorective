@@ -28,9 +28,16 @@ import {
   midiClipsOf,
   lyricOf,
   setLyric,
+  repeatsExt,
+  setRepeat,
+  setRepeatOperation,
+  trimRepeatMarks,
 } from "./binding";
 import { CHORD_MARK, appRegistry } from "./app-marks";
 import { LEVELS } from "./score/dynamics";
+import { problemText } from "./repeat-text";
+import { jumpText, marksAt } from "./score/repeat-edit";
+import { playbackOrder, type JumpKind, type MeasureMarks } from "./score/repeats";
 import { lineOf, lyricStep, lyricTargets, type LyricKey } from "./score/lyrics";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
@@ -62,6 +69,7 @@ let concert = false;
 const spellingCell = project.extension(spellingExt);
 const fretsCell = project.extension(fretsExt);
 const marksCell = project.extension(marksExt);
+const repeatsCell = project.extension(repeatsExt);
 const keyCell = project.extension(keyExt);
 const registry = appRegistry();
 const scoreEnv = () => ({ registry, beatsPerSecond: template.bpm / 60 });
@@ -72,6 +80,7 @@ function syncSound(part: number) {
   syncScore(project, scoreEnv(), clip ? [clip] : []);
 }
 project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
+project.operations.register(setRepeatOperation());
 project.operations.register(readOperation(scoreEnv));
 project.operations.register(writeRangeOperation(scoreEnv));
 project.operations.register(setTimeSignatureOperation());
@@ -200,6 +209,7 @@ function render() {
     spelling: spellingCell.value,
     frets: fretsCell.value,
     marks: marksCell.value,
+    repeats: repeatsCell.value,
     registry,
     key: keyCell.value.fifths,
     concert,
@@ -360,6 +370,7 @@ function renderStatus() {
   renderDynMenu();
   renderMeterMenu();
   renderKeyMenu();
+  renderRepeatMenu();
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
 
@@ -1258,7 +1269,14 @@ function resizePiece(delta: 1 | -1) {
   // A new bar copies the last one's signature; removing a bar drops the last one.
   const last = map().measures[measures() - 1];
   const end = delta > 0 ? last.startBeat + last.beats + beatsOf(last.numerator, last.denominator) : last.startBeat;
-  project.edit(delta > 0 ? "加一小節" : "刪最後一小節", () => parts().forEach((p) => project.resizeClip(p.clipId, { end })), { author: YOU });
+  project.edit(
+    delta > 0 ? "加一小節" : "刪最後一小節",
+    () => {
+      parts().forEach((p) => project.resizeClip(p.clipId, { end }));
+      trimRepeatMarks(project);
+    },
+    { author: YOU },
+  );
   workspace?.loop.setRegion({ startBeat: 0, endBeat: end });
   if (input && input.pos >= toTicks(end)) input = null;
   scheduleRender();
@@ -1312,6 +1330,7 @@ const POPS = [
   ["dynBtn", "dynMenu"],
   ["meterBtn", "meterMenu"],
   ["keyBtn", "keyMenu"],
+  ["repBtn", "repMenu"],
 ] as const;
 function closePops(except?: string) {
   for (const [button, menu] of POPS) {
@@ -1406,7 +1425,10 @@ function changeMeter(numerator: number, denominator: number) {
   try {
     project.edit(
       `拍號 ${signatureName(numerator, denominator)}`,
-      () => void setTimeSignature(project, { numerator, denominator, ...(fromMeasure ? { fromMeasure } : {}) }),
+      () => {
+        setTimeSignature(project, { numerator, denominator, ...(fromMeasure ? { fromMeasure } : {}) });
+        trimRepeatMarks(project);
+      },
       { author: YOU },
     );
   } catch (error) {
@@ -1435,6 +1457,122 @@ function afterMeterChange(fitBefore: boolean) {
     });
   renderChat();
   renderPanel();
+  scheduleRender();
+}
+
+// ---------------------------------------------------------------- repeats and jumps
+/** The measures the 反覆 menu acts on: those the selected notes start in, or the one the cursor or selected rest is in. */
+function repeatTarget(): { from: number; to: number } | undefined {
+  const chosen = selectedNotes();
+  if (chosen) {
+    const bars = chosen.notes.map((n) => measureAtBeat(map(), n.start)?.index ?? 0);
+    return { from: Math.min(...bars), to: Math.max(...bars) };
+  }
+  const one = selectedMeasure();
+  return one === undefined ? undefined : { from: one, to: one };
+}
+
+/** How the repeat marks play, and what is wrong with them. */
+const repeatPlan = () => playbackOrder(measures(), repeatsCell.value);
+
+const JUMPS: readonly JumpKind[] = ["dc", "dcAlFine", "dcAlCoda", "ds", "dsAlFine", "dsAlCoda"];
+const barsText = (r: { from: number; to: number }) => (r.from === r.to ? `第 ${r.from + 1} 小節` : `第 ${r.from + 1}–${r.to + 1} 小節`);
+
+function renderRepeatMenu() {
+  const target = repeatTarget();
+  const { problems } = repeatPlan();
+  const first = target ? marksAt(repeatsCell.value, target.from) : {};
+  const last = target ? marksAt(repeatsCell.value, target.to) : {};
+  const off = target ? "" : " disabled";
+  const item = (action: string, label: string, on: boolean, note = "") =>
+    `<button class="repitem" role="menuitemcheckbox" data-rep="${action}" aria-checked="${on}"${off}><span>${label}</span>${note ? `<em>${note}</em>` : ""}</button>`;
+  const times = last.endRepeat ? (last.endRepeat.times ?? 2) : 0;
+  const endingOf = (n: number) => !!first.volta && first.volta.passes.length === 1 && first.volta.passes[0] === n;
+  $("#repMenu").innerHTML =
+    `<p class="menuhead">反覆 <span>${target ? barsText(target) : "先選一個小節"}</span></p>` +
+    (problems.length ? `<p class="repwarn">${problems.length} 個問題，看譜上方的提示</p>` : "") +
+    item("start", "開始反覆", !!first.startRepeat, "|:") +
+    [2, 3, 4].map((n) => item(`end:${n}`, `結束反覆，共 ${n} 次`, times === n, ":|")).join("") +
+    `<p class="menuhead">結尾括號 <span>蓋住所選的小節</span></p>` +
+    item("volta:1", "第 1 結尾", endingOf(1), "1.") +
+    item("volta:2", "第 2 結尾", endingOf(2), "2.") +
+    item("volta:0", "清除結尾括號", false) +
+    `<p class="menuhead">記號</p>` +
+    item("segno", "Segno", !!first.segno, "所選第一小節") +
+    item("coda", "Coda", !!first.coda, "所選第一小節") +
+    item("fine", "Fine", !!last.fine, "所選最後小節") +
+    item("toCoda", "To Coda", !!last.toCoda, "所選最後小節") +
+    `<p class="menuhead">跳回 <span>在所選最後小節的結尾</span></p>` +
+    JUMPS.map((kind) => item(`jump:${kind}`, jumpText(kind), last.jump === kind)).join("") +
+    `<p class="menuhead">清除</p>` +
+    `<button class="repitem" role="menuitem" data-rep="clear"${off}><span>清除所選小節的反覆記號</span></button>`;
+  const banner = $("#repBanner");
+  banner.hidden = !problems.length;
+  banner.innerHTML = problems.length
+    ? `<b>反覆記號有問題，播放先照譜面順序、忽略有問題的部分</b><ul>${problems.map((p) => `<li>${problemText(p)}</li>`).join("")}</ul>`
+    : "";
+}
+
+/** One 反覆 menu choice, written as one undo step by the person. See the menu for what each action means. */
+function changeRepeat(action: string) {
+  const range = repeatTarget();
+  if (!range) return toast("先選一個小節：點一顆音或休止符");
+  const { from, to } = range;
+  const marks = repeatsCell.value;
+  const next = new Map<number, MeasureMarks>();
+  const get = (m: number) => next.get(m) ?? { ...marksAt(marks, m) };
+  const put = (m: number, patch: (cur: MeasureMarks) => MeasureMarks) => next.set(m, patch(get(m)));
+  const without = <K extends keyof MeasureMarks>(cur: MeasureMarks, key: K): MeasureMarks => {
+    const copy = { ...cur };
+    delete copy[key];
+    return copy;
+  };
+  const [kind, arg] = action.split(":");
+  let label = "反覆記號";
+  const flag = (key: "startRepeat" | "segno" | "coda" | "fine" | "toCoda", at: number, name: string) => {
+    const on = !!marksAt(marks, at)[key];
+    label = on ? `取消${name}` : name;
+    put(at, (cur) => (on ? without(cur, key) : { ...cur, [key]: true }));
+  };
+  if (kind === "start") flag("startRepeat", from, "開始反覆");
+  else if (kind === "segno") flag("segno", from, "Segno");
+  else if (kind === "coda") flag("coda", from, "Coda");
+  else if (kind === "fine") flag("fine", to, "Fine");
+  else if (kind === "toCoda") flag("toCoda", to, "To Coda");
+  else if (kind === "end") {
+    const times = Number(arg);
+    const same = marksAt(marks, to).endRepeat?.times === times;
+    label = same ? "取消結束反覆" : `結束反覆 ${times} 次`;
+    put(to, (cur) => (same ? without(cur, "endRepeat") : { ...cur, endRepeat: { times } }));
+  } else if (kind === "volta") {
+    // Any ending that touches the chosen measures goes first; then the new one covers exactly them.
+    for (let m = 0; m < measures(); m++) {
+      const v = marksAt(marks, m).volta;
+      if (v && m <= to && m + (v.measures ?? 1) - 1 >= from) put(m, (cur) => without(cur, "volta"));
+    }
+    const pass = Number(arg);
+    const same = pass > 0 && marksAt(marks, from).volta?.passes.length === 1 && marksAt(marks, from).volta?.passes[0] === pass;
+    if (pass > 0 && !same) {
+      put(from, (cur) => ({ ...cur, volta: { passes: [pass], measures: to - from + 1 } }));
+      // A first ending closes with the repeat bar, so give it one unless the last measure already has it.
+      if (pass === 1 && !marksAt(marks, to).endRepeat) put(to, (cur) => ({ ...cur, endRepeat: { times: 2 } }));
+    }
+    label = pass === 0 || same ? "清除結尾括號" : `第 ${pass} 結尾`;
+  } else if (kind === "jump") {
+    const same = marksAt(marks, to).jump === arg;
+    label = same ? "取消跳回" : jumpText(arg as JumpKind);
+    put(to, (cur) => (same ? without(cur, "jump") : { ...cur, jump: arg as JumpKind }));
+  } else if (kind === "clear") {
+    label = "清除反覆記號";
+    for (let m = from; m <= to; m++) next.set(m, {});
+  }
+  project.edit(
+    label,
+    () => {
+      for (const [m, value] of next) setRepeat(project, { measure: m + 1, marks: value, clear: !Object.keys(value).length });
+    },
+    { author: YOU },
+  );
   scheduleRender();
 }
 
@@ -1858,7 +1996,11 @@ document.addEventListener("click", (ev) => {
   else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
   else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
   else if (btn.id === "keyBtn") togglePop("keyBtn", "keyMenu");
-  else if (d.key !== undefined) {
+  else if (btn.id === "repBtn") togglePop("repBtn", "repMenu");
+  else if (d.rep) {
+    closePops();
+    changeRepeat(d.rep);
+  } else if (d.key !== undefined) {
     closePops();
     changeKey(Number(d.key));
   } else if (d.meterScope) {
@@ -1984,6 +2126,7 @@ effect(() => {
   void spellingCell.value;
   void keyCell.value;
   void marksCell.value;
+  void repeatsCell.value;
   void fretsCell.value;
   void partsCell.value;
   void others.value;

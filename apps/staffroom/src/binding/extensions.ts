@@ -5,6 +5,7 @@ import type { KeyData } from "../score/key";
 import type { Layer } from "../score/layers";
 import type { Spelling } from "../score/notation";
 import { emptyMarks, type MarksData } from "../score/marks";
+import type { RepeatMarks } from "../score/repeats";
 
 /** Which instrument each MIDI track is, saved in the song so undo and reopen keep it. */
 export const partsExt = defineExtension({
@@ -41,4 +42,10 @@ export const keyExt = defineExtension({
   id: "score.key",
   version: 1,
   defaultValue: (): KeyData => ({ fifths: 0 }),
+});
+/** Repeat bars, endings, Segno, Coda, Fine and D.C./D.S. by measure (counting from 0). The score keeps them; playback unrolls them into a second Project. */
+export const repeatsExt = defineExtension({
+  id: "score.repeats",
+  version: 1,
+  defaultValue: (): RepeatMarks => ({}),
 });

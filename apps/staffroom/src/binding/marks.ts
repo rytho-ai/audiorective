@@ -2,7 +2,7 @@
 import { defineOperation, type Project } from "@audiorective/daw/project";
 import { validateData, withNoteMark, withRangeMark, type DynamicsMode, type MarkRegistry } from "../score/marks";
 import { readScore } from "../score/read";
-import { keyExt, marksExt, spellingExt } from "./extensions";
+import { keyExt, marksExt, repeatsExt, spellingExt } from "./extensions";
 import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
 
@@ -140,6 +140,7 @@ export function readOperation(env: () => ScoreEnv) {
         marks: project.extension(marksExt).value,
         registry: env().registry,
         spelling: project.extension(spellingExt).value,
+        repeats: project.extension(repeatsExt).value,
         ...(clipId ? { clipId } : {}),
       });
     },
