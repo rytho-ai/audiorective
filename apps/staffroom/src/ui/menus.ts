@@ -12,6 +12,7 @@ import { endTriplet, state } from "../app/state";
 import { YOU, setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "../binding";
 import { problemText } from "../repeat-text";
 import { LEVELS } from "../score/dynamics";
+import { GM_DRUMS, type DrumPiece } from "../score/drums";
 import { MAJOR_KEYS, keyLabel, signatureText, tonicName } from "../score/key";
 import { describeMeter, isThroughout, measureAtBeat, signatureName } from "../score/meter";
 import { jumpText, marksAt } from "../score/repeat-edit";
@@ -25,6 +26,7 @@ const MODE_NAMES: Record<string, string> = { default: "預設", velocity: "力�
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
   ["markBtn", "markMenu"],
+  ["kitBtn", "kitMenu"],
   ["dynBtn", "dynMenu"],
   ["meterBtn", "meterMenu"],
   ["keyBtn", "keyMenu"],
@@ -59,6 +61,31 @@ export function togglePop(button: string, menu: string) {
   $(`#${button}`).setAttribute("aria-expanded", String(el.classList.contains("on")));
 }
 export const closeDynMenu = () => closePops();
+
+/** A small drawing of a piece's notehead (and the circle of an open hi-hat), the way the staff shows it. */
+function headSvg(piece: DrumPiece): string {
+  const head = {
+    normal: `<ellipse cx="9" cy="9" rx="4.6" ry="3.3" transform="rotate(-20 9 9)" fill="currentColor"/>`,
+    x: `<path d="M5.2 5.2l7.6 7.6M12.8 5.2l-7.6 7.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`,
+    diamond: `<path d="M9 4.2l4.6 4.8L9 13.8 4.4 9z" fill="currentColor"/>`,
+    triangle: `<path d="M9 4.4l5 8.8H4z" fill="currentColor"/>`,
+  }[piece.notehead];
+  const open = piece.articulation === "open" ? `<circle cx="9" cy="2.4" r="1.7" fill="none" stroke="currentColor" stroke-width="1.2"/>` : "";
+  return `<svg width="22" height="18" viewBox="0 0 18 18" aria-hidden="true">${head}${open}</svg>`;
+}
+
+/** The 鼓件 menu: every piece of the kit, the highest on the staff first as on the page, with its notehead and its letter. */
+export function renderKitMenu() {
+  $("#kitMenu").innerHTML =
+    `<p class="menuhead"><b>鼓件</b><span>放在游標處或換掉選取的音</span></p>` +
+    [...GM_DRUMS]
+      .reverse()
+      .map(
+        (p) =>
+          `<button class="tool row" role="menuitem" data-kit="${p.keys[0]}" title="${p.name.en}（${p.shortcut}）">${headSvg(p)}${p.name.zh}<kbd>${p.shortcut}</kbd></button>`,
+      )
+      .join("");
+}
 export function renderDynMenu() {
   const current = marksCell.value.settings.dynamicsMode ?? "default";
   const here = (() => {

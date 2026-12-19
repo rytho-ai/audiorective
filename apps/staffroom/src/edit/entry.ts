@@ -14,7 +14,7 @@ import { DURATIONS } from "../score/notation";
 import { scheduleRender } from "../ui/render-loop";
 import { renderStatus } from "../ui/status";
 import { toast } from "../ui/toast";
-import { afterHumanEdit, audition, changeDuration } from "./commands";
+import { afterHumanEdit, audition, changeDuration, kitPart } from "./commands";
 
 export function toggleInput() {
   if (state.input) {
@@ -55,6 +55,7 @@ export function makeTriplet() {
   let where: { part: number; staff: number; pos: number };
   let span: number;
   const notes = selectedNotes();
+  if (!state.input && notes && kitPart(notes.sel.part)) return toast("鼓組的三連音：先按 N 進入輸入模式，再按 Ctrl 3，然後依序輸入三個鼓點");
   if (state.input) {
     where = state.input;
     span = toTicks(DURATIONS[state.duration] * (state.dotted ? 1.5 : 1));

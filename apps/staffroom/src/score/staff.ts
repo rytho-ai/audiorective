@@ -8,6 +8,29 @@ export function onStaff(instrument: InstrumentId, staff: number, pitch: number):
   return staff === 0 ? pitch >= SPLIT_PITCH : pitch < SPLIT_PITCH;
 }
 
+/** The editing commands that depend on what the staff is: pitch and spelling, a guitar's techniques, and what a struck drum cannot take. */
+export type StaffCommand = "accidental" | "respell" | "pitch" | "technique" | "lyric" | "staccato" | "tenuto" | "slur";
+const KIT_REFUSES: ReadonlySet<string> = new Set<StaffCommand>([
+  "accidental",
+  "respell",
+  "pitch",
+  "technique",
+  "lyric",
+  "staccato",
+  "tenuto",
+  "slur",
+]);
+/**
+ * Whether an editing command (or a mark id) applies to a staff of this instrument. A drum staff has no pitch (the arrows pick a piece), no
+ * accidentals, no spelling, no lyrics, and refuses the guitar techniques; staccato would cut a ring short and a tenuto or a slur says
+ * nothing about a struck drum. Accents, dynamics, hairpins and chord symbols work on drum hits. The techniques belong to the staves with a tab.
+ */
+export function commandApplies(instrument: InstrumentId, command: StaffCommand | (string & {})): boolean {
+  const inst = INSTRUMENTS[instrument];
+  if (command === "technique") return inst.staves.some(isTab);
+  return !(inst.kit && KIT_REFUSES.has(command));
+}
+
 /** A sensible written pitch to start typing on a staff. */
 const VOICE_START: Partial<Record<InstrumentId, number>> = { soprano: 72, alto: 64, tenor: 57, bass: 48 };
 export function staffMiddle(instrument: InstrumentId, staff: number): number {

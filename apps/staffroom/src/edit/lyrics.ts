@@ -13,6 +13,7 @@ import { LYRIC_LINE } from "../render";
 import { type LyricKey, lineOf, lyricStep, lyricTargets } from "../score/lyrics";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
+import { kitPart } from "./commands";
 import { closeChordEditor } from "./marks";
 
 const LYRIC_KEYS: Record<string, LyricKey> = {
@@ -33,6 +34,7 @@ function lyricPlan(part: number) {
 export function startLyric() {
   const s = selectedNotes();
   if (!s) return toast("先選一顆音符，再按 Ctrl L 輸入歌詞");
+  if (kitPart(s.sel.part)) return toast("鼓組不寫歌詞");
   state.input = null;
   endTriplet();
   closeChordEditor();

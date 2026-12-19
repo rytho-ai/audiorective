@@ -9,7 +9,7 @@ import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { parts, project } from "../app/model";
 import { state } from "../app/state";
-import { deleteSelected, insertAt, respell, setAccidental } from "../edit/commands";
+import { deleteSelected, enterDrumPiece, insertAt, respell, setAccidental } from "../edit/commands";
 import { makeTriplet, setDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
 import {
@@ -88,7 +88,10 @@ export function bindToolbar() {
       else deleteSelected();
     } else if (d.acc) setAccidental(Number(d.acc) as -1 | 0 | 1);
     else if (btn.id === "respellBtn") respell();
-    else if (d.tech) toggleTechnique(d.tech as TechKey);
+    else if (d.kit !== undefined) {
+      closePops();
+      enterDrumPiece(Number(d.kit));
+    } else if (d.tech) toggleTechnique(d.tech as TechKey);
     else if (d.mark) toggleNoteMark(d.mark);
     else if (d.range) {
       if (d.range === "slur") toggleRangeMark("slur");
@@ -97,6 +100,7 @@ export function bindToolbar() {
     else if (btn.id === "lyricBtn") startLyric();
     else if (btn.id === "tempoBtn") editTempo();
     else if (btn.id === "markBtn") togglePop("markBtn", "markMenu");
+    else if (btn.id === "kitBtn") togglePop("kitBtn", "kitMenu");
     else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");
     else if (btn.id === "meterBtn") togglePop("meterBtn", "meterMenu");
     else if (btn.id === "keyBtn") togglePop("keyBtn", "keyMenu");

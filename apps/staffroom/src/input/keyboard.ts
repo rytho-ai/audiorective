@@ -6,7 +6,7 @@
 
 import { mine, syncMine, tabOf } from "../app/model";
 import { state } from "../app/state";
-import { changePitch, deleteSelected, enterFret, enterLetter, insertAt, moveString, respell } from "../edit/commands";
+import { changePitch, deleteSelected, enterDrum, enterFret, enterLetter, insertAt, kitPart, moveDrum, moveString, respell } from "../edit/commands";
 import { makeTriplet, moveSelection, setDuration, stepDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
 import { openChordEditor, toggleNoteMark, toggleRangeMark, toggleTechnique } from "../edit/marks";
@@ -52,6 +52,8 @@ export function bindKeyboard() {
     if (k === "ArrowUp" || k === "ArrowDown") {
       ev.preventDefault();
       const up = k === "ArrowUp";
+      // On a drum staff the arrows move the selected hits to the next piece up or down the map (the staff has no pitch to change).
+      if (state.selection?.kind === "notes" && kitPart(state.selection.part)) return moveDrum(up ? 1 : -1);
       const tuning = state.input && tabOf(state.input.part, state.input.staff);
       if (state.input && tuning) {
         // On a tab staff the arrows move the input cursor between strings.
@@ -110,6 +112,7 @@ export function bindKeyboard() {
       scheduleRender();
     } else if (state.input && tabOf(state.input.part, state.input.staff) && /^[0-9]$/.test(k)) enterFret(Number(k));
     else if (state.input && tabOf(state.input.part, state.input.staff) && (k === "+" || k === "=" || k === "-")) stepDuration(k === "-" ? 1 : -1);
+    else if (/^[a-zA-Z]$/.test(k) && !ev.shiftKey && enterDrum(k)) ev.preventDefault();
     else if (/^[a-gA-G]$/.test(k)) enterLetter(k);
     else if (k === "0" && state.input) insertAt(state.input.part, state.input.staff, state.input.pos, null);
     else if (k >= "1" && k <= "7") setDuration({ "1": "64", "2": "32", "3": "16", "4": "8", "5": "q", "6": "h", "7": "w" }[k]!);

@@ -227,6 +227,20 @@
               </button>
             </div>
           </div>
+          <div class="pick dynpick" id="kitPick" hidden>
+            <button
+              class="tool wide"
+              id="kitBtn"
+              aria-expanded="false"
+              aria-haspopup="menu"
+              title="鼓件：在鼓組的譜上放哪一件鼓。輸入模式放在游標處，選了音就換成那一件（也可以直接按字母）"
+            >
+              鼓件<svg width="10" height="10" viewBox="0 0 10 10">
+                <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
+              </svg>
+            </button>
+            <div class="menu dynmenu kitmenu" id="kitMenu" role="menu"></div>
+          </div>
           <div class="pick dynpick">
             <button class="tool wide" id="dynBtn" aria-expanded="false" aria-haspopup="menu" title="力度記號：從選取的音開始">
               <i class="dyn">mf</i>力度<svg width="10" height="10" viewBox="0 0 10 10">

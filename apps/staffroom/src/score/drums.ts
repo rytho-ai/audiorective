@@ -128,6 +128,42 @@ export function keyForShortcut(letter: string, drums: DrumMap = GM_DRUMS): numbe
   return drums.find((p) => p.shortcut === up)?.keys[0];
 }
 
+/**
+ * The piece after (`dir` 1) or before (`dir` -1) the piece of `key` in the map's order, as its first MIDI key. The map runs up the staff, so
+ * the up arrow steps to the next piece higher on the staff. Undefined at either end of the map and for a key the map does not know.
+ */
+export function neighbourKey(key: number, dir: 1 | -1, drums: DrumMap = GM_DRUMS): number | undefined {
+  const at = drums.findIndex((p) => p.keys.includes(key));
+  return at < 0 ? undefined : drums[at + dir]?.keys[0];
+}
+
+/** Two pieces that cannot sound together in one place: the same position, notehead and voice (the closed and the open hi-hat, which differ only by the circle). */
+const alike = (a: DrumPiece, b: DrumPiece) => a.position === b.position && a.notehead === b.notehead && a.voice === b.voice;
+
+/**
+ * What entering `key` where `here` already holds hits (the notes that start at that place) does. A piece added to a place that holds
+ * others joins them as a chord, so nothing is replaced; the two exceptions: the same piece again changes nothing (`add` is false),
+ * and a piece drawn like another of the same voice (an open hi-hat on a closed one, or the snare's second key 40 on 38) takes its place. A person removes
+ * one piece of a chord by selecting its notehead and deleting it.
+ */
+export function planDrumEntry(
+  here: readonly Readonly<{ id: string; pitch: number }>[],
+  key: number,
+  drums: DrumMap = GM_DRUMS,
+): { add: boolean; remove: string[] } {
+  const piece = drumForKey(key, drums);
+  if (!piece) return { add: !here.some((n) => n.pitch === key), remove: [] };
+  const remove: string[] = [];
+  for (const n of here) {
+    const other = drumForKey(n.pitch, drums);
+    if (other === piece) {
+      if (n.pitch === key) return { add: false, remove: [] };
+      remove.push(n.id); // another key of the same piece: the new key takes its place
+    } else if (other && alike(piece, other)) remove.push(n.id);
+  }
+  return { add: true, remove };
+}
+
 /** Steps above the bottom line of the staff (e/4 = 0, f/4 = 1, ... f/5 = 8, a/5 = 10; d/4 = -1). */
 export function staffStep(position: string): number {
   const [letter, octave] = position.split("/");

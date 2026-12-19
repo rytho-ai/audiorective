@@ -23,12 +23,25 @@ import {
 } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
 import { YOU, editNotes } from "../binding";
-import { INSTRUMENTS, isTab } from "../score/instruments";
+import { DRUM_RING_SECONDS, drumForKey, keyForShortcut, neighbourKey, planDrumEntry } from "../score/drums";
+import { INSTRUMENTS, isKit, isTab } from "../score/instruments";
 import { measureAtBeat, toBeats, toTicks } from "../score/meter";
 import { type Spelling, clearSpan, pitchForLetter, pitchName, spell } from "../score/notation";
 import { onStaff, staffMiddle } from "../score/staff";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
+
+/** Whether a part is a drum kit: its notes are drum-map keys, so the pitch commands do not apply to it. */
+export const kitPart = (part: number): boolean => {
+  const p = parts()[part];
+  return !!p && isKit(p.instrument);
+};
+const NO_PITCH = "鼓組沒有音高：用 ↑ ↓ 換鼓件，或按鼓件的字母";
+/** The drum staff the person is working on: the input cursor's, else the selection's. */
+export function kitTarget(): { part: number; staff: number } | undefined {
+  const at = state.input ?? state.selection;
+  return at && kitPart(at.part) ? { part: at.part, staff: at.staff } : undefined;
+}
 
 const isBlackKey = (pitch: number) => [1, 3, 6, 8, 10].includes(((pitch % 12) + 12) % 12);
 
@@ -43,16 +56,135 @@ export function audition(part: number, pitches: number[]) {
   if (!state.workspace) return;
   void context.resume();
   const p = parts()[part];
+  // A drum rings by itself: hold it as playback does, and let the hi-hat choke stop it.
+  const hold = kitPart(part) ? DRUM_RING_SECONDS : 0.45;
   for (const pitch of pitches) {
     try {
-      state.workspace.playNote(p.trackId, { pitch, velocity: 0.8 }).noteOff(context.currentTime + 0.45);
+      state.workspace.playNote(p.trackId, { pitch, velocity: 0.8 }).noteOff(context.currentTime + hold);
     } catch {
       /* instrument still loading */
     }
   }
 }
 
+/**
+ * Enter a drum hit (a MIDI key of the kit) at a tick position, or clear the hits of the span with `null` (a rest). A piece added where
+ * hits already are joins them as a chord (see `planDrumEntry`); nothing else is replaced, because a drum has no length on the staff.
+ */
+function insertDrumAt(part: number, staff: number, pos: number, key: number | null) {
+  const { clip } = partClip(part);
+  const start = toBeats(pos);
+  const end = map().totalBeats;
+  const length = Math.min(noteLength(), end - start);
+  if (length <= 0) return;
+  const piece = key === null ? undefined : drumForKey(key);
+  project.edit(
+    key === null ? "輸入休止符" : `輸入${piece?.name.zh ?? "鼓"}`,
+    () => {
+      editNotes(project, clip, scoreEnv(), (draft) => {
+        const gone = new Set<string>();
+        if (key === null) {
+          for (const n of draft) if (n.start >= start - 1e-6 && n.start < start + length - 1e-6) gone.add(n.id!);
+        } else {
+          const plan = planDrumEntry(
+            draft.filter((n) => Math.abs(n.start - start) < 1e-6).map((n) => ({ id: n.id!, pitch: n.pitch })),
+            key,
+          );
+          plan.remove.forEach((id) => gone.add(id));
+          if (plan.add) draft.push({ pitch: key, velocity: 0.78, start, duration: length });
+        }
+        if (gone.size) draft.splice(0, draft.length, ...draft.filter((n) => !gone.has(n.id!)));
+      });
+      syncSound(part);
+    },
+    { author: YOU },
+  );
+  afterHumanEdit(part, [start]);
+  if (key !== null) {
+    const created = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-6 && n.pitch === key);
+    state.selection = created ? { kind: "notes", part, staff, ids: [created.id], anchor: created.id } : null;
+    syncMine(part, created ? [created.id] : []);
+    audition(part, [key]);
+  }
+  if (state.input) state.input = { ...state.input, pos: Math.min(toTicks(end) - 1, pos + toTicks(length)) };
+  if (state.tripletRun && (!state.input || state.input.pos >= state.tripletRun.end)) endTriplet();
+  scheduleRender();
+}
+
+/**
+ * A drum letter (MuseScore's: A bass drum, B snare, C closed hi-hat ...) pressed on a drum staff: in input mode it enters that piece at the
+ * cursor with the current value, on a selected rest it starts input there, and on selected hits it changes them to that piece. Returns false
+ * when the key is not a drum letter or no drum staff is being worked on, so the caller can treat it as an ordinary key.
+ */
+export function enterDrum(letter: string): boolean {
+  const target = kitTarget();
+  const key = keyForShortcut(letter);
+  if (!target || key === undefined) return false;
+  if (state.selection?.kind === "rest" && !state.input)
+    state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
+  if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
+  else if (state.selection?.kind === "notes") retargetDrums(() => key, `改成${drumForKey(key)?.name.zh ?? "鼓"}`);
+  else toast("先按 N 進入輸入模式並點一個小節，再按鼓件的字母");
+  return true;
+}
+
+/** Change the selected drum hits to other keys (`next` gives the new key, or undefined to leave one). One undo step; a hit that would land on a piece already there is left. */
+function retargetDrums(next: (key: number) => number | undefined, label: string) {
+  if (state.selection?.kind !== "notes") return;
+  const sel = state.selection;
+  const { clip } = partClip(sel.part);
+  const moved = new Map<string, number>();
+  let blocked = false;
+  const hits = clip.midi.notes.value;
+  for (const n of hits) {
+    if (!sel.ids.includes(n.id)) continue;
+    const key = next(n.pitch);
+    if (key === undefined || key === n.pitch) continue;
+    const here = hits
+      .filter((o) => o.id !== n.id && Math.abs(o.start - n.start) < 1e-6)
+      .map((o) => ({ id: o.id, pitch: moved.get(o.id) ?? o.pitch }));
+    if (!planDrumEntry(here, key).add) blocked = true;
+    else moved.set(n.id, key);
+  }
+  if (!moved.size) return toast(blocked ? "那個位置已經有這件鼓了" : "已經是最上面或最下面的鼓件");
+  const starts = hits.filter((n) => moved.has(n.id)).map((n) => n.start);
+  project.edit(
+    label,
+    () => {
+      clip.midi.edit((draft) => {
+        for (const n of draft) if (moved.has(n.id!)) n.pitch = moved.get(n.id!)!;
+      });
+      syncSound(sel.part);
+    },
+    { author: YOU },
+  );
+  afterHumanEdit(sel.part, starts);
+  audition(sel.part, [...moved.values()]);
+  scheduleRender();
+}
+
+/** The up and down arrows on a drum staff: move the selected hits to the next piece up or down the map, which runs up the staff. */
+export function moveDrum(dir: 1 | -1) {
+  retargetDrums((key) => neighbourKey(key, dir), dir > 0 ? "鼓件往上" : "鼓件往下");
+}
+
+/** Change the selected drum hits to the named piece (the piece menu). */
+export function setDrumPiece(key: number) {
+  retargetDrums(() => key, `改成${drumForKey(key)?.name.zh ?? "鼓"}`);
+}
+
+/** Enter a piece from the piece menu: at the cursor in input mode, else on the selected hits. */
+export function enterDrumPiece(key: number) {
+  const target = kitTarget();
+  if (!target) return toast("先選一個鼓組的音，或按 N 進入輸入模式並點鼓組的小節");
+  if (state.selection?.kind === "rest" && !state.input)
+    state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
+  if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
+  else setDrumPiece(key);
+}
+
 export function insertAt(part: number, staff: number, pos: number, pitch: number | null, fret?: { string: number; fret: number }) {
+  if (kitPart(part)) return pitch === null ? insertDrumAt(part, staff, pos, null) : insertDrumAt(part, staff, pos, pitch);
   const { p, clip } = partClip(part);
   const start = toBeats(pos);
   const end = map().totalBeats;
@@ -93,6 +225,7 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
 export function changePitch(delta: number | ((pitch: number) => number), spellAs?: Spelling | null, label = "改音高") {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
+  if (kitPart(sel.part)) return toast(NO_PITCH);
   const { clip } = partClip(sel.part);
   const changed: number[] = [];
   const starts: number[] = [];
@@ -138,6 +271,7 @@ export function changePitch(delta: number | ((pitch: number) => number), spellAs
 export function changeDuration() {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
+  if (kitPart(sel.part)) return; // a drum hit has no length on the staff; the value is for the next one entered
   const { p, clip } = partClip(sel.part);
   const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!));
   if (!notes.length) return;
@@ -183,6 +317,7 @@ export function deleteSelected() {
 export function respell() {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
+  if (kitPart(sel.part)) return toast("鼓組沒有升降記號");
   const { clip } = partClip(sel.part);
   const shift = shiftOf(sel.part);
   const notes = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!) && isBlackKey(n.pitch + shift));
@@ -201,6 +336,7 @@ export function respell() {
 export function setAccidental(alter: -1 | 0 | 1) {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
+  if (kitPart(sel.part)) return toast("鼓組沒有升降記號");
   const { clip } = partClip(sel.part);
   const spelling = spellingCell.value;
   const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];

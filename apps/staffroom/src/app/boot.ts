@@ -7,12 +7,12 @@
 import { createPlayback, readParts, roomExt } from "../binding";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
-import { INSTRUMENTS, isTab } from "../score/instruments";
+import { INSTRUMENTS, isKit, isTab } from "../score/instruments";
 import { locate } from "../score/meter";
 import { renderChips } from "../ui/agent-panel";
 import { renderHistory } from "../ui/history";
 import { renderSound } from "../ui/parts";
-import { renderTemplateMenu } from "../ui/menus";
+import { renderKitMenu, renderTemplateMenu } from "../ui/menus";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { frame, syncLoop, syncPlayback, writtenBeatNow } from "../ui/transport";
@@ -71,6 +71,7 @@ export function startApp() {
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", scheduleRender);
 
   renderTemplateMenu();
+  renderKitMenu();
 
   // The parts of the top bar that depend on what the score holds, kept in step through an import, an undo and a redo.
   effect(() => {
@@ -83,6 +84,7 @@ export function startApp() {
       $("#concertBtn").hidden = !ps.some((p) => INSTRUMENTS[p.instrument].transpose % 12 !== 0);
       const hasGuitar = ps.some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
       document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
+      $("#kitPick").hidden = !ps.some((p) => isKit(p.instrument));
       renderChips();
     });
   });

@@ -15,6 +15,8 @@ import { type DynamicsMode, withNoteMark } from "../score/marks";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
+import { kitPart } from "./commands";
+import { commandApplies } from "../score/staff";
 
 /** What is written on a note, in the words a player uses. */
 export function markWords(id: string): string[] {
@@ -89,6 +91,8 @@ const sameData = (a: Record<string, unknown> | undefined, b: Record<string, unkn
 export function toggleNoteMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
   const s = selectedNotes();
   if (!s) return toast("先選一顆音符");
+  if ((mark === "staccato" || mark === "tenuto") && !commandApplies(parts()[s.sel.part].instrument, mark))
+    return toast(`${MARK_NAMES[mark] ?? mark}不適用鼓組：鼓敲下去就會自己響，只有重音和力度會改變聲音`);
   const all = s.notes.every((n) => sameData(marksCell.value.notes[n.id]?.[mark], data));
   project.edit(
     all ? `取消${label}` : label,
@@ -102,6 +106,7 @@ export function toggleNoteMark(mark: string, data: Record<string, unknown> = {},
 export function toggleRangeMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
   const range = selectedRange();
   if (!range) return toast("先選一顆音，再按住 Shift 點最後一顆音，選出一段");
+  if (mark === "slur" && kitPart(state.selection?.kind === "notes" ? state.selection.part : -1)) return toast("圓滑線不適用鼓組");
   const existing = marksCell.value.ranges.find((r) => r.mark === mark && r.from === range.from && r.to === range.to);
   const all = sameData(existing?.data, data);
   project.edit(all ? `取消${label}` : label, () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, range, data, clear: all }), {
