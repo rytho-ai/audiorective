@@ -1,8 +1,18 @@
 import { Project } from "@audiorective/daw/project";
-import { fretsExt, partsExt, techniquesExt } from "./binding";
+import { fretsExt, marksExt, partsExt } from "./binding";
 import { INSTRUMENTS, type Fret, type InstrumentId } from "./score/instruments";
 import { BEATS_PER_MEASURE } from "./score/notation";
-import type { Technique } from "./score/technique";
+import { emptyMarks, type MarksData } from "./score/marks";
+
+/** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
+type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
+const techniqueMarks = (t: Technique): Record<string, Record<string, unknown>> => ({
+  ...(t.bend ? { "guitar.bend": { semitones: t.bend } } : {}),
+  ...(t.slide ? { "guitar.slide": {} } : {}),
+  ...(t.legato ? { "guitar.legato": {} } : {}),
+  ...(t.pm ? { "guitar.pm": {} } : {}),
+  ...(t.vibrato ? { "guitar.vibrato": {} } : {}),
+});
 
 export type NoteInit = { pitch: number; velocity: number; start: number; duration: number };
 
@@ -211,7 +221,7 @@ export function createScore(templateId: string): { project: Project; template: T
   const project = new Project({ title: template.title, bpm: template.bpm, signature: [4, 4] });
   const map: Record<string, InstrumentId> = {};
   const frets: Record<string, Fret> = {};
-  const techniques: Record<string, Technique> = {};
+  const marks: Record<string, Record<string, Record<string, unknown>>> = {};
   for (const seed of template.parts) {
     const inst = INSTRUMENTS[seed.instrument];
     const track = project.addTrack(inst.name, "midi");
@@ -224,15 +234,17 @@ export function createScore(templateId: string): { project: Project; template: T
       seed.frets.forEach((f) => {
         const note = written.find((x) => x.start === f.start && x.pitch === f.pitch && !frets[x.id]);
         if (note) frets[note.id] = { string: f.string, fret: f.fret };
-        if (note && f.tech) techniques[note.id] = f.tech;
+        if (note && f.tech) marks[note.id] = techniqueMarks(f.tech);
       });
     }
     if (seed.techAt && clip.kind === "midi")
-      for (const { start, tech } of seed.techAt) for (const note of clip.midi.notes.value) if (note.start === start) techniques[note.id] = tech;
+      for (const { start, tech } of seed.techAt)
+        for (const note of clip.midi.notes.value) if (note.start === start) marks[note.id] = techniqueMarks(tech);
   }
   project.extension(partsExt).set(map);
   project.extension(fretsExt).set(frets);
-  project.extension(techniquesExt).set(techniques);
+  const data: MarksData = { ...emptyMarks(), notes: marks };
+  project.extension(marksExt).set(data);
   project.clearHistory();
   return { project, template };
 }

@@ -7,14 +7,16 @@ import {
   readParts,
   spellingExt,
   syncScore,
-  techniquesExt,
+  marksExt,
   writeRangeOperation,
   type WriteRangeResult,
 } from "../src/binding";
+import { builtinRegistry } from "../src/score/builtin";
 import { planRange, type WantedNote } from "../src/score/range";
 import { createScore } from "../src/templates";
 
 const BPS = 84 / 60;
+const ENV = { registry: builtinRegistry(), beatsPerSecond: BPS };
 const FROM = 16;
 const TO = 20; // bar 5 of the guitar template: 5 notes, 3 technique marks, 5 fret choices
 
@@ -22,13 +24,13 @@ function setup() {
   const { project } = createScore("guitar");
   const clipId = readParts(project)[0].clipId;
   const clip = () => midiClip(project, clipId)!;
-  project.operations.register(writeRangeOperation(() => BPS));
+  project.operations.register(writeRangeOperation(() => ENV));
   const bar = () => clip().midi.notes.value.filter((n) => n.start >= FROM && n.start < TO);
   /** Mark records still on the bar's notes, and records whose note no longer exists. */
   const live = () => {
     const ids = new Set(clip().midi.notes.value.map((n) => n.id));
     const inBar = new Set(bar().map((n) => n.id));
-    const records = [project.extension(techniquesExt).value, project.extension(fretsExt).value];
+    const records = [project.extension(marksExt).value.notes, project.extension(fretsExt).value];
     return {
       attached: records.reduce((sum, r) => sum + Object.keys(r).filter((id) => inBar.has(id)).length, 0),
       orphans: records.reduce((sum, r) => sum + Object.keys(r).filter((id) => !ids.has(id)).length, 0),
@@ -62,7 +64,7 @@ describe("note identity and the marks keyed by it (the six cases of probe C)", (
 
   it("an identical rewrite keeps all 8 marks and makes no edit", () => {
     const s = setup();
-    s.project.edit("sound", () => syncScore(s.project, BPS), { author: "you" }); // the app does this when it opens
+    s.project.edit("sound", () => syncScore(s.project, ENV), { author: "you" }); // the app does this when it opens
     const version = s.project.overview().version;
     const r = s.write(s.same());
     expect(r).toMatchObject({ kept: 5, added: 0, removed: 0, touched: [] });
@@ -119,7 +121,7 @@ describe("note identity and the marks keyed by it (the six cases of probe C)", (
 
   it("keeps the technique curves in step with the changed notes", () => {
     const s = setup();
-    s.project.edit("sound", () => syncScore(s.project, BPS), { author: "you" });
+    s.project.edit("sound", () => syncScore(s.project, ENV), { author: "you" });
     const bend = s.bar()[0];
     expect(bend.expression?.pitch?.at(-1)?.time).toBe(1);
     s.write(s.same().map((n) => ({ ...n, duration: n.duration / 2 })));
@@ -195,12 +197,16 @@ describe("the orphan sweep", () => {
     const { project } = createScore("guitar");
     const clipId = readParts(project)[0].clipId;
     const clip = () => midiClip(project, clipId)!;
-    project.edit("sound", () => syncScore(project, BPS), { author: "you" });
+    project.edit("sound", () => syncScore(project, ENV), { author: "you" });
     const bend = clip().midi.notes.value.find((n) => n.start === 16)!;
     project.edit("respell", () => project.extension(spellingExt).update((d) => void (d[bend.id] = "flat")), { author: "you" });
-    const owns = (id: string) =>
-      [techniquesExt, fretsExt, spellingExt, layersExt].filter((ext) => id in (project.extension(ext as never).value as Record<string, unknown>))
-        .length;
+    const records = (): Record<string, unknown>[] => [
+      project.extension(marksExt).value.notes,
+      project.extension(fretsExt).value,
+      project.extension(spellingExt).value,
+      project.extension(layersExt).value,
+    ];
+    const owns = (id: string) => records().filter((r) => id in r).length;
     expect(owns(bend.id)).toBe(4);
     expect(project.extension(layersExt).value[bend.id].clipId).toBe(clipId);
 
@@ -212,20 +218,19 @@ describe("the orphan sweep", () => {
     });
     expect(receipt.status).toBe("applied");
     expect(owns(bend.id)).toBe(4); // the delete alone leaves them behind
-    project.edit("sync", () => syncScore(project, BPS), { author: "you" });
+    project.edit("sync", () => syncScore(project, ENV), { author: "you" });
     expect(owns(bend.id)).toBe(0);
     const live = new Set(clip().midi.notes.value.map((n) => n.id));
-    for (const ext of [techniquesExt, fretsExt, spellingExt, layersExt])
-      for (const id of Object.keys(project.extension(ext as never).value as object)) expect(live.has(id)).toBe(true);
+    for (const r of records()) for (const id of Object.keys(r)) expect(live.has(id)).toBe(true);
   });
 
   it("drops a layer record whose clip is gone, and one whose note moved to another clip", () => {
     const { project } = createScore("guitar");
     const clipId = readParts(project)[0].clipId;
-    project.edit("sound", () => syncScore(project, BPS), { author: "you" });
+    project.edit("sound", () => syncScore(project, ENV), { author: "you" });
     const id = Object.keys(project.extension(layersExt).value)[0];
     project.edit("stale", () => project.extension(layersExt).update((d) => void (d[id] = { ...d[id], clipId: "gone" })), { author: "you" });
-    project.edit("sync", () => syncScore(project, BPS), { author: "you" });
+    project.edit("sync", () => syncScore(project, ENV), { author: "you" });
     expect(project.extension(layersExt).value[id].clipId).toBe(clipId); // swept, then layered again under the real clip
   });
 });

@@ -3,7 +3,7 @@ import { defineExtension } from "@audiorective/daw/project";
 import type { Fret, InstrumentId } from "../score/instruments";
 import type { Layer } from "../score/layers";
 import type { Spelling } from "../score/notation";
-import type { Technique } from "../score/technique";
+import { emptyMarks, type MarksData } from "../score/marks";
 
 /** Which instrument each MIDI track is, saved in the song so undo and reopen keep it. */
 export const partsExt = defineExtension({
@@ -23,12 +23,13 @@ export const fretsExt = defineExtension({
   version: 1,
   defaultValue: (): Record<string, Fret> => ({}),
 });
-export const techniquesExt = defineExtension({
-  id: "score.techniques",
+/** Marks on the score (articulations, dynamics, slurs, guitar techniques, an app's own) and the song's mark settings. */
+export const marksExt = defineExtension({
+  id: "score.marks",
   version: 1,
-  defaultValue: (): Record<string, Technique> => ({}),
+  defaultValue: (): MarksData => emptyMarks(),
 });
-/** Curves score manages: the manual curve it found on a note and a hash of what it wrote, by note ID. Each record names its clip. */
+/** What score manages on notes: the curve and velocity it found and what it wrote, by note ID. Each record names its clip. */
 export const layersExt = defineExtension({
   id: "score.layers",
   version: 1,

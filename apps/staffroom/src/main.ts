@@ -12,11 +12,14 @@ import {
   partsExt,
   readParts,
   spellingExt,
+  marksExt,
+  readOperation,
+  setMarkOperation,
   syncScore,
-  techniqueOperation,
-  techniquesExt,
   writeRangeOperation,
+  midiClipsOf,
 } from "./binding";
+import { appRegistry } from "./app-marks";
 import { loadZones } from "./samples";
 import { INSTRUMENTS, isTab, type InstrumentId } from "./score/instruments";
 import {
@@ -32,7 +35,7 @@ import {
   type Spelling,
 } from "./score/notation";
 import { onStaff, staffMiddle } from "./score/staff";
-import type { Technique } from "./score/technique";
+import { withNoteMark } from "./score/marks";
 import { TEMPLATES, createScore } from "./templates";
 import { measuresPerSystem, renderScore, xAt, type Layout, type RenderPart } from "./render";
 
@@ -43,16 +46,18 @@ const PIECE_KEY = 0;
 let concert = false;
 const spellingCell = project.extension(spellingExt);
 const fretsCell = project.extension(fretsExt);
-const techniquesCell = project.extension(techniquesExt);
-const beatsPerSecond = () => template.bpm / 60;
-/** Keep a guitar part's note expressions (the technique sound) in step with its marks; call inside the edit. */
+const marksCell = project.extension(marksExt);
+const registry = appRegistry();
+const scoreEnv = () => ({ registry, beatsPerSecond: template.bpm / 60 });
+/** Keep a part's note expressions and velocities (the sound its marks call for) in step with them; call inside the edit. */
 function syncSound(part: number) {
   const p = readParts(project)[part];
-  const clip = p && INSTRUMENTS[p.instrument].staves.some(isTab) ? midiClip(project, p.clipId) : undefined;
-  syncScore(project, beatsPerSecond(), clip ? [clip] : []);
+  const clip = p ? midiClip(project, p.clipId) : undefined;
+  syncScore(project, scoreEnv(), clip ? [clip] : []);
 }
-project.operations.register(techniqueOperation((pr) => readParts(pr).flatMap((p) => midiClip(pr, p.clipId) ?? []), beatsPerSecond));
-project.operations.register(writeRangeOperation(beatsPerSecond));
+project.operations.register(setMarkOperation(midiClipsOf, scoreEnv));
+project.operations.register(readOperation(scoreEnv));
+project.operations.register(writeRangeOperation(scoreEnv));
 const partsCell = project.extension(partsExt);
 const mine = selectionFor(project, YOU);
 const others = selectionsOf(project);
@@ -160,7 +165,7 @@ function render() {
     width,
     spelling: spellingCell.value,
     frets: fretsCell.value,
-    techniques: techniquesCell.value,
+    marks: marksCell.value,
     key: PIECE_KEY,
     concert,
     selected: new Set(selection?.kind === "notes" ? selection.ids : []),
@@ -272,13 +277,16 @@ function renderStatus() {
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
   document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === duration)));
   $("#dotBtn").setAttribute("aria-pressed", String(dotted));
-  const tech = selection?.kind === "notes" ? techniquesCell.value[selection.ids[0]] : undefined;
+  const marks = selection?.kind === "notes" ? marksCell.value.notes[selection.ids[0]] : undefined;
   const guitarSelected = selection?.kind === "notes" && !!INSTRUMENTS[parts()[selection.part].instrument].staves.find(isTab);
   document.querySelectorAll<HTMLButtonElement>("[data-tech]").forEach((b) => {
-    const kind = b.dataset.tech as keyof Technique;
-    b.setAttribute("aria-pressed", String(!!tech?.[kind]));
+    const kind = b.dataset.tech as TechKey;
+    b.setAttribute("aria-pressed", String(!!marks?.[TECH_MARK[kind]]));
     b.disabled = !guitarSelected;
-    if (kind === "bend") b.querySelector("span")!.textContent = tech?.bend === 1 ? "推弦 ½" : tech?.bend === 2 ? "推弦 全" : "推弦";
+    if (kind === "bend") {
+      const semitones = marks?.["guitar.bend"]?.semitones;
+      b.querySelector("span")!.textContent = semitones === 1 ? "推弦 ½" : semitones === 2 ? "推弦 全" : "推弦";
+    }
   });
   $("#inputBtn").setAttribute("aria-pressed", String(!!input));
 }
@@ -593,7 +601,15 @@ function selectHit(h: Layout["hits"][number], keyIndex?: number) {
 }
 
 // ---------------------------------------------------------------- guitar techniques
-const TECH_NAMES: Record<keyof Technique, string> = { bend: "推弦", slide: "滑音", legato: "搥勾弦", pm: "悶音", vibrato: "顫音" };
+type TechKey = "bend" | "slide" | "legato" | "pm" | "vibrato";
+const TECH_MARK: Record<TechKey, string> = {
+  bend: "guitar.bend",
+  slide: "guitar.slide",
+  legato: "guitar.legato",
+  pm: "guitar.pm",
+  vibrato: "guitar.vibrato",
+};
+const TECH_NAMES: Record<TechKey, string> = { bend: "推弦", slide: "滑音", legato: "搥勾弦", pm: "悶音", vibrato: "顫音" };
 /**
  * The scripted agent marks bar 1 of the first guitar part through the registered operation, the same call
  * an MCP agent makes with run_operation.
@@ -607,43 +623,39 @@ function agentTechniques(): string {
   if (bar.length < 2) return "第 1 小節的音太少，先寫幾個音再叫我。";
   const mutes = bar.slice(0, Math.min(4, bar.length - 1)).map((n) => n.id);
   const bend = bar[bar.length - 1].id;
-  project.operations.call("score.setTechniques", { noteIds: mutes, technique: { pm: true } }, { author: AGENT });
-  project.operations.call("score.setTechniques", { noteIds: [bend], technique: { bend: 1, vibrato: true } }, { author: AGENT });
+  project.operations.call("score.setMark", { mark: "guitar.pm", noteIds: mutes }, { author: AGENT });
+  project.operations.call("score.setMark", { mark: "guitar.bend", noteIds: [bend], data: { semitones: 1 } }, { author: AGENT });
+  project.operations.call("score.setMark", { mark: "guitar.vibrato", noteIds: [bend] }, { author: AGENT });
   const now = performance.now();
   [...mutes, bend].forEach((id) => recentAgent.set(id, now));
   setTimeout(scheduleRender, 2600);
   scheduleRender();
   renderPanel();
-  return `第 1 小節前 ${mutes.length} 個音加了悶音，最後一個音加了半音推弦和顫音。我是透過 app 註冊的 score.setTechniques 操作寫的（MCP agent 用 run_operation 呼叫同一個），所以它和音符一樣算「Agent 的一步」，可以單獨撤回。`;
+  return `第 1 小節前 ${mutes.length} 個音加了悶音，最後一個音加了半音推弦和顫音。我是透過 app 註冊的 score.setMark 操作寫的（MCP agent 用 run_operation 呼叫同一個），所以它和音符一樣算「Agent 的一步」，可以單獨撤回。`;
 }
 
 /** Toggle a technique on the selected guitar notes; bend cycles ½ → full → off. One undo step by "you". */
-function toggleTechnique(kind: keyof Technique) {
+function toggleTechnique(kind: TechKey) {
   if (selection?.kind !== "notes") return toast("先選一顆吉他或貝斯的音");
   const sel = selection;
   if (!INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)) return toast("技巧記號目前只給吉他和貝斯");
-  const current = techniquesCell.value[sel.ids[0]] ?? {};
+  const current = marksCell.value.notes[sel.ids[0]] ?? {};
+  const mark = TECH_MARK[kind];
   project.edit(
     `${TECH_NAMES[kind]}`,
     () => {
-      techniquesCell.update((d) => {
-        for (const id of sel.ids) {
-          const next: Technique = { ...(d[id] ?? {}) };
-          if (kind === "bend") {
-            const b = current.bend === undefined ? 1 : current.bend === 1 ? 2 : undefined;
-            if (b) next.bend = b;
-            else delete next.bend;
-          } else if (current[kind]) delete next[kind];
-          else {
-            next[kind] = true;
-            // A note leads into the next one either by sliding or by hammer-on/pull-off, not both.
-            if (kind === "slide") delete next.legato;
-            if (kind === "legato") delete next.slide;
-          }
-          if (Object.keys(next).length) d[id] = next;
-          else delete d[id];
-        }
-      });
+      let next = marksCell.value;
+      if (kind === "bend") {
+        const semitones = current[mark]?.semitones;
+        next = withNoteMark(next, sel.ids, mark, semitones === undefined ? { semitones: 1 } : semitones === 1 ? { semitones: 2 } : null);
+      } else if (current[mark]) next = withNoteMark(next, sel.ids, mark, null);
+      else {
+        next = withNoteMark(next, sel.ids, mark, {});
+        // A note leads into the next one either by sliding or by hammer-on/pull-off, not both.
+        if (kind === "slide") next = withNoteMark(next, sel.ids, TECH_MARK.legato, null);
+        if (kind === "legato") next = withNoteMark(next, sel.ids, TECH_MARK.slide, null);
+      }
+      marksCell.set(next);
       syncSound(sel.part);
     },
     { author: YOU },
@@ -942,7 +954,7 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (mod || ev.altKey) return;
-  const TECH_KEYS: Record<string, keyof Technique> = { B: "bend", S: "slide", H: "legato", P: "pm", V: "vibrato" };
+  const TECH_KEYS: Record<string, TechKey> = { B: "bend", S: "slide", H: "legato", P: "pm", V: "vibrato" };
   if (ev.shiftKey && TECH_KEYS[k.toUpperCase()]) {
     ev.preventDefault();
     toggleTechnique(TECH_KEYS[k.toUpperCase()]);
@@ -1021,7 +1033,7 @@ document.addEventListener("click", (ev) => {
     else deleteSelected();
   } else if (d.acc) setAccidental(Number(d.acc) as -1 | 0 | 1);
   else if (btn.id === "respellBtn") respell();
-  else if (d.tech) toggleTechnique(d.tech as keyof Technique);
+  else if (d.tech) toggleTechnique(d.tech as TechKey);
   else if (btn.id === "undoYou" || btn.id === "undoMineTool") undoMine();
   else if (btn.id === "redoMineTool") redoMine();
   else if (btn.id === "undoAgent") undoAgentBatch();
@@ -1129,7 +1141,7 @@ $("#chatForm").addEventListener("submit", (ev) => {
 effect(() => {
   void project.cells.content.value;
   void spellingCell.value;
-  void techniquesCell.value;
+  void marksCell.value;
   void fretsCell.value;
   void partsCell.value;
   void others.value;

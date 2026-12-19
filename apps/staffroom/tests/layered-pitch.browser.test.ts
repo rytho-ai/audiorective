@@ -5,9 +5,10 @@
 import { expect, test } from "vitest";
 import { Workspace, renderMixRange } from "@audiorective/daw";
 import { Project } from "@audiorective/daw/project";
-import { syncScore, techniquesExt, type MidiProjectClip } from "../src/binding";
+import { marksExt, syncScore, type MidiProjectClip } from "../src/binding";
+import { builtinRegistry } from "../src/score/builtin";
 import { evalAt } from "../src/score/layers";
-import type { Point } from "../src/score/technique";
+import type { Point } from "../src/score/marks";
 
 const RATE = 48000;
 const BPM = 120; // 2 beats = 1 second
@@ -43,8 +44,8 @@ async function measure(marks: "none" | "bend", manual: boolean) {
   const id = clip.midi.notes.value[0].id;
   if (marks === "bend")
     project.edit("bend", () => {
-      project.extension(techniquesExt).set({ [id]: { bend: 2 } });
-      syncScore(project, BPM / 60);
+      project.extension(marksExt).set({ notes: { [id]: { "guitar.bend": { semitones: 2 } } }, ranges: [], settings: {} });
+      syncScore(project, { registry: builtinRegistry(), beatsPerSecond: BPM / 60 });
     });
   const curve = clip.midi.notes.value[0].expression?.pitch as readonly Point[] | undefined;
 

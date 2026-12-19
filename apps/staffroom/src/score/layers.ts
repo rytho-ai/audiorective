@@ -1,31 +1,51 @@
 /**
- * Curve layering: who owns `note.expression`.
+ * Layering: who owns `note.expression` and `note.velocity`.
  *
- * A note's expression is the sound that plays, so the note owns it. Score owns only the recipe for the
- * notes it manages, and never overwrites a curve it did not write:
- * - On first marking a note, score stores the curve it found (the base) and a hash of what it wrote.
- * - It writes base composed with the marks: pitch adds, gain multiplies.
+ * A note's expression and velocity are the sound that plays, so the note owns them. Score owns only the recipe
+ * for the notes it manages, and never overwrites a value it did not write:
+ * - On first marking a note, score stores the curve and velocity it found (the base) and what it wrote.
+ * - It writes the base composed with the marks: pitch adds, gain multiplies, velocity is the base times the
+ *   marks' multiplier, clamped to 0..1.
  * - When the marks go, it hands the base back.
- * - If the note's curve no longer matches the stored hash, someone else wrote it since. Score leaves the
- *   note alone and reports it as detached.
+ * - If the note's curve or velocity no longer matches what score wrote, someone else changed it since. Score
+ *   leaves that part of the note alone and reports the note as detached.
+ * Curve and velocity are layered independently, so a note can be managed in one and not the other.
  */
-import { expressionFor, type Expression, type NoteLike, type Point, type Technique } from "./technique";
+import {
+  addPitch,
+  evalAt,
+  instancesIn,
+  multiplyGain,
+  soundOf,
+  type Expression,
+  type MarkRegistry,
+  type MarksData,
+  type NoteLike,
+  type Point,
+} from "./marks";
+
+export { evalAt };
 
 type Curves = Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[] }>;
 
-/** One managed note: the curve found when score took it over, and a hash of the curve score last wrote. */
-export type Layer = Readonly<{ clipId: string; manual: Expression | null; wrote: string }>;
-/** The layer records of a song, by note ID. Each one names the clip that owns its note. */
+/** The curve score manages on a note: the curve found when it took over, and a hash of the curve it last wrote. */
+export type CurveLayer = Readonly<{ manual: Expression | null; wrote: string }>;
+/** The velocity score manages on a note: the velocity found when it took over, and the velocity it last wrote. */
+export type VelocityLayer = Readonly<{ base: number; wrote: number }>;
+/** One managed note. It names the clip that owns the note; either part may be absent. */
+export type Layer = Readonly<{ clipId: string; curve?: CurveLayer; velocity?: VelocityLayer }>;
+/** The layer records of a song, by note ID. */
 export type Layers = Readonly<Record<string, Layer>>;
 
 export type LayerNote = NoteLike;
 
 export type LayerInput = Readonly<{
   clipId: string;
-  /** The notes of this clip, with the curves they carry now. */
+  /** The notes of this clip, with the curves and velocity they carry now. */
   notes: readonly LayerNote[];
-  /** Technique marks by note ID (marks of notes in other clips are ignored). */
-  marks: Readonly<Record<string, Technique>>;
+  /** The song's marks (marks of notes in other clips are ignored). */
+  marks: MarksData;
+  registry: MarkRegistry;
   layers: Layers;
   beatsPerSecond: number;
 }>;
@@ -33,53 +53,26 @@ export type LayerInput = Readonly<{
 export type LayerResult = Readonly<{
   /** The expression each changed note should carry; `undefined` means no curve. Notes not listed stay as they are. */
   writes: ReadonlyMap<string, Expression | undefined>;
+  /** The velocity each changed note should carry. Notes not listed stay as they are. */
+  velocities: ReadonlyMap<string, number>;
   /** The layer records after this pass (the same object when nothing changed). */
   layers: Layers;
-  /** Managed notes whose curve someone else changed after score wrote it; score left them alone. */
+  /** Managed notes whose curve or velocity someone else changed after score wrote it; score left them alone. */
   detached: readonly string[];
 }>;
 
-/** The value of a piecewise-linear curve at `t`, or `neutral` when there is no curve. */
-export function evalAt(points: readonly Point[] | undefined, t: number, neutral: number): number {
-  if (!points?.length) return neutral;
-  if (t <= points[0].time) return points[0].value;
-  for (let i = points.length - 1; i >= 0; i--) {
-    if (points[i].time <= t) {
-      const a = points[i];
-      const b = points[i + 1];
-      return b ? a.value + ((t - a.time) / (b.time - a.time)) * (b.value - a.value) : a.value;
-    }
-  }
-  return neutral;
-}
-
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
-
-/** Times where either curve bends; `mid` adds midpoints, for a product, which curves between breakpoints. */
-function grid(a: readonly Point[] | undefined, b: readonly Point[] | undefined, mid: boolean): number[] {
-  const times = [...new Set([...(a ?? []), ...(b ?? [])].map((p) => r3(p.time)))].sort((x, y) => x - y);
-  if (!mid) return times;
-  const out: number[] = [];
-  times.forEach((t, i) => {
-    out.push(t);
-    if (i + 1 < times.length && times[i + 1] - t > 0.004) out.push(r3((t + times[i + 1]) / 2));
-  });
-  return out;
-}
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
+/** A velocity from a base and a multiplier: kept inside 0..1. */
+export const scaleVelocity = (base: number, multiplier: number) => r4(Math.max(0, Math.min(1, base * multiplier)));
 
 /** Base layer and mark layer together: pitch adds (exact for piecewise-linear curves), gain multiplies. */
 export function compose(base: Curves | null | undefined, marks: Curves | undefined): Expression | undefined {
   if (!base) return marks as Expression | undefined;
   if (!marks) return base as Expression;
-  const out: Expression = {};
-  if (base.pitch || marks.pitch)
-    out.pitch = grid(base.pitch, marks.pitch, false).map((t) => ({
-      time: t,
-      value: Math.round(evalAt(base.pitch, t, 0) + evalAt(marks.pitch, t, 0)),
-    }));
-  if (base.gain || marks.gain)
-    out.gain = grid(base.gain, marks.gain, true).map((t) => ({ time: t, value: r3(evalAt(base.gain, t, 1) * evalAt(marks.gain, t, 1)) }));
-  return out;
+  const pitch = addPitch([base.pitch, marks.pitch].filter((c): c is readonly Point[] => !!c));
+  const gain = multiplyGain([base.gain, marks.gain].filter((c): c is readonly Point[] => !!c));
+  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) };
 }
 
 /**
@@ -107,62 +100,89 @@ export function curveHash(e: unknown): string {
   return (h >>> 0).toString(36);
 }
 
-/** What the marks alone say each note should sound like, including the slide into the next attack and a legato landing. */
-function derive(notes: readonly LayerNote[], marks: Readonly<Record<string, Technique>>, bps: number): Map<string, Expression | undefined> {
-  const sorted = [...notes].sort((a, b) => a.start - b.start || b.pitch - a.pitch);
-  const landed = new Set<string>();
-  const nextOf = new Map<string, LayerNote>();
-  sorted.forEach((n, i) => {
-    const next = sorted.slice(i + 1).find((m) => m.start > n.start + 1e-6);
-    if (next) nextOf.set(n.id, next);
-    if (next && marks[n.id]?.legato) landed.add(next.id);
-  });
-  return new Map(sorted.map((n) => [n.id, expressionFor(n, marks[n.id], nextOf.get(n.id), landed.has(n.id), bps)]));
-}
-
-/** Work out the curve each note of one clip should carry. Pure: nothing is written here. */
+/** Work out the curve and velocity each note of one clip should carry. Pure: nothing is written here. */
 export function layerClip(input: LayerInput): LayerResult {
-  const { clipId, notes, marks, beatsPerSecond } = input;
+  const { clipId, notes, beatsPerSecond } = input;
+  const ids = new Set(notes.map((n) => n.id));
+  const derived = soundOf(input.registry, notes, instancesIn(input.marks, ids), beatsPerSecond, input.marks.settings);
   const layers: Record<string, Layer> = { ...input.layers };
-  const derived = derive(notes, marks, beatsPerSecond);
   const writes = new Map<string, Expression | undefined>();
-  const detached: string[] = [];
+  const velocities = new Map<string, number>();
+  const detached = new Set<string>();
   let changed = false;
   for (const n of notes) {
     const d = derived.get(n.id);
     const layer = layers[n.id];
-    if (!layer) {
-      if (!d) continue; // never managed and nothing to add: not ours
-      const manual = (n.expression as Expression | undefined) ?? null;
-      const result = fitToDuration(compose(manual, d), n.duration);
-      layers[n.id] = { clipId, manual, wrote: curveHash(result) };
-      writes.set(n.id, result);
-      changed = true;
-      continue;
-    }
-    if (layer.clipId !== clipId) continue; // another clip owns this record
-    if (curveHash(n.expression) !== layer.wrote) {
-      // Someone else wrote this curve since. With no marks left there is nothing to protect: the curve is theirs now.
-      if (d) detached.push(n.id);
-      else {
-        delete layers[n.id];
-        changed = true;
+    if (!layer && !d) continue; // never managed and nothing to add: not ours
+    if (layer && layer.clipId !== clipId) continue; // another clip owns this record
+    let curve = layer?.curve;
+    let velocity = layer?.velocity;
+    let touched = false;
+
+    // Curve.
+    const wantCurve = d?.expression;
+    if (!curve) {
+      if (wantCurve) {
+        const manual = (n.expression as Expression | undefined) ?? null;
+        const result = fitToDuration(compose(manual, wantCurve), n.duration);
+        curve = { manual, wrote: curveHash(result) };
+        writes.set(n.id, result);
+        touched = true;
       }
-      continue;
+    } else if (curveHash(n.expression) !== curve.wrote) {
+      // Someone else wrote this curve since. With no marks left there is nothing to protect: the curve is theirs now.
+      if (wantCurve) detached.add(n.id);
+      else {
+        curve = undefined;
+        touched = true;
+      }
+    } else if (!wantCurve) {
+      writes.set(n.id, fitToDuration(curve.manual ?? undefined, n.duration)); // no marks left: hand the manual curve back
+      curve = undefined;
+      touched = true;
+    } else {
+      const result = fitToDuration(compose(curve.manual, wantCurve), n.duration);
+      const wrote = curveHash(result);
+      if (wrote !== curve.wrote) {
+        curve = { manual: curve.manual, wrote };
+        writes.set(n.id, result);
+        touched = true;
+      }
     }
-    if (!d) {
-      writes.set(n.id, fitToDuration(layer.manual ?? undefined, n.duration)); // no marks left: hand the manual curve back
-      delete layers[n.id];
-      changed = true;
-      continue;
+
+    // Velocity, the same way.
+    const wantVelocity = d?.velocity;
+    const current = n.velocity ?? 0.8;
+    if (!velocity) {
+      if (wantVelocity !== undefined) {
+        const wrote = scaleVelocity(current, wantVelocity);
+        velocity = { base: current, wrote };
+        if (wrote !== n.velocity) velocities.set(n.id, wrote);
+        touched = true;
+      }
+    } else if (current !== velocity.wrote) {
+      if (wantVelocity !== undefined) detached.add(n.id);
+      else {
+        velocity = undefined;
+        touched = true;
+      }
+    } else if (wantVelocity === undefined) {
+      velocities.set(n.id, velocity.base); // no marks left: hand the base velocity back
+      velocity = undefined;
+      touched = true;
+    } else {
+      const wrote = scaleVelocity(velocity.base, wantVelocity);
+      if (wrote !== velocity.wrote) {
+        velocity = { base: velocity.base, wrote };
+        velocities.set(n.id, wrote);
+        touched = true;
+      }
     }
-    const result = fitToDuration(compose(layer.manual, d), n.duration);
-    const wrote = curveHash(result);
-    if (wrote !== layer.wrote) {
-      layers[n.id] = { clipId, manual: layer.manual, wrote };
-      writes.set(n.id, result);
-      changed = true;
-    }
+
+    if (!touched) continue;
+    changed = true;
+    if (curve || velocity) layers[n.id] = { clipId, ...(curve ? { curve } : {}), ...(velocity ? { velocity } : {}) };
+    else delete layers[n.id];
   }
-  return { writes, layers: changed ? layers : input.layers, detached };
+  return { writes, velocities, layers: changed ? layers : input.layers, detached: [...detached] };
 }

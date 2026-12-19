@@ -28,7 +28,10 @@ import {
 import { INSTRUMENTS, finger, isTab, writtenKey, type InstrumentId, type StaffSpec } from "./score/instruments";
 import { KEY_NAMES, MEASURE, layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "./score/notation";
 import { onStaff } from "./score/staff";
-import type { Technique } from "./score/technique";
+import type { MarksData } from "./score/marks";
+
+/** The guitar techniques written on a note, as the drawing code wants them. */
+type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
 
 export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
@@ -38,7 +41,7 @@ export type RenderInput = Readonly<{
   width: number;
   spelling: Readonly<Record<string, Spelling>>;
   frets: Readonly<Record<string, { string: number; fret: number }>>;
-  techniques: Readonly<Record<string, Technique>>;
+  marks: MarksData;
   /** Piece key in fifths (C = 0). */
   key: number;
   /** Show every part at sounding pitch instead of its written transposition. */
@@ -181,7 +184,21 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     { note: StaveNote | TabNote; source: string; kind: "slide" | "legato"; pitch: number; system: number; tab: boolean }
   >();
   const pmRuns = new Map<string, { first: StaveNote; last: StaveNote; system: number }>();
-  const techOf = (ids: readonly string[]) => ids.map((id) => input.techniques[id]).find(Boolean);
+  const techOf = (ids: readonly string[]): Technique | undefined => {
+    for (const id of ids) {
+      const m = input.marks.notes[id];
+      if (!m) continue;
+      const t: Technique = {
+        ...(m["guitar.bend"] ? { bend: m["guitar.bend"].semitones as 1 | 2 } : {}),
+        ...(m["guitar.slide"] ? { slide: true } : {}),
+        ...(m["guitar.legato"] ? { legato: true } : {}),
+        ...(m["guitar.pm"] ? { pm: true } : {}),
+        ...(m["guitar.vibrato"] ? { vibrato: true } : {}),
+      };
+      if (Object.keys(t).length) return t;
+    }
+    return undefined;
+  };
   const flushPm = (key: string) => {
     const run = pmRuns.get(key);
     if (run) extras.push(new TextBracket({ start: run.first, stop: run.last, text: "P.M.", position: 1 }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TASKS } from "../src/agent";
-import { fretsExt, measureCount, midiClip, readParts, techniquesExt } from "../src/binding";
+import { fretsExt, measureCount, midiClip, marksExt, readParts } from "../src/binding";
 import { onStaff } from "../src/score/staff";
 import { TEMPLATES, createScore } from "../src/templates";
 
@@ -16,11 +16,13 @@ describe("templates", () => {
   it("keeps the guitar riff's chosen strings and frets and the lick's technique marks", () => {
     const { project } = createScore("guitar");
     const frets = project.extension(fretsExt).value;
-    const techniques = project.extension(techniquesExt).value;
+    const marks = project.extension(marksExt).value.notes;
     const notes = midiClip(project, readParts(project)[0].clipId)!.midi.notes.value;
     const open = [64, 59, 55, 50, 45, 40];
     for (const n of notes) expect(open[frets[n.id].string - 1] + frets[n.id].fret).toBe(n.pitch);
-    expect(new Set(Object.values(techniques).flatMap((t) => Object.keys(t)))).toEqual(new Set(["bend", "legato", "slide", "pm", "vibrato"]));
+    expect(new Set(Object.values(marks).flatMap((t) => Object.keys(t)))).toEqual(
+      new Set(["guitar.bend", "guitar.legato", "guitar.slide", "guitar.pm", "guitar.vibrato"]),
+    );
   });
 
   it("splits piano notes at middle C and keeps every note on other instruments' staves", () => {

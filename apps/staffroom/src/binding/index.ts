@@ -3,4 +3,4 @@ export * from "./extensions";
 export * from "./parts";
 export * from "./range";
 export * from "./sync";
-export * from "./techniques";
+export * from "./marks";

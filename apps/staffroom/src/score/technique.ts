@@ -1,81 +1,134 @@
 /**
- * Guitar technique sound, as pure rules: a technique mark on a note becomes a pitch and gain curve
- * (`expression`) that daw's samplers play (pitch in cents onto the voice's detune, gain as a level multiplier).
+ * Guitar techniques as five marks. Each one is a note mark whose sound is a pitch or gain curve that
+ * daw's samplers play (pitch in cents onto the voice's detune, gain as a level multiplier). Curves of
+ * several techniques on one note combine through the socket: pitch adds, gain multiplies.
  */
-
-/** Guitar technique on one note: a bend of a half (1) or whole (2) tone, a slide or hammer-on/pull-off into the next note, palm mute, vibrato. */
-export type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
-
-export type Point = { time: number; value: number };
-export type Expression = { pitch?: Point[]; gain?: Point[] };
-export type NoteLike = {
-  id: string;
-  pitch: number;
-  start: number;
-  duration: number;
-  expression?: Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[] }>;
-};
+import { defineMark, type Contribution, type MarkDefinition, type NoteLike, type Point, type SoundContext } from "./marks";
 
 const round = (x: number) => Math.round(x * 1000) / 1000;
 
-/** The expression a note should carry for its own marks, the next note it slides into and a hammer-on landing on it. */
-export function expressionFor(
-  note: NoteLike,
-  tech: Technique | undefined,
-  next: NoteLike | undefined,
-  landedLegato: boolean,
-  beatsPerSecond: number,
-): Expression | undefined {
-  const d = note.duration;
-  let pitch: Point[] | undefined;
-  if (tech?.bend) {
-    const rise = round(Math.min(0.25, d * 0.35));
-    pitch = [
-      { time: 0, value: 0 },
-      { time: rise, value: tech.bend * 100 },
-      { time: round(d), value: tech.bend * 100 },
-    ];
-  }
-  if (tech?.slide && next && next.start >= note.start + d - 1e-6) {
-    const target = Math.max(-4800, Math.min(4800, (next.pitch - note.pitch) * 100));
-    const base = tech.bend ? tech.bend * 100 : 0;
-    pitch = (pitch ?? [{ time: 0, value: 0 }]).filter((p) => p.time < d * 0.55);
-    pitch.push({ time: round(d * 0.55), value: base }, { time: round(d * 0.95), value: target }, { time: round(d), value: target });
-  }
-  if (tech?.vibrato) {
-    // About 5.5 Hz and ±35 cents, starting a little after the attack, added on top of any bend.
-    const rate = 5.5 / beatsPerSecond; // cycles per beat
-    const startAt = Math.min(0.2, d * 0.3);
-    const step = 1 / rate / 8;
-    const base = (t: number) => {
-      if (!pitch) return 0;
-      for (let i = pitch.length - 1; i >= 0; i--) {
-        if (pitch[i].time <= t) {
-          const a = pitch[i];
-          const b = pitch[i + 1];
-          return b ? a.value + ((t - a.time) / (b.time - a.time || 1)) * (b.value - a.value) : a.value;
-        }
-      }
-      return 0;
-    };
-    const out: Point[] = [{ time: 0, value: base(0) }];
-    for (let t = startAt; t <= d + 1e-9; t += step)
-      out.push({ time: round(t), value: Math.round(base(t) + 35 * Math.sin(2 * Math.PI * rate * (t - startAt))) });
-    pitch = out;
-  }
-  let gain: Point[] | undefined;
-  if (tech?.pm)
-    gain = [
-      { time: 0, value: 1 },
-      { time: round(Math.min(0.08, d * 0.2)), value: 0.4 },
-      { time: round(Math.min(0.3, d * 0.6)), value: 0.08 },
-      { time: round(d), value: 0.03 },
-    ];
-  if (landedLegato) {
-    // A hammer-on or pull-off is not picked: start the note softer.
-    const g = gain ?? [{ time: round(d), value: 1 }];
-    gain = [{ time: 0, value: 0.55 }, { time: round(Math.min(0.15, d * 0.4)), value: 0.85 }, ...g.filter((p) => p.time > Math.min(0.15, d * 0.4))];
-  }
-  if (!pitch && !gain) return undefined;
-  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) };
+/** The first note that starts after this one: the note a slide or a hammer-on leads into. */
+function nextOf(notes: readonly NoteLike[], note: NoteLike): NoteLike | undefined {
+  return notes.find((m) => m.start > note.start + 1e-6);
 }
+
+/** Each noted instance mapped to one contribution, by note ID. */
+function perNote<D>(context: SoundContext<D>, make: (note: NoteLike, data: D) => Contribution | undefined): Map<string, Contribution> {
+  const out = new Map<string, Contribution>();
+  for (const inst of context.instances) {
+    const note = context.notes.find((n) => n.id === inst.note);
+    const c = note && make(note, inst.data);
+    if (c) out.set(note.id, c);
+  }
+  return out;
+}
+
+/** Bend up a half (1) or whole (2) tone over about a quarter beat, then hold. */
+export function bendCurve(duration: number, semitones: number): Point[] {
+  const rise = round(Math.min(0.25, duration * 0.35));
+  return [
+    { time: 0, value: 0 },
+    { time: rise, value: semitones * 100 },
+    { time: round(duration), value: semitones * 100 },
+  ];
+}
+
+/** Slide late in the note to the next note's pitch (up to four octaves). */
+export function slideCurve(note: NoteLike, next: NoteLike): Point[] {
+  const d = note.duration;
+  const target = Math.max(-4800, Math.min(4800, (next.pitch - note.pitch) * 100));
+  return [
+    { time: 0, value: 0 },
+    { time: round(d * 0.55), value: 0 },
+    { time: round(d * 0.95), value: target },
+    { time: round(d), value: target },
+  ];
+}
+
+/** About 5.5 Hz and ±35 cents, starting a little after the attack. */
+export function vibratoCurve(duration: number, beatsPerSecond: number): Point[] {
+  const rate = 5.5 / beatsPerSecond; // cycles per beat
+  const startAt = Math.min(0.2, duration * 0.3);
+  const step = 1 / rate / 8;
+  const out: Point[] = [{ time: 0, value: 0 }];
+  for (let t = startAt; t <= duration + 1e-9; t += step)
+    out.push({ time: round(t), value: Math.round(35 * Math.sin(2 * Math.PI * rate * (t - startAt))) });
+  return out;
+}
+
+/** A palm-muted note dies away fast. */
+export function palmMuteCurve(duration: number): Point[] {
+  return [
+    { time: 0, value: 1 },
+    { time: round(Math.min(0.08, duration * 0.2)), value: 0.4 },
+    { time: round(Math.min(0.3, duration * 0.6)), value: 0.08 },
+    { time: round(duration), value: 0.03 },
+  ];
+}
+
+/** A hammer-on or pull-off is not picked: the note it lands on starts softer. */
+export function legatoLanding(duration: number): Point[] {
+  return [
+    { time: 0, value: 0.55 },
+    { time: round(Math.min(0.15, duration * 0.4)), value: 0.85 },
+    { time: round(duration), value: 1 },
+  ];
+}
+
+export const bend = defineMark<{ semitones: 1 | 2 }>({
+  id: "guitar.bend",
+  attachTo: "note",
+  data: {
+    type: "object",
+    properties: { semitones: { type: "integer", minimum: 1, maximum: 2, description: "Half tone (1) or whole tone (2)." } },
+    required: ["semitones"],
+  },
+  sound: (c) => perNote(c, (n, d) => ({ pitch: bendCurve(n.duration, d.semitones) })),
+  describe: (d) => (d.semitones === 1 ? "bend half tone" : "bend whole tone"),
+});
+
+export const slide = defineMark<Record<string, never>>({
+  id: "guitar.slide",
+  attachTo: "note",
+  data: { type: "object" },
+  sound: (c) =>
+    perNote(c, (n) => {
+      const next = nextOf(c.notes, n);
+      return next && next.start >= n.start + n.duration - 1e-6 ? { pitch: slideCurve(n, next) } : undefined;
+    }),
+  describe: () => "slide to next note",
+});
+
+export const legato = defineMark<Record<string, never>>({
+  id: "guitar.legato",
+  attachTo: "note",
+  data: { type: "object" },
+  sound: (c) => {
+    const out = new Map<string, Contribution>();
+    for (const inst of c.instances) {
+      const note = c.notes.find((n) => n.id === inst.note);
+      const next = note && nextOf(c.notes, note);
+      if (next) out.set(next.id, { gain: legatoLanding(next.duration) });
+    }
+    return out;
+  },
+  describe: () => "hammer-on or pull-off to next note",
+});
+
+export const palmMute = defineMark<Record<string, never>>({
+  id: "guitar.pm",
+  attachTo: "note",
+  data: { type: "object" },
+  sound: (c) => perNote(c, (n) => ({ gain: palmMuteCurve(n.duration) })),
+  describe: () => "palm mute",
+});
+
+export const vibrato = defineMark<Record<string, never>>({
+  id: "guitar.vibrato",
+  attachTo: "note",
+  data: { type: "object" },
+  sound: (c) => perNote(c, (n) => ({ pitch: vibratoCurve(n.duration, c.beatsPerSecond) })),
+  describe: () => "vibrato",
+});
+
+export const guitarMarks: readonly MarkDefinition[] = [bend, slide, legato, palmMute, vibrato];

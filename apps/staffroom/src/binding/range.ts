@@ -2,9 +2,9 @@
 import { defineOperation, type Project } from "@audiorective/daw/project";
 import { fitToDuration, layerClip } from "../score/layers";
 import { planRange, type WantedNote } from "../score/range";
-import { layersExt, techniquesExt } from "./extensions";
+import { layersExt, marksExt } from "./extensions";
 import { midiClip, type MidiProjectClip } from "./parts";
-import { syncScore } from "./sync";
+import { syncScore, type ScoreEnv } from "./sync";
 
 export type WriteRangeResult = { kept: number; added: number; removed: number; touched: string[] };
 
@@ -18,9 +18,26 @@ export function writeRange(
   from: number,
   to: number,
   wanted: readonly WantedNote[],
-  beatsPerSecond: number,
+  env: ScoreEnv,
 ): WriteRangeResult {
-  const plan = planRange(clip.midi.notes.value, from, to, wanted);
+  // A note whose velocity score scaled is compared by the velocity its author gave (the base), so an agent that
+  // writes the same velocity again does not count as changing it; a different one does and wins.
+  const layers = project.extension(layersExt).value;
+  const scaled = new Map<string, { base: number; current: number }>();
+  for (const n of clip.midi.notes.value) {
+    const v = layers[n.id]?.clipId === clip.id ? layers[n.id].velocity : undefined;
+    if (v && n.velocity === v.wrote) scaled.set(n.id, { base: v.base, current: v.wrote });
+  }
+  const planned = planRange(
+    clip.midi.notes.value.map((n) => ({ ...n, velocity: scaled.get(n.id)?.base ?? n.velocity })),
+    from,
+    to,
+    wanted,
+  );
+  const plan = {
+    ...planned,
+    keep: planned.keep.map((k) => (scaled.has(k.id) && k.velocity === scaled.get(k.id)!.base ? { ...k, velocity: scaled.get(k.id)!.current } : k)),
+  };
   const changes = new Map(plan.keep.filter((k) => k.changed).map((k) => [k.id, k]));
   const before = new Set(clip.midi.notes.value.map((n) => n.id));
   // A curve may not outlast its note. Work out the curves of the changed notes as they will be, so a shortened
@@ -28,9 +45,10 @@ export function writeRange(
   const layering = layerClip({
     clipId: clip.id,
     notes: clip.midi.notes.value.filter((n) => !plan.remove.includes(n.id)).map((n) => ({ ...n, ...changes.get(n.id) })),
-    marks: project.extension(techniquesExt).value,
+    marks: project.extension(marksExt).value,
+    registry: env.registry,
     layers: project.extension(layersExt).value,
-    beatsPerSecond,
+    beatsPerSecond: env.beatsPerSecond,
   });
   if (changes.size || plan.add.length || plan.remove.length)
     clip.midi.edit((draft) => {
@@ -45,6 +63,7 @@ export function writeRange(
         n.pitch = w.pitch;
         n.duration = w.duration;
         if (w.velocity !== undefined) n.velocity = w.velocity;
+        if (layering.velocities.has(n.id!)) n.velocity = layering.velocities.get(n.id!)!;
         const expression = layering.writes.has(n.id!) ? layering.writes.get(n.id!) : fitToDuration(n.expression, w.duration);
         if (expression) n.expression = expression;
         else delete n.expression;
@@ -52,13 +71,13 @@ export function writeRange(
       for (const w of plan.add) draft.push({ pitch: w.pitch, start: w.start, duration: w.duration, velocity: w.velocity ?? 0.8 });
     });
   if (changes.size && layering.layers !== project.extension(layersExt).value) project.extension(layersExt).set({ ...layering.layers });
-  syncScore(project, beatsPerSecond, [clip]);
+  syncScore(project, env, [clip]);
   const added = clip.midi.notes.value.filter((n) => !before.has(n.id)).map((n) => n.id);
   return { kept: plan.keep.length, added: plan.add.length, removed: plan.remove.length, touched: [...changes.keys(), ...added] };
 }
 
 /** The operation agents call (MCP `run_operation` or `project.operations.call`) to rewrite a range of a part. One Undo step under the caller's author. */
-export function writeRangeOperation(beatsPerSecond: () => number) {
+export function writeRangeOperation(env: () => ScoreEnv) {
   return defineOperation<{ clipId: string; from: number; to: number; notes: WantedNote[] }, WriteRangeResult>({
     name: "score.writeRange",
     description:
@@ -93,7 +112,7 @@ export function writeRangeOperation(beatsPerSecond: () => number) {
       if (!(to > from)) throw new RangeError("`to` must be after `from`.");
       if (notes.some((n) => !(n.duration > 0) || n.start < from - 1e-9 || n.start >= to - 1e-9))
         throw new RangeError("Every note needs a duration above 0 and a start inside [from, to).");
-      return writeRange(project, clip, from, to, notes, beatsPerSecond());
+      return writeRange(project, clip, from, to, notes, env());
     },
   });
 }

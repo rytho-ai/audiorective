@@ -1,46 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { Project } from "@audiorective/daw/project";
-import { syncExpressions, techniqueOperation, techniquesExt, type MidiProjectClip } from "../src/binding";
-import { expressionFor } from "../src/score/technique";
+import { marksExt, syncExpressions, readParts, type MidiProjectClip } from "../src/binding";
+import { createScore } from "../src/templates";
+import { BPS, ENV, at, guitarProject, note, soundFor } from "./helpers";
 
-const BPS = 84 / 60;
-const n = (pitch: number, start: number, duration: number) => ({ id: `${pitch}@${start}`, pitch, start, duration });
-const at = (points: readonly { time: number; value: number }[] | undefined, t: number) => {
-  if (!points) return undefined;
-  for (let i = points.length - 1; i >= 0; i--) {
-    if (points[i].time <= t) {
-      const a = points[i];
-      const b = points[i + 1];
-      return b ? a.value + ((t - a.time) / (b.time - a.time)) * (b.value - a.value) : a.value;
-    }
-  }
-  return points[0].value;
-};
+const expressionOf = (n: ReturnType<typeof note>, marks: Record<string, Record<string, unknown>>, notes = [n]) =>
+  soundFor(notes, { [n.id]: marks }).get(n.id)?.expression;
 
-describe("expressionFor", () => {
+describe("the five guitar marks (the sound the techniques had before they became marks)", () => {
   it("gives nothing for an unmarked note", () => {
-    expect(expressionFor(n(60, 0, 1), undefined, undefined, false, BPS)).toBeUndefined();
+    expect(soundFor([note(60, 0, 1)], {}).size).toBe(0);
   });
 
   it("bends up a half or whole tone by a quarter beat and holds", () => {
-    const e = expressionFor(n(60, 0, 1), { bend: 2 }, undefined, false, BPS)!;
+    const n = note(60, 0, 1);
+    const e = expressionOf(n, { "guitar.bend": { semitones: 2 } })!;
     expect(at(e.pitch, 0)).toBe(0);
     expect(at(e.pitch, 0.25)).toBe(200);
     expect(at(e.pitch, 1)).toBe(200);
-    expect(at(expressionFor(n(60, 0, 1), { bend: 1 }, undefined, false, BPS)!.pitch, 0.5)).toBe(100);
+    expect(at(expressionOf(n, { "guitar.bend": { semitones: 1 } })!.pitch, 0.5)).toBe(100);
   });
 
   it("slides into the next note late in the note", () => {
-    const e = expressionFor(n(60, 0, 1), { slide: true }, n(63, 1, 1), false, BPS)!;
+    const a = note(60, 0, 1);
+    const b = note(63, 1, 1);
+    const e = expressionOf(a, { "guitar.slide": {} }, [a, b])!;
     expect(at(e.pitch, 0.5)).toBe(0);
     expect(at(e.pitch, 0.95)).toBe(300);
     // no next note, or one that starts before this one ends: no slide
-    expect(expressionFor(n(60, 0, 1), { slide: true }, undefined, false, BPS)).toBeUndefined();
-    expect(expressionFor(n(60, 0, 1), { slide: true }, n(63, 0.5, 1), false, BPS)).toBeUndefined();
+    expect(expressionOf(a, { "guitar.slide": {} })).toBeUndefined();
+    expect(expressionOf(a, { "guitar.slide": {} }, [a, note(63, 0.5, 1)])).toBeUndefined();
   });
 
   it("adds vibrato of about ±35 cents at about 5.5 Hz after the attack", () => {
-    const e = expressionFor(n(60, 0, 2), { vibrato: true }, undefined, false, BPS)!;
+    const n = note(60, 0, 2);
+    const e = expressionOf(n, { "guitar.vibrato": {} })!;
     const values = e.pitch!.map((p) => p.value);
     expect(Math.max(...values)).toBeGreaterThanOrEqual(34);
     expect(Math.min(...values)).toBeLessThanOrEqual(-34);
@@ -51,84 +44,55 @@ describe("expressionFor", () => {
     expect(ups / seconds).toBeLessThan(6.5);
   });
 
-  it("rides vibrato on top of a bend", () => {
-    const e = expressionFor(n(60, 0, 2), { bend: 2, vibrato: true }, undefined, false, BPS)!;
+  it("rides vibrato on top of a bend: pitch curves of two marks add", () => {
+    const n = note(60, 0, 2);
+    const e = expressionOf(n, { "guitar.bend": { semitones: 2 }, "guitar.vibrato": {} })!;
     const late = e.pitch!.filter((p) => p.time > 0.5).map((p) => p.value);
     expect(Math.min(...late)).toBeGreaterThan(150);
     expect(Math.max(...late)).toBeLessThan(250);
   });
 
   it("damps a palm-muted note and softens a hammer-on landing", () => {
-    const pm = expressionFor(n(60, 0, 1), { pm: true }, undefined, false, BPS)!;
+    const n = note(60, 0, 1);
+    const pm = expressionOf(n, { "guitar.pm": {} })!;
     expect(at(pm.gain, 0)).toBe(1);
     expect(at(pm.gain, 0.3)).toBeCloseTo(0.08);
-    const landed = expressionFor(n(60, 0, 1), undefined, undefined, true, BPS)!;
+    const next = note(62, 1, 1);
+    const landed = soundFor([n, next], { [n.id]: { "guitar.legato": {} } }).get(next.id)!.expression!;
     expect(at(landed.gain, 0)).toBe(0.55);
     expect(landed.pitch).toBeUndefined();
+    expect(soundFor([n, next], { [n.id]: { "guitar.legato": {} } }).has(n.id)).toBe(false); // the hammer-on itself is not changed
   });
 });
-
-function guitarProject() {
-  const project = new Project({ title: "t", bpm: 84, signature: [4, 4] });
-  const track = project.addTrack("Guitar", "midi");
-  project.addMidiClip(
-    track.id,
-    {
-      duration: 4,
-      notes: [
-        { pitch: 60, velocity: 0.8, start: 0, duration: 1 },
-        { pitch: 62, velocity: 0.8, start: 1, duration: 1 },
-        { pitch: 64, velocity: 0.8, start: 2, duration: 2 },
-      ],
-    },
-    0,
-  );
-  const clip = project.tracks[0].clips[0] as MidiProjectClip;
-  project.clearHistory();
-  return { project, clip, ids: clip.midi.notes.value.map((x) => x.id) };
-}
 
 describe("syncExpressions", () => {
   it("writes curves for marked notes, the legato landing and clears them again", () => {
     const { project, clip, ids } = guitarProject();
-    syncExpressions(project, clip, { [ids[0]]: { legato: true }, [ids[2]]: { bend: 1 } }, BPS);
+    project.extension(marksExt).set({
+      notes: { [ids[0]]: { "guitar.legato": {} }, [ids[2]]: { "guitar.bend": { semitones: 1 } } },
+      ranges: [],
+      settings: {},
+    });
+    syncExpressions(project, clip, ENV);
     const after = clip.midi.notes.value;
-    expect(after[0].expression).toBeUndefined(); // the hammer-on itself is not changed
-    expect(after[1].expression?.gain?.[0]).toEqual({ time: 0, value: 0.55 }); // the note it lands on
+    expect(after[0].expression).toBeUndefined();
+    expect(after[1].expression?.gain?.[0]).toEqual({ time: 0, value: 0.55 });
     expect(after[2].expression?.pitch?.at(-1)?.value).toBe(100);
-    syncExpressions(project, clip, {}, BPS);
+    project.extension(marksExt).set({ notes: {}, ranges: [], settings: {} });
+    syncExpressions(project, clip, ENV);
     expect(clip.midi.notes.value.every((x) => x.expression === undefined)).toBe(true);
   });
 });
 
-describe("score.setTechniques operation", () => {
-  it("marks notes as one undo step by the caller and undo takes the sound back too", () => {
-    const { project, clip, ids } = guitarProject();
-    const clips = () => [project.tracks[0].clips[0] as MidiProjectClip];
-    project.operations.register(techniqueOperation(clips, () => BPS));
-    expect(project.operations.list().map((o) => o.name)).toContain("score.setTechniques");
-
-    project.operations.call("score.setTechniques", { noteIds: [ids[2]], technique: { vibrato: true } }, { author: "agent" });
-    expect(project.extension(techniquesExt).value[ids[2]]).toEqual({ vibrato: true });
-    expect(clip.midi.notes.value[2].expression?.pitch?.length).toBeGreaterThan(5);
-    expect(project.cells.historyEntries.value.map((e) => [e.author, e.side])).toEqual([["agent", "undo"]]);
-
-    expect(project.undo({ author: "agent" }).status).toBe("applied");
-    expect(project.extension(techniquesExt).value[ids[2]]).toBeUndefined();
-    expect(clip.midi.notes.value[2].expression).toBeUndefined();
-  });
-
-  it("clears marks with an empty technique and rejects malformed arguments", () => {
-    const { project, ids } = guitarProject();
-    project.operations.register(
-      techniqueOperation(
-        () => [project.tracks[0].clips[0] as MidiProjectClip],
-        () => BPS,
-      ),
-    );
-    project.operations.call("score.setTechniques", { noteIds: [ids[0]], technique: { pm: true } });
-    project.operations.call("score.setTechniques", { noteIds: [ids[0]], technique: {} });
-    expect(project.extension(techniquesExt).value).toEqual({});
-    expect(() => project.operations.call("score.setTechniques", { noteIds: [ids[0]], technique: { bend: 3 } })).toThrow(RangeError);
+describe("the guitar template", () => {
+  it("sounds its lick: bend, hammer-on landing, slide, palm mutes and vibrato land in the notes", () => {
+    const { project } = createScore("guitar");
+    const clip = project.tracks[0].clips[0] as MidiProjectClip;
+    syncExpressions(project, clip, ENV);
+    const lick = clip.midi.notes.value.filter((n) => n.start >= 16);
+    expect(lick[0].expression?.pitch?.at(-1)?.value).toBe(200);
+    expect(lick.some((n) => n.expression?.gain?.[0].value === 0.55)).toBe(true);
+    expect(lick.filter((n) => n.expression?.gain?.at(-1)?.value === 0.03)).toHaveLength(4);
+    expect(readParts(project)).toHaveLength(1);
   });
 });
