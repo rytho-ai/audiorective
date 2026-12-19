@@ -15,7 +15,10 @@
  *   side effect except app/model.ts (which registers the score operations and opens the audio context).
  */
 
+import { proposals } from "./app/agent-session";
 import { exposeDebugHandle, startApp } from "./app/boot";
+import { startExternalSession } from "./app/external-session";
+import { state } from "./app/state";
 import { bindKeyboard } from "./input/keyboard";
 import { bindPointer } from "./input/pointer";
 import { bindToolbar } from "./input/toolbar";
@@ -42,3 +45,5 @@ bindAgentPanel();
 
 startApp();
 exposeDebugHandle();
+startExternalSession();
+Object.assign((window as unknown as { __score: object }).__score, { proposals, external: state.external });

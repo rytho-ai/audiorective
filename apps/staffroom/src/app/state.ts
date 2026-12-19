@@ -5,6 +5,8 @@
  */
 
 import type { AgentMode } from "../agent";
+import type { AgentBridgeStatus } from "../agent-bridge/bridge";
+import { ActivityLog, type AgentSource } from "../external-agent";
 import type { PlaybackMirror } from "../binding";
 import type { Layout } from "../render";
 import type { KeyAndMeterProposal } from "../score/analysis";
@@ -37,6 +39,10 @@ export const state = {
   tripletRun: null as TripletRun | null,
   mode: null as AgentMode | null,
   showOriginal: false,
+  /** Which agent the panel talks to: the scripted demo, or an external one over MCP (see app/external-session.ts). */
+  agentSource: "scripted" as AgentSource,
+  /** The external agent: whether the page serves its tools, the relay port, the connection, and what its calls did. */
+  external: { on: false, port: 7777, status: { state: "off", reason: null } as AgentBridgeStatus, log: new ActivityLog(), showHow: false },
   /** The last layout drawn: where every staff, note and rest is on the page. */
   layout: undefined as Layout | undefined,
   concert: false,

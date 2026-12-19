@@ -1459,9 +1459,169 @@ h3 {
   min-width: 26px;
   padding: 0 2px;
 }
+
+/* external agent: source switch, connection panel, activity log */
+.srcseg {
+  margin-bottom: 8px;
+}
+.extbox {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.extrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.portfield {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.portfield input {
+  width: 62px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font:
+    12px "JetBrains Mono",
+    monospace;
+  padding: 4px 8px;
+  outline: none;
+}
+.portfield input:focus-visible {
+  box-shadow: 0 0 0 2px var(--agent-line);
+}
+.portfield input[aria-invalid="true"] {
+  border-color: var(--playhead);
+}
+.porthint:empty {
+  display: none;
+}
+.extstatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.extstatus .hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+.statusdot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line2);
+  flex: none;
+}
+.extstatus[data-state="connecting"] .statusdot {
+  background: var(--agent-line);
+}
+.extstatus[data-state="connected"] .statusdot {
+  background: var(--agent);
+}
+.extstatus[data-state="failed"] .statusdot {
+  background: var(--playhead);
+}
+.howbtn {
+  margin-top: 8px;
+}
+.howbtn[aria-pressed="true"] {
+  background: var(--hover);
+}
+.exthow {
+  margin-top: 8px;
+}
+.cmd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  align-items: start;
+  margin-top: 8px;
+}
+.cmdlabel {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  color: var(--muted);
+}
+.cmd code {
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--hover);
+  font:
+    11px/1.45 "JetBrains Mono",
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
 .propreason {
   color: var(--muted);
 }
 .propreason:empty {
   display: none;
+}
+.act {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  min-width: 0;
+}
+.acthead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.acthead b {
+  font-weight: 600;
+  font-size: 13px;
+}
+.acttime {
+  margin-left: auto;
+  color: var(--muted);
+  font:
+    11px "JetBrains Mono",
+    monospace;
+}
+.actsum {
+  display: block;
+  color: var(--muted);
+  font:
+    11px/1.4 "JetBrains Mono",
+    monospace;
+  overflow-wrap: anywhere;
+  max-height: 3.2em;
+  overflow: hidden;
+}
+.actout {
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.act.err .actout {
+  color: var(--playhead);
+}
+.actempty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.agentcard.ext {
+  max-height: none;
+}
+.agentcard.ext .chat {
+  flex: none;
+  min-height: 200px;
+  max-height: 340px;
 }

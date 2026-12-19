@@ -243,11 +243,45 @@
         <div class="card agentcard">
           <div class="agenthead">
             <h3>Agent</h3>
+            <!-- external agent: source switch -->
+            <div class="seg srcseg" id="srcSeg" role="group" aria-label="Agent 來源">
+              <button data-src="scripted" aria-pressed="true">模擬 Agent</button>
+              <button data-src="external" aria-pressed="false">外部 Agent (MCP)</button>
+            </div>
+            <!-- /external agent -->
             <div class="seg" id="modeSeg">
               <button data-mode="live" aria-pressed="false">直接寫入</button>
               <button data-mode="propose" aria-pressed="false">先提議</button>
             </div>
             <p class="hint" id="modeHint"></p>
+            <!-- external agent: switch, port, status, how to connect -->
+            <div class="extbox" id="extBox" hidden>
+              <div class="extrow">
+                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span>連到外部 Agent</button>
+                <label class="portfield"
+                  >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" aria-label="relay port"
+                /></label>
+              </div>
+              <p class="hint porthint" id="extPortHint"></p>
+              <div class="extstatus" id="extStatus" data-state="off">
+                <span class="statusdot"></span>
+                <b id="extStatusLabel">未連線</b>
+                <button class="ghostbtn" id="extReconnect" hidden>重新連線</button>
+                <p class="hint" id="extStatusDetail"></p>
+              </div>
+              <button class="ghostbtn howbtn" id="extHowBtn" aria-pressed="false" hidden>連線指令</button>
+              <div class="exthow" id="extHow">
+                <p class="hint">在終端機把 relay 登錄給 Claude Code（Codex 的設定見 MCP.md），再叫它讀譜。</p>
+                <div class="cmd">
+                  <span class="cmdlabel">已發佈的套件</span><code id="cmdNpm"></code><button class="ghostbtn" data-copy="#cmdNpm">複製</button>
+                </div>
+                <div class="cmd">
+                  <span class="cmdlabel">本機 build（換成 repo 路徑）</span><code id="cmdLocal"></code
+                  ><button class="ghostbtn" data-copy="#cmdLocal">複製</button>
+                </div>
+              </div>
+            </div>
+            <!-- /external agent -->
           </div>
           <div class="chat" id="chat"></div>
           <div class="propcard" id="propCard">

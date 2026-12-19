@@ -70,7 +70,7 @@ export function renderOverlay() {
   }
   // agent pointer
   const ap = others.value[AGENT]?.pointer;
-  if (ap && agent.busy) {
+  if (ap && (agent.busy || state.agentSource === "external")) {
     const part = parts().findIndex((p) => p.trackId === ap.trackId);
     const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);
     if (b)

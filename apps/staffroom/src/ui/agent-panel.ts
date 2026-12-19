@@ -6,10 +6,12 @@
 
 import { type AgentMode, TASKS, matchTask } from "../agent";
 import { agent, proposals } from "../app/agent-session";
+import { chooseSource, reconnectExternal, setExternalOn, setExternalPort } from "../app/external-session";
 import { $ } from "../app/dom";
 import { map, partClip, parts, project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
 import { AGENT } from "../binding";
+import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
 import { INSTRUMENTS, isTab } from "../score/instruments";
 import { measureSpan } from "../score/meter";
 import { renderHistory } from "./history";
@@ -41,19 +43,35 @@ function agentTechniques(): string {
 }
 
 export function renderPanel() {
+  const external = state.agentSource === "external";
   document.querySelectorAll<HTMLButtonElement>("#modeSeg button").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode));
-    b.disabled = agent.busy || proposals.open;
+    // The scripted agent cannot change how it works in the middle of a task or a proposal; an external agent reads the mode on every call.
+    b.disabled = external ? false : agent.busy || proposals.open;
   });
   $("#modeHint").textContent = !state.mode
     ? "兩種都試試看。"
     : state.mode === "live"
-      ? "Agent 邊寫邊落到譜上。不滿意就撤回它那一批。"
-      : "Agent 先畫紫色草稿，你聽過再接受或拒絕，草稿不會動到譜。";
+      ? external
+        ? "外部 Agent 的改動直接落到譜上，每一步都能撤回。"
+        : "Agent 邊寫邊落到譜上。不滿意就撤回它那一批。"
+      : external
+        ? "外部 Agent 只能提議：紫色草稿由你接受或拒絕，它動不到譜。"
+        : "Agent 先畫紫色草稿，你聽過再接受或拒絕，草稿不會動到譜。";
   renderChips();
+  renderSource();
   ($("#chatInput") as HTMLInputElement).disabled = agent.busy;
-  $("#agentSt").textContent = agent.busy ? "正在寫" : proposals.open ? "等你看提議" : "閒置";
-  $("#agentChip").classList.toggle("busy", agent.busy);
+  const status = statusText(state.external.status, state.external.port);
+  $("#agentSt").textContent = external
+    ? state.external.on
+      ? status.label
+      : "未連線"
+    : agent.busy
+      ? "正在寫"
+      : proposals.open
+        ? "等你看提議"
+        : "閒置";
+  $("#agentChip").classList.toggle("busy", !external && agent.busy);
   const prop = $("#propCard");
   prop.classList.toggle("on", proposals.open && !agent.busy);
   if (proposals.open) {
@@ -63,6 +81,35 @@ export function renderPanel() {
   }
   renderHistory();
   renderMixer();
+}
+
+/** The source switch and, for the external agent, its switch, port, status and how to connect. */
+function renderSource() {
+  const external = state.agentSource === "external";
+  document
+    .querySelectorAll<HTMLButtonElement>("#srcSeg button")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.src === state.agentSource)));
+  $("#extBox").hidden = !external;
+  document.querySelector(".agentcard")!.classList.toggle("ext", external);
+  $(".chips").hidden = external;
+  $("#chatForm").hidden = external;
+  const ext = state.external;
+  $("#extToggle").setAttribute("aria-pressed", String(ext.on));
+  const port = $("#extPort") as HTMLInputElement;
+  if (document.activeElement !== port) port.value = String(ext.port);
+  const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port);
+  const st = $("#extStatus");
+  st.dataset.state = ext.on ? ext.status.state : "off";
+  $("#extStatusLabel").textContent = status.label;
+  $("#extStatusDetail").textContent = ext.on ? status.detail : "打開上面的開關，頁面才會去連 relay。";
+  $("#extReconnect").hidden = !(ext.on && ext.status.state === "failed");
+  const connected = ext.on && ext.status.state === "connected";
+  $("#extHowBtn").hidden = !connected;
+  $("#extHowBtn").setAttribute("aria-pressed", String(ext.showHow));
+  $("#extHow").hidden = connected && !ext.showHow;
+  const cmd = connectCommands(ext.port);
+  $("#cmdNpm").textContent = cmd.npm;
+  $("#cmdLocal").textContent = cmd.local;
 }
 
 /** The agent's suggestion buttons: the ones that fit this piece's instruments, and none when the piece is not in 4/4. */
@@ -79,15 +126,37 @@ export function renderChips() {
 }
 
 export function renderChat() {
+  if (state.agentSource === "external") return renderActivity();
   $("#chat").innerHTML = state.messages.map((m) => `<div class="msg ${m.who}"><span class="dot ${m.who}"></span><p>${m.text}</p></div>`).join("");
   const chat = $("#chat");
+  chat.scrollTop = chat.scrollHeight;
+}
+
+const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const clock = (at: number) => new Date(at).toLocaleTimeString("zh-TW", { hour12: false });
+
+/** The external agent's calls, oldest first, in place of the chat. */
+function renderActivity() {
+  const entries = state.external.log.entries;
+  const chat = $("#chat");
+  chat.innerHTML = entries.length
+    ? entries
+        .map(
+          (e) =>
+            `<div class="act ${e.ok ? "ok" : "err"}"><div class="acthead"><span class="dot agent"></span><b>${esc(e.title)}</b><span class="acttime">${clock(e.at)}</span></div>` +
+            `<code class="actsum">${esc(e.summary)}</code>` +
+            `<div class="actout" title="${esc(e.outcome)}">${esc(e.outcome)}${e.where ? ` · ${esc(e.where)}` : ""}</div></div>`,
+        )
+        .join("")
+    : `<p class="actempty">外部 Agent 呼叫的每個工具會記在這裡。</p>`;
   chat.scrollTop = chat.scrollHeight;
 }
 
 /** Choose how the agent works (live or proposal); the person says so in the chat. */
 export function chooseMode(next: AgentMode) {
   state.mode = next;
-  state.messages.push({ who: "you", text: state.mode === "live" ? "直接寫入吧。" : "先給我提議。" });
+  // The scripted agent answers in the chat; an external agent just reads the mode on its next call.
+  if (state.agentSource === "scripted") state.messages.push({ who: "you", text: state.mode === "live" ? "直接寫入吧。" : "先給我提議。" });
   refreshChat();
   refreshPanel();
 }
@@ -112,6 +181,8 @@ export function bindAgentPanel() {
   };
   peek.addEventListener("pointerdown", () => setPeek(true));
   ["pointerup", "pointerleave", "pointercancel"].forEach((e) => peek.addEventListener(e, () => setPeek(false)));
+
+  bindExternalPanel();
 
   $("#chatForm").addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -144,4 +215,41 @@ export function bindAgentPanel() {
     }
     refreshChat();
   });
+}
+
+/** The source switch, the external agent's switch, port and copy buttons. */
+function bindExternalPanel() {
+  document
+    .querySelectorAll<HTMLButtonElement>("#srcSeg button")
+    .forEach((b) => b.addEventListener("click", () => chooseSource(b.dataset.src as "scripted" | "external")));
+  $("#extToggle").addEventListener("click", () => setExternalOn(!state.external.on));
+  $("#extReconnect").addEventListener("click", reconnectExternal);
+  $("#extHowBtn").addEventListener("click", () => {
+    state.external.showHow = !state.external.showHow;
+    refreshPanel();
+  });
+  const port = $("#extPort") as HTMLInputElement;
+  const applyPort = () => {
+    const n = Number(port.value.trim());
+    const ok = validPort(n) && setExternalPort(n);
+    port.setAttribute("aria-invalid", String(!ok));
+    $("#extPortHint").textContent = ok ? "" : `port 要是 1024 到 65535 的整數（預設 ${DEFAULT_PORT}）`;
+    if (ok) port.value = String(n);
+  };
+  port.addEventListener("change", applyPort);
+  port.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") applyPort();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const text = $(b.dataset.copy!).textContent ?? "";
+      try {
+        await navigator.clipboard.writeText(text);
+        b.textContent = "已複製";
+      } catch {
+        b.textContent = "請手動選取";
+      }
+      setTimeout(() => (b.textContent = "複製"), 1600);
+    }),
+  );
 }
