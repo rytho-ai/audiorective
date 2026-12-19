@@ -87,7 +87,7 @@ export type ApplyScoreOptions = {
  * Throws a RangeError for a doc with no part or a time signature, key or tempo the score cannot hold.
  */
 export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplyScoreOptions): void {
-  if (!doc.parts.length) throw new RangeError("The score has no part to import.");
+  if (!doc.parts.length) throw new RangeError("The file has no pitched part to import (drum parts are not supported).");
   for (const s of doc.timeSignatures)
     if (!supportedSignature(s.numerator, s.denominator))
       throw new RangeError(`Time signature ${s.numerator}/${s.denominator} is not supported (measure ${s.measure + 1}).`);

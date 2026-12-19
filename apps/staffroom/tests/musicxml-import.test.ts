@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { importMusicXml, MusicXmlError, type ScoreDoc } from "../src/score/musicxml";
+import { exportMusicXml, importMusicXml, MusicXmlError, type ScoreDoc } from "../src/score/musicxml";
 import { validateData } from "../src/score/marks";
 import { builtinRegistry } from "../src/score/builtin";
 import { playbackOrder } from "../src/score/repeats";
@@ -501,6 +501,56 @@ describe("tied notes, unisons and microtones", () => {
       ["p0n0", 67, 0, 1],
       ["p0n1", 72, 1, 1],
     ]);
+  });
+});
+
+describe("a pickup measure", () => {
+  const score = (first: string, extra = "") =>
+    `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1"><measure number="${first}"${extra}><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>${q("G")}</measure><measure number="1">${q("C", "", 5)}${q("D", "", 5)}${q("E", "", 5)}${q("F", "", 5)}</measure></part></score-partwise>`;
+  it("gets a bar of its own length, so the next bar line falls where the file puts it", () => {
+    const r = importMusicXml(score("0", ' implicit="yes"'));
+    expect(r.doc.timeSignatures).toEqual([
+      { measure: 0, numerator: 1, denominator: 4 },
+      { measure: 1, numerator: 4, denominator: 4 },
+    ]);
+    expect(r.doc.measureCount).toBe(2);
+  });
+  it("is recognised by its number 0 when the file does not say implicit", () => {
+    const r = importMusicXml(score("0"));
+    expect(r.doc.timeSignatures[0]).toEqual({ measure: 0, numerator: 1, denominator: 4 });
+    expect(rows(r.doc).map((x) => x[2])).toEqual([0, 1, 2, 3, 4]);
+  });
+  it("is not made short when it is a full first measure", () => {
+    const r = importMusicXml(score("1"));
+    expect(r.doc.timeSignatures).toEqual([{ measure: 0, numerator: 4, denominator: 4 }]);
+  });
+  it("survives export and import", () => {
+    const r = importMusicXml(score("0"));
+    const back = importMusicXml(exportMusicXml(r.doc));
+    expect(back.doc.timeSignatures).toEqual(r.doc.timeSignatures);
+    expect(rows(back.doc)).toEqual(rows(r.doc));
+  });
+});
+
+describe("a bar split in two measures", () => {
+  it("keeps both short measures as bars of their own length, so the notes after them stay where the file puts them", () => {
+    const measure = (n: string, notes: string) => `<measure number="${n}">${notes}</measure>`;
+    const head = `<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>`;
+    const r = importMusicXml(
+      `<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list><part id="P1">` +
+        `<measure number="1">${head}${q("C")}${q("D")}${q("E")}${q("F")}</measure>` +
+        measure("2", `${q("G")}${q("A")}${q("B")}`) +
+        measure("2a", `${q("C", "", 5)}`) +
+        measure("3", `${q("D", "", 5)}${q("E", "", 5)}${q("F", "", 5)}${q("G", "", 5)}`) +
+        `</part></score-partwise>`,
+    );
+    expect(r.doc.timeSignatures).toEqual([
+      { measure: 0, numerator: 4, denominator: 4 },
+      { measure: 1, numerator: 3, denominator: 4 },
+      { measure: 2, numerator: 1, denominator: 4 },
+      { measure: 3, numerator: 4, denominator: 4 },
+    ]);
+    expect(rows(r.doc).map((x) => x[2])).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 });
 

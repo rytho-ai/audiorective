@@ -21,6 +21,7 @@
   "dependencies": {
     "@audiorective/core": "workspace:^",
     "@audiorective/daw": "workspace:^",
+    "fflate": "^0.8.2",
     "vexflow": "^5.12.0"
   }
 }

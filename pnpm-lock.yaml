@@ -623,6 +623,9 @@ importers:
       '@audiorective/daw':
         specifier: workspace:^
         version: link:../../packages/daw
+      fflate:
+        specifier: ^0.8.2
+        version: 0.8.2
       vexflow:
         specifier: ^5.12.0
         version: 5.12.0

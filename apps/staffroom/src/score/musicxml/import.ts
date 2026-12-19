@@ -3,7 +3,7 @@
  *
  * Time: every note keeps its measure and its offset in beats inside that measure, from `<duration>` and
  * `<divisions>` (so tuplets are exact). Measure lengths come from the time signature, grown to fit the content, or
- * the content alone for a pickup (`implicit="yes"`); the longest part decides. Notes then get absolute beats.
+ * the content alone for a pickup (`implicit="yes"`, or a first measure numbered 0), which then gets a time signature of its length (1/4 for a one-beat pickup); the longest part decides. Notes then get absolute beats.
  *
  * Everything the model cannot hold is counted in `dropped` (what, where, count) and never silently lost.
  */
@@ -188,6 +188,8 @@ type PartBuild = {
   unpitched: number;
   content: number[];
   implicit: boolean[];
+  /** The `number` of each measure as written ("4", "4a"). */
+  numbers: string[];
   measures: number;
 };
 
@@ -261,6 +263,7 @@ export function importMusicXml(text: string): ImportResult {
       unpitched: 0,
       content: [],
       implicit: [],
+      numbers: [],
       measures: 0,
     };
     parts.push(p);
@@ -299,7 +302,9 @@ export function importMusicXml(text: string): ImportResult {
         const track = () => {
           contentBeats = Math.max(contentBeats, r9(cursor / divisions));
         };
-        p.implicit[m] = meas.attrs.implicit === "yes";
+        // A first measure numbered 0 is a pickup even when the file does not say implicit="yes" (Finale writes it so).
+        p.numbers[m] = meas.attrs.number ?? "";
+        p.implicit[m] = meas.attrs.implicit === "yes" || (m === 0 && meas.attrs.number === "0");
         for (const el of meas.children) {
           if (!KNOWN_MEASURE.has(el.name)) drop(`unknown element ${el.name}`, where);
           switch (el.name) {
@@ -531,6 +536,12 @@ export function importMusicXml(text: string): ImportResult {
   }
 
   // ---- measure grid
+  // A bar split in two ("4" and "4a", each shorter than the meter) keeps its two short measures, so what follows is not moved.
+  for (const p of parts)
+    for (let m = 1; m < p.measures; m++) {
+      const split = /^(\d+)[a-z]$/i.exec(p.numbers[m]);
+      if (split && p.numbers[m - 1] === split[1]) p.implicit[m] = p.implicit[m - 1] = true;
+    }
   const measureCount = Math.max(...parts.map((p) => p.measures));
   const length: number[] = [];
   let beatsNow = 4;
@@ -561,11 +572,23 @@ export function importMusicXml(text: string): ImportResult {
   if (tempoList.length > 1) drop("tempo change", "score", tempoList.length - 1);
 
   // ---- time signatures
+  // A pickup (a first or "implicit" measure shorter than the meter) is written as a bar of its own length, such as 1/4, so
+  // that the bar lines of the score fall where the file puts them.
   const timeSignatures: ScoreDoc["timeSignatures"] = [];
-  for (const m of [...times.keys()].sort((a, b) => a - b)) {
-    const t = times.get(m)!;
+  let nominalSig: { numerator: number; denominator: number } = { numerator: 4, denominator: 4 };
+  for (let m = 0; m < measureCount; m++) {
+    const t = times.get(m);
+    if (t) nominalSig = t;
+    const nominal = (nominalSig.numerator * 4) / nominalSig.denominator;
+    let sig = nominalSig;
+    if (length[m] < nominal - 1e-6 && parts.some((p) => p.implicit[m])) {
+      const own = [4, 8, 16]
+        .map((denominator) => ({ numerator: (length[m] * denominator) / 4, denominator }))
+        .find((x) => Math.abs(x.numerator - Math.round(x.numerator)) < 1e-6 && x.numerator >= 1);
+      if (own) sig = { numerator: Math.round(own.numerator), denominator: own.denominator };
+    }
     const last = timeSignatures[timeSignatures.length - 1];
-    if (!last || last.numerator !== t.numerator || last.denominator !== t.denominator) timeSignatures.push({ measure: m, ...t });
+    if (!last || last.numerator !== sig.numerator || last.denominator !== sig.denominator) timeSignatures.push({ measure: m, ...sig });
   }
   if (!timeSignatures.length || timeSignatures[0].measure !== 0) timeSignatures.unshift({ measure: 0, numerator: 4, denominator: 4 });
 
