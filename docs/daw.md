@@ -142,7 +142,7 @@ types: AddMidiClipEdit, AddNotesEdit, AddSceneEdit, AddTrackEdit, AudioClip, Aud
 
 ```text
 values: ProjectSelection, releaseSelection, selectionFor, selectionsOf
-types: ProjectPointer, ProjectSelectionState
+types: ProjectNoteRef, ProjectPointer, ProjectSelectionState
 ```
 
 ### `@audiorective/daw/dawproject`
