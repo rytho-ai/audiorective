@@ -4,7 +4,7 @@
  * Reads: `state`, the Project.
  */
 
-import { agent } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { context, fretsCell, keyOf, map, mine, partClip, parts, project, shiftOf, spellingCell, syncMine, syncSound, tabOf } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
 import { YOU } from "../binding";
@@ -20,7 +20,7 @@ const isBlackKey = (pitch: number) => [1, 3, 6, 8, 10].includes(((pitch % 12) + 
 export function afterHumanEdit(part: number, starts: number[]) {
   const p = parts()[part];
   let dropped = false;
-  for (const s of starts) dropped = agent.invalidate(p.clipId, measureAtBeat(map(), s)?.index ?? 0) || dropped;
+  for (const s of starts) dropped = proposals.invalidate(p.clipId, measureAtBeat(map(), s)?.index ?? 0) || dropped;
   if (dropped) toast("你改了 Agent 提議中的小節，那一小節的提議作廢了");
   mine.point(state.input ? { trackId: p.trackId, beat: toBeats(state.input.pos) } : null);
 }

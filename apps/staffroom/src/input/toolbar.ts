@@ -5,7 +5,7 @@
  */
 
 import type { AgentMode } from "../agent";
-import { agent } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { parts, project } from "../app/model";
 import { state } from "../app/state";
@@ -139,8 +139,8 @@ export function bindToolbar() {
     else if (d.ask) {
       ($("#chatInput") as HTMLInputElement).value = d.ask;
       $("#chatForm").dispatchEvent(new Event("submit", { cancelable: true }));
-    } else if (btn.id === "acceptAll") agent.accept();
-    else if (btn.id === "dropAll") agent.drop();
+    } else if (btn.id === "acceptAll") proposals.accept();
+    else if (btn.id === "dropAll") proposals.drop();
     else if (d.menu !== undefined) {
       state.openMenu = state.openMenu === d.menu ? null : d.menu;
       renderMixer();

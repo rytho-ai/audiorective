@@ -4,7 +4,7 @@
  * Reads: `state.layout`, `state.input`.
  */
 
-import { agent } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { wrap } from "../app/dom";
 import { context, map, mine, parts, syncMine, tabOf } from "../app/model";
 import { endTriplet, state } from "../app/state";
@@ -22,8 +22,8 @@ export function bindPointer() {
     const drop = t.closest<HTMLElement>("[data-drop]")?.dataset.drop;
     if (accept || drop) {
       const measure = Number(accept ?? drop);
-      if (accept) agent.accept({ measure });
-      else agent.drop({ measure });
+      if (accept) proposals.accept({ measure });
+      else proposals.drop({ measure });
       ev.preventDefault();
       return;
     }

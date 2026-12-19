@@ -5,10 +5,23 @@
  */
 
 import { ScriptedAgent } from "../agent";
+import { ProposalStore } from "../proposals";
 import { measureSpan } from "../score/meter";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { map, measures, parts, project, scriptsFit } from "./model";
 import { state } from "./state";
+
+/** Something about the agents' work changed: flash the notes just written and redraw. */
+function changed(info?: { clipId: string; noteIds: readonly string[] }) {
+  const now = performance.now();
+  info?.noteIds.forEach((id) => state.recentAgent.set(id, now));
+  if (info?.noteIds.length) setTimeout(scheduleRender, 2600);
+  scheduleRender();
+  refreshPanel();
+}
+
+/** The open proposals of both agents (the scripted one and the external one). */
+export const proposals = new ProposalStore({ project, span: (m) => measureSpan(map(), m), changed });
 
 export const agent = new ScriptedAgent({
   project,
@@ -17,16 +30,11 @@ export const agent = new ScriptedAgent({
   span: (m) => measureSpan(map(), m),
   mode: () => state.mode ?? "propose",
   say: (text) => {
-    state.messages.push({ who: "agent", text, actions: !!agent.proposal });
+    state.messages.push({ who: "agent", text, actions: proposals.open });
     refreshChat();
   },
-  changed: (info) => {
-    const now = performance.now();
-    info?.noteIds.forEach((id) => state.recentAgent.set(id, now));
-    if (info?.noteIds.length) setTimeout(scheduleRender, 2600);
-    scheduleRender();
-    refreshPanel();
-  },
+  changed,
+  proposals,
 });
 
 /** Tell the person in the chat when the agent's scripts stopped or started fitting the piece. */

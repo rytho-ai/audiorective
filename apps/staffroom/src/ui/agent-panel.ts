@@ -5,7 +5,7 @@
  */
 
 import { type AgentMode, TASKS, matchTask } from "../agent";
-import { agent } from "../app/agent-session";
+import { agent, proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { map, partClip, parts, project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
@@ -43,7 +43,7 @@ function agentTechniques(): string {
 export function renderPanel() {
   document.querySelectorAll<HTMLButtonElement>("#modeSeg button").forEach((b) => {
     b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode));
-    b.disabled = agent.busy || !!agent.proposal;
+    b.disabled = agent.busy || proposals.open;
   });
   $("#modeHint").textContent = !state.mode
     ? "兩種都試試看。"
@@ -52,13 +52,14 @@ export function renderPanel() {
       : "Agent 先畫紫色草稿，你聽過再接受或拒絕，草稿不會動到譜。";
   renderChips();
   ($("#chatInput") as HTMLInputElement).disabled = agent.busy;
-  $("#agentSt").textContent = agent.busy ? "正在寫" : agent.proposal ? "等你看提議" : "閒置";
+  $("#agentSt").textContent = agent.busy ? "正在寫" : proposals.open ? "等你看提議" : "閒置";
   $("#agentChip").classList.toggle("busy", agent.busy);
   const prop = $("#propCard");
-  prop.classList.toggle("on", !!agent.proposal && !agent.busy);
-  if (agent.proposal) {
-    const count = new Set([...agent.proposal.byClip.values()].flatMap((m) => [...m.keys()])).size;
-    $("#propText").textContent = `「${agent.proposal.task.label}」· ${count} 個小節`;
+  prop.classList.toggle("on", proposals.open && !agent.busy);
+  if (proposals.open) {
+    const sum = proposals.summary();
+    $("#propText").textContent = `${sum.who.map((w) => (w.by === "scripted" ? `「${w.label}」` : "外部 Agent")).join("、")} · ${sum.measures} 個小節`;
+    $("#propReason").textContent = sum.reasons.join(" ");
   }
   renderHistory();
   renderMixer();
@@ -73,7 +74,7 @@ export function renderChips() {
       const task = TASKS.find((t) => t.id === b.dataset.task);
       b.hidden = !fit || !task || !parts().some((p) => p.instrument === task.instrument);
     }
-    b.disabled = !state.mode || agent.busy || !!agent.proposal;
+    b.disabled = !state.mode || agent.busy || proposals.open;
   });
 }
 
@@ -128,7 +129,7 @@ export function bindAgentPanel() {
         return;
       }
       const task = matchTask(text);
-      if (task && !agent.busy && !agent.proposal) {
+      if (task && !agent.busy && !proposals.open) {
         refreshChat();
         void agent.run(task).then(renderPanel);
         refreshPanel();
@@ -136,7 +137,7 @@ export function bindAgentPanel() {
       }
       state.messages.push({
         who: "agent",
-        text: agent.proposal
+        text: proposals.open
           ? "先處理上一個提議，再給我新的事。"
           : "我是寫好劇本的模擬 agent，現在會：寫大提琴低音線、小提琴對位、鋼琴和弦，或潤飾長笛第 5–6 小節。",
       });

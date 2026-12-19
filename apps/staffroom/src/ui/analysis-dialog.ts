@@ -4,7 +4,7 @@
  * Reads: the `score.proposeKeyAndMeter` operation.
  */
 
-import { agent } from "../app/agent-session";
+import { agent, proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { project, scriptsFit } from "../app/model";
 import { state } from "../app/state";
@@ -134,7 +134,7 @@ export function closeAnalysis() {
 export function acceptAnalysis() {
   const proposal = state.analysisProposal;
   if (!proposal?.apply.length) return;
-  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再套用分析結果");
+  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再套用分析結果");
   const fitBefore = scriptsFit();
   const meter = proposal.apply.some((a) => a.operation === "score.setTimeSignature");
   try {

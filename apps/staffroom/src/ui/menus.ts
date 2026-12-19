@@ -4,7 +4,7 @@
  * Reads: the key, marks and repeats cells, the selection.
  */
 
-import { agent, noteFitChange } from "../app/agent-session";
+import { agent, noteFitChange, proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { keyCell, map, marksCell, measures, mine, project, repeatsCell, scriptsFit, syncMine, template } from "../app/model";
 import { selectedMeasure, selectedNotes } from "../app/selection";
@@ -115,7 +115,7 @@ export function renderMeterMenu() {
 }
 
 export function changeMeter(numerator: number, denominator: number) {
-  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再改拍號");
+  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再改拍號");
   const here = selectedMeasure();
   const fromMeasure = state.meterScope === "from" && here !== undefined ? here + 1 : undefined;
   const fitBefore = scriptsFit();

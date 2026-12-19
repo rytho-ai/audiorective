@@ -6,6 +6,7 @@
 import type { Project } from "@audiorective/daw/project";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { AGENT, YOU, type Part, type WriteRangeResult, midiClip } from "./binding";
+import { type ProposalStore, writeMeasure } from "./proposals";
 import type { InstrumentId } from "./score/instruments";
 import { phrase, type NoteInit } from "./templates";
 
@@ -112,8 +113,6 @@ export function matchTask(text: string): AgentTask | undefined {
   return undefined;
 }
 
-export type Proposal = { task: AgentTask; byClip: Map<string, Map<number, NoteInit[]>> };
-
 export type AgentHost = {
   project: Project;
   parts: () => readonly Part[];
@@ -123,13 +122,14 @@ export type AgentHost = {
   mode: () => AgentMode;
   say: (text: string) => void;
   changed: (info?: { clipId: string; noteIds: readonly string[] }) => void;
+  /** Where its propose-mode measures go; shared with the external agent. */
+  proposals: ProposalStore;
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class ScriptedAgent {
   busy = false;
-  proposal: Proposal | null = null;
   constructor(private readonly host: AgentHost) {}
 
   /** Is "you" working in this part and measure right now (selected note or input pointer)? */
@@ -145,7 +145,7 @@ export class ScriptedAgent {
   }
 
   async run(task: AgentTask): Promise<void> {
-    if (this.busy || this.proposal) return;
+    if (this.busy || this.host.proposals.open) return;
     const partFor = (step: Step) => this.host.parts().find((p) => p.instrument === (step.instrument ?? task.instrument));
     if (!task.steps.some((step) => partFor(step))) {
       this.host.say(`譜上沒有${task.instrument === "cello" ? "大提琴" : task.instrument}聲部，我先不動。`);
@@ -154,7 +154,6 @@ export class ScriptedAgent {
     this.busy = true;
     const live = this.host.mode() === "live";
     const pointer = selectionFor(this.host.project, AGENT);
-    const byClip = new Map<string, Map<number, NoteInit[]>>();
     let written = 0;
     const measuresTouched = new Set<number>();
     const skipped: number[] = [];
@@ -173,18 +172,14 @@ export class ScriptedAgent {
         if (!midiClip(this.host.project, part.clipId)) break;
         let result: WriteRangeResult;
         try {
-          result = this.rewrite(part.clipId, step.measure, step.notes);
+          result = writeMeasure(this.host.project, this.host.span(step.measure), part.clipId, step.notes);
         } catch {
           skipped.push(step.measure + 1);
           continue;
         }
         this.host.changed({ clipId: part.clipId, noteIds: result.touched });
       } else {
-        const m = byClip.get(part.clipId) ?? new Map();
-        m.set(step.measure, step.notes);
-        byClip.set(part.clipId, m);
-        this.proposal = { task, byClip };
-        this.host.changed();
+        this.host.proposals.add(part.clipId, step.measure, step.notes, { by: "scripted", reason: task.reply, label: task.label });
       }
       written++;
       measuresTouched.add(step.measure);
@@ -193,66 +188,8 @@ export class ScriptedAgent {
     this.busy = false;
     const skipText = skipped.length ? `第 ${skipped.join("、")} 小節你正在用，我跳過了。` : "";
     if (live) this.host.say(`${task.reply}已寫入 ${measuresTouched.size} 個小節。${skipText}`);
-    else if (this.proposal) this.host.say(`${task.reply}這是提議，紫色的 ${measuresTouched.size} 個小節還沒寫進譜裡。${skipText}`);
+    else if (this.host.proposals.open) this.host.say(`${task.reply}這是提議，紫色的 ${measuresTouched.size} 個小節還沒寫進譜裡。${skipText}`);
     else this.host.say(`這次沒有可以提議的小節。${skipText}`);
     this.host.changed();
-  }
-
-  /** Write proposed measures into the song as one agent edit; all of them when `only` is absent. */
-  accept(only?: { clipId?: string; measure: number }): void {
-    const proposal = this.proposal;
-    if (!proposal) return;
-    const writes: { clipId: string; measure: number; notes: NoteInit[] }[] = [];
-    for (const [clipId, measures] of proposal.byClip)
-      for (const [measure, notes] of measures) {
-        if (only && ((only.clipId && only.clipId !== clipId) || only.measure !== measure)) continue;
-        if (midiClip(this.host.project, clipId)) writes.push({ clipId, measure, notes });
-      }
-    if (!writes.length) return;
-    let touched: string[];
-    try {
-      // One agent edit for everything accepted together; a measure that cannot be written undoes the lot.
-      touched = this.host.project.edit(proposal.task.label, () => writes.flatMap((w) => this.rewrite(w.clipId, w.measure, w.notes).touched), {
-        author: AGENT,
-      });
-    } catch {
-      return;
-    }
-    this.drop(only);
-    this.host.changed({ clipId: "", noteIds: touched });
-  }
-
-  /** Rewrite one measure in place, so the marks of the notes that stay stay. */
-  private rewrite(clipId: string, measure: number, notes: readonly NoteInit[]): WriteRangeResult {
-    const [from, to] = this.host.span(measure);
-    return this.host.project.operations.call(
-      "score.writeRange",
-      {
-        clipId,
-        from,
-        to,
-        notes: notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity })),
-      },
-      { author: AGENT },
-    ) as WriteRangeResult;
-  }
-
-  /** Forget proposed measures; all of them when `only` is absent. */
-  drop(only?: { clipId?: string; measure: number }): void {
-    if (!this.proposal) return;
-    if (!only) this.proposal = null;
-    else {
-      for (const [clipId, m] of this.proposal.byClip) if (!only.clipId || only.clipId === clipId) m.delete(only.measure);
-      if ([...this.proposal.byClip.values()].every((m) => m.size === 0)) this.proposal = null;
-    }
-    this.host.changed();
-  }
-
-  /** A human edit in a proposed measure makes that measure's proposal stale. Returns whether one was dropped. */
-  invalidate(clipId: string, measure: number): boolean {
-    const m = this.proposal?.byClip.get(clipId);
-    if (!m?.has(measure)) return false;
-    this.drop({ clipId, measure });
-    return true;
   }
 }

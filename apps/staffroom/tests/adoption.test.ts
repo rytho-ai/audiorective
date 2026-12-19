@@ -3,6 +3,7 @@ import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { describe, expect, it } from "vitest";
 import { ScriptedAgent, TASKS } from "../src/agent";
 import { AGENT, YOU, midiClip, readParts, writeRangeOperation } from "../src/binding";
+import { ProposalStore } from "../src/proposals";
 import { builtinRegistry } from "../src/score/builtin";
 import { createScore } from "../src/templates";
 
@@ -65,6 +66,7 @@ describe("selection across clips (daw)", () => {
       mode: () => "live",
       say: (text) => said.push(text),
       changed: () => {},
+      proposals: new ProposalStore({ project, span: (m) => [m * 4, m * 4 + 4], changed: () => {} }),
     });
     const id = clip().midi.notes.value.find((n) => n.start === 16)!.id;
     selectionFor(project, YOU).selectClipNotes([{ clipId: flute.clipId, noteId: id }]);

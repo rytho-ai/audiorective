@@ -4,7 +4,7 @@
  * Reads: the Project cells, `state`, the agent's proposal.
  */
 
-import { agent } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { scoreHost, wrap } from "../app/dom";
 import { fretsCell, keyCell, map, marksCell, parts, project, registry, repeatsCell, spellingCell } from "../app/model";
 import { state } from "../app/state";
@@ -24,7 +24,7 @@ function paint() {
 }
 
 function renderParts(): RenderPart[] {
-  const proposal = state.showOriginal ? undefined : agent.proposal;
+  const proposal = state.showOriginal ? undefined : proposals;
   return parts().map((p) => {
     const clip = midiClip(project, p.clipId);
     let notes: SourceNote[] = clip ? clip.midi.notes.value.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, duration: n.duration })) : [];
@@ -33,7 +33,7 @@ function renderParts(): RenderPart[] {
       for (const [m, add] of proposed) {
         const [from, to] = measureSpan(map(), m);
         notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= to - 1e-9);
-        add.forEach((n, i) => notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration }));
+        add.notes.forEach((n, i) => notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration }));
       }
     }
     return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes };

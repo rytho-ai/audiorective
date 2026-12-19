@@ -4,7 +4,7 @@
  * Reads: `state.layout`, `state.selection`, `state.input`, the agent's proposal.
  */
 
-import { agent } from "../app/agent-session";
+import { agent, proposals } from "../app/agent-session";
 import { overlay } from "../app/dom";
 import { map, others, parts, tabOf } from "../app/model";
 import { type RestSel, state } from "../app/state";
@@ -48,12 +48,11 @@ export function renderOverlay() {
       html.push(`<div class="incursor" style="left:${at.x - 9}px;top:${box.top - 14}px;height:${box.bottom - box.top + 28}px"></div>`);
   }
   // proposals
-  const proposal = agent.proposal;
-  if (proposal && !state.showOriginal) {
+  if (proposals.open && !state.showOriginal) {
     // One box and one ✓ ✕ per measure, covering every part the proposal changes there.
     const ps = parts();
     const byMeasure = new Map<number, { x: number; width: number; top: number; bottom: number }>();
-    for (const [clipId, ms] of proposal.byClip) {
+    for (const [clipId, ms] of proposals.byClip) {
       const part = ps.findIndex((p) => p.clipId === clipId);
       for (const m of ms.keys()) {
         const b = partBox(part, m);

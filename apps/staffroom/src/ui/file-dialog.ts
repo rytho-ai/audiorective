@@ -4,7 +4,7 @@
  * Reads: the Project; the MusicXML binding.
  */
 
-import { agent } from "../app/agent-session";
+import { agent, proposals } from "../app/agent-session";
 import { $, wrap } from "../app/dom";
 import { context, project, scoreEnv, scriptsFit } from "../app/model";
 import { state } from "../app/state";
@@ -85,7 +85,7 @@ const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 async function importFile(file: File) {
   closeTplMenu();
   if (state.importing) return;
-  if (agent.busy || agent.proposal) return toast("先處理 Agent 的提議，再匯入樂譜");
+  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再匯入樂譜");
   state.importing = true;
   try {
     let result: ImportResult;

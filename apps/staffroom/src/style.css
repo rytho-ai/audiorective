@@ -1459,3 +1459,9 @@ h3 {
   min-width: 26px;
   padding: 0 2px;
 }
+.propreason {
+  color: var(--muted);
+}
+.propreason:empty {
+  display: none;
+}
