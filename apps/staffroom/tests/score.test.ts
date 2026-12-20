@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { TASKS } from "../src/agent";
 import { fretsExt, measureCount, midiClip, marksExt, readParts } from "@audiorective/daw/score";
 import { onStaff } from "@audiorective/score";
 import { TEMPLATES, createScore } from "../src/templates";
@@ -58,19 +57,13 @@ function voiceLeadingProblems(progression: number[][]): string[] {
   return problems;
 }
 
-describe("the SATB chorale and the agent's continuation", () => {
+describe("the SATB chorale", () => {
   it("has no voice crossing, wide spacing or parallel fifths and octaves", () => {
     const { project } = createScore("satb");
     const voices: { start: number; pitch: number; duration: number }[][] = readParts(project).map((p) => [
       ...midiClip(project, p.clipId)!.midi.notes.value,
     ]);
     expect(voiceLeadingProblems(chords(voices, 0, 16))).toEqual([]);
-
-    // add the scripted agent's bars 5-8 and check the whole eight bars
-    const task = TASKS.find((t) => t.id === "satb")!;
-    const order = ["soprano", "alto", "tenor", "bass"];
-    task.steps.forEach((step) => voices[order.indexOf(step.instrument!)].push(...step.notes));
-    expect(voiceLeadingProblems(chords(voices, 0, 32))).toEqual([]);
   });
 });
 

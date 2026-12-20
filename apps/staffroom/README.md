@@ -1,8 +1,6 @@
 # Staffroom
 
-Write music on a staff with an AI agent beside you. Pick a template, click a note or press **N** to enter notes from the keyboard, and press **Space** to hear the score. The agent in the side panel is a script, not a language model: it writes through the same named operations a real agent would call, in the same undo history.
-
-Run it locally to try it (see the end of this page). Staffroom is an experiment and is not listed in the showroom or the app catalog.
+Write music on a staff with an AI agent beside you. Pick a template, click a note or press **N** to enter notes from the keyboard, and press **Space** to hear the score. The agent is yours: Claude Code, Codex or any MCP client connects through the side panel and edits the same score through named operations, in the same undo history. With no agent connected the panel says so and shows how to connect one.
 
 ## Built with Audiorective
 
@@ -21,7 +19,7 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 - **Mark up.** Articulations, slurs, crescendo and diminuendo, dynamics, chord symbols, lyrics under the notes (several verses), guitar bends, slides, hammer-ons, palm mutes and vibrato. Marks that change sound do change it: a crescendo makes the notes louder, a bend raises the pitch.
 - **Shape the piece.** Change the time signature for the whole piece or from a measure, the key signature, the tempo, and add repeat bars, endings, Segno, Coda, Fine, D.C. and D.S. Playback follows the repeats and the playhead jumps back with them.
 - **Exchange files.** The 新樂譜 menu imports and exports MusicXML (`.musicxml`, `.xml` and compressed `.mxl`). You can also drop a file on the score. An import replaces the score as one step you can undo, and a dialog counts what the file held that Staffroom does not keep. Export writes `<title>.musicxml`.
-- **Work with the agent.** Choose "直接寫入" and the agent writes into the score as you watch, or "先提議" and it shows a draft you accept or reject measure by measure. It never overwrites a measure you are editing, and you can undo its last batch without touching your own edits.
+- **Work with an agent.** Connect one from the side panel (see [MCP.md](./MCP.md)). With "先提議" (the default) it shows a draft you accept or reject measure by measure; with "直接寫入" it writes into the score as you watch. You can undo its last batch without touching your own edits.
 
 ## Keyboard
 
@@ -61,7 +59,7 @@ Every edit an agent makes is a named operation on the Project, so it appears in 
 | `score.setRepeat`          | Set or clear the repeat marks of one measure; the answer lists problems in the structure.         |
 | `score.proposeKeyAndMeter` | Turn a key and beats analysis into a proposed key, meter and tempo. A query: it changes nothing.  |
 
-The built-in agent calls them with `project.operations.call`. An outside agent reaches the same list through the DAW's MCP tools (`run_operation`); see [MCP tools for the DAW](../../docs/mcp-daw.md) and [Extensions](../../docs/daw-editing.md#extensions). The page keeps its Project in `window.__score` for inspection.
+An agent reaches the same list through the DAW's MCP tools (`run_operation`); see [MCP tools for the DAW](../../docs/mcp-daw.md) and [Extensions](../../docs/daw-editing.md#extensions). The page keeps its Project in `window.__score` for inspection.
 
 ## How it works
 

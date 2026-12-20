@@ -5,9 +5,9 @@
  */
 
 import { YOU } from "../authors";
-import { agent, proposals } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { $, wrap } from "../app/dom";
-import { context, project, scoreEnv, scriptsFit } from "../app/model";
+import { context, project, scoreEnv } from "../app/model";
 import { state } from "../app/state";
 import { applyScoreDoc, exportScore, instrumentsOf } from "@audiorective/daw/score";
 import { syncRoom } from "../room";
@@ -87,7 +87,7 @@ const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 async function importFile(file: File) {
   closeTplMenu();
   if (state.importing) return;
-  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再匯入樂譜");
+  if (proposals.open) return toast("先處理 Agent 的提議，再匯入樂譜");
   state.importing = true;
   try {
     let result: ImportResult;
@@ -99,7 +99,6 @@ async function importFile(file: File) {
     toast("載入音色…");
     const zones = new Map(await Promise.all(instrumentsOf(result.doc).map(async (id) => [id, await loadZones(context, id)] as const)));
     stopPlay();
-    const fitBefore = scriptsFit();
     try {
       applyScoreDoc(
         project,
@@ -109,7 +108,7 @@ async function importFile(file: File) {
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });
     }
-    afterMeterChange(fitBefore);
+    afterMeterChange();
     if (state.lyricEntry) endLyric();
     closeChordEditor();
     showImport({ name: file.name, doc: result.doc, dropped: result.dropped });

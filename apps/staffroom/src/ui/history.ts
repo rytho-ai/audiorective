@@ -4,9 +4,8 @@
  * Reads: the Project's history entries.
  */
 
-import { agent, noteFitChange } from "../app/agent-session";
 import { $ } from "../app/dom";
-import { project, scriptsFit, syncMine } from "../app/model";
+import { project, syncMine } from "../app/model";
 import { endTriplet, state } from "../app/state";
 import { AGENT, YOU } from "../authors";
 import { scheduleRender } from "./render-loop";
@@ -15,9 +14,7 @@ import { toast } from "./toast";
 // ---------------------------------------------------------------- undo
 export function undoMine() {
   endTriplet();
-  const fitBefore = scriptsFit();
   const r = project.undo({ author: YOU });
-  noteFitChange(fitBefore);
   if (r.status === "conflict") toast("撤回被擋住了：Agent 之後改過同一顆音，或同一類記號。先撤回 Agent 那一步，或直接改回來。");
   else if (r.status === "rejected") toast("你沒有可以撤回的步驟");
   state.selection = null;
@@ -25,9 +22,7 @@ export function undoMine() {
   scheduleRender();
 }
 export function redoMine() {
-  const fitBefore = scriptsFit();
   const r = project.redo({ author: YOU });
-  noteFitChange(fitBefore);
   if (r.status === "conflict") toast("重做被擋住了：之後有人改過同一顆音，或同一類記號");
   scheduleRender();
 }
@@ -75,5 +70,5 @@ export function renderHistory() {
         .join("")
     : `<li class="empty">還沒有改動</li>`;
   ($("#undoYou") as HTMLButtonElement).disabled = !entries.some((e) => e.side === "undo" && e.author !== AGENT);
-  ($("#undoAgent") as HTMLButtonElement).disabled = agent.busy || !entries.some((e) => e.side === "undo" && e.author === AGENT);
+  ($("#undoAgent") as HTMLButtonElement).disabled = !entries.some((e) => e.side === "undo" && e.author === AGENT);
 }

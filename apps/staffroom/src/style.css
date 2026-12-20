@@ -719,13 +719,6 @@ h3 {
 .agentcard {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 300px);
-  min-height: 380px;
-}
-@media (max-width: 880px) {
-  .agentcard {
-    max-height: none;
-  }
 }
 .agenthead {
   padding: 14px 16px 10px;
@@ -762,37 +755,14 @@ h3 {
   font-size: 12px;
 }
 .chat {
-  flex: 1;
+  flex: none;
   overflow: auto;
   padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 120px;
-}
-.msg {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-}
-.msg .dot {
-  margin-top: 7px;
-}
-.msg p {
-  margin: 0;
-  font-size: 13px;
-}
-.msg.you {
-  flex-direction: row-reverse;
-}
-.msg.you p {
-  background: var(--hover);
-  padding: 6px 10px;
-  border-radius: 12px 12px 4px 12px;
-  max-width: 85%;
-}
-.msg.you .dot {
-  display: none;
+  min-height: 60px;
+  max-height: 340px;
 }
 .propcard {
   display: none;
@@ -838,51 +808,6 @@ h3 {
 }
 .ghostbtn:hover:not(:disabled) {
   background: var(--hover);
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 12px 8px;
-}
-.chips button {
-  border: 1px solid var(--line2);
-  background: var(--panel);
-  border-radius: 999px;
-  padding: 4px 10px;
-  font-size: 12px;
-  transition: background 0.12s;
-}
-.chips button:hover:not(:disabled) {
-  background: var(--hover);
-}
-.ask {
-  display: flex;
-  gap: 6px;
-  margin: 0 12px 12px;
-  padding: 4px 4px 4px 12px;
-  border-radius: 12px;
-  background: var(--hover);
-}
-.ask input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-.ask button {
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--panel);
-  display: grid;
-  place-items: center;
 }
 .hist {
   padding: 14px 16px;
@@ -1481,10 +1406,7 @@ h3 {
   padding: 0 2px;
 }
 
-/* external agent: source switch, connection panel, activity log */
-.srcseg {
-  margin-bottom: 8px;
-}
+/* agent: connection panel, how to connect, activity log */
 .extbox {
   margin-top: 10px;
   padding-top: 10px;
@@ -1568,10 +1490,23 @@ h3 {
   align-items: start;
   margin-top: 8px;
 }
-.cmdlabel {
-  grid-column: 1 / -1;
-  font-size: 11px;
+.howsteps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
   color: var(--muted);
+}
+.howsteps li + li {
+  margin-top: 8px;
+}
+.howsteps code {
+  font:
+    11px "JetBrains Mono",
+    monospace;
+  color: var(--ink);
+}
+.howsteps .cmd code {
+  color: var(--ink);
 }
 .cmd code {
   min-width: 0;
@@ -1637,14 +1572,6 @@ h3 {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
-}
-.agentcard.ext {
-  max-height: none;
-}
-.agentcard.ext .chat {
-  flex: none;
-  min-height: 200px;
-  max-height: 340px;
 }
 
 /* metronome switches in the transport (ui/transport.ts): labels stay on one line, and the transport wraps on a narrow screen */

@@ -4,9 +4,9 @@
  * Reads: the key, marks and repeats cells, the selection.
  */
 
-import { agent, noteFitChange, proposals } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
-import { keyCell, map, marksCell, measures, mine, project, repeatsCell, scriptsFit, syncMine, template } from "../app/model";
+import { keyCell, map, marksCell, measures, mine, project, repeatsCell, syncMine, template } from "../app/model";
 import { selectedMeasure, selectedNotes } from "../app/selection";
 import { endTriplet, state } from "../app/state";
 import { setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "@audiorective/daw/score";
@@ -155,10 +155,9 @@ export function renderMeterMenu() {
 }
 
 export function changeMeter(numerator: number, denominator: number) {
-  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再改拍號");
+  if (proposals.open) return toast("先處理 Agent 的提議，再改拍號");
   const here = selectedMeasure();
   const fromMeasure = state.meterScope === "from" && here !== undefined ? here + 1 : undefined;
-  const fitBefore = scriptsFit();
   try {
     project.edit(
       `拍號 ${signatureName(numerator, denominator)}`,
@@ -171,20 +170,19 @@ export function changeMeter(numerator: number, denominator: number) {
   } catch (error) {
     return toast((error as Error).message);
   }
-  afterMeterChange(fitBefore);
+  afterMeterChange();
   toast(
     fromMeasure ? `從第 ${fromMeasure} 小節起改成 ${signatureName(numerator, denominator)}` : `整首改成 ${signatureName(numerator, denominator)}`,
   );
 }
 
-/** What follows any change of meter: the loop, the person's selection and the agent's scripts, which are written for 4/4. */
-export function afterMeterChange(fitBefore: boolean) {
+/** What follows any change of meter: the loop, and the person's selection. */
+export function afterMeterChange() {
   state.selection = null;
   state.input = null;
   endTriplet();
   syncMine(null, []);
   mine.point(null);
-  noteFitChange(fitBefore);
   refreshChat();
   refreshPanel();
   scheduleRender();

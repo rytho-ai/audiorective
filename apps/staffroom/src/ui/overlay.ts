@@ -4,7 +4,7 @@
  * Reads: `state.layout`, `state.selection`, `state.input`, the agent's proposal.
  */
 
-import { agent, proposals } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { overlay } from "../app/dom";
 import { map, others, parts, tabOf } from "../app/model";
 import { type RestSel, state } from "../app/state";
@@ -70,7 +70,7 @@ export function renderOverlay() {
   }
   // agent pointer
   const ap = others.value[AGENT]?.pointer;
-  if (ap && (agent.busy || state.agentSource === "external")) {
+  if (ap) {
     const part = parts().findIndex((p) => p.trackId === ap.trackId);
     const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);
     if (b)

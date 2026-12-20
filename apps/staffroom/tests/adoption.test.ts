@@ -1,10 +1,8 @@
 /** Staffroom on the daw's per-note undo and multi-clip selection. */
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 import { describe, expect, it } from "vitest";
-import { ScriptedAgent, TASKS } from "../src/agent";
 import { midiClip, readParts, syncScore, writeRangeOperation } from "@audiorective/daw/score";
 import { AGENT, YOU } from "../src/authors";
-import { ProposalStore } from "../src/proposals";
 import { builtinRegistry } from "@audiorective/score";
 import { createScore } from "../src/templates";
 
@@ -31,7 +29,11 @@ describe("per-note undo (daw)", () => {
         }),
       { author: YOU },
     );
-    const step = TASKS.find((t) => t.id === "flute")!.steps[0];
+    // bar 5 rewritten as sixteenth-note runs, the way an agent decorates a bar
+    const step = {
+      measure: 4,
+      notes: [76, 77, 79, 81, 79, 84, 88].map((pitch, i) => ({ pitch, start: 16 + (i < 4 ? i * 0.25 : 1 + (i - 4)), duration: i < 4 ? 0.25 : 1 })),
+    };
     const from = step.measure * 4;
     project.operations.call(
       "score.writeRange",
@@ -56,28 +58,5 @@ describe("selection across clips (daw)", () => {
     expect(selectionsOf(project).value[YOU].notes).toEqual([{ clipId: flute.clipId, noteId: id }]);
     mine.selectClipNotes([]);
     expect(selectionsOf(project).value[YOU].notes).toEqual([]);
-  });
-
-  it("makes the scripted agent skip a bar the person has a note selected in", async () => {
-    const { project, flute, clip } = demo();
-    const said: string[] = [];
-    const agent = new ScriptedAgent({
-      project,
-      parts: () => readParts(project),
-      measures: () => 8,
-      span: (m) => [m * 4, m * 4 + 4],
-      mode: () => "live",
-      say: (text) => said.push(text),
-      changed: () => {},
-      proposals: new ProposalStore({ project, span: (m) => [m * 4, m * 4 + 4], changed: () => {} }),
-    });
-    const id = clip().midi.notes.value.find((n) => n.start === 16)!.id;
-    selectionFor(project, YOU).selectClipNotes([{ clipId: flute.clipId, noteId: id }]);
-    const task = { ...TASKS.find((t) => t.id === "flute")!, pace: 0 };
-    await agent.run(task);
-    expect(said.at(-1)).toContain("第 5 小節你正在用，我跳過了");
-    expect(clip().midi.notes.value.some((n) => n.start >= 17 && n.start < 20)).toBe(true);
-    const untouched = clip().midi.notes.value.find((n) => n.id === id);
-    expect(untouched).toBeDefined();
   });
 });

@@ -1,7 +1,6 @@
 /**
- * The open proposals: measures an agent suggested and the person has not yet accepted or rejected. One store serves both agents
- * (the scripted demo and an external one over MCP), so the overlay, the proposal card, the per-measure ✓ ✕ and "accept all" work
- * the same for both. Nothing here touches the DOM; the app wires `changed` to a redraw.
+ * The open proposals: measures an agent suggested over MCP (`propose_measures`) that the person has not yet accepted or rejected. The overlay,
+ * the proposal card, the per-measure ✓ ✕ and "accept all" read this store. Nothing here touches the DOM; the app wires `changed` to a redraw.
  *
  * A proposal is one measure of one part, with the notes it would hold, who proposed it and why. Accepting writes through the
  * `score.writeRange` operation as author "agent", so notes that stay keep their marks, and everything accepted together is one undo step.
@@ -11,7 +10,8 @@ import { type WriteRangeResult } from "@audiorective/daw/score";
 import { AGENT } from "./authors";
 import type { NoteInit } from "./templates";
 
-export type ProposalSource = "scripted" | "external";
+/** Who proposed. Only an agent connected over MCP proposes; the field stays so `pendingBy` and `takeAnswered` name whose proposals they mean. */
+export type ProposalSource = "external";
 
 /** What one proposed measure holds. `notes` start at beats from the start of the piece. */
 export type ProposedMeasure = { notes: NoteInit[]; by: ProposalSource; reason: string; label: string };

@@ -105,24 +105,24 @@ try {
   const version = () => h(() => window.__score.project.cells.version.value);
   const logText = () => h(() => document.querySelector("#chat").innerText);
 
-  await step("the panel switches to 外部 Agent: task buttons and text box are hidden, the connection block shows", async () => {
-    await page.click('#srcSeg button[data-src="external"]');
-    expect(await page.isHidden("#chatForm"), "chat form still visible");
-    expect(await page.isHidden(".chips"), "task chips still visible");
-    expect(await page.isVisible("#extBox"), "connection block hidden");
+  await step("the panel starts not connected: how to connect is shown with real commands, and the mode is 先提議", async () => {
     expect((await page.textContent("#extStatusLabel")) === "未連線", "status should start as 未連線");
-    expect((await page.textContent("#cmdNpm")).includes("npx -y @audiorective/mcp --port 7777"), "npm command lacks the default port");
+    expect(await page.isVisible("#extHow"), "connection steps hidden while not connected");
+    expect((await page.locator("#srcSeg, .chips, #chatForm").count()) === 0, "the old source switch, task chips or chat box are back");
+    expect((await page.getAttribute('#modeSeg button[data-mode="propose"]', "aria-pressed")) === "true", "the default mode is not 先提議");
+    expect((await page.textContent("#cmdRegister")).includes("packages/mcp/dist/cli.js --port 7777"), "register command lacks the default port");
+    expect((await page.textContent("#cmdBuild")) === "pnpm --filter @audiorective/mcp build", "build command");
   });
 
   await step("setting the port updates the commands, and the switch connects to the relay (已連線)", async () => {
     await page.fill("#extPort", String(relayPort));
     await page.press("#extPort", "Enter");
-    expect((await page.textContent("#cmdNpm")).endsWith(`--port ${relayPort}`), "command did not follow the port");
+    expect((await page.textContent("#cmdRegister")).includes(`--port ${relayPort}`), "command did not follow the port");
     await page.click("#extToggle");
     await until(() => document.querySelector("#extStatusLabel").textContent === "已連線");
     expect((await h(() => document.querySelector("#agentSt").textContent)) === "已連線", "top chip does not say 已連線");
     const saved = await h(() => JSON.parse(localStorage.getItem("staffroom.externalAgent")));
-    expect(saved.source === "external" && saved.on === true && saved.port === relayPort, JSON.stringify(saved));
+    expect(saved.on === true && saved.port === relayPort, JSON.stringify(saved));
   });
 
   await step("MCP: the agent reads the score, and the call shows in the activity log", async () => {
@@ -182,7 +182,7 @@ try {
       expect((await page.locator("#overlay .propbox").count()) === 2, "expected two purple boxes");
       expect(await page.isVisible("#propCard"), "card hidden");
       expect((await page.textContent("#propReason")) === reason, `reason: ${await page.textContent("#propReason")}`);
-      expect((await page.textContent("#propText")).includes("外部 Agent"), "card does not say who");
+      expect((await page.textContent("#propText")).includes("2 個小節"), "card does not say how many measures");
       expect(JSON.stringify(await celloNotes(0, 16)) === JSON.stringify(celloBefore), "the score changed");
       expect((await version()) === v, "version moved");
       expect((await logText()).includes("提議小節"), "no log line");

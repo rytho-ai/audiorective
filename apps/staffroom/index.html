@@ -22,11 +22,11 @@
       </div>
       <div class="brand">
         <div class="title">小練習曲</div>
-        <div class="sub">Staffroom · 人和 agent 一起寫譜 · Agent 是寫好的劇本</div>
+        <div class="sub">Staffroom · 人和 agent 一起寫譜</div>
       </div>
       <div class="grow"></div>
       <span class="chip"><span class="dot you"></span>你</span>
-      <span class="chip" id="agentChip"><span class="dot agent"></span>Agent <span class="st" id="agentSt">閒置</span></span>
+      <span class="chip" id="agentChip"><span class="dot agent"></span>Agent <span class="st" id="agentSt">未連線</span></span>
       <span class="loadst" id="loadSt">載入音色…</span>
       <button class="toggle" id="concertBtn" aria-pressed="false" title="移調樂器改用實際音高顯示" hidden><span class="sw"></span>實際音高</button>
       <div class="transport">
@@ -299,21 +299,14 @@
         <div class="card agentcard">
           <div class="agenthead">
             <h3>Agent</h3>
-            <!-- external agent: source switch -->
-            <div class="seg srcseg" id="srcSeg" role="group" aria-label="Agent 來源">
-              <button data-src="scripted" aria-pressed="true">模擬 Agent</button>
-              <button data-src="external" aria-pressed="false">外部 Agent (MCP)</button>
-            </div>
-            <!-- /external agent -->
-            <div class="seg" id="modeSeg">
+            <div class="seg" id="modeSeg" role="group" aria-label="Agent 的工作方式">
+              <button data-mode="propose" aria-pressed="true">先提議</button>
               <button data-mode="live" aria-pressed="false">直接寫入</button>
-              <button data-mode="propose" aria-pressed="false">先提議</button>
             </div>
             <p class="hint" id="modeHint"></p>
-            <!-- external agent: switch, port, status, how to connect -->
-            <div class="extbox" id="extBox" hidden>
+            <div class="extbox" id="extBox">
               <div class="extrow">
-                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span>連到外部 Agent</button>
+                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span>連到 Agent</button>
                 <label class="portfield"
                   >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" aria-label="relay port"
                 /></label>
@@ -327,17 +320,22 @@
               </div>
               <button class="ghostbtn howbtn" id="extHowBtn" aria-pressed="false" hidden>連線指令</button>
               <div class="exthow" id="extHow">
-                <p class="hint">在終端機把 relay 登錄給 Claude Code（Codex 的設定見 MCP.md），再叫它讀譜。</p>
-                <div class="cmd">
-                  <span class="cmdlabel">已發佈的套件</span><code id="cmdNpm"></code><button class="ghostbtn" data-copy="#cmdNpm">複製</button>
-                </div>
-                <div class="cmd">
-                  <span class="cmdlabel">本機 build（換成 repo 路徑）</span><code id="cmdLocal"></code
-                  ><button class="ghostbtn" data-copy="#cmdLocal">複製</button>
-                </div>
+                <p class="hint">
+                  Agent（例如 Claude Code）靠一個叫 relay 的小程式讀譜、改譜；relay 要從 audiorective 原始碼 build，套件還沒發佈到 npm。
+                </p>
+                <ol class="howsteps">
+                  <li>
+                    在 audiorective 資料夾 build 一次：
+                    <div class="cmd"><code id="cmdBuild"></code><button class="ghostbtn" data-copy="#cmdBuild">複製</button></div>
+                  </li>
+                  <li>
+                    登錄給 Claude Code（把 <code>&lt;repo 路徑&gt;</code> 換成那個資料夾；其他支援 MCP 的 Agent 用同一個 node 指令）：
+                    <div class="cmd"><code id="cmdRegister"></code><button class="ghostbtn" data-copy="#cmdRegister">複製</button></div>
+                  </li>
+                  <li>新開一個 Claude Code，打開上面的「連到 Agent」，連上後請它呼叫 <code>score_status</code>，再讀譜。</li>
+                </ol>
               </div>
             </div>
-            <!-- /external agent -->
           </div>
           <div class="chat" id="chat"></div>
           <div class="propcard" id="propCard">
@@ -349,29 +347,6 @@
               <button class="ghostbtn" id="peekBtn">按住看原本</button>
             </div>
           </div>
-          <div class="chips">
-            <button data-task="cello">大提琴低音線</button>
-            <button data-task="violin">小提琴對位</button>
-            <button data-task="piano">鋼琴和弦</button>
-            <button data-task="flute">長笛 5–6 小節裝飾</button>
-            <button data-ask="幫吉他第 1 小節加推弦和悶音">吉他加技巧</button>
-            <button data-task="guitar5">吉他第 5 小節改節奏</button>
-            <button data-task="satb">合唱續寫 5–8 小節</button>
-          </div>
-          <form class="ask" id="chatForm">
-            <input id="chatInput" type="text" placeholder="跟 Agent 說要做什麼…" autocomplete="off" /><button aria-label="送出">
-              <svg width="14" height="14" viewBox="0 0 14 14">
-                <path
-                  d="M2 7h9M7.5 3.5L11 7l-3.5 3.5"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-            </button>
-          </form>
         </div>
         <div class="card hist">
           <h3>改動紀錄</h3>

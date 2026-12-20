@@ -4,9 +4,9 @@
  * Reads: only the types of the score, the Workspace and the agent.
  */
 
-import type { AgentMode } from "../agent";
 import type { AgentBridgeStatus } from "../agent-bridge/bridge";
-import { ActivityLog, type AgentSource } from "../external-agent";
+import type { AgentMode } from "../agent-bridge";
+import { ActivityLog } from "../external-agent";
 import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
@@ -22,7 +22,6 @@ type InputCursor = { part: number; staff: number; pos: number; string: number };
  * (Ctrl+3 as in MuseScore, or Alt+3). While it runs, `duration` shows the unit's note (an eighth for an eighth triplet).
  */
 type TripletRun = { end: number; unit: number; restore: { duration: string; dotted: boolean } };
-type Message = { who: "you" | "agent"; text: string; actions?: boolean };
 /** The syllable being typed: which note and verse, and how many verse rows the part keeps free while it is typed. */
 type LyricEntry = { part: number; staff: number; noteId: string; verse: number; verses: number; field: HTMLInputElement | null; shown: string };
 
@@ -36,11 +35,10 @@ export const state = {
   duration: "q",
   dotted: false,
   tripletRun: null as TripletRun | null,
-  mode: null as AgentMode | null,
+  /** How an agent works: propose first (the safe default) or write live. */
+  mode: "propose" as AgentMode,
   showOriginal: false,
-  /** Which agent the panel talks to: the scripted demo, or an external one over MCP (see app/external-session.ts). */
-  agentSource: "scripted" as AgentSource,
-  /** The external agent: whether the page serves its tools, the relay port, the connection, and what its calls did. */
+  /** The agent: whether the page serves its tools, the relay port, the connection, and what its calls did. */
   external: { on: false, port: 7777, status: { state: "off", reason: null } as AgentBridgeStatus, log: new ActivityLog(), showHow: false },
   /** The last layout drawn: where every staff, note and rest is on the page. */
   layout: undefined as Layout | undefined,
@@ -65,7 +63,6 @@ export const state = {
   importing: false,
   recentAgent: new Map<string, number>(),
   lastPitch: new Map<string, number>(),
-  messages: [{ who: "agent", text: "我在這。先在上面選我要「直接寫入」還是「先提議」，再告訴我要做什麼，或點下面的建議。" }] as Message[],
 };
 
 /** Length in beats of the next entry: the triplet's unit while one is being entered, otherwise the palette value. */

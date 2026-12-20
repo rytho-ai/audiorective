@@ -4,9 +4,9 @@
  * Reads: the `score.proposeKeyAndMeter` operation.
  */
 
-import { agent, proposals } from "../app/agent-session";
+import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
-import { project, scriptsFit } from "../app/model";
+import { project } from "../app/model";
 import { state } from "../app/state";
 import { YOU } from "../authors";
 import { bpmText, type KeyAndMeterProposal, MAX_BPM, MIN_BPM, signatureName, signatureText } from "@audiorective/score";
@@ -132,8 +132,7 @@ export function closeAnalysis() {
 export function acceptAnalysis() {
   const proposal = state.analysisProposal;
   if (!proposal?.apply.length) return;
-  if (agent.busy || proposals.open) return toast("先處理 Agent 的提議，再套用分析結果");
-  const fitBefore = scriptsFit();
+  if (proposals.open) return toast("先處理 Agent 的提議，再套用分析結果");
   const meter = proposal.apply.some((a) => a.operation === "score.setTimeSignature");
   try {
     project.edit("套用分析結果", () => void proposal.apply.forEach((a) => project.operations.call(a.operation, a.args)), { author: YOU });
@@ -141,7 +140,7 @@ export function acceptAnalysis() {
     return toast((error as Error).message);
   }
   closeAnalysis();
-  if (meter) afterMeterChange(fitBefore);
+  if (meter) afterMeterChange();
   const WHAT = { "score.setKey": "調號", "score.setTimeSignature": "拍號", "score.setTempo": "速度" } as const;
   toast(`已套用：${proposal.apply.map((a) => WHAT[a.operation]).join("、")}`);
   scheduleRender();

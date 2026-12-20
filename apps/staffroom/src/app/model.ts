@@ -33,7 +33,7 @@ import {
 } from "@audiorective/daw/score";
 import { YOU } from "../authors";
 import { instrumentName } from "../names";
-import { INSTRUMENTS, isTab, isThroughout } from "@audiorective/score";
+import { INSTRUMENTS, isTab } from "@audiorective/score";
 import { createScore } from "../templates";
 import { state } from "./state";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
@@ -98,6 +98,3 @@ export function partClip(part: number) {
   if (!p || !clip) throw new Error("missing part");
   return { p, clip };
 }
-
-/** Whether the scripted agent's tasks apply: they are written for 4/4. */
-export const scriptsFit = () => isThroughout(map(), 4, 4);

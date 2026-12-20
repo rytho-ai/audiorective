@@ -4,7 +4,7 @@
  * Reads: the buttons' ids and data attributes in index.html.
  */
 
-import type { AgentMode } from "../agent";
+import type { AgentMode } from "../agent-bridge";
 import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { parts, project } from "../app/model";
@@ -24,7 +24,7 @@ import {
   toggleTechnique,
 } from "../edit/marks";
 import type { DynamicsMode, InstrumentId } from "@audiorective/score";
-import { chooseMode, runTask } from "../ui/agent-panel";
+import { chooseMode } from "../ui/agent-panel";
 import { acceptAnalysis, closeAnalysis, openAnalysis } from "../ui/analysis-dialog";
 import { closeImport, exportXml, xmlFile } from "../ui/file-dialog";
 import { redoMine, undoAgentBatch, undoMine } from "../ui/history";
@@ -138,11 +138,7 @@ export function bindToolbar() {
       root.dataset.theme = dark ? "light" : "dark";
       scheduleRender();
     } else if (d.mode && !btn.hasAttribute("disabled")) chooseMode(d.mode as AgentMode);
-    else if (d.task) runTask(d.task);
-    else if (d.ask) {
-      ($("#chatInput") as HTMLInputElement).value = d.ask;
-      $("#chatForm").dispatchEvent(new Event("submit", { cancelable: true }));
-    } else if (btn.id === "acceptAll") proposals.accept();
+    else if (btn.id === "acceptAll") proposals.accept();
     else if (btn.id === "dropAll") proposals.drop();
     else if (d.menu !== undefined) {
       state.openMenu = state.openMenu === d.menu ? null : d.menu;

@@ -24,29 +24,29 @@ function setup() {
   const entries = () => untracked(() => project.cells.historyEntries.value);
   return { project, flute, cello, store, notesIn, entries, redraws: () => redraws };
 }
-const meta = (by: "scripted" | "external", reason = "because", label = "L") => ({ by, reason, label });
+const meta = (reason = "because", label = "L") => ({ by: "external" as const, reason, label });
 
 describe("ProposalStore", () => {
-  it("keeps who proposed and why, and summarises both sources", () => {
+  it("keeps who proposed and why, and summarises each label and reason", () => {
     const { store, flute, cello } = setup();
-    store.add(flute, 0, [note(72, 0)], meta("scripted", "scripted reason", "大提琴低音線"));
-    store.add(cello, 1, [note(48, 4)], meta("external", "external reason", "外部 Agent 的提議"));
+    store.add(flute, 0, [note(72, 0)], meta("first reason", "大提琴低音線"));
+    store.add(cello, 1, [note(48, 4)], meta("second reason", "外部 Agent 的提議"));
     expect(store.count).toBe(2);
-    expect(store.byClip.get(cello)!.get(1)).toMatchObject({ by: "external", reason: "external reason" });
+    expect(store.byClip.get(cello)!.get(1)).toMatchObject({ by: "external", reason: "second reason" });
     expect(store.summary()).toEqual({
       measures: 2,
       who: [
-        { by: "scripted", label: "大提琴低音線" },
+        { by: "external", label: "大提琴低音線" },
         { by: "external", label: "外部 Agent 的提議" },
       ],
-      reasons: ["scripted reason", "external reason"],
+      reasons: ["first reason", "second reason"],
     });
   });
 
   it("replaces an earlier proposal for the same measure", () => {
     const { store, flute } = setup();
-    store.add(flute, 2, [note(60, 8)], meta("scripted", "first"));
-    store.add(flute, 2, [note(62, 8)], meta("external", "second"));
+    store.add(flute, 2, [note(60, 8)], meta("first"));
+    store.add(flute, 2, [note(62, 8)], meta("second"));
     expect(store.count).toBe(1);
     expect(store.byClip.get(flute)!.get(2)).toMatchObject({ by: "external", reason: "second" });
   });
@@ -54,8 +54,8 @@ describe("ProposalStore", () => {
   it("accepts one measure as author agent without touching the score before, and leaves the rest open", () => {
     const { store, flute, notesIn, entries, project } = setup();
     const before = notesIn(flute, 0, 4);
-    store.add(flute, 0, [note(81, 0, 4)], meta("external"));
-    store.add(flute, 1, [note(83, 4, 4)], meta("scripted"));
+    store.add(flute, 0, [note(81, 0, 4)], meta());
+    store.add(flute, 1, [note(83, 4, 4)], meta());
     expect(notesIn(flute, 0, 4)).toEqual(before);
     store.accept({ measure: 0 });
     expect(notesIn(flute, 0, 4)).toEqual([81]);
@@ -66,14 +66,14 @@ describe("ProposalStore", () => {
     expect(notesIn(flute, 0, 4)).toEqual(before);
   });
 
-  it("accepts all measures of both sources as ONE undo step", () => {
+  it("accepts all measures of every part as ONE undo step", () => {
     const { store, flute, cello, notesIn, entries, project } = setup();
     const fluteBefore = notesIn(flute, 0, 8);
     const celloBefore = notesIn(cello, 0, 8);
     const steps = entries().length;
-    store.add(flute, 0, [note(81, 0, 4)], meta("scripted"));
-    store.add(flute, 1, [note(83, 4, 4)], meta("external"));
-    store.add(cello, 0, [note(40, 0, 4)], meta("external"));
+    store.add(flute, 0, [note(81, 0, 4)], meta());
+    store.add(flute, 1, [note(83, 4, 4)], meta());
+    store.add(cello, 0, [note(40, 0, 4)], meta());
     store.accept();
     expect(store.open).toBe(false);
     expect(notesIn(flute, 0, 8)).toEqual([81, 83]);
@@ -88,9 +88,9 @@ describe("ProposalStore", () => {
     const { store, flute, notesIn, entries } = setup();
     const before = notesIn(flute, 0, 12);
     const steps = entries().length;
-    store.add(flute, 0, [note(81, 0, 4)], meta("scripted"));
-    store.add(flute, 1, [note(83, 4, 4)], meta("external"));
-    store.add(flute, 2, [note(84, 8, 4)], meta("external"));
+    store.add(flute, 0, [note(81, 0, 4)], meta());
+    store.add(flute, 1, [note(83, 4, 4)], meta());
+    store.add(flute, 2, [note(84, 8, 4)], meta());
     store.drop({ measure: 1 });
     expect(store.measures()).toEqual([0, 2]);
     store.drop();
@@ -99,10 +99,10 @@ describe("ProposalStore", () => {
     expect(entries().length).toBe(steps);
   });
 
-  it("drops a measure's proposal when a person edits it, for either source", () => {
+  it("drops a measure's proposal when a person edits it, for any proposal", () => {
     const { store, flute } = setup();
-    store.add(flute, 1, [note(81, 4, 4)], meta("scripted"));
-    store.add(flute, 2, [note(83, 8, 4)], meta("external"));
+    store.add(flute, 1, [note(81, 4, 4)], meta());
+    store.add(flute, 2, [note(83, 8, 4)], meta());
     expect(store.invalidate(flute, 1)).toBe(true);
     expect(store.invalidate(flute, 2)).toBe(true);
     expect(store.invalidate(flute, 2)).toBe(false);
@@ -111,7 +111,7 @@ describe("ProposalStore", () => {
 
   it("asks for a redraw on every change", () => {
     const { store, flute, redraws } = setup();
-    store.add(flute, 0, [note(81, 0, 4)], meta("external"));
+    store.add(flute, 0, [note(81, 0, 4)], meta());
     const n = redraws();
     store.drop({ measure: 0 });
     expect(redraws()).toBeGreaterThan(n);
@@ -156,7 +156,7 @@ describe("ProposalStore", () => {
     const { store, flute, project, notesIn } = setup();
     project.edit("person", () => midiClip(project, flute)!.midi.edit((d) => void (d[0].pitch += 1)), { author: YOU });
     const personal = notesIn(flute, 0, 4);
-    store.add(flute, 4, [note(81, 16, 4)], meta("external"));
+    store.add(flute, 4, [note(81, 16, 4)], meta());
     store.accept();
     project.undo({ author: AGENT });
     expect(notesIn(flute, 0, 4)).toEqual(personal);

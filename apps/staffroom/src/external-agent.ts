@@ -5,12 +5,11 @@
 import type { AgentBridgeStatus } from "./agent-bridge/bridge";
 import type { AgentCall } from "./agent-bridge/types";
 
-export type AgentSource = "scripted" | "external";
-export type ExternalSettings = { source: AgentSource; on: boolean; port: number };
+export type ExternalSettings = { on: boolean; port: number };
 
 export const DEFAULT_PORT = 7777;
 export const SETTINGS_KEY = "staffroom.externalAgent";
-export const DEFAULT_SETTINGS: ExternalSettings = { source: "scripted", on: false, port: DEFAULT_PORT };
+export const DEFAULT_SETTINGS: ExternalSettings = { on: false, port: DEFAULT_PORT };
 
 /** A port the relay can listen on (a user port, not a system one). */
 export const validPort = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1024 && value <= 65535;
@@ -32,7 +31,6 @@ export function loadSettings(storage: Store | undefined = browserStorage()): Ext
     const data = raw ? (JSON.parse(raw) as Partial<ExternalSettings> | null) : null;
     if (!data || typeof data !== "object") return { ...DEFAULT_SETTINGS };
     return {
-      source: data.source === "external" ? "external" : "scripted",
       on: data.on === true,
       port: validPort(data.port) ? data.port : DEFAULT_PORT,
     };
@@ -70,11 +68,18 @@ export function statusText(status: AgentBridgeStatus, port: number): { label: st
   }
 }
 
-/** The commands that register the relay with an agent host; the port follows the page's setting. */
-export function connectCommands(port: number): { npm: string; local: string } {
+const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+/**
+ * The two commands that put an agent on the page: build the relay once in a checkout, then register it with the agent host. The relay
+ * only accepts loopback page origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
+ * The package is not on npm yet, so there is no `npx` form.
+ */
+export function connectCommands(port: number, origin: string = globalThis.location?.origin ?? ""): { build: string; register: string } {
+  const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ` --allow-origin ${origin}` : "";
   return {
-    npm: `claude mcp add staffroom -- npx -y @audiorective/mcp --port ${port}`,
-    local: `claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port ${port}`,
+    build: "pnpm --filter @audiorective/mcp build",
+    register: `claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port ${port}${allow}`,
   };
 }
 

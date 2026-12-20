@@ -9,14 +9,13 @@ import { roomExt } from "../room";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";
-import { renderChips } from "../ui/agent-panel";
 import { renderHistory } from "../ui/history";
 import { renderSound } from "../ui/parts";
 import { renderKitMenu, renderTemplateMenu } from "../ui/menus";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { frame, syncLoop, syncPlayback, writtenBeatNow } from "../ui/transport";
-import { agent } from "./agent-session";
+import { proposals } from "./agent-session";
 import { $, wrap } from "./dom";
 import {
   context,
@@ -31,7 +30,6 @@ import {
   registry,
   repeatsCell,
   scoreEnv,
-  scriptsFit,
   spellingCell,
   syncSound,
 } from "./model";
@@ -87,17 +85,8 @@ export function startApp() {
       const hasGuitar = ps.some((p) => INSTRUMENTS[p.instrument].staves.some(isTab));
       document.querySelectorAll<HTMLElement>(".techgroup").forEach((el) => (el.hidden = !hasGuitar));
       $("#kitPick").hidden = !ps.some((p) => isKit(p.instrument));
-      renderChips();
     });
   });
-  renderChips();
-  if (![...document.querySelectorAll<HTMLButtonElement>(".chips button")].some((b) => !b.hidden))
-    state.messages.push({
-      who: "agent",
-      text: scriptsFit()
-        ? "這個範本還沒有寫好的劇本；你可以先自己寫，或回到「小練習曲」看我怎麼一起編。"
-        : "這首不是 4/4，我的劇本是照 4/4 寫的，先不提供；你可以自己寫，或回到「小練習曲」看我怎麼一起編。",
-    });
   refreshChat();
   refreshPanel();
   requestAnimationFrame(frame);
@@ -150,7 +139,8 @@ export function exposeDebugHandle() {
     __score: {
       project,
       parts,
-      agent,
+      /** The open proposals: tests drive the store the way `propose_measures` does. */
+      proposals,
       get layout() {
         return state.layout;
       },

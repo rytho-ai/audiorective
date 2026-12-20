@@ -1,12 +1,12 @@
 /**
- * The external agent (Claude Code, Codex over MCP) and its link to the UI: the tools the page serves, the connection to the relay, the saved
+ * The agent (Claude Code, Codex over MCP) and its link to the UI: the tools the page serves, the connection to the relay, the saved
  * settings, and what a finished call does to the screen (flash the notes it wrote, log it, redraw).
  *
- * Reads: the Project, `state.mode`, `state.external`. Its proposals go to the same store as the scripted agent's.
+ * Reads: the Project, `state.mode`, `state.external`. Its proposals go to the store in app/agent-session.ts.
  */
 
 import { agentTools, installAgentBridge, type AgentBridge } from "../agent-bridge";
-import { type AgentSource, describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
+import { describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { proposals } from "./agent-session";
@@ -32,16 +32,16 @@ function saveFile(bytes: Uint8Array<ArrayBuffer>, name: string) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  toast(`外部 Agent 匯出了 ${name}`);
+  toast(`Agent 匯出了 ${name}`);
 }
 
 const tools = agentTools({
   project,
-  /** Read on every call: the panel's switch applies at once. Until the person chooses, the safe one. */
-  mode: () => state.mode ?? "propose",
+  /** Read on every call: the panel's switch applies at once. */
+  mode: () => state.mode,
   proposals: {
     propose(clipId, measureIndex, notes, reason) {
-      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: "外部 Agent 的提議" });
+      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: "Agent 的提議" });
       const entry = sent.find((s) => s.clipId === clipId);
       if (entry) entry.measures.push(measureIndex + 1);
       else sent.push({ clipId, measures: [measureIndex + 1] });
@@ -55,7 +55,6 @@ let bridge: AgentBridge | undefined;
 
 function connect() {
   bridge?.close();
-  state.mode ??= "propose";
   bridge = installAgentBridge({
     tools,
     project,
@@ -84,22 +83,14 @@ function disconnect() {
   bridge = undefined;
 }
 
-const persist = () => saveSettings({ source: state.agentSource, on: state.external.on, port: state.external.port });
+const persist = () => saveSettings({ on: state.external.on, port: state.external.port });
 
-/** Restore the saved settings and, when the person left the external agent on, connect. Call once, after the panel is bound. */
+/** Restore the saved settings and, when the person left the connection on, connect. Call once, after the panel is bound. */
 export function startExternalSession() {
   const saved = loadSettings();
-  state.agentSource = saved.source;
   state.external.on = saved.on;
   state.external.port = saved.port;
-  if (saved.source === "external" && saved.on) connect();
-  refreshPanel();
-  refreshChat();
-}
-
-export function chooseSource(source: AgentSource) {
-  state.agentSource = source;
-  persist();
+  if (saved.on) connect();
   refreshPanel();
   refreshChat();
 }

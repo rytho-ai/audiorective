@@ -319,13 +319,6 @@ describe("score_status", () => {
     expect(await status()).toMatchObject({ pending: [], lastProposal: [{ part: 0, accepted: [6] }] });
   });
 
-  it("does not count the scripted agent's proposals as this agent's", async () => {
-    const { status, store, flute } = withStore();
-    store.add(flute, 0, [], { by: "scripted", reason: "demo", label: "demo" });
-    store.accept();
-    expect(await status()).toMatchObject({ pending: [], lastProposal: null });
-  });
-
   it("reports the person's selected note, or their input pointer, as part and measure", async () => {
     const { status, project, flute } = withStore();
     const mine = selectionFor(project, YOU);

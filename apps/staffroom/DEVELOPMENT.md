@@ -50,7 +50,7 @@ The notation work is split across two packages and the app, so the rules and the
 
 | Folder   | Owns                                                                                                                                                                                     |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app/`   | `model` (the piece), `state`, `dom`, `selection` (selected notes, range, measure), `agent-session` (the scripted agent), `boot` (effects, sounds, Workspace, `window.__score`)           |
+| `app/`   | `model` (the piece), `state`, `dom`, `selection` (selected notes, range, measure), `agent-session` (the open proposals), `boot` (effects, sounds, Workspace, `window.__score`)           |
 | `edit/`  | what the person does to the score: `commands` (notes, pitch, length), `entry` (input mode, triplets, selection moves), `marks`, `lyrics`                                                 |
 | `input/` | `keyboard`, `pointer` (hit testing), `toolbar` (one click dispatcher)                                                                                                                    |
 | `ui/`    | views and dialogs: `score-view`, `overlay`, `status`, `menus`, `tempo`, `parts` (mixer), `transport`, `history`, `agent-panel`, `analysis-dialog`, `file-dialog`, `toast`, `render-loop` |

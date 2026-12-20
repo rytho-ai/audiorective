@@ -7,30 +7,27 @@ The agent always works on the **written** score (what the person edits and saves
 ## Connect
 
 1. Build the relay once in a checkout (no `dist` until built): `pnpm --filter @audiorective/mcp build`.
-2. Register it with the agent host. It listens on `127.0.0.1:7777`; `--port` changes it.
+2. Register it with the agent host. It listens on `127.0.0.1:7777`; `--port` changes it. The package is not on npm yet (`@audiorective/mcp` returns 404 from the registry), so use the local build. A page not served from this machine needs `--allow-origin <its origin>`: the relay accepts loopback origins only by default.
 
    ```sh
    # from this repository
    claude mcp add staffroom -- node /path/to/audiorective/packages/mcp/dist/cli.js --port 7777
-   # once the package is published
-   claude mcp add staffroom -- npx -y @audiorective/mcp --port 7777
    # Codex, ~/.codex/config.toml
    #   [mcp_servers.staffroom]
-   #   command = "npx"
-   #   args = ["-y", "@audiorective/mcp", "--port", "7777"]
+   #   command = "node"
+   #   args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
    ```
 
-3. Open the Staffroom page and turn on 外部 Agent (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
+3. Open the Staffroom page and turn on 連到 Agent (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
 4. The agent calls `score_status` (short: the mode, its proposals, the person's selection, the parts), reads `score_guide` once for the manual, then calls `run_operation` with `score.read`.
 
 ### In the page
 
-The agent panel (right side) has a source switch at the top: **模擬 Agent** (the scripted demo) and **外部 Agent (MCP)**.
+The agent panel (right side) holds the mode switch, the connection block, the activity log and the proposal card. With no agent connected it says 未連線 and shows the two commands to run.
 
-1. Click **外部 Agent (MCP)**. The task buttons and the text box give way to an activity log, and a connection block opens under the mode switch.
-2. Run the relay command from step 2 in a terminal (the block shows it with the port you set, and a copy button for the npm and the local-build form). The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was registered with.
-3. Turn on **連到外部 Agent**. Settings (source, switch, port) are kept in `localStorage`, so the page connects again after a reload.
-4. Choose **直接寫入** or **先提議** with the mode switch under the source switch. The agent reads it on every call, so it takes effect at once; until you choose, the page answers as if it were 先提議.
+1. Build the relay and register it as in "Connect" above (the block shows both commands with the port you set and a copy button; the register command adds `--allow-origin <origin>` when the page is not served from this machine). The default port is 7777; type another in the port box and press Enter, and the command follows it. It must match the `--port` the relay was registered with.
+2. Turn on **連到 Agent**. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload.
+3. Choose **先提議** (the default) or **直接寫入** with the mode switch. The agent reads it on every call, so it takes effect at once.
 
 What the status says:
 
@@ -43,9 +40,9 @@ What the status says:
 
 While connected, every call is one line in the log: the tool in plain words, its arguments in one line, ok or the error text, and for an edit the part and measures that changed. The newest is at the bottom and the log keeps the last 60.
 
-Proposals from `propose_measures` go to the same store as the demo's: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes it wrote flash in the agent colour, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
+Proposals from `propose_measures` go to one store: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes it wrote flash in the agent colour, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
 
-To connect Claude Code to the page you have open: `claude mcp add staffroom -- npx -y @audiorective/mcp --port 7777` (or the local-build form), restart or reload Claude Code's MCP list, open the page, switch to 外部 Agent (MCP), turn the switch on, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
+To connect Claude Code to the page you have open: build the relay, run `claude mcp add staffroom -- node <repo>/packages/mcp/dist/cli.js --port 7777`, start a new Claude Code session, turn on 連到 Agent in the page, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
 
 Code wiring: `src/app/external-session.ts` builds `agentTools({ project, mode, proposals, save })` and `installAgentBridge({ tools, project, url, onStatus, onCall })`. The host supplies the written Project, a `mode()` getter and a `ProposalSink` that writes to `src/proposals.ts`. The sink also answers `status()` (open proposals and what the person did with the answered ones, each reported once), which `score_status` reads. `export_midi` saves the file through the browser's download.
 
@@ -80,7 +77,7 @@ One short JSON line, for example:
 }
 ```
 
-- `pending`: this agent's proposals the person has not answered, by part index and measure (from 1). Proposals of the scripted demo are not counted.
+- `pending`: this agent's proposals the person has not answered, by part index and measure (from 1).
 - `lastProposal`: what the person did since the last `score_status` call, by part: `accepted`, `rejected`, or `dropped` (the person edited that measure, which drops its proposal). `null` when nothing was answered. Each answer is reported once.
 - `selection`: the person's selected note or input cursor as part index (null when the cursor is on the ruler) and measure; `null` when they have none.
 - `parts`: index, name, instrument and clip ID of every part.
@@ -141,7 +138,7 @@ Example 2, propose: the same bar, as a suggestion.
 
 ## Check it without an agent
 
-`pnpm -C apps/staffroom test:mcp-e2e-app` does the same against the real page: it needs the dev server running on `127.0.0.1:5431`, starts the relay on a free port, switches the panel to 外部 Agent with real clicks, and drives proposals, accept and reject in the page, a live write, 撤回 Agent 上一批 and the switch off.
+`pnpm -C apps/staffroom test:mcp-e2e-app` does the same against the real page: it needs the dev server running on `127.0.0.1:5431`, starts the relay on a free port, turns on 連到 Agent with real clicks, and drives proposals, accept and reject in the page, a live write, 撤回 Agent 上一批 and the switch off.
 
 `pnpm -C apps/staffroom test:mcp-e2e` starts the relay from this checkout, opens a harness page in headless Chrome and drives the tools through the MCP SDK client: guide, read, write in live mode, refusal and proposal in propose mode, undo. It needs `pnpm --filter @audiorective/mcp build` and Chrome (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, default `/usr/bin/google-chrome`).
 

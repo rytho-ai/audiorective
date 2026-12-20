@@ -22,14 +22,16 @@ const store = (initial?: string) => {
 describe("settings", () => {
   it("round-trips", () => {
     const s = store();
-    saveSettings({ source: "external", on: true, port: 7790 }, s);
-    expect(loadSettings(s)).toEqual({ source: "external", on: true, port: 7790 });
+    saveSettings({ on: true, port: 7790 }, s);
+    expect(loadSettings(s)).toEqual({ on: true, port: 7790 });
   });
   it("falls back to the defaults for nothing, junk or a bad port", () => {
     expect(loadSettings(store())).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(store("{nope"))).toEqual(DEFAULT_SETTINGS);
     expect(loadSettings(store("null"))).toEqual(DEFAULT_SETTINGS);
-    expect(loadSettings(store(JSON.stringify({ source: "external", on: "yes", port: 80 })))).toEqual({ source: "external", on: false, port: 7777 });
+    expect(loadSettings(store(JSON.stringify({ on: "yes", port: 80 })))).toEqual({ on: false, port: 7777 });
+    // a page that saved the old "source" field still loads
+    expect(loadSettings(store(JSON.stringify({ source: "scripted", on: true, port: 7790 })))).toEqual({ on: true, port: 7790 });
   });
   it("survives a storage that throws, and no storage", () => {
     const broken = {
@@ -62,9 +64,15 @@ describe("status in plain words", () => {
     expect(failed("replaced").detail).toContain("另一個頁面");
   });
   it("puts the port in the connect commands", () => {
-    const c = connectCommands(7790);
-    expect(c.npm).toBe("claude mcp add staffroom -- npx -y @audiorective/mcp --port 7790");
-    expect(c.local).toContain("packages/mcp/dist/cli.js --port 7790");
+    const c = connectCommands(7790, "http://127.0.0.1:5431");
+    expect(c.build).toBe("pnpm --filter @audiorective/mcp build");
+    expect(c.register).toBe("claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port 7790");
+  });
+  it("lets the relay accept a page that is not on this machine, and only then", () => {
+    for (const local of ["http://localhost:5431", "http://127.0.0.1:8080", "http://[::1]:3000"])
+      expect(connectCommands(7777, local).register).not.toContain("--allow-origin");
+    expect(connectCommands(7777, "https://example.com").register).toMatch(/--port 7777 --allow-origin https:\/\/example\.com$/);
+    expect(connectCommands(7777, "null").register).not.toContain("--allow-origin");
   });
 });
 
