@@ -35,6 +35,8 @@ project.operations.register(setRepeatOperation());
 project.operations.register(proposeKeyAndMeterOperation());
 ```
 
+Register these operations as they are rather than wrapping them in operations of your own. An agent finds them by these names (`score.setKey`, `score.setTempo`, `score.setMark` and the rest) through `run_operation`, and each one already checks its arguments, writes its data and lays the sound in one undo step under the caller's author. Data of your own app that an agent may change goes the same way: define an operation for it with `defineOperation` and register it beside these. An agent never writes `project.extension` directly.
+
 A track becomes a part when `partsExt` says which instrument it is. A track with no entry is a piano.
 
 ```ts
@@ -411,7 +413,7 @@ function writeRange(
 ): WriteRangeResult;
 ```
 
-Set or clear a mark. Call inside `project.edit` or an operation. Throws a RangeError for anything it cannot place.
+Set or clear a mark, and lay its sound (velocity steps, gain curves) with `syncScore` in the same step, so no separate `syncScore` call is needed. Call inside `project.edit` or an operation, and the mark and its sound are one undo step. Throws a RangeError for anything it cannot place.
 
 ```typescript fragment: generated from the declarations
 function setMark(

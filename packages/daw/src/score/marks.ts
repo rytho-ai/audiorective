@@ -63,7 +63,7 @@ export function guitarMarkRefusal(
   };
 }
 
-/** Set or clear a mark. Call inside `project.edit` or an operation. Throws a RangeError for anything it cannot place. */
+/** Set or clear a mark, and lay its sound (velocity steps, gain curves) with `syncScore` in the same step, so no separate `syncScore` call is needed. Call inside `project.edit` or an operation, and the mark and its sound are one undo step. Throws a RangeError for anything it cannot place. */
 export function setMark(project: Project, clips: readonly MidiProjectClip[], env: ScoreEnv, args: SetMarkArgs): { marked: number } {
   const def = env.registry.get(args.mark);
   if (!def)

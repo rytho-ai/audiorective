@@ -8,6 +8,7 @@ import {
   Curve,
   Beam,
   Dot,
+  Element,
   Formatter,
   GhostNote,
   ModifierPosition,
@@ -139,6 +140,8 @@ const DRAWN = new Set([
   "fermata",
   LYRIC_MARK,
 ]);
+/** "A tempo" on a note: a tempo word like "rit.", written above the first staff of the system (see `tempoJobs`). */
+const A_TEMPO = "atempo";
 /** The marks that run from one note to another and are drawn as a line or bracket. */
 const RANGE_DRAWN = new Set(["slur", "hairpin", "pedal", "rit", "accel"]);
 const ARTICULATION_CODE: Record<string, string> = { staccato: "a.", tenuto: "a-", accent: "a>", fermata: "a@a" };
@@ -232,6 +235,14 @@ const KEY_STEP = 9;
 const TIME_ROOM = 28;
 /** Room above a system for ending brackets and the Segno, Coda, Fine and jump texts. */
 const REPEAT_ROOM = 30;
+/** The least air kept between the lowest glyph of a system and the highest glyph of the next one, and above the first system. */
+const SYSTEM_GAP = 12;
+const PAGE_EDGE = 4;
+/** A tempo word (rit., accel., a tempo) stands this far above the highest glyph under it. */
+const TEMPO_PAD = 5;
+/** Air kept between a hairpin and the dynamic it starts or ends at, and between a fermata and a slur or tie it clears. */
+const HAIRPIN_DYNAMIC_GAP = 3;
+const FERMATA_PAD = 3;
 /** Ending brackets and repeat texts are drawn this far lower than VexFlow's default, closer to the staff. */
 const VOLTA_DROP = 14;
 const JUMP_TYPE = {
@@ -818,6 +829,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   };
   const spans = new Map<string, Span>();
   type Ink = { left: number; right: number; top: number; bottom: number };
+  /**
+   * How far the ink of each system reaches, highest to lowest, over everything it draws: notes, beams, tuplets, slurs and ties, the staff lines,
+   * dynamics, hairpins, pedal lines, tempo words and lyrics. The space between two systems is made from these (see `fitSystems`).
+   */
+  const extent = new Map<number, { top: number; bottom: number }>();
+  const reach = (system: number, top: number, bottom: number) => {
+    const e = extent.get(system);
+    if (e) {
+      e.top = Math.min(e.top, top);
+      e.bottom = Math.max(e.bottom, bottom);
+    } else extent.set(system, { top, bottom });
+  };
   /** Everything drawn on a staff (boxes VexFlow reports), per system and row, over all of the system's measures. */
   const inkStore = new Map<string, Ink[]>();
   /** y of the top line of each row of each system, by system and row. */
@@ -826,7 +849,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * A dynamic is written once every note, beam, tuplet, tie and slur of its system is drawn (a slur that ends after it is not ink yet when
    * its note is reached), at the same time as the hairpins, so the two can share a line (see `settleLines`).
    */
-  type DynamicJob = { system: number; row: number; above: boolean; y: number; place(): number; settle(): void };
+  type DynamicJob = {
+    system: number;
+    row: number;
+    above: boolean;
+    y: number;
+    x: number;
+    half: number;
+    from: number;
+    to: number;
+    place(): number;
+    settle(): void;
+  };
   const dynamicJobs = new Map<string, DynamicJob>();
   /** y of the bottom line and of the top of the box of each row of each system, by system and row. */
   const bottomLines = new Map<string, number>();
@@ -838,15 +872,17 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   const pushInk = (system: number, row: number, box: Ink) => {
     const key = `${system}:${row}`;
     inkStore.set(key, [...(inkStore.get(key) ?? []), box]);
+    reach(system, box.top, box.bottom);
   };
   /**
    * Slurs and ties are drawn last and VexFlow reports no box for them, so each is drawn once into a hidden copy of the page and the box of
    * what it drew is kept as ink: a hairpin or a dynamic is placed clear of it, above or below the staff.
    */
-  const wantsCurveInk = input.marks.ranges.some((r) => r.mark === "hairpin") || Object.values(input.marks.notes).some((marks) => marks.dynamic);
+  /** The points along the last curve measured (a fermata clears the curve itself, not the box around it), and those of each staff. */
+  let lastCurve: { x: number; y: number }[] = [];
+  const curvePoints = new Map<string, { x: number; y: number }[]>();
   let scratch: { host: HTMLElement; ctx: ReturnType<Renderer["getContext"]> } | undefined;
-  const curveInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }, system: number, row: number, alsoRows: readonly number[] = []) => {
-    if (!wantsCurveInk || list[row].jp === "only") return;
+  const measureInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }): Ink | undefined => {
     if (!scratch) {
       const hidden = document.createElement("div");
       hidden.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden";
@@ -860,17 +896,58 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     curve.draw();
     scratch.ctx.closeGroup();
     const b = group.getBBox();
+    const points: { x: number; y: number }[] = [];
+    for (const path of group.querySelectorAll("path")) {
+      const length = path.getTotalLength();
+      for (let at = 0; at <= length; at += 3) {
+        const { x, y } = path.getPointAtLength(at);
+        points.push({ x, y });
+      }
+    }
+    lastCurve = points;
     group.remove();
-    if (b.width || b.height)
+    return b.width || b.height ? { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height } : undefined;
+  };
+  const curveInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }, system: number, row: number, alsoRows: readonly number[] = []) => {
+    if (list[row].jp === "only") return;
+    const box = measureInk(curve);
+    if (box)
       for (const r of [row, ...alsoRows]) {
-        const box = { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height };
         pushInk(system, r, box);
         curveStore.set(`${system}:${r}`, [...(curveStore.get(`${system}:${r}`) ?? []), box]);
+        curvePoints.set(`${system}:${r}`, [...(curvePoints.get(`${system}:${r}`) ?? []), ...lastCurve]);
       }
   };
   /** Hairpin lines are settled once every note, tie and slur is drawn, so they clear all of it. */
-  type HairpinJob = { above: boolean; jp: boolean; ends: string[]; line: number; own(): void; settle(): void };
+  type HairpinJob = {
+    system: number;
+    row: number;
+    above: boolean;
+    jp: boolean;
+    ends: string[];
+    line: number;
+    from: number;
+    to: number;
+    own(): void;
+    settle(): void;
+  };
   const hairpinJobs: HairpinJob[] = [];
+  /** The fermatas drawn over notes, to be lifted clear of any slur or tie that crosses them. */
+  const fermatas: { art: Articulation; key: string; system: number; row: number }[] = [];
+  /**
+   * A tempo word (rit., accel., a tempo) stands above the first staff of its system, over every glyph of that staff in its span, on one
+   * baseline for the whole run (its dashed line is drawn on that baseline too). It is placed once every note, slur, hairpin and dynamic is drawn.
+   */
+  type TempoJob = {
+    system: number;
+    from: number;
+    to: number;
+    word: string;
+    offset: number;
+    place(baseline: number, ascent: number, descent: number): void;
+  };
+  const tempoJobs: TempoJob[] = [];
+  const tempoText = (word: string) => new Element("TextBracket").setText(word);
   /**
    * Make room above a staff for something whose top edge is at `edge` over x `from` to `to`: under the staff above it (the space between
    * the two staves grows), or above the first staff of the system. The staff above is clear down to its lowest glyph in that span when
@@ -921,6 +998,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       bracket.renderOptions.showBracket = range.mark === "pedal" && !continues;
       bracket.renderOptions.dashed = range.mark !== "pedal";
       extras.push(bracket);
+      if (range.mark === "pedal") {
+        const box = measureInk(bracket);
+        if (box) reach(span.system, box.top, box.bottom);
+      } else if (stave && list[0].jp !== "only")
+        tempoJobs.push({
+          system: span.system,
+          from: first.getAbsoluteX(),
+          to: last.getAbsoluteX() + last.getGlyphWidth(),
+          word: text,
+          offset: stave.getYForTopText(0) - stave.getYForLine(0),
+          place: (baseline) => bracket.setLayoutBaseline(baseline),
+        });
       return;
     }
     const crescendo = range.data.direction !== "diminuendo";
@@ -941,6 +1030,10 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       [range.s1, !continues],
     ] as const;
     const job: HairpinJob = {
+      system: span.system,
+      row: span.row,
+      from: 0,
+      to: 0,
       above: !!span.above,
       jp: list[span.row].jp === "only",
       ends: edges.filter(([, edge]) => edge).map(([at]) => `${span.system}:${span.row}:${at}`),
@@ -955,6 +1048,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
         const xs = [first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)];
         const from = Math.min(...xs) - 2;
         const to = Math.max(...xs) + 2;
+        job.from = from;
+        job.to = to;
         if (span.above) {
           const highest = Math.min(home.getYForLine(0), ...inkOf(span.system, span.row, from, to).map((b) => b.top));
           line = Math.min(line, highest - HAIRPIN_PAD - HAIRPIN_OPEN / 2);
@@ -966,6 +1061,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       },
       // Once the line is final: make the room it needs against the staff above or below.
       settle: () => {
+        reach(span.system, line - HAIRPIN_OPEN / 2, line + HAIRPIN_OPEN / 2);
         const xs = [first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)];
         const from = Math.min(...xs) - 2;
         const to = Math.max(...xs) + 2;
@@ -986,15 +1082,42 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const baseline = () => line;
     // The opening is the same for every length (see hairpin.ts); a piece cut by a system break ends part open.
     extras.push(
-      new Hairpin(() => ({
-        x0: first.getModifierStartXY(position, 0).x + left,
-        x1: last.getModifierStartXY(position, 0).x + Math.max(6, right),
-        y: baseline(),
-        crescendo,
-        continued: span.continued,
-        continues,
-      })),
+      new Hairpin(() => {
+        let x0 = first.getModifierStartXY(position, 0).x + left;
+        let x1 = last.getModifierStartXY(position, 0).x + Math.max(6, right);
+        // On the line it shares with a dynamic, a hairpin starts after the dynamic's right edge and stops before its left edge.
+        const opens = span.continued ? undefined : dynamicJobs.get(`${span.system}:${span.row}:${range.s0}`);
+        const closes = continues || range.s0 === range.s1 ? undefined : dynamicJobs.get(`${span.system}:${span.row}:${range.s1}`);
+        if (opens?.above === job.above) x0 = Math.max(x0, opens.x + opens.half + HAIRPIN_DYNAMIC_GAP);
+        if (closes?.above === job.above) x1 = Math.max(x0 + 20, Math.min(x1, closes.x - closes.half - HAIRPIN_DYNAMIC_GAP));
+        return {
+          x0,
+          x1,
+          y: baseline(),
+          crescendo,
+          continued: span.continued,
+          continues,
+        };
+      }),
     );
+  };
+  /**
+   * A fermata stands outside the slurs and ties that run over it. Where a curve crosses it, ask for the lift that clears the highest point of
+   * the curve over its width (the next pass draws it there, see `renderScore`); every fermata is ink for what is placed above it.
+   */
+  const placeFermatas = () => {
+    for (const { art, key, system, row } of fermatas) {
+      const box = art.getInkBounds();
+      const bottom = box.y + box.h;
+      const points = (curvePoints.get(`${system}:${row}`) ?? []).filter(
+        (q) => q.x >= box.x - 1 && q.x <= box.x + box.w + 1 && q.y < bottom + FERMATA_PAD,
+      );
+      if (points.some((q) => q.y >= box.y - FERMATA_PAD)) {
+        const lift = bottom + FERMATA_PAD - Math.min(...points.map((q) => q.y));
+        if (lift > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(lift)));
+      }
+      pushInk(system, row, { left: box.x, right: box.x + box.w, top: box.y, bottom: bottom });
+    }
   };
   /**
    * Place every dynamic and hairpin of the score, now that every note, beam, tuplet, tie, slur and guitar link is drawn. Each finds the line
@@ -1003,6 +1126,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * or the dynamic onto the hairpin's. A dynamic that two hairpins meet at (one ends, one starts) pulls all three onto the same line.
    */
   const settleLines = () => {
+    placeFermatas();
     for (const d of dynamicJobs.values()) d.y = d.place();
     for (const h of hairpinJobs) h.own();
     // groups of hairpins and dynamics that share a line
@@ -1037,16 +1161,56 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       for (const h of hairpins) h.line = line;
       for (const d of dynamics) d.y = line + DYNAMIC_ASCENT / 2 - 1;
     }
+    // Tempo words stand above everything the first staff holds in their span, hairpins and dynamics above it included.
+    for (const t of tempoJobs) {
+      const top = topLines.get(`${t.system}:0`);
+      if (top === undefined) continue;
+      const word = tempoText(t.word);
+      const ink = word.getTextInk(0, 0);
+      const ascent = -ink.getY();
+      const descent = ink.getY() + ink.getH();
+      const from = t.from - 2;
+      const to = Math.max(t.to, t.from + word.getWidth()) + 2;
+      const highest = Math.min(
+        top,
+        ...inkOf(t.system, 0, from, to).map((b) => b.top),
+        ...hairpinJobs
+          .filter((h) => h.system === t.system && h.row === 0 && h.above && h.to >= from && h.from <= to)
+          .map((h) => h.line - HAIRPIN_OPEN / 2),
+        ...[...dynamicJobs.values()]
+          .filter((d) => d.system === t.system && d.row === 0 && d.above && d.to >= from && d.from <= to)
+          .map((d) => d.y - DYNAMIC_ASCENT),
+      );
+      const baseline = Math.min(top + t.offset, highest - TEMPO_PAD - descent);
+      t.place(baseline, ascent, descent);
+      reach(t.system, baseline - ascent, baseline + descent);
+    }
     for (const h of hairpinJobs) h.settle();
     for (const d of dynamicJobs.values()) d.settle();
+  };
+  /**
+   * Ask for the room each system needs from the one above it: its highest glyph (a tempo word, a chord with ledger lines) stays `SYSTEM_GAP`
+   * clear of the lowest glyph above it (low ledger notes, dynamics, a pedal line, lyrics), and the first system clear of the page's edge.
+   * The room is added above the system (key `"s:-1"`) and the page is drawn again with it (see `renderScore`).
+   */
+  const fitSystems = () => {
+    for (let system = 0; system < systems; system++) {
+      const here = extent.get(system);
+      if (!here) continue;
+      const above = extent.get(system - 1);
+      const short = (above ? above.bottom + SYSTEM_GAP : PAGE_EDGE) - here.top;
+      const key = `${system}:-1`;
+      if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
+    }
   };
   /** The text of the marks on a note that this file does not draw: what `describe` says. */
   const plainText = (ids: readonly string[]): string => {
     const out: string[] = [];
     for (const id of ids) {
       for (const [mark, data] of Object.entries(input.marks.notes[id] ?? {}))
-        if (!DRAWN.has(mark)) out.push(input.registry.get(mark)?.describe(data) ?? mark);
-      for (const r of input.marks.ranges) if (r.from === id && !DRAWN.has(r.mark)) out.push(input.registry.get(r.mark)?.describe(r.data) ?? r.mark);
+        if (!DRAWN.has(mark) && mark !== A_TEMPO) out.push(input.registry.get(mark)?.describe(data) ?? mark);
+      for (const r of input.marks.ranges)
+        if (r.from === id && !DRAWN.has(r.mark) && r.mark !== A_TEMPO) out.push(input.registry.get(r.mark)?.describe(r.data) ?? r.mark);
     }
     return [...new Set(out)].join(" · ");
   };
@@ -1272,11 +1436,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 if (!ev.rest && !ev.tiedFrom) {
                   const ids = ev.keys.map((key) => key.noteId);
                   for (const mark of Object.keys(ARTICULATION_CODE))
-                    if (ids.some((id) => input.marks.notes[id]?.[mark]))
-                      note.addModifier(
-                        new Articulation(ARTICULATION_CODE[mark]).setPosition(lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE),
-                        0,
+                    if (ids.some((id) => input.marks.notes[id]?.[mark])) {
+                      const art = new Articulation(ARTICULATION_CODE[mark]).setPosition(
+                        lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE,
                       );
+                      // A fermata goes outside the slurs and ties over it: the room it was found to need is kept per note (see `placeFermatas`).
+                      if (mark === "fermata" && !lane.drum) {
+                        const key = `f:${ids[0]}`;
+                        art.setLayoutShiftY(-(gaps.get(key) ?? 0));
+                        fermatas.push({ art, key, system, row: k });
+                      }
+                      note.addModifier(art, 0);
+                    }
                   const text = plainText(ids);
                   if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
                 }
@@ -1405,32 +1576,26 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       // tuplet brackets with their numbers): a dynamic between two staves is placed against these, never against a guessed offset.
       const inkRows = new Map<Tickable, number>();
       for (const { row: k, notes } of drawn) for (const n of notes) inkRows.set(n, k);
-      const addInk = (k: number | undefined, box: { x: number; y: number; w: number; h: number }) => {
+      const addInk = (k: number | undefined, box: { x: number; y: number; w: number; h: number }, counts = true) => {
         if (k === undefined || list[k].jp === "only") return;
         const key = `${system}:${k}`;
         const out = inkStore.get(key) ?? [];
         out.push({ left: box.x, right: box.x + box.w, top: box.y, bottom: box.y + box.h });
         inkStore.set(key, out);
+        if (counts) reach(system, box.y, box.y + box.h);
       };
-      const wantsInk =
-        input.marks.ranges.some((r) => r.mark === "hairpin") ||
-        drawn.some(({ events }) => events.some((ev) => ev.keys.some((key) => input.marks.notes[key.noteId]?.dynamic)));
-      if (wantsInk) {
-        // Ending brackets and the texts of jumps stand over the first staff: a hairpin above it goes over them.
-        const here = repeatAt(m);
-        if (
-          list[0].jp !== "only" &&
-          (voltas.some((v) => m >= v.from && m <= v.to) || here.segno || here.coda || here.fine || here.toCoda || here.jump)
-        )
-          addInk(0, { x: staves[0].getX(), y: staves[0].getYForLine(0) - 40, w: staves[0].getWidth(), h: 22 });
-        for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
-        for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
-        for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
-      }
+      // Ending brackets and the texts of jumps stand over the first staff: a hairpin above it goes over them.
+      const here = repeatAt(m);
+      if (list[0].jp !== "only" && (voltas.some((v) => m >= v.from && m <= v.to) || here.segno || here.coda || here.fine || here.toCoda || here.jump))
+        addInk(0, { x: staves[0].getX(), y: staves[0].getYForLine(0) - 40, w: staves[0].getWidth(), h: 22 }, false);
+      for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
+      for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
+      for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
       list.forEach((_, k) => {
         topLines.set(`${system}:${k}`, staves[k].getYForLine(0));
         bottomLines.set(`${system}:${k}`, staves[k].getYForLine(staves[k].getNumLines() - 1));
         rowStarts.set(`${system}:${k}`, rowTop[k]);
+        if (list[k].jp !== "only") reach(system, staves[k].getYForLine(0), staves[k].getYForLine(staves[k].getNumLines() - 1));
       });
       const inkIn = (k: number, span: { from: number; to: number }) => inkOf(system, k, span.from, span.to);
       for (const { row: k, voice: v, no, events, notes } of drawn) {
@@ -1481,6 +1646,33 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 system,
                 y: lyricBase(k, staves[k], rowTop[k] + row.jpY0) + versesBelow(k, v) * LYRIC_LINE + LYRIC_LINE - 5,
               });
+            // "a tempo" is written above the first staff of the system, over everything under it.
+            if (
+              !ev.rest &&
+              !ev.tiedFrom &&
+              row.jp !== "only" &&
+              list[0].jp !== "only" &&
+              ev.keys.some((key) => input.marks.notes[key.noteId]?.[A_TEMPO])
+            ) {
+              const word = tempoText(input.registry.get(A_TEMPO)?.describe({}) ?? "a tempo");
+              const x = note.getAbsoluteX();
+              let y = 0;
+              tempoJobs.push({
+                system,
+                from: x,
+                to: x,
+                word: input.registry.get(A_TEMPO)?.describe({}) ?? "a tempo",
+                offset: staves[k].getYForTopText(0) - staves[k].getYForLine(0),
+                place: (baseline) => (y = baseline),
+              });
+              extras.push({
+                setContext: (c) => ({
+                  draw: () => {
+                    word.renderText(c, x, y);
+                  },
+                }),
+              });
+            }
             // Dynamics sit under the staff (above it for the upper voice of a shared staff).
             const level = ev.keys.map((key) => input.marks.notes[key.noteId]?.dynamic?.level).find((l) => typeof l === "string") as
               | string
@@ -1524,6 +1716,10 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 row: k,
                 above: !!above && row.jp !== "only",
                 y: 0,
+                x: dx,
+                half,
+                from: span.from,
+                to: span.to,
                 place,
                 settle: () => {
                   if (above && row.jp !== "only") roomAbove(system, k, job.y - DYNAMIC_ASCENT, span.from, span.to);
@@ -1532,6 +1728,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                     const short = job.y + DYNAMIC_DESCENT + DYNAMIC_PAD - lowerTop;
                     if (short > 0.5) need.set(`${system}:${k}`, Math.max(need.get(`${system}:${k}`) ?? 0, Math.ceil(short)));
                   }
+                  if (row.jp !== "only") reach(system, job.y - DYNAMIC_ASCENT, job.y + DYNAMIC_DESCENT);
                   ctx.save();
                   ctx.setFont("Georgia, 'Times New Roman', serif", 16, "bold", "italic");
                   ctx.setFillStyle(paint.ink);
@@ -1725,6 +1922,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   }
   settleLines();
   if (scratch) scratch.host.remove();
+  for (const items of syllables.values()) for (const item of items) reach(item.system, item.y - 11, item.y + 4);
+  fitSystems();
   // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
   for (const open of jpSpans.values()) jpRanges.push({ ...open, continues: false });
   for (const r of jpRanges) {
