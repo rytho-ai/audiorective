@@ -66,7 +66,7 @@ import {
   writtenKey,
 } from "@audiorective/score";
 import { drawJianpuLinks, drawJianpuMeasure, drawJianpuText, jianpuReach, VOICE_GAP, type Placed } from "./jianpu-draw";
-import { Hairpin } from "./hairpin";
+import { Hairpin, HAIRPIN_OPEN } from "./hairpin";
 import { instrumentName } from "./names";
 import type { Notation } from "./notation";
 import { systemBreaks } from "./render-fit";
@@ -203,6 +203,8 @@ const SPLIT_GAP = 16;
 const DYNAMIC_ASCENT = 12;
 const DYNAMIC_DESCENT = 5;
 const DYNAMIC_PAD = 4;
+/** Air between the lowest glyph of a staff and a hairpin under it (to the nearer stroke). */
+const HAIRPIN_PAD = 4;
 const TAB_SLOT = 100;
 /** A numbered line on its own: baseline of the digits from the row's top, and the room below the baseline (two dots under three underlines). */
 const JP_BASELINE = 50;
@@ -601,8 +603,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     above: boolean;
     continued: boolean;
     low: number;
+    /** Row of the staff the mark is drawn on. */
+    row: number;
   };
   const spans = new Map<string, Span>();
+  type Ink = { left: number; right: number; top: number; bottom: number };
+  /** Everything drawn on a staff (boxes VexFlow reports), per system and row, over all of the system's measures. */
+  const inkStore = new Map<string, Ink[]>();
+  /** y of the top line of each row of each system, and where a dynamic's letters were written (middle of them), by system, row and position. */
+  const topLines = new Map<string, number>();
+  const dynamicMiddles = new Map<string, number>();
+  const inkOf = (system: number, row: number, from: number, to: number) =>
+    (inkStore.get(`${system}:${row}`) ?? []).filter((b) => b.right >= from && b.left <= to);
   /** The staff each range mark is drawn on: the one that holds its first note to be reached (a piano's mark stays on the staff its notes are on). */
   const rangeStaff = new Map<string, number>();
   /** The voice (of a measure written in two) each range mark follows, once it reaches one: the voice of its first note, else voice 1. */
@@ -641,7 +653,30 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const home = first.getStave();
     if (!home) return;
     const position = span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW;
-    const baseline = () => (span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP);
+    // A hairpin below its staff runs on one straight line under the lowest glyph of that staff in its span (stems, beams, heads, ledger
+    // lines, tuplets, marks), and shares the line of a dynamic written at either end. When the staff below is in the way, the gap grows.
+    let line = span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP;
+    if (!span.above && list[span.row].jp === "no") {
+      const bottom = home.getYForLine(home.getNumLines() - 1);
+      const from = Math.min(first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)) - 2;
+      const to = Math.max(first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)) + 2;
+      const lowest = Math.max(bottom, ...inkOf(span.system, span.row, from, to).map((b) => b.bottom));
+      line = Math.max(line, lowest + HAIRPIN_PAD + HAIRPIN_OPEN / 2);
+      for (const [at, edge] of [
+        [range.s0, !span.continued],
+        [range.s1, !continues],
+      ] as const)
+        if (edge) line = Math.max(line, dynamicMiddles.get(`${span.system}:${span.row}:${at}`) ?? 0);
+      const next = list[span.row + 1];
+      const lowerTop = topLines.get(`${span.system}:${span.row + 1}`);
+      if (next && next.jp === "no" && lowerTop !== undefined) {
+        const top = Math.min(lowerTop, ...inkOf(span.system, span.row + 1, from, to).map((b) => b.top));
+        const short = line + HAIRPIN_OPEN / 2 + HAIRPIN_PAD - top;
+        const key = `${span.system}:${span.row}`;
+        if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
+      }
+    }
+    const baseline = () => line;
     // The opening is the same for every length (see hairpin.ts); a piece cut by a system break ends part open.
     extras.push(
       new Hairpin(() => ({
@@ -1003,21 +1038,23 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       // tuplet brackets with their numbers): a dynamic between two staves is placed against these, never against a guessed offset.
       const inkRows = new Map<Tickable, number>();
       for (const { row: k, notes } of drawn) for (const n of notes) inkRows.set(n, k);
-      const inkBoxes = new Map<number, { left: number; right: number; top: number; bottom: number }[]>();
       const addInk = (k: number | undefined, box: { x: number; y: number; w: number; h: number }) => {
         if (k === undefined || list[k].jp === "only") return;
-        const out = inkBoxes.get(k) ?? [];
+        const key = `${system}:${k}`;
+        const out = inkStore.get(key) ?? [];
         out.push({ left: box.x, right: box.x + box.w, top: box.y, bottom: box.y + box.h });
-        inkBoxes.set(k, out);
+        inkStore.set(key, out);
       };
-      const wantsInk = drawn.some(({ events }) => events.some((ev) => ev.keys.some((key) => input.marks.notes[key.noteId]?.dynamic)));
+      const wantsInk =
+        input.marks.ranges.some((r) => r.mark === "hairpin") ||
+        drawn.some(({ events }) => events.some((ev) => ev.keys.some((key) => input.marks.notes[key.noteId]?.dynamic)));
       if (wantsInk) {
         for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
         for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
         for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
       }
-      const inkIn = (k: number, span: { from: number; to: number }) =>
-        (inkBoxes.get(k) ?? []).filter((b) => b.right >= span.from && b.left <= span.to);
+      list.forEach((_, k) => topLines.set(`${system}:${k}`, staves[k].getYForLine(0)));
+      const inkIn = (k: number, span: { from: number; to: number }) => inkOf(system, k, span.from, span.to);
       for (const { row: k, voice: v, no, events, notes } of drawn) {
         const row = list[k];
         const { part, staff } = written[k][v];
@@ -1098,6 +1135,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 const short = y + DYNAMIC_DESCENT + DYNAMIC_PAD - lowerTop;
                 if (short > 0.5) need.set(`${system}:${k}`, Math.max(need.get(`${system}:${k}`) ?? 0, Math.ceil(short)));
               }
+              dynamicMiddles.set(`${system}:${k}:${ev.start}`, y - DYNAMIC_ASCENT / 2 + 1);
               ctx.fillText(level, nx - half, y);
               ctx.restore();
             }
@@ -1123,7 +1161,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 span = undefined;
                 continued = true;
               }
-              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above, continued, low: 0 }));
+              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above, continued, low: 0, row: k }));
               else span.last = note;
               span.low = Math.max(span.low, lowest.get(`${k}:${ev.start}`) ?? 0);
               if (ev.start === range.s1) {

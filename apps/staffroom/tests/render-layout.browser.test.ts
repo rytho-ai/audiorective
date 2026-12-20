@@ -71,7 +71,11 @@ test("a hairpin sits just below the staff of the notes it spans, never inside an
     () => void setMark(project, [clip], env, { mark: "hairpin", range: { from: ids[0], to: ids[ids.length - 1] }, data: { direction: "crescendo" } }),
   );
   const after = draw(1100);
-  const added = [...after.host.querySelectorAll("path")].filter((p) => !base.has(p.getAttribute("d")));
+  // The staves may move apart to make room for the hairpin, so paths below it can be new too: the hairpin is the one path of two strokes.
+  const added = [...after.host.querySelectorAll("path")].filter((p) => {
+    const d = p.getAttribute("d") ?? "";
+    return !base.has(d) && (d.match(/M/g) ?? []).length === 2 && (d.match(/L/g) ?? []).length === 2 && !/Z/i.test(d);
+  });
   const ys = added.flatMap((p) => [...(p.getAttribute("d") ?? "").matchAll(/[ML]\s*[\d.-]+[ ,]([\d.-]+)/g)].map((m) => Number(m[1])));
   const treble = after.layout.staves.find((s) => s.part === 0 && s.staff === 0 && s.system === 0)!;
   const bass = after.layout.staves.find((s) => s.part === 0 && s.staff === 1 && s.system === 0)!;
