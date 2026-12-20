@@ -118,19 +118,19 @@ The LFO in the library's signal convention. See {@link createLfo}.
 ```typescript fragment: generated from the declarations
 Lfo: ModuleType<
   {
-    readonly rate: _audiorective_core0.NumberParamSpec;
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly phase: _audiorective_core0.NumberParamSpec;
-    readonly sync: _audiorective_core0.NumberParamSpec;
+    readonly rate: NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly phase: NumberParamSpec;
+    readonly sync: NumberParamSpec;
   },
   {
-    readonly rate: _audiorective_core0.JackSpec<"in">;
-    readonly reset: _audiorective_core0.JackSpec<"in">;
-    readonly clock: _audiorective_core0.JackSpec<"in">;
-    readonly sin: _audiorective_core0.JackSpec<"out">;
-    readonly tri: _audiorective_core0.JackSpec<"out">;
-    readonly saw: _audiorective_core0.JackSpec<"out">;
-    readonly sqr: _audiorective_core0.JackSpec<"out">;
+    readonly rate: JackSpec<"in">;
+    readonly reset: JackSpec<"in">;
+    readonly clock: JackSpec<"in">;
+    readonly sin: JackSpec<"out">;
+    readonly tri: JackSpec<"out">;
+    readonly saw: JackSpec<"out">;
+    readonly sqr: JackSpec<"out">;
   }
 >;
 ```
@@ -146,16 +146,16 @@ The envelope in the library's signal convention. See {@link createEnv}.
 ```typescript fragment: generated from the declarations
 Env: ModuleType<
   {
-    readonly attack: _audiorective_core0.NumberParamSpec;
-    readonly decay: _audiorective_core0.NumberParamSpec;
-    readonly sustain: _audiorective_core0.NumberParamSpec;
-    readonly release: _audiorective_core0.NumberParamSpec;
+    readonly attack: NumberParamSpec;
+    readonly decay: NumberParamSpec;
+    readonly sustain: NumberParamSpec;
+    readonly release: NumberParamSpec;
   },
   {
-    readonly gate: _audiorective_core0.JackSpec<"in">;
-    readonly retrig: _audiorective_core0.JackSpec<"in">;
-    readonly env: _audiorective_core0.JackSpec<"out">;
-    readonly inv: _audiorective_core0.JackSpec<"out">;
+    readonly gate: JackSpec<"in">;
+    readonly retrig: JackSpec<"in">;
+    readonly env: JackSpec<"out">;
+    readonly inv: JackSpec<"out">;
   }
 >;
 ```
@@ -171,13 +171,13 @@ The amplifier in the library's signal convention. See {@link createVca}.
 ```typescript fragment: generated from the declarations
 Vca: ModuleType<
   {
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly cv: _audiorective_core0.NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly cv: NumberParamSpec;
   },
   {
-    readonly cv: _audiorective_core0.JackSpec<"in">;
-    readonly in: _audiorective_core0.JackSpec<"in">;
-    readonly out: _audiorective_core0.JackSpec<"out">;
+    readonly cv: JackSpec<"in">;
+    readonly in: JackSpec<"in">;
+    readonly out: JackSpec<"out">;
   }
 >;
 ```
@@ -193,12 +193,12 @@ The noise source in the library's signal convention. See {@link createNoise}.
 ```typescript fragment: generated from the declarations
 Noise: ModuleType<
   {
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly colour: _audiorective_core0.NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly colour: NumberParamSpec;
   },
   {
-    readonly white: _audiorective_core0.JackSpec<"out">;
-    readonly pink: _audiorective_core0.JackSpec<"out">;
+    readonly white: JackSpec<"out">;
+    readonly pink: JackSpec<"out">;
   }
 >;
 ```
@@ -233,19 +233,19 @@ Makes a low frequency oscillator type. `Lfo` is `createLfo()`. Params: `rate` in
 ```typescript fragment: generated from the declarations
 function createLfo(options?: SynthOptions<LfoParams>): ModuleType<
   {
-    readonly rate: _audiorective_core0.NumberParamSpec;
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly phase: _audiorective_core0.NumberParamSpec;
-    readonly sync: _audiorective_core0.NumberParamSpec;
+    readonly rate: NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly phase: NumberParamSpec;
+    readonly sync: NumberParamSpec;
   },
   {
-    readonly rate: _audiorective_core0.JackSpec<"in">;
-    readonly reset: _audiorective_core0.JackSpec<"in">;
-    readonly clock: _audiorective_core0.JackSpec<"in">;
-    readonly sin: _audiorective_core0.JackSpec<"out">;
-    readonly tri: _audiorective_core0.JackSpec<"out">;
-    readonly saw: _audiorective_core0.JackSpec<"out">;
-    readonly sqr: _audiorective_core0.JackSpec<"out">;
+    readonly rate: JackSpec<"in">;
+    readonly reset: JackSpec<"in">;
+    readonly clock: JackSpec<"in">;
+    readonly sin: JackSpec<"out">;
+    readonly tri: JackSpec<"out">;
+    readonly saw: JackSpec<"out">;
+    readonly sqr: JackSpec<"out">;
   }
 >;
 ```
@@ -255,16 +255,16 @@ Makes an ADSR envelope type. `Env` is `createEnv()`. Params: `attack`, `decay` a
 ```typescript fragment: generated from the declarations
 function createEnv(options?: SynthOptions<EnvParams>): ModuleType<
   {
-    readonly attack: _audiorective_core0.NumberParamSpec;
-    readonly decay: _audiorective_core0.NumberParamSpec;
-    readonly sustain: _audiorective_core0.NumberParamSpec;
-    readonly release: _audiorective_core0.NumberParamSpec;
+    readonly attack: NumberParamSpec;
+    readonly decay: NumberParamSpec;
+    readonly sustain: NumberParamSpec;
+    readonly release: NumberParamSpec;
   },
   {
-    readonly gate: _audiorective_core0.JackSpec<"in">;
-    readonly retrig: _audiorective_core0.JackSpec<"in">;
-    readonly env: _audiorective_core0.JackSpec<"out">;
-    readonly inv: _audiorective_core0.JackSpec<"out">;
+    readonly gate: JackSpec<"in">;
+    readonly retrig: JackSpec<"in">;
+    readonly env: JackSpec<"out">;
+    readonly inv: JackSpec<"out">;
   }
 >;
 ```
@@ -274,13 +274,13 @@ Makes an amplifier type. `Vca` is `createVca()`. `out = in x (level + cv x contr
 ```typescript fragment: generated from the declarations
 function createVca(options?: SynthOptions<VcaParams>): ModuleType<
   {
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly cv: _audiorective_core0.NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly cv: NumberParamSpec;
   },
   {
-    readonly cv: _audiorective_core0.JackSpec<"in">;
-    readonly in: _audiorective_core0.JackSpec<"in">;
-    readonly out: _audiorective_core0.JackSpec<"out">;
+    readonly cv: JackSpec<"in">;
+    readonly in: JackSpec<"in">;
+    readonly out: JackSpec<"out">;
   }
 >;
 ```
@@ -290,12 +290,12 @@ Makes a noise source type. `Noise` is `createNoise()`. Params: `level` scales bo
 ```typescript fragment: generated from the declarations
 function createNoise(options?: SynthOptions<NoiseParams>): ModuleType<
   {
-    readonly level: _audiorective_core0.NumberParamSpec;
-    readonly colour: _audiorective_core0.NumberParamSpec;
+    readonly level: NumberParamSpec;
+    readonly colour: NumberParamSpec;
   },
   {
-    readonly white: _audiorective_core0.JackSpec<"out">;
-    readonly pink: _audiorective_core0.JackSpec<"out">;
+    readonly white: JackSpec<"out">;
+    readonly pink: JackSpec<"out">;
   }
 >;
 ```

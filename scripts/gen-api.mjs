@@ -31,10 +31,11 @@ export function parseSpec(spec) {
   return { pkg, entry: sub ? `./${sub}` : null };
 }
 
-/** Declaration text as a reader should see it: bundler-renamed type parameters (`T$1`) restored, `declare` dropped, two-space indent. */
+/** Declaration text as a reader should see it: bundler-renamed type parameters (`T$1`) restored, bundler import namespaces (`_audiorective_score0.`) dropped because their numbers change between builds, `declare` dropped, two-space indent. */
 export const clean = (text) =>
   text
     .replace(/\b([A-Z]\w*)\$\d+\b/g, "$1")
+    .replace(/\b_[a-z][a-z_]*?\d+\.(?=[A-Z])/g, "")
     .replace(/\bdeclare /g, "")
     .replace(/^((?: {4})+)/gm, (m) => "  ".repeat(m.length / 4));
 

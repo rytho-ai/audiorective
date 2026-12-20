@@ -194,8 +194,8 @@ Marks on the score (articulations, dynamics, slurs, guitar techniques, an app's 
 marksExt: ExtensionDefinition<
   Readonly<{
     notes: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>>;
-    ranges: readonly _audiorective_score0.RangeMark[];
-    settings: _audiorective_score0.ScoreSettings;
+    ranges: readonly RangeMark[];
+    settings: ScoreSettings;
   }>
 >;
 ```
@@ -209,7 +209,7 @@ layersExt: ExtensionDefinition<
     Readonly<{
       clipId: string;
       curve?: Readonly<{
-        manual: _audiorective_score0.Expression | null;
+        manual: Expression | null;
         wrote: string;
       }>;
       velocity?: Readonly<{
@@ -227,7 +227,7 @@ The piece's key signature: how many sharps (positive) or flats (negative), and m
 keyExt: ExtensionDefinition<
   Readonly<{
     fifths: number;
-    mode?: _audiorective_score0.KeyMode;
+    mode?: KeyMode;
   }>
 >;
 ```
@@ -235,7 +235,7 @@ keyExt: ExtensionDefinition<
 Repeat bars, endings, Segno, Coda, Fine and D.C./D.S. by measure (counting from 0). The score keeps them; playback unrolls them into a second Project.
 
 ```typescript fragment: generated from the declarations
-repeatsExt: ExtensionDefinition<Readonly<Record<string | number, _audiorective_score0.MeasureMarks>>>;
+repeatsExt: ExtensionDefinition<Readonly<Record<string | number, MeasureMarks>>>;
 ```
 
 What score needs to turn marks into sound: the marks a song may use and the tempo. `instrumentName` is the name an app shows for an instrument (the part names a MusicXML import creates and the `Part` lines of `score.read`); without it the English names of `INSTRUMENTS` are used.
@@ -621,7 +621,7 @@ function proposeKeyAndMeterOperation(): ProjectOperation<
       | Readonly<{
           ok: true;
           fifths: number;
-          mode: _audiorective_score0.KeyMode;
+          mode: KeyMode;
           name: string;
           confidence: number;
           note: string;
