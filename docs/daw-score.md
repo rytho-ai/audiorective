@@ -92,6 +92,7 @@ An agent edits a song through `apply_edits`, which offers the `Project` methods.
 | `score.setMeasureCount`    | Grows or shrinks every part to a number of measures                        |
 | `score.setKey`             | Sets the key signature                                                     |
 | `score.setSpelling`        | Chooses how notes are written (`"Cb"`, `"B#"`, `"sharp"`), or clears it    |
+| `score.setVoice`           | Chooses the voice (1 stems up, 2 stems down) of notes, or clears it        |
 | `score.setRepeat`          | Sets or clears the repeat marks of one measure                             |
 | `score.proposeKeyAndMeter` | Turns analysis results into a proposal (read-only; nothing is written)     |
 | `score.exportMusicXml`     | Reads the score as MusicXML text (read-only)                               |
@@ -763,6 +764,8 @@ instrumentsOf: (doc: ScoreDoc) => InstrumentId[]
 | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `No part with clip "…".`                                                                                                                | `score.read` or `score.writeDrumPattern` got an id that is no part  | Use a `clipId` from `readParts` or `score.read`.                                            |
 | `No note "…".`                                                                                                                          | `score.setSpelling` got a note ID that is in no part                | Use an ID from `score.read` (after `@`).                                                    |
+| `Voice for "…" must be 1, 2 or null, …`                                                                                                 | `score.setVoice` got a voice other than 1, 2 or null                | Pass 1, 2 or null.                                                                          |
+| `Note "…" is a drum hit; a drum staff has its own voices …`                                                                             | `score.setVoice` named a note of a drum part                        | Leave drum notes out.                                                                       |
 | `Note "…" is a drum hit; a drum has no spelling.`                                                                                       | `score.setSpelling` named a note of a drum part                     | Leave drum notes out.                                                                       |
 | `"…" is not a written note name. …`                                                                                                     | a `name` in `score.writeRange` has no letter, accidental and octave | Write a name such as `"Cb6"`.                                                               |
 | `Note "…" is MIDI pitch …, but pitch … was also given; …`                                                                               | a note gave both `name` and a `pitch` that differ                   | Give `name` alone.                                                                          |
