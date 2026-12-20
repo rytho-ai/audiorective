@@ -15,6 +15,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **daw:** `score.writeRange` takes an optional `voice` (1 or 2) and, on a two-staff part, `staff` (0 or 1). With `voice` only the notes of that voice on that staff are replaced, read as they are before the write, and the other voice (a held bass under a new melody) is left alone; the notes written get that voice. Without `voice` every voice of the range is replaced, as before. `writeRange(…, scope)` takes the same.
+
 - **daw:** A saved sampler zone takes `tune`, fine tuning in cents (-100 to 100, validated). It adds to the zone's pitch in live playback and offline renders, is saved in the `.dawproject` with the zone (in Audiorective's own `samplers` entry, as the loop and velocity fields are), and appears in `overview()`, `read_project`, `applyEdits` and the MCP `setTrackSampler`.
 
 - **daw:** `workspace.play({ at })` starts the transport at an exact `AudioContext` time, so a count-in made with `countInClicks(clock.bars, startBeat, { when: at, bpm })` ends one beat before the first note, to the sample. The Staffroom metronome count-in uses it.

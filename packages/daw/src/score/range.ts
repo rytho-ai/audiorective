@@ -104,6 +104,7 @@ function pinVoice(project: Project, clip: MidiProjectClip, ids: readonly string[
 /**
  * Call inside `project.edit` or an operation. Notes that stay are changed where they are; only notes that are
  * really gone leave, and their marks and curve records go in the same sweep. Curves are layered again afterwards.
+ * With `scope.voice` only the notes of that voice (and `scope.staff`) are replaced and the other voice stays; without it every voice of the range is replaced.
  */
 export function writeRange(
   project: Project,
