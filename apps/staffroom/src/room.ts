@@ -4,6 +4,7 @@
  * song (`roomExt`) and sets the level of every part's send. `syncRoom` makes the Project match it; call it inside the same
  * edit that adds or removes parts, and the playback mirror copies the bus and the sends.
  */
+import { t } from "./i18n";
 import { defineExtension, type EffectSlot, type Project, type ProjectTrack } from "@audiorective/daw/project";
 
 export const ROOM_BUS = "room";
@@ -43,7 +44,7 @@ const isPart = (t: ProjectTrack) => t.kind === "midi";
 export function syncRoom(project: Project): void {
   const amount = project.extension(roomExt).value.amount;
   if (!project.tracks.some((t) => t.id === ROOM_BUS)) {
-    project.addTrack("空間", "bus", { id: ROOM_BUS, busRole: "effect" });
+    project.addTrack(t("room.bus"), "bus", { id: ROOM_BUS, busRole: "effect" });
     const reverb: EffectSlot = { id: "room", type: "reverb", enabled: true, wet: 1, decay: ROOM_DECAY, preDelay: ROOM_PREDELAY };
     project.setTrackEffects(ROOM_BUS, [reverb]);
   }

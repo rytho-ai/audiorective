@@ -45,7 +45,7 @@ const browser = await chromium.launch({
   headless: true,
 });
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-TW" });
   await context.addInitScript(wallClock);
   // The guided first play starts on a first visit; this script drives the page without it (scripts/first-play-e2e.mjs covers the guide).
   await context.addInitScript(() => localStorage.setItem("first-play:staffroom", "seen"));

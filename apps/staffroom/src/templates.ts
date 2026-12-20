@@ -15,6 +15,7 @@ import {
   type RepeatMarks,
   syllablesOf,
 } from "@audiorective/score";
+import { translate, t, type Language, type MsgId } from "./i18n";
 import { instrumentName } from "./names";
 
 /** Guitar techniques as the templates write them; `createScore` stores them as `guitar.*` marks. */
@@ -197,11 +198,9 @@ const JIG_GUITAR = [
   "G2+D3+G3+B3:3",
 ];
 
-export type Template = {
+/** A template as authored: its notes and settings. Its words (menu name, one-line hint, piece title) are messages `tpl.<id>.*`. */
+type TemplateSeed = {
   id: string;
-  name: string;
-  hint: string;
-  title: string;
   bpm: number;
   signature?: readonly [number, number];
   /** Key signature in fifths (G major is 1); C major without it. */
@@ -211,28 +210,22 @@ export type Template = {
   parts: Seed[];
 };
 
-export const TEMPLATES: Template[] = [
+/** A template with its words in the language in use (read when needed, so a language switch shows in the menu and in new pieces). */
+export type Template = TemplateSeed & { readonly name: string; readonly hint: string; readonly title: string };
+
+const SEEDS: TemplateSeed[] = [
   {
     id: "demo",
-    name: "小練習曲",
-    hint: "長笛有一段旋律，小提琴、大提琴、鋼琴留白等你寫",
-    title: "小練習曲",
     bpm: 88,
     parts: [{ instrument: "flute", notes: lines(MELODY) }, { instrument: "violin" }, { instrument: "cello" }, { instrument: "piano" }],
   },
   {
     id: "piano",
-    name: "鋼琴",
-    hint: "大譜表，右手旋律、左手低音",
-    title: "鋼琴小品",
     bpm: 88,
     parts: [{ instrument: "piano", notes: [...lines(MELODY, -12), ...lines(["C3:4", "A2:4", "F2:4", "G2:4", "C3:4", "D3:4", "G2:4", "C3:4"])] }],
   },
   {
     id: "waltz",
-    name: "圓舞曲 3/4",
-    hint: "鋼琴，三拍子：右手旋律，左手一低兩高",
-    title: "小圓舞曲",
     bpm: 138,
     signature: [3, 4],
     // Bars 1-3 repeat; bar 4 is the first ending and bar 5 the second. Plays 1 2 3 4, 1 2 3 5 6 7 8.
@@ -241,9 +234,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "dscoda",
-    name: "D.S. al Coda 跳段",
-    hint: "鋼琴：Segno、To Coda、D.S. al Coda 和 Coda，播放時會跳回去再接尾奏",
-    title: "跳房子",
     bpm: 88,
     // Plays 1-6, jumps from bar 6 to the Segno at bar 2, plays 2-4 and leaves at "To Coda" for the Coda at bar 7: 1 2 3 4 5 6 2 3 4 7 8.
     repeats: { 1: { segno: true }, 3: { toCoda: true }, 5: { jump: "dsAlCoda" }, 6: { coda: true } },
@@ -251,9 +241,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "jig",
-    name: "吉格舞曲 6/8",
-    hint: "長笛和吉他，複拍子：每拍一個附點四分音符",
-    title: "小吉格",
     bpm: 150,
     signature: [6, 8],
     key: 1,
@@ -264,9 +251,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "satb",
-    name: "四部合唱 SATB",
-    hint: "兩行譜各放兩個聲部，和聲作業的格式",
-    title: "四部聖詠",
     bpm: 72,
     parts: [
       {
@@ -281,9 +265,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "quartet",
-    name: "弦樂四重奏",
-    hint: "兩把小提琴、中提琴（中音譜號）、大提琴",
-    title: "四重奏",
     bpm: 72,
     parts: [
       { instrument: "violin", notes: lines(CHORALE.s) },
@@ -294,9 +275,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "winds",
-    name: "移調管樂",
-    hint: "長笛、單簧管 B♭、小號 B♭：譜上寫的不是實際音高",
-    title: "管樂三重奏",
     bpm: 88,
     parts: [
       { instrument: "flute", notes: lines(MELODY) },
@@ -306,9 +284,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "guitar",
-    name: "吉他獨奏",
-    hint: "五線譜和六線譜連動，琶音照指定的弦和格",
-    title: "吉他練習曲",
     bpm: 84,
     parts: [
       {
@@ -319,9 +294,6 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: "rock",
-    name: "搖滾樂團",
-    hint: "主奏、節奏吉他、電貝斯和鼓組",
-    title: "車庫練團",
     bpm: 112,
     parts: [
       { instrument: "electric" },
@@ -349,6 +321,18 @@ export const TEMPLATES: Template[] = [
     ],
   },
 ];
+
+const word = (id: string, part: "name" | "hint" | "title") => t(`tpl.${id}.${part}` as MsgId);
+export const TEMPLATES: Template[] = SEEDS.map((seed) =>
+  Object.defineProperties({ ...seed } as Template, {
+    name: { get: () => word(seed.id, "name"), enumerable: true },
+    hint: { get: () => word(seed.id, "hint"), enumerable: true },
+    title: { get: () => word(seed.id, "title"), enumerable: true },
+  }),
+);
+
+/** The title a template gives a new piece in `lang`; a piece still carrying it follows a language switch. */
+export const templateTitle = (id: string, lang: Language): string => translate(lang, `tpl.${id}.title` as MsgId);
 
 export function createScore(templateId: string): { project: Project; template: Template } {
   const template = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[0];

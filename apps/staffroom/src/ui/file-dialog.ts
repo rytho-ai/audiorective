@@ -5,6 +5,7 @@
  */
 
 import { YOU } from "../authors";
+import { t } from "../i18n";
 import { proposals } from "../app/agent-session";
 import { $, wrap } from "../app/dom";
 import { context, project, scoreEnv } from "../app/model";
@@ -39,11 +40,10 @@ export function exportXml() {
   const moved = skipped.filter((d) => /^note (moved|shortened|lengthened|not written)$/.test(d.what));
   const movedNotes = new Set(moved.map((d) => d.where.replace(/: .*/, ""))).size;
   const left = skipped.reduce((n, d) => n + d.count, 0) - moved.reduce((n, d) => n + d.count, 0);
-  const notes = [
-    left ? `${left} 項記號檔案放不下，沒有寫進去` : "",
-    movedNotes ? `${movedNotes} 個音的位置或長度在檔案裡只能寫成最接近的值` : "",
-  ].filter(Boolean);
-  toast(notes.length ? `已匯出 ${link.download}（${notes.join("；")}）` : `已匯出 ${link.download}`);
+  const notes = [left ? t("export.left", { n: left }) : "", movedNotes ? t("export.moved", { n: movedNotes }) : ""].filter(Boolean);
+  toast(
+    notes.length ? t("export.doneNotes", { name: link.download, notes: notes.join(t("export.sep")) }) : t("export.done", { name: link.download }),
+  );
 }
 
 type ImportOutcome = { name: string } & ({ error: string } | { doc: ImportResult["doc"]; dropped: ImportResult["dropped"] });
@@ -52,8 +52,8 @@ type ImportOutcome = { name: string } & ({ error: string } | { doc: ImportResult
 function showImport(outcome: ImportOutcome) {
   const card = $("#importBody");
   if ("error" in outcome) {
-    card.innerHTML = `<h3 id="importTitle">無法匯入</h3>
-      <p class="modalhint">${esc(outcome.name)} 不是 Staffroom 讀得懂的 MusicXML。樂譜沒有任何改動。</p>
+    card.innerHTML = `<h3 id="importTitle">${t("import.failed")}</h3>
+      <p class="modalhint">${esc(t("import.unreadable", { name: outcome.name }))}</p>
       <pre class="errtext">${esc(outcome.error)}</pre>`;
   } else {
     const all = summarizeDropped(outcome.dropped);
@@ -63,15 +63,15 @@ function showImport(outcome: ImportOutcome) {
       `<ul class="droplist">${items.map((r) => `<li><span title="${esc(r.raw)}">${esc(r.label)}</span><b>${r.count}</b></li>`).join("")}</ul>`;
     const { doc } = outcome;
     const notes = doc.parts.reduce((n, p) => n + p.notes.length, 0);
-    card.innerHTML = `<h3 id="importTitle">匯入完成</h3>
-      <p class="modalhint">${esc(outcome.name)} · ${doc.parts.length} 個聲部 · ${doc.measureCount} 小節 · ${notes} 個音。按 Ctrl Z 可以一次撤回整個匯入。</p>
-      ${approx.length ? `<p class="dropnote" id="approxNote">下列音符的時間照原樣保留（播放不變），只是譜面上寫不出來，畫成最接近的音值；匯出時會再列出來：</p>${list(approx)}` : ""}
+    card.innerHTML = `<h3 id="importTitle">${t("import.done")}</h3>
+      <p class="modalhint">${esc(outcome.name)} · ${t("import.summary", { parts: doc.parts.length, measures: doc.measureCount, notes })}</p>
+      ${approx.length ? `<p class="dropnote" id="approxNote">${t("import.approx")}</p>${list(approx)}` : ""}
       ${
         rows.length
-          ? `<p class="dropnote">下列內容 Staffroom 沒有保留：</p>${list(rows)}`
+          ? `<p class="dropnote">${t("import.dropped")}</p>${list(rows)}`
           : approx.length
             ? ""
-            : `<p class="dropnote none">檔案裡的東西都留下來了，沒有任何東西被丟掉。</p>`
+            : `<p class="dropnote none">${t("import.none")}</p>`
       }`;
   }
   $("#toast").classList.remove("on");
@@ -87,7 +87,7 @@ const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 async function importFile(file: File) {
   closeTplMenu();
   if (state.importing) return;
-  if (proposals.open) return toast("先處理 Agent 的提議，再匯入樂譜");
+  if (proposals.open) return toast(t("import.blocked"));
   state.importing = true;
   try {
     let result: ImportResult;
@@ -96,14 +96,14 @@ async function importFile(file: File) {
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });
     }
-    toast("載入音色…");
+    toast(t("top.loading"));
     const zones = new Map(await Promise.all(instrumentsOf(result.doc).map(async (id) => [id, await loadZones(context, id)] as const)));
     stopPlay();
     try {
       applyScoreDoc(
         project,
         { ...result.doc, title: result.doc.title.trim() || file.name.replace(/\.(musicxml|xml|mxl)$/i, "") },
-        { env: scoreEnv(), zones, label: "匯入 MusicXML", restore: syncRoom, author: YOU },
+        { env: scoreEnv(), zones, label: t("import.label"), restore: syncRoom, author: YOU },
       );
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });
@@ -113,7 +113,7 @@ async function importFile(file: File) {
     closeChordEditor();
     showImport({ name: file.name, doc: result.doc, dropped: result.dropped });
   } catch (error) {
-    toast(`匯入失敗：${(error as Error).message}`);
+    toast(t("import.error", { why: (error as Error).message }));
   } finally {
     state.importing = false;
   }

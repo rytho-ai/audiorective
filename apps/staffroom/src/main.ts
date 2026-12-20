@@ -25,6 +25,7 @@ import { bindToolbar } from "./input/toolbar";
 import { bindAgentPanel, renderChat, renderPanel } from "./ui/agent-panel";
 import { bindAnalysis } from "./ui/analysis-dialog";
 import { bindFileDialog } from "./ui/file-dialog";
+import { bindLanguage } from "./ui/language";
 import { bindMenus } from "./ui/menus";
 import { bindParts } from "./ui/parts";
 import { bindRedraw } from "./ui/render-loop";
@@ -34,6 +35,8 @@ import { startFirstPlay } from "./ui/first-play";
 import { bindTransport } from "./ui/transport";
 
 bindRedraw({ score: render, panel: renderPanel, chat: renderChat });
+
+bindLanguage();
 
 bindTempo();
 bindTransport();

@@ -51,7 +51,7 @@ const browser = await chromium.launch({
 
 async function walk(width, height) {
   console.log(`\n--- ${width} px wide`);
-  const context = await browser.newContext({ viewport: { width, height } });
+  const context = await browser.newContext({ viewport: { width, height }, locale: "zh-TW" });
   await context.addInitScript(wallClock);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));
@@ -109,10 +109,13 @@ async function walk(width, height) {
     await shot("3-play");
   });
 
-  await step("cue 3: a real click on play starts playback and cue 4 shows", async () => {
+  await step("cue 3: a real click on play starts playback, and leaving the cue stops it and shows cue 4", async () => {
     await page.locator("#playBtn").click();
     await waitCue(4);
     expect(await h(() => window.__score.playback !== undefined), "no playback");
+    await page
+      .waitForFunction(() => document.getElementById("playBtn").getAttribute("aria-label") === "播放", null, { timeout: 2000 })
+      .catch(() => expect(false, "playback keeps running past the play cue"));
     await ring();
     await shot("4-add-a-mark");
     await page.locator("#stopBtn").click();

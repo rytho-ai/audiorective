@@ -21,7 +21,8 @@ import {
 } from "../edit/commands";
 import { makeTriplet, moveSelection, setDuration, stepDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
-import { openChordEditor, toggleNoteMark, toggleRangeMark, toggleTechnique } from "../edit/marks";
+import { hairpinName, openChordEditor, toggleNoteMark, toggleRangeMark, toggleTechnique } from "../edit/marks";
+import { t } from "../i18n";
 import { redoMine, undoMine } from "../ui/history";
 import { scheduleRender } from "../ui/render-loop";
 import { togglePlay } from "../ui/transport";
@@ -74,8 +75,8 @@ export function bindKeyboard() {
         return;
       }
       if (ev.altKey) return moveString(up ? -1 : 1);
-      if (mod) changePitch(up ? 12 : -12, undefined, up ? "升八度" : "降八度");
-      else changePitch(up ? 1 : -1, up ? "sharp" : "flat", up ? "升半音" : "降半音");
+      if (mod) changePitch(up ? 12 : -12, undefined, up ? t("edit.octaveUp") : t("edit.octaveDown"));
+      else changePitch(up ? 1 : -1, up ? "sharp" : "flat", up ? t("edit.semitoneUp") : t("edit.semitoneDown"));
       return;
     }
     if (mod && k.toLowerCase() === "k") {
@@ -108,7 +109,7 @@ export function bindKeyboard() {
     }
     if (k === "<" || k === ">") {
       ev.preventDefault();
-      toggleRangeMark("hairpin", { direction: k === "<" ? "crescendo" : "diminuendo" }, k === "<" ? "漸強" : "漸弱");
+      toggleRangeMark("hairpin", { direction: k === "<" ? "crescendo" : "diminuendo" }, hairpinName(k === "<" ? "crescendo" : "diminuendo"));
       return;
     }
     if (k === "s" || k === "S") {

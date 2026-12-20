@@ -11,18 +11,22 @@ import { untracked } from "@audiorective/core";
 import { firstPlay } from "../../../first-play";
 import { marksCell, project } from "../app/model";
 import { state } from "../app/state";
+import { onLanguageChange, t } from "../i18n";
+import { stopPlay } from "./transport";
 
-/** Every word the cue shows, in one place. */
-const TEXT = {
-  labels: { open: "怎麼玩", skip: "略過" },
-  enter: { title: "寫下第一個音", hint: "點一下圈起來的空小節，再按 C、D、E、F、G、A、B 任一個字母鍵。" },
-  pitch: { title: "改它的音高", hint: "按 ↑ 或 ↓，剛寫的音會升降半音。沒被選著的話，先點它一下。" },
-  play: { title: "聽聽看", hint: "按播放（或空白鍵），聽你寫的音。" },
-  mark: { title: "加一個記號", hint: "選著那個音，打開「記號」選斷奏，或直接按 Shift S。" },
-  agent: {
-    title: "接上你自己的 Agent",
-    hint: "沒有 Agent 就按「略過」。有的話，照面板裡的兩行指令做，再打開「連到 Agent」。",
-  },
+/** The words of one cue, read when the cue is shown (messages `tour.<step>.title` and `.hint`), so they follow the language. */
+const words = (step: "enter" | "pitch" | "play" | "mark" | "agent") => ({
+  title: () => t(`tour.${step}.title`),
+  hint: () => t(`tour.${step}.hint`),
+});
+const labels = () => ({ open: t("tour.open"), skip: t("tour.skip") });
+
+/** The play cue is done once the person has listened this long (or pressed stop): it does not move on the instant play starts. */
+export const LISTEN_MS = 3000;
+const playing = () => state.workspace?.transport.state.value === "playing";
+/** Playback the cue asked the person to start ends with the cue, so it does not run on under the next ones. */
+const stopListening = () => {
+  if (playing() || state.metronome?.counting) stopPlay();
 };
 
 /** Every note of every part, by ID, with its pitch. */
@@ -79,9 +83,12 @@ export function startFirstPlay() {
   let notes = 0;
   let pitches = notePitches();
   let marks = 0;
+  /** When the person started playing in the play cue (0: not playing), and whether they have played at all in it. */
+  let playingSince = 0;
+  let played = false;
   /** The note the person wrote in the first cue, so the second can point at it. */
   const written = () => (state.selection?.kind === "notes" ? state.selection.ids[0] : undefined);
-  return firstPlay(
+  const tour = firstPlay(
     "staffroom",
     "#a08bff",
     [
@@ -90,7 +97,7 @@ export function startFirstPlay() {
           const rest = state.layout?.hits.find((h) => h.rest);
           return reveal(rest ? boxOfMeasure(rest.part, rest.staff, rest.measure) : null);
         },
-        ...TEXT.enter,
+        ...words("enter"),
         enter: () => ((revealed = false), (notes = notePitches().size)),
         done: () => notePitches().size > notes,
       },
@@ -99,7 +106,7 @@ export function startFirstPlay() {
           const id = written();
           return reveal(boxOfHit(state.layout?.hits.find((h) => id && h.noteIds.includes(id))));
         },
-        ...TEXT.pitch,
+        ...words("pitch"),
         enter: () => ((revealed = false), (pitches = notePitches())),
         done: () => {
           const now = notePitches();
@@ -108,22 +115,34 @@ export function startFirstPlay() {
       },
       {
         target: "#playBtn",
-        ...TEXT.play,
-        done: () => state.workspace?.transport.state.value === "playing",
+        ...words("play"),
+        enter: () => ((playingSince = 0), (played = false)),
+        done: () => {
+          if (!playing()) {
+            playingSince = 0;
+            return played; // they listened and pressed stop
+          }
+          played = true;
+          playingSince ||= performance.now();
+          return performance.now() - playingSince >= LISTEN_MS;
+        },
+        leave: stopListening,
       },
       {
         target: "#markBtn",
-        ...TEXT.mark,
+        ...words("mark"),
         enter: () => (marks = markCount()),
         done: () => markCount() > marks,
       },
       {
         target: "#extBox",
-        ...TEXT.agent,
+        ...words("agent"),
         done: () => state.external.on,
       },
     ],
     false,
-    TEXT.labels,
+    labels,
   );
+  onLanguageChange(() => tour.refresh());
+  return tour;
 }

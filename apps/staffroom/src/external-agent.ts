@@ -4,6 +4,7 @@
  */
 import type { AgentBridgeStatus } from "./agent-bridge/bridge";
 import type { AgentCall } from "./agent-bridge/types";
+import { t, type MsgId } from "./i18n";
 
 export type ExternalSettings = { on: boolean; port: number };
 
@@ -50,20 +51,20 @@ export function saveSettings(settings: ExternalSettings, storage: Store | undefi
 export function statusText(status: AgentBridgeStatus, port: number): { label: string; detail: string } {
   switch (status.state) {
     case "off":
-      return { label: "未連線", detail: "" };
+      return { label: t("agent.status.off"), detail: "" };
     case "connecting":
-      return { label: "連線中", detail: `正在連到 127.0.0.1:${port}` };
+      return { label: t("agent.status.connecting"), detail: t("agent.status.connectingTo", { port }) };
     case "connected":
-      return { label: "已連線", detail: "Agent 可以開始讀譜、改譜了" };
+      return { label: t("agent.status.connected"), detail: t("agent.status.connectedDetail") };
     case "failed":
       return {
-        label: "連線失敗",
+        label: t("agent.status.failed"),
         detail:
           status.reason === "replaced"
-            ? "已被另一個頁面取代：同一時間只有一個頁面能連上，按「重新連線」搶回來"
+            ? t("agent.status.replaced")
             : status.reason === "lost"
-              ? "連線中斷了，relay 可能已經關掉；頁面會自己重試"
-              : `連不到 relay：127.0.0.1:${port} 沒有程式在聽，先在終端機啟動它；頁面會自己重試`,
+              ? t("agent.status.lost")
+              : t("agent.status.unreachable", { port }),
       };
   }
 }
@@ -79,44 +80,44 @@ export function connectCommands(port: number, origin: string = globalThis.locati
   const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ` --allow-origin ${origin}` : "";
   return {
     build: "pnpm --filter @audiorective/mcp build",
-    register: `claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port ${port}${allow}`,
+    register: `claude mcp add staffroom -- node ${t("agent.repoPath")}/packages/mcp/dist/cli.js --port ${port}${allow}`,
   };
 }
 
-const TOOL_WORDS: Record<string, string> = {
-  score_guide: "讀使用說明",
-  score_status: "查看狀態",
-  read_project: "讀專案",
-  find: "找片段",
-  read_notes: "讀音符",
-  apply_edits: "直接改音符",
-  undo: "撤回自己的上一步",
-  select: "移動選取指標",
-  export_midi: "匯出 MIDI",
-  propose_measures: "提議小節",
+const TOOL_WORDS: Record<string, MsgId> = {
+  score_guide: "agent.tool.score_guide",
+  score_status: "agent.tool.score_status",
+  read_project: "agent.tool.read_project",
+  find: "agent.tool.find",
+  read_notes: "agent.tool.read_notes",
+  apply_edits: "agent.tool.apply_edits",
+  undo: "agent.tool.undo",
+  select: "agent.tool.select",
+  export_midi: "agent.tool.export_midi",
+  propose_measures: "agent.tool.propose_measures",
 };
-const OPERATION_WORDS: Record<string, string> = {
-  "score.read": "讀樂譜",
-  "score.writeRange": "改寫小節",
-  "score.setMark": "設定記號",
-  "score.setKey": "改調號",
-  "score.setTimeSignature": "改拍號",
-  "score.setTempo": "改速度",
-  "score.setRepeat": "設定反覆記號",
-  "score.exportMusicXml": "匯出 MusicXML",
-  "score.proposeKeyAndMeter": "分析調號與拍號",
+const OPERATION_WORDS: Record<string, MsgId> = {
+  "score.read": "agent.op.read",
+  "score.writeRange": "agent.op.writeRange",
+  "score.setMark": "agent.op.setMark",
+  "score.setKey": "agent.op.setKey",
+  "score.setTimeSignature": "agent.op.setTimeSignature",
+  "score.setTempo": "agent.op.setTempo",
+  "score.setRepeat": "agent.op.setRepeat",
+  "score.exportMusicXml": "agent.op.exportMusicXml",
+  "score.proposeKeyAndMeter": "agent.op.proposeKeyAndMeter",
 };
 
-/** The tool call in plain words: "改寫小節" for run_operation score.writeRange. */
+/** The tool call in plain words: "Rewrite measures" for run_operation score.writeRange. */
 export function toolWords(call: Pick<AgentCall, "tool" | "summary">): string {
   if (call.tool === "run_operation") {
     const name = call.summary.split(/\s/, 1)[0];
-    return OPERATION_WORDS[name] ?? (name ? `操作 ${name}` : "執行操作");
+    return OPERATION_WORDS[name] ? t(OPERATION_WORDS[name]) : name ? t("agent.op.other", { name }) : t("agent.op.run");
   }
-  return TOOL_WORDS[call.tool] ?? call.tool;
+  return TOOL_WORDS[call.tool] ? t(TOOL_WORDS[call.tool]) : call.tool;
 }
 
-/** `[1,2,3,5]` as "1–3、5". */
+/** `[1,2,3,5]` as "1–3, 5". */
 export function measureRanges(measures: readonly number[]): string {
   const sorted = [...new Set(measures)].sort((a, b) => a - b);
   const out: string[] = [];
@@ -126,7 +127,7 @@ export function measureRanges(measures: readonly number[]): string {
     out.push(j > i ? `${sorted[i]}–${sorted[j]}` : String(sorted[i]));
     i = j + 1;
   }
-  return out.join("、");
+  return out.join(t("list.sep"));
 }
 
 export type ActivityEntry = {
@@ -135,10 +136,12 @@ export type ActivityEntry = {
   /** One line of arguments. */
   summary: string;
   ok: boolean;
-  /** "成功" or the error text. */
+  /** "Done" or the error text. */
   outcome: string;
   /** Which part and measures an edit changed or a proposal covered. */
   where?: string;
+  /** The same entry worded in the language in use now (set by `describeCall`, not enumerable). */
+  refresh?: () => ActivityEntry;
 };
 
 /** What a person reads for one call. `partName` turns a clip ID into the part's name; `proposed` is what `propose_measures` offered. */
@@ -148,20 +151,27 @@ export function describeCall(
   proposed?: readonly { clipId: string; measures: readonly number[] }[],
 ): ActivityEntry {
   const spans = (items: readonly { clipId: string; measures: readonly number[] }[]) =>
-    items.map((i) => `${partName(i.clipId)} 第 ${measureRanges(i.measures)} 小節`).join("；");
+    items.map((i) => t("agent.where", { name: partName(i.clipId), measures: measureRanges(i.measures) })).join(t("export.sep"));
   let where: string | undefined;
   if (call.ok && call.changed) {
-    const parts = call.changed.clipIds.map(partName).join("、");
-    where = `${parts} 第 ${measureRanges(call.changed.measures)} 小節`;
-  } else if (call.ok && proposed?.length) where = `${spans(proposed)}（提議，還沒寫進譜）`;
-  return {
+    const parts = call.changed.clipIds.map(partName).join(t("list.sep"));
+    where = t("agent.where", { name: parts, measures: measureRanges(call.changed.measures) });
+  } else if (call.ok && proposed?.length) where = t("agent.whereProposed", { spans: spans(proposed) });
+  const entry: ActivityEntry = {
     at: call.at,
     title: toolWords(call),
     summary: call.summary,
     ok: call.ok,
-    outcome: call.ok ? "成功" : call.refused ? `被擋下：${call.error ?? ""}` : (call.error ?? "失敗"),
+    outcome: call.ok
+      ? t("agent.outcome.ok")
+      : call.refused
+        ? t("agent.outcome.refused", { why: call.error ?? "" })
+        : (call.error ?? t("agent.outcome.failed")),
     ...(where ? { where } : {}),
   };
+  // How to say the same thing again in another language, for a language switch (not part of the entry's data).
+  Object.defineProperty(entry, "refresh", { value: () => describeCall(call, partName, proposed) });
+  return entry;
 }
 
 /** The newest entries, oldest first, capped. */
@@ -174,5 +184,11 @@ export class ActivityLog {
   }
   clear(): void {
     this.entries.length = 0;
+  }
+  /** Word every entry again in the language in use. */
+  refresh(): void {
+    this.entries.forEach((e, i) => {
+      if (e.refresh) this.entries[i] = e.refresh();
+    });
   }
 }

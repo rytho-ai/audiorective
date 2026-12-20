@@ -5,6 +5,7 @@
  */
 
 import { $ } from "../app/dom";
+import { t } from "../i18n";
 import { map, project, scoreEnv } from "../app/model";
 import { selectedMeasure } from "../app/selection";
 import { setTempo } from "@audiorective/daw/score";
@@ -41,17 +42,17 @@ export function renderTempo() {
   const more = $("#tempoMore");
   const n = project.tempoMap.changes.length;
   more.hidden = n === 0;
-  const text = n ? `${n} 處變化` : "";
+  const text = n ? t("tempo.changes", { n }) : "";
   if (more.textContent !== text) more.textContent = text;
   const words = [{ beat: 0, bpm: project.tempoMap.initialBpm }, ...project.tempoMap.changes]
     .map((c) => {
       const at = positionOfBeat(map(), c.beat);
-      return `第 ${at.measure} 小節${at.beat ? `第 ${bpmText(at.beat)} 拍後` : ""}：${bpmText(c.bpm)}`;
+      return at.beat
+        ? t("tempo.wordsBeat", { measure: at.measure, beat: bpmText(at.beat), bpm: bpmText(c.bpm) })
+        : t("tempo.words", { measure: at.measure, bpm: bpmText(c.bpm) });
     })
-    .join("、");
-  $("#tempoBtn").title = n
-    ? `速度：目前這一段是 ${bpmText(here.bpm)}。全曲的速度：${words}。點一下改這一段（Enter），按 Shift+Enter 則從選取的小節起改`
-    : "速度：點一下可以改（30–240，每分鐘幾拍）；選一個小節再按 Shift+Enter，可以從那裡起換速度";
+    .join(t("list.sep"));
+  $("#tempoBtn").title = n ? t("tempo.tipChanges", { bpm: bpmText(here.bpm), words }) : t("tempo.tip");
 }
 
 /** Click the tempo to type a new one in place: Enter or leaving the field keeps it, Escape does not. */
@@ -74,16 +75,16 @@ function endTempoEdit(keep: boolean, from = false) {
   field.hidden = true;
   $("#tempoBtn").hidden = false;
   if (!keep) return;
-  if (!field.value.trim() || !Number.isFinite(typed)) return toast("速度要是一個數字，例如 96");
+  if (!field.value.trim() || !Number.isFinite(typed)) return toast(t("tempo.notNumber"));
   const bpm = clampBpm(typed);
-  if (bpm !== typed) toast(`速度只能在 ${MIN_BPM} 到 ${MAX_BPM} 之間，改成 ${bpmText(bpm)}`);
+  if (bpm !== typed) toast(t("tempo.clamped", { min: MIN_BPM, max: MAX_BPM, bpm: bpmText(bpm) }));
   const force = tempoAt(at);
   if (!from && bpm === force.bpm) return;
   const target = from ? positionOfBeat(map(), at) : positionOfBeat(map(), force.beat);
-  if (from && selectedMeasure() === undefined) return toast("先選一個小節，才能從那裡起換速度");
+  if (from && selectedMeasure() === undefined) return toast(t("tempo.needMeasure"));
   const args = from || force.beat > 0 ? { bpm, measure: target.measure, ...(target.beat ? { beat: target.beat } : {}) } : { bpm };
-  const where = from || force.beat > 0 ? `第 ${target.measure} 小節起 ` : "";
-  project.edit(`速度 ${where}♩ = ${bpmText(bpm)}`, () => void setTempo(project, scoreEnv(), args), { author: YOU });
+  const label = from || force.beat > 0 ? t("tempo.editFrom", { measure: target.measure, bpm: bpmText(bpm) }) : t("tempo.edit", { bpm: bpmText(bpm) });
+  project.edit(label, () => void setTempo(project, scoreEnv(), args), { author: YOU });
   scheduleRender();
 }
 

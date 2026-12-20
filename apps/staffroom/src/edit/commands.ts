@@ -47,6 +47,7 @@ import {
   toTicks,
 } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
+import { t } from "../i18n";
 import { toast } from "../ui/toast";
 import { drumNameOfKey, drumPieceName } from "../names";
 
@@ -55,7 +56,7 @@ export const kitPart = (part: number): boolean => {
   const p = parts()[part];
   return !!p && isKit(p.instrument);
 };
-const NO_PITCH = "鼓組沒有音高：用 ↑ ↓ 換鼓件，或按鼓件的字母";
+const noPitch = () => t("cmd.noPitch");
 /** The drum staff the person is working on: the input cursor's, else the selection's. */
 export function kitTarget(): { part: number; staff: number } | undefined {
   const at = state.input ?? state.selection;
@@ -68,7 +69,7 @@ export function afterHumanEdit(part: number, starts: number[]) {
   const p = parts()[part];
   let dropped = false;
   for (const s of starts) dropped = proposals.invalidate(p.clipId, measureAtBeat(map(), s)?.index ?? 0) || dropped;
-  if (dropped) toast("你改了 Agent 提議中的小節，那一小節的提議作廢了");
+  if (dropped) toast(t("cmd.proposalDropped"));
   mine.point(state.input ? { trackId: p.trackId, beat: toBeats(state.input.pos) } : null);
 }
 export function audition(part: number, pitches: number[]) {
@@ -98,7 +99,7 @@ function insertDrumAt(part: number, staff: number, pos: number, key: number | nu
   if (length <= 0) return;
   const piece = key === null ? undefined : drumForKey(key);
   project.edit(
-    key === null ? "輸入休止符" : `輸入${piece ? drumPieceName(piece) : "鼓"}`,
+    key === null ? t("cmd.enterRest") : t("cmd.enterDrum", { name: piece ? drumPieceName(piece) : t("cmd.drum") }),
     () => {
       editNotes(project, clip, scoreEnv(), (draft) => {
         const gone = new Set<string>();
@@ -142,8 +143,8 @@ export function enterDrum(letter: string): boolean {
   if (state.selection?.kind === "rest" && !state.input)
     state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
   if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
-  else if (state.selection?.kind === "notes") retargetDrums(() => key, `改成${drumNameOfKey(key) ?? "鼓"}`);
-  else toast("先按 N 進入輸入模式並點一個小節，再按鼓件的字母");
+  else if (state.selection?.kind === "notes") retargetDrums(() => key, t("cmd.changeTo", { name: drumNameOfKey(key) ?? t("cmd.drum") }));
+  else toast(t("cmd.drumNeedInput"));
   return true;
 }
 
@@ -165,7 +166,7 @@ function retargetDrums(next: (key: number) => number | undefined, label: string)
     if (!planDrumEntry(here, key).add) blocked = true;
     else moved.set(n.id, key);
   }
-  if (!moved.size) return toast(blocked ? "那個位置已經有這件鼓了" : "已經是最上面或最下面的鼓件");
+  if (!moved.size) return toast(blocked ? t("cmd.drumTaken") : t("cmd.drumEdge"));
   const starts = hits.filter((n) => moved.has(n.id)).map((n) => n.start);
   project.edit(
     label,
@@ -184,18 +185,18 @@ function retargetDrums(next: (key: number) => number | undefined, label: string)
 
 /** The up and down arrows on a drum staff: move the selected hits to the next piece up or down the map, which runs up the staff. */
 export function moveDrum(dir: 1 | -1) {
-  retargetDrums((key) => neighbourKey(key, dir), dir > 0 ? "鼓件往上" : "鼓件往下");
+  retargetDrums((key) => neighbourKey(key, dir), dir > 0 ? t("cmd.drumUp") : t("cmd.drumDown"));
 }
 
 /** Change the selected drum hits to the named piece (the piece menu). */
 export function setDrumPiece(key: number) {
-  retargetDrums(() => key, `改成${drumNameOfKey(key) ?? "鼓"}`);
+  retargetDrums(() => key, t("cmd.changeTo", { name: drumNameOfKey(key) ?? t("cmd.drum") }));
 }
 
 /** Enter a piece from the piece menu: at the cursor in input mode, else on the selected hits. */
 export function enterDrumPiece(key: number) {
   const target = kitTarget();
-  if (!target) return toast("先選一個鼓組的音，或按 N 進入輸入模式並點鼓組的小節");
+  if (!target) return toast(t("cmd.drumNeedTarget"));
   if (state.selection?.kind === "rest" && !state.input)
     state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
   if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
@@ -211,10 +212,10 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
   if (length <= 0) return;
   project.edit(
     pitch == null
-      ? "輸入休止符"
+      ? t("cmd.enterRest")
       : fret
-        ? `輸入 ${fret.string} 弦 ${fret.fret} 格`
-        : `輸入 ${pitchName(pitch + shiftOf(part), undefined, keyOf(part))}`,
+        ? t("cmd.enterFret", { string: fret.string, fret: fret.fret })
+        : t("cmd.enterPitch", { name: pitchName(pitch + shiftOf(part), undefined, keyOf(part)) }),
     () => {
       editNotes(project, clip, scoreEnv(), (draft) => {
         clearSpan(draft, start, length, (n) => onStaff(p.instrument, staff, n.pitch));
@@ -241,10 +242,10 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
   scheduleRender();
 }
 
-export function changePitch(delta: number | ((pitch: number) => number), spellAs?: Spelling | null, label = "改音高") {
+export function changePitch(delta: number | ((pitch: number) => number), spellAs?: Spelling | null, label = t("cmd.changePitch")) {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
-  if (kitPart(sel.part)) return toast(NO_PITCH);
+  if (kitPart(sel.part)) return toast(noPitch());
   const { clip } = partClip(sel.part);
   const changed: number[] = [];
   const starts: number[] = [];
@@ -300,7 +301,7 @@ export function changeDuration() {
   const inTriplet = !!state.layout?.hits.some((h) => h.part === sel.part && h.tuplet && h.noteIds.some((id) => sel.ids.includes(id)));
   const length = Math.min(noteLength() * (inTriplet ? 2 / 3 : 1), end - start);
   project.edit(
-    "改時值",
+    t("cmd.changeValue"),
     () => {
       editNotes(project, clip, scoreEnv(), (draft) => {
         // clear what the longer note now covers, then set every selected note's length
@@ -320,7 +321,7 @@ export function deleteSelected() {
   const { clip } = partClip(sel.part);
   const starts = clip.midi.notes.value.filter((n) => sel.ids.includes(n.id!)).map((n) => n.start);
   project.edit(
-    "刪除音符",
+    t("cmd.deleteNotes"),
     () => {
       clip.midi.edit((draft) => draft.splice(0, draft.length, ...draft.filter((n) => !sel.ids.includes(n.id!))));
       syncSound(sel.part);
@@ -338,18 +339,18 @@ export function deleteSelected() {
  * it is the same `setVoice` the `score.setVoice` operation runs for an agent.
  */
 export function setVoiceOfSelection(voice: 1 | 2 | null) {
-  if (state.selection?.kind !== "notes") return toast("先選一個音，再指定聲部");
+  if (state.selection?.kind !== "notes") return toast(t("cmd.voiceNeedNote"));
   const sel = state.selection;
-  if (kitPart(sel.part)) return toast("鼓組有自己的聲部：手在上、腳在下");
+  if (kitPart(sel.part)) return toast(t("cmd.drumVoices"));
   const voices = Object.fromEntries(sel.ids.map((id) => [id, voice]));
-  project.edit("聲部", () => setVoice(project, { voices }), { author: YOU });
+  project.edit(t("op.voice"), () => setVoice(project, { voices }), { author: YOU });
   scheduleRender();
 }
 
 export function respell() {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
-  if (kitPart(sel.part)) return toast("鼓組沒有升降記號");
+  if (kitPart(sel.part)) return toast(t("cmd.drumNoAccidentals"));
   const { clip } = partClip(sel.part);
   const shift = shiftOf(sel.part);
   const key = keyOf(sel.part);
@@ -365,9 +366,9 @@ export function respell() {
     const choice = to && spellingOf(n.pitch + shift, to.letter, to.alter);
     if (names.length > 1 && choice) next.set(n.id, isBlackKey(n.pitch + shift) ? (to.alter > 0 ? "sharp" : "flat") : choice);
   }
-  if (!next.size) return toast("這個音沒有別的寫法");
+  if (!next.size) return toast(t("cmd.noRespell"));
   project.edit(
-    "換寫法",
+    t("palette.respell"),
     () =>
       spellingCell.update((d) => {
         for (const [id, choice] of next) d[id] = choice;
@@ -380,7 +381,7 @@ export function respell() {
 export function setAccidental(alter: -1 | 0 | 1) {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
-  if (kitPart(sel.part)) return toast("鼓組沒有升降記號");
+  if (kitPart(sel.part)) return toast(t("cmd.drumNoAccidentals"));
   const { clip } = partClip(sel.part);
   const spelling = spellingCell.value;
   const LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
@@ -395,7 +396,7 @@ export function setAccidental(alter: -1 | 0 | 1) {
       return (s.octave + 1) * 12 + LETTER_PC[s.letter] + alter - shift;
     },
     alter > 0 ? "sharp" : alter < 0 ? "flat" : null,
-    alter > 0 ? "加升記號" : alter < 0 ? "加降記號" : "還原記號",
+    alter > 0 ? t("cmd.addSharp") : alter < 0 ? t("cmd.addFlat") : t("cmd.addNatural"),
   );
 }
 
@@ -410,7 +411,7 @@ export function enterLetter(letter: string) {
   }
   if (state.selection?.kind === "notes") {
     const shift = shiftOf(state.selection.part);
-    changePitch((pitch) => pitchForLetter(letter, pitch + shift) - shift, null, `改成 ${letter.toUpperCase()}`);
+    changePitch((pitch) => pitchForLetter(letter, pitch + shift) - shift, null, t("cmd.changeLetter", { letter: letter.toUpperCase() }));
   }
 }
 
@@ -445,7 +446,7 @@ export function moveString(dir: 1 | -1) {
   if (state.selection?.kind !== "notes") return;
   const sel = state.selection;
   const tuning = INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)?.tab;
-  if (!tuning) return toast("只有吉他和貝斯有弦可以換");
+  if (!tuning) return toast(t("cmd.noStrings"));
   const { clip } = partClip(sel.part);
   const next: Record<string, { string: number; fret: number }> = {};
   for (const id of sel.ids) {
@@ -454,9 +455,9 @@ export function moveString(dir: 1 | -1) {
     if (!f || !note) continue;
     const string = f.string + dir;
     const fret = string >= 1 && string <= tuning.length ? note.pitch - tuning[string - 1] : -1;
-    if (fret < 0 || fret > 20) return toast("那條弦彈不到這個音");
+    if (fret < 0 || fret > 20) return toast(t("cmd.stringCannot"));
     next[id] = { string, fret };
   }
-  project.edit("換弦", () => fretsCell.update((d) => Object.assign(d, next)), { author: YOU });
+  project.edit(t("cmd.changeString"), () => fretsCell.update((d) => Object.assign(d, next)), { author: YOU });
   scheduleRender();
 }
