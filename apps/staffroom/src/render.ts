@@ -240,6 +240,9 @@ const SYSTEM_GAP = 12;
 const PAGE_EDGE = 4;
 /** A tempo word (rit., accel., a tempo) stands this far above the highest glyph under it. */
 const TEMPO_PAD = 5;
+/** Air kept between a hairpin and the dynamic it starts or ends at, and between a fermata and a slur or tie it clears. */
+const HAIRPIN_DYNAMIC_GAP = 3;
+const FERMATA_PAD = 3;
 /** Ending brackets and repeat texts are drawn this far lower than VexFlow's default, closer to the staff. */
 const VOLTA_DROP = 14;
 const JUMP_TYPE = {
@@ -846,7 +849,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * A dynamic is written once every note, beam, tuplet, tie and slur of its system is drawn (a slur that ends after it is not ink yet when
    * its note is reached), at the same time as the hairpins, so the two can share a line (see `settleLines`).
    */
-  type DynamicJob = { system: number; row: number; above: boolean; y: number; from: number; to: number; place(): number; settle(): void };
+  type DynamicJob = {
+    system: number;
+    row: number;
+    above: boolean;
+    y: number;
+    x: number;
+    half: number;
+    from: number;
+    to: number;
+    place(): number;
+    settle(): void;
+  };
   const dynamicJobs = new Map<string, DynamicJob>();
   /** y of the bottom line and of the top of the box of each row of each system, by system and row. */
   const bottomLines = new Map<string, number>();
@@ -864,6 +878,9 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * Slurs and ties are drawn last and VexFlow reports no box for them, so each is drawn once into a hidden copy of the page and the box of
    * what it drew is kept as ink: a hairpin or a dynamic is placed clear of it, above or below the staff.
    */
+  /** The points along the last curve measured (a fermata clears the curve itself, not the box around it), and those of each staff. */
+  let lastCurve: { x: number; y: number }[] = [];
+  const curvePoints = new Map<string, { x: number; y: number }[]>();
   let scratch: { host: HTMLElement; ctx: ReturnType<Renderer["getContext"]> } | undefined;
   const measureInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }): Ink | undefined => {
     if (!scratch) {
@@ -879,6 +896,15 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     curve.draw();
     scratch.ctx.closeGroup();
     const b = group.getBBox();
+    const points: { x: number; y: number }[] = [];
+    for (const path of group.querySelectorAll("path")) {
+      const length = path.getTotalLength();
+      for (let at = 0; at <= length; at += 3) {
+        const { x, y } = path.getPointAtLength(at);
+        points.push({ x, y });
+      }
+    }
+    lastCurve = points;
     group.remove();
     return b.width || b.height ? { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height } : undefined;
   };
@@ -889,6 +915,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       for (const r of [row, ...alsoRows]) {
         pushInk(system, r, box);
         curveStore.set(`${system}:${r}`, [...(curveStore.get(`${system}:${r}`) ?? []), box]);
+        curvePoints.set(`${system}:${r}`, [...(curvePoints.get(`${system}:${r}`) ?? []), ...lastCurve]);
       }
   };
   /** Hairpin lines are settled once every note, tie and slur is drawn, so they clear all of it. */
@@ -905,6 +932,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     settle(): void;
   };
   const hairpinJobs: HairpinJob[] = [];
+  /** The fermatas drawn over notes, to be lifted clear of any slur or tie that crosses them. */
+  const fermatas: { art: Articulation; key: string; system: number; row: number }[] = [];
   /**
    * A tempo word (rit., accel., a tempo) stands above the first staff of its system, over every glyph of that staff in its span, on one
    * baseline for the whole run (its dashed line is drawn on that baseline too). It is placed once every note, slur, hairpin and dynamic is drawn.
@@ -1053,15 +1082,42 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const baseline = () => line;
     // The opening is the same for every length (see hairpin.ts); a piece cut by a system break ends part open.
     extras.push(
-      new Hairpin(() => ({
-        x0: first.getModifierStartXY(position, 0).x + left,
-        x1: last.getModifierStartXY(position, 0).x + Math.max(6, right),
-        y: baseline(),
-        crescendo,
-        continued: span.continued,
-        continues,
-      })),
+      new Hairpin(() => {
+        let x0 = first.getModifierStartXY(position, 0).x + left;
+        let x1 = last.getModifierStartXY(position, 0).x + Math.max(6, right);
+        // On the line it shares with a dynamic, a hairpin starts after the dynamic's right edge and stops before its left edge.
+        const opens = span.continued ? undefined : dynamicJobs.get(`${span.system}:${span.row}:${range.s0}`);
+        const closes = continues || range.s0 === range.s1 ? undefined : dynamicJobs.get(`${span.system}:${span.row}:${range.s1}`);
+        if (opens?.above === job.above) x0 = Math.max(x0, opens.x + opens.half + HAIRPIN_DYNAMIC_GAP);
+        if (closes?.above === job.above) x1 = Math.max(x0 + 20, Math.min(x1, closes.x - closes.half - HAIRPIN_DYNAMIC_GAP));
+        return {
+          x0,
+          x1,
+          y: baseline(),
+          crescendo,
+          continued: span.continued,
+          continues,
+        };
+      }),
     );
+  };
+  /**
+   * A fermata stands outside the slurs and ties that run over it. Where a curve crosses it, ask for the lift that clears the highest point of
+   * the curve over its width (the next pass draws it there, see `renderScore`); every fermata is ink for what is placed above it.
+   */
+  const placeFermatas = () => {
+    for (const { art, key, system, row } of fermatas) {
+      const box = art.getInkBounds();
+      const bottom = box.y + box.h;
+      const points = (curvePoints.get(`${system}:${row}`) ?? []).filter(
+        (q) => q.x >= box.x - 1 && q.x <= box.x + box.w + 1 && q.y < bottom + FERMATA_PAD,
+      );
+      if (points.some((q) => q.y >= box.y - FERMATA_PAD)) {
+        const lift = bottom + FERMATA_PAD - Math.min(...points.map((q) => q.y));
+        if (lift > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(lift)));
+      }
+      pushInk(system, row, { left: box.x, right: box.x + box.w, top: box.y, bottom: bottom });
+    }
   };
   /**
    * Place every dynamic and hairpin of the score, now that every note, beam, tuplet, tie, slur and guitar link is drawn. Each finds the line
@@ -1070,6 +1126,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * or the dynamic onto the hairpin's. A dynamic that two hairpins meet at (one ends, one starts) pulls all three onto the same line.
    */
   const settleLines = () => {
+    placeFermatas();
     for (const d of dynamicJobs.values()) d.y = d.place();
     for (const h of hairpinJobs) h.own();
     // groups of hairpins and dynamics that share a line
@@ -1379,11 +1436,18 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 if (!ev.rest && !ev.tiedFrom) {
                   const ids = ev.keys.map((key) => key.noteId);
                   for (const mark of Object.keys(ARTICULATION_CODE))
-                    if (ids.some((id) => input.marks.notes[id]?.[mark]))
-                      note.addModifier(
-                        new Articulation(ARTICULATION_CODE[mark]).setPosition(lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE),
-                        0,
+                    if (ids.some((id) => input.marks.notes[id]?.[mark])) {
+                      const art = new Articulation(ARTICULATION_CODE[mark]).setPosition(
+                        lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE,
                       );
+                      // A fermata goes outside the slurs and ties over it: the room it was found to need is kept per note (see `placeFermatas`).
+                      if (mark === "fermata" && !lane.drum) {
+                        const key = `f:${ids[0]}`;
+                        art.setLayoutShiftY(-(gaps.get(key) ?? 0));
+                        fermatas.push({ art, key, system, row: k });
+                      }
+                      note.addModifier(art, 0);
+                    }
                   const text = plainText(ids);
                   if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
                 }
@@ -1652,6 +1716,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 row: k,
                 above: !!above && row.jp !== "only",
                 y: 0,
+                x: dx,
+                half,
                 from: span.from,
                 to: span.to,
                 place,

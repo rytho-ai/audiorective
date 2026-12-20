@@ -132,3 +132,64 @@ test("a system keeps its ink clear of the systems above and below it", () => {
   // the engine keeps 12 px between inks; a text's box in the DOM is taller than its ink, so this measures a little less
   expect(gaps.filter((gap) => gap < 5)).toEqual([]);
 });
+
+const DYNAMICS = new Set(["pp", "p", "mp", "mf", "f", "ff"]);
+const lines = (host: HTMLElement) =>
+  [...host.querySelectorAll("path")].filter(
+    (p) => (p.getAttribute("d") ?? "").split("M").length === 3 && boxOf(p).right - boxOf(p).left > 20 && boxOf(p).bottom - boxOf(p).top < 14,
+  );
+/** The box of a text's ink (not the taller box of its font), from the browser's text metrics. */
+const inkOf = (t: SVGTextElement): Box => {
+  const style = getComputedStyle(t);
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const m = ctx.measureText(t.textContent ?? "");
+  const x = Number(t.getAttribute("x"));
+  const y = Number(t.getAttribute("y"));
+  return {
+    left: x - m.actualBoundingBoxLeft,
+    right: x + m.actualBoundingBoxRight,
+    top: y - m.actualBoundingBoxAscent,
+    bottom: y + m.actualBoundingBoxDescent,
+  };
+};
+
+test("a hairpin that starts at a dynamic begins after it, and one that ends at a dynamic stops before it", () => {
+  const { host } = draw();
+  const dynamics = [...host.querySelectorAll("text")]
+    .filter((t) => DYNAMICS.has(t.textContent ?? ""))
+    .map((t) => inkOf(t as unknown as SVGTextElement));
+  expect(dynamics.length).toBeGreaterThan(3);
+  const hairpins = lines(host).map(boxOf);
+  expect(hairpins.length).toBeGreaterThan(3);
+  const crossed: string[] = [];
+  for (const d of dynamics)
+    for (const h of hairpins)
+      if (h.top < d.bottom && h.bottom > d.top && h.left < d.right && h.right > d.left)
+        crossed.push(`dynamic@${Math.round(d.left)},${Math.round(d.top)} hairpin@${Math.round(h.left)}-${Math.round(h.right)}`);
+  expect(crossed).toEqual([]);
+});
+
+test("a fermata stands outside the slurs and ties over it", () => {
+  const { host } = draw();
+  const fermatas = [...host.querySelectorAll("text")]
+    .filter((t) => /[\uE4C0\uE4C1]/.test(t.textContent ?? ""))
+    .map((t) => inkOf(t as unknown as SVGTextElement));
+  expect(fermatas.length).toBeGreaterThan(1);
+  const curves = [...host.querySelectorAll("path")].filter(
+    (p) => /[CQ]/.test(p.getAttribute("d") ?? "") && boxOf(p).bottom - boxOf(p).top < 60 && boxOf(p).right - boxOf(p).left > 8,
+  );
+  const touching: string[] = [];
+  for (const f of fermatas)
+    for (const c of curves) {
+      const length = (c as unknown as SVGGeometryElement).getTotalLength();
+      for (let at = 0; at <= length; at += 2) {
+        const { x, y } = (c as unknown as SVGGeometryElement).getPointAtLength(at);
+        if (x >= f.left && x <= f.right && y >= f.top && y <= f.bottom) {
+          touching.push(`fermata@${Math.round(f.left)},${Math.round(f.top)}`);
+          break;
+        }
+      }
+    }
+  expect(touching).toEqual([]);
+});
