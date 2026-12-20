@@ -40,7 +40,8 @@ import {
   renderMeterMenu,
   togglePop,
 } from "../ui/menus";
-import { changeInstrument, renderMixer, resizePiece } from "../ui/parts";
+import { changeInstrument, changeNotation, renderMixer, resizePiece } from "../ui/parts";
+import type { Notation } from "../notation";
 import { scheduleRender } from "../ui/render-loop";
 import { editTempo } from "../ui/tempo";
 import { stopPlay, togglePlay } from "../ui/transport";
@@ -157,6 +158,9 @@ export function bindToolbar() {
       const p = parts()[Number(d.solo)];
       project.setTrackSolo(p.trackId, !project.tracks.find((x) => x.id === p.trackId)!.solo);
       renderMixer();
+    } else if (d.notation) {
+      const [i, n] = d.notation.split(":");
+      changeNotation(Number(i), n as Notation);
     } else if (btn.id === "addBar") resizePiece(1);
     else if (btn.id === "removeBar") resizePiece(-1);
   });

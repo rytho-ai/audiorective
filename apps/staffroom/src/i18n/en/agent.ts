@@ -41,6 +41,7 @@ export const agent: Messages<typeof zh> = {
   "agent.op.setTempo": "Change the tempo",
   "agent.op.setRepeat": "Set repeat marks",
   "agent.op.exportMusicXml": "Export MusicXML",
+  "agent.op.setNotation": "Change the notation",
   "agent.op.proposeKeyAndMeter": "Analyse key and time signature",
   "agent.hint.live": "The agent's changes go straight into the score, and every step can be undone.",
   "agent.hint.propose": "The agent can only propose: you accept or reject the purple drafts, and it cannot touch the score.",

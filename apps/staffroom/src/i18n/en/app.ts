@@ -15,6 +15,7 @@ export const app: Messages<typeof zh> = {
   "op.measures": "Measure count",
   "op.spelling": "Spelling",
   "op.voice": "Voice",
+  "op.notation": "Notation",
   "top.loadingProgress": "Loading sounds {done}/{total}",
   "app.playbackFailed": "Playback setup failed: {why}",
   "app.soundsFailed": "The sounds failed to load: {why}",

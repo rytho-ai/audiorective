@@ -38,6 +38,7 @@ import { t } from "../i18n";
 import { instrumentName } from "../names";
 import { INSTRUMENTS, isTab } from "@audiorective/score";
 import { createScore } from "../templates";
+import { notationExt, offersNumbered, setNotationOperation } from "../notation";
 import { state } from "./state";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 
@@ -50,6 +51,7 @@ export const fretsCell = project.extension(fretsExt);
 export const marksCell = project.extension(marksExt);
 export const repeatsCell = project.extension(repeatsExt);
 export const keyCell = project.extension(keyExt);
+export const notationCell = project.extension(notationExt);
 export const registry = appRegistry();
 export const scoreEnv = () => ({ registry, beatsPerSecond: project.tempoMap.initialBpm / 60, instrumentName });
 /** Keep a part's note expressions and velocities (the sound its marks call for) in step with them; call inside the edit. */
@@ -77,6 +79,7 @@ export function registerOperations() {
     add(setMeasureCountOperation({ label: t("op.measures") })),
     add(setSpellingOperation({ label: t("op.spelling") })),
     add(setVoiceOperation({ label: t("op.voice") })),
+    add(setNotationOperation({ label: t("op.notation") })),
     add(proposeKeyAndMeterOperation()),
     add(exportMusicXmlOperation()),
   ];
@@ -88,6 +91,17 @@ export const others = selectionsOf(project);
 export const context = new AudioContext({ latencyHint: "interactive" });
 
 export const parts = () => readParts(project);
+// `?notation=numbered` (or `both`) opens a template with every pitched part written that way, as a way to see it without a click.
+{
+  const asked = new URLSearchParams(location.search).get("notation");
+  if (asked === "numbered" || asked === "both") {
+    const all: Record<string, "numbered" | "both"> = {};
+    for (const p of readParts(project)) if (offersNumbered(p.instrument)) all[p.trackId] = asked;
+    notationCell.set(all);
+    project.clearHistory();
+  }
+}
+
 /** Mirror "you"'s note selection into the Project's per-writer selection. */
 export function syncMine(part: number | null, ids: readonly string[]) {
   const clipId = part === null ? undefined : parts()[part]?.clipId;

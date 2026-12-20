@@ -37,6 +37,7 @@ export const agent = {
   "agent.op.setTempo": "改速度",
   "agent.op.setRepeat": "設定反覆記號",
   "agent.op.exportMusicXml": "匯出 MusicXML",
+  "agent.op.setNotation": "改記譜方式",
   "agent.op.proposeKeyAndMeter": "分析調號與拍號",
   "agent.hint.live": "Agent 的改動直接落到譜上，每一步都能撤回。",
   "agent.hint.propose": "Agent 只能提議：紫色草稿由你接受或拒絕，它動不到譜。",
