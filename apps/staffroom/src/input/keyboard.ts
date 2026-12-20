@@ -6,7 +6,19 @@
 
 import { mine, syncMine, tabOf } from "../app/model";
 import { state } from "../app/state";
-import { changePitch, deleteSelected, enterDrum, enterFret, enterLetter, insertAt, kitPart, moveDrum, moveString, respell } from "../edit/commands";
+import {
+  changePitch,
+  deleteSelected,
+  enterDrum,
+  enterFret,
+  enterLetter,
+  insertAt,
+  kitPart,
+  moveDrum,
+  moveString,
+  respell,
+  setVoiceOfSelection,
+} from "../edit/commands";
 import { makeTriplet, moveSelection, setDuration, stepDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
 import { openChordEditor, toggleNoteMark, toggleRangeMark, toggleTechnique } from "../edit/marks";
@@ -80,6 +92,12 @@ export function bindKeyboard() {
     if ((mod && !ev.shiftKey && !ev.altKey && k === "3") || (ev.altKey && !mod && !ev.shiftKey && ev.code === "Digit3")) {
       ev.preventDefault();
       makeTriplet();
+      return;
+    }
+    // Ctrl Alt 1 and 2 write the selected notes in voice 1 (stems up) or voice 2 (stems down), Ctrl Alt 0 goes back to the automatic voice.
+    if (mod && ev.altKey && !ev.shiftKey && /^Digit[012]$/.test(ev.code)) {
+      ev.preventDefault();
+      setVoiceOfSelection(ev.code === "Digit0" ? null : (Number(ev.code.slice(5)) as 1 | 2));
       return;
     }
     if (mod || ev.altKey) return;

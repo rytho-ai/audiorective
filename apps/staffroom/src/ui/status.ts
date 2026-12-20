@@ -5,7 +5,7 @@
  */
 
 import { $ } from "../app/dom";
-import { keyCell, keyOf, map, marksCell, parts, project, shiftOf, spellingCell, tabOf } from "../app/model";
+import { keyCell, keyOf, map, marksCell, parts, project, shiftOf, spellingCell, tabOf, voicesCell } from "../app/model";
 import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
@@ -31,6 +31,13 @@ export function where(part: number, ticks: number) {
   return `${instrumentName(parts()[part].instrument)} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
 }
 
+/** " · 聲部 2" when the note is written in two voices; "（自動）" says the score chose it. */
+function voiceWords(id: string, part: number): string {
+  const hit = state.layout?.hits.find((h) => h.part === part && !h.rest && h.noteIds.includes(id));
+  if (!hit?.voice) return voicesCell.value[id] ? ` · 聲部 ${voicesCell.value[id]}` : "";
+  return ` · 聲部 ${hit.voice}${voicesCell.value[id] ? "" : "（自動）"}`;
+}
+
 function noteName(part: number, pitch: number, id: string) {
   if (isKit(parts()[part].instrument)) return `${drumNameOfKey(pitch) ?? "不在鼓組對應表裡"}（MIDI ${pitch}）`;
   const shift = shiftOf(part);
@@ -38,6 +45,26 @@ function noteName(part: number, pitch: number, id: string) {
   const f = state.layout?.fingering.get(id);
   return `${written}${shift % 12 !== 0 ? `（實際 ${pitchName(pitch, spellingCell.value[id], keyCell.value.fifths)}）` : ""}${f ? ` · 第 ${f.string} 弦 ${f.fret} 格` : ""}`;
 }
+/** The voice of the selection: the badge on the 聲部 button (the voice they are drawn in) and which menu item is the choice made (none: 自動). */
+function renderVoiceControl(chosen: ReturnType<typeof selectedNotes>) {
+  const button = $("#voiceBtn") as HTMLButtonElement;
+  const badge = $("#voiceBadge");
+  const drum = state.selection?.kind === "notes" && isKit(parts()[state.selection.part].instrument);
+  button.disabled = !chosen || drum;
+  document.querySelectorAll<HTMLButtonElement>("[data-voice]").forEach((b) => (b.disabled = !chosen || drum));
+  const ids = new Set(chosen?.notes.map((n) => n.id) ?? []);
+  const drawn = new Set((state.layout?.hits ?? []).filter((h) => !h.rest && h.noteIds.some((id) => ids.has(id))).map((h) => h.voice ?? 1));
+  const explicit = new Set<number | "auto">(chosen?.notes.map((n) => voicesCell.value[n.id] ?? "auto"));
+  badge.hidden = !chosen || drum || !drawn.size;
+  badge.textContent = [...drawn].sort().join("+");
+  badge.title = explicit.size === 1 && explicit.has("auto") ? "自動判斷的聲部" : "指定的聲部";
+  badge.classList.toggle("auto", explicit.size === 1 && explicit.has("auto"));
+  document.querySelectorAll<HTMLButtonElement>("[data-voice]").forEach((b) => {
+    const want = b.dataset.voice === "auto" ? "auto" : Number(b.dataset.voice);
+    b.setAttribute("aria-pressed", String(!!chosen && explicit.size === 1 && explicit.has(want)));
+  });
+}
+
 export function renderStatus() {
   const el = $("#selinfo");
   const valueName = `${state.dotted ? "附點" : ""}${DUR_NAME[state.duration]}${state.tripletRun ? "三連音" : ""}`;
@@ -53,7 +80,7 @@ export function renderStatus() {
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
     el.textContent = notes.length
-      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}`
+      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}${voiceWords(notes[0].id, sel.part)}`
       : "點一顆音符開始編輯";
   } else if (state.selection?.kind === "rest") el.textContent = `${where(state.selection.part, state.selection.start)} · 休止符 · 按 A–G 填入音符`;
   else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
@@ -99,6 +126,7 @@ export function renderStatus() {
   ($("#chordBtn") as HTMLButtonElement).disabled = !chosen;
   ($("#lyricBtn") as HTMLButtonElement).disabled = !chosen || !applies("lyric");
   $("#lyricBtn").setAttribute("aria-pressed", String(!!state.lyricEntry));
+  renderVoiceControl(chosen);
   $("#dynBtn").toggleAttribute("disabled", !chosen);
   $("#dynBtn").setAttribute("aria-pressed", String(!!chosen && !!marksCell.value.notes[chosen.notes[0].id]?.dynamic));
   renderDynMenu();

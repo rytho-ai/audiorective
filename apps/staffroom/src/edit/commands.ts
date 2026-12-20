@@ -22,7 +22,7 @@ import {
   tabOf,
 } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
-import { editNotes } from "@audiorective/daw/score";
+import { editNotes, setVoice } from "@audiorective/daw/score";
 import { YOU } from "../authors";
 import {
   clearSpan,
@@ -330,6 +330,19 @@ export function deleteSelected() {
   afterHumanEdit(sel.part, starts);
   state.selection = starts.length ? { kind: "rest", part: sel.part, staff: sel.staff, start: toTicks(starts[0]) } : null;
   syncMine(null, []);
+  scheduleRender();
+}
+
+/**
+ * Write the selected notes in voice 1 (stems up), voice 2 (stems down) or, with `null`, the voice the score picks by itself. One undo step by "you";
+ * it is the same `setVoice` the `score.setVoice` operation runs for an agent.
+ */
+export function setVoiceOfSelection(voice: 1 | 2 | null) {
+  if (state.selection?.kind !== "notes") return toast("先選一個音，再指定聲部");
+  const sel = state.selection;
+  if (kitPart(sel.part)) return toast("鼓組有自己的聲部：手在上、腳在下");
+  const voices = Object.fromEntries(sel.ids.map((id) => [id, voice]));
+  project.edit("聲部", () => setVoice(project, { voices }), { author: YOU });
   scheduleRender();
 }
 

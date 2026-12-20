@@ -38,6 +38,7 @@ const MODE_NAMES: Record<string, string> = { default: "預設", velocity: "力�
 
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
+  ["voiceBtn", "voiceMenu"],
   ["markBtn", "markMenu"],
   ["kitBtn", "kitMenu"],
   ["dynBtn", "dynMenu"],
