@@ -1,15 +1,18 @@
 # Staffroom
 
-Write music on a staff with an AI agent beside you. Pick a template, click a note or press **N** to enter notes from the keyboard, and press **Space** to hear the score. The agent is yours: Claude Code, Codex or any MCP client connects through the side panel and edits the same score through named operations, in the same undo history. With no agent connected the panel says so and shows how to connect one.
+Write music on a staff with an AI agent beside you. Pick a template, click a note or press **N** to enter notes from the keyboard, and press **Space** to hear the score. The agent is yours: Claude Code or another MCP client connects through the side panel and edits the same score through named operations, in the same undo history. With no agent connected the panel says so and shows how to connect one.
 
 ## Built with Audiorective
 
 All packages below use the `@audiorective/` scope.
 
-| Packages | Role in Staffroom                                                                                                                                                |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `daw`    | Hold the score as a `Project` (notes, tempo, meter, edit history, several writers), play it through a `Workspace`, and offer the score's operations to an agent. |
-| `core`   | Keep the screen in step with the Project through `effect`, and run the audio context.                                                                            |
+| Packages           | Role in Staffroom                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `score`            | The rules of notation as pure functions of plain data: staff layout, spelling, keys and meters, what each mark sounds like, repeat order and unrolling, and MusicXML in and out.                                                            |
+| `daw`, `daw/score` | Hold the score as a `Project` (notes, tempo, meter, edit history, several writers) and play it through a `Workspace` whose tracks use the sampler. `daw/score` reads the Project into plain data and writes score edits back as operations. |
+| `daw/mcp`, `mcp`   | `daw/mcp` turns the Project into agent tools; `mcp` carries them from the page over a WebSocket to a local relay that an agent host starts.                                                                                                 |
+| `clock`            | Count bars through every meter change, so the metronome and the count-in click on the right beats.                                                                                                                                          |
+| `core`             | `effect` keeps the screen in step with the Project's cells.                                                                                                                                                                                 |
 
 The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered from FluidR3 and played through the Project's sampler.
 
@@ -19,7 +22,7 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 - **Mark up.** Articulations, slurs, crescendo and diminuendo, dynamics, chord symbols, lyrics under the notes (several verses), guitar bends, slides, hammer-ons, palm mutes and vibrato. Marks that change sound do change it: a crescendo makes the notes louder, a bend raises the pitch.
 - **Shape the piece.** Change the time signature for the whole piece or from a measure, the key signature, the tempo, and add repeat bars, endings, Segno, Coda, Fine, D.C. and D.S. Playback follows the repeats and the playhead jumps back with them.
 - **Exchange files.** The 新樂譜 menu imports and exports MusicXML (`.musicxml`, `.xml` and compressed `.mxl`). You can also drop a file on the score. An import replaces the score as one step you can undo, and a dialog counts what the file held that Staffroom does not keep. Export writes `<title>.musicxml`.
-- **Work with an agent.** Connect one from the side panel (see [MCP.md](./MCP.md)). With "先提議" (the default) it shows a draft you accept or reject measure by measure; with "直接寫入" it writes into the score as you watch. You can undo its last batch without touching your own edits.
+- **Work with an agent.** Connect one from the side panel (the tool list is in `apps/staffroom/MCP.md`). With "先提議" (the default) it shows a draft you accept or reject measure by measure; with "直接寫入" it writes into the score as you watch. You can undo its last batch without touching your own edits.
 
 ## Keyboard
 
@@ -44,7 +47,7 @@ The staff is drawn with VexFlow. Instrument sounds are sampled notes rendered fr
 
 ## What an agent can do
 
-Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [`@audiorective/daw/score`](../../packages/daw/src/score/):
+Every edit an agent makes is a named operation on the Project, so it appears in the history under the agent's name and is one undo step. The operations are registered in [app/model.ts](./src/app/model.ts) and defined in [`@audiorective/daw/score`](https://github.com/rytho-ai/audiorective/tree/main/packages/daw/src/score):
 
 | Operation                  | What it does                                                                                      |
 | -------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -65,9 +68,13 @@ An agent reaches the same list through the DAW's MCP tools (`run_operation`); se
 
 **Project with score data → pure rules → drawn staff and playback**
 
-The notes are an ordinary MIDI clip per part. What a score needs beyond notes (instruments, spelling, marks, lyrics, frets, key, repeats) lives in Project extensions, and each part's sound is derived from its marks. The rules that decide what a score looks like and what the marks mean are pure functions in [`@audiorective/score`](../../packages/score/src/); [`@audiorective/daw/score`](../../packages/daw/src/score/) applies them to the Project inside one edit; the files in [src/](./src/) are the screen. [DEVELOPMENT.md](./DEVELOPMENT.md) explains the boundary.
+The notes are an ordinary MIDI clip per part. What a score needs beyond notes (instruments, spelling, marks, lyrics, frets, key, repeats) lives in Project extensions, and each part's sound is derived from its marks. The rules that decide what a score looks like and what the marks mean are pure functions in [`@audiorective/score`](https://github.com/rytho-ai/audiorective/tree/main/packages/score/src); [`@audiorective/daw/score`](https://github.com/rytho-ai/audiorective/tree/main/packages/daw/src/score) applies them to the Project inside one edit; the files under `src/`, wired together in [main.ts](./src/main.ts), are the screen. `apps/staffroom/DEVELOPMENT.md` explains the boundary.
 
 A score with repeats sounds in a different order than it is written, and the transport has no jumps. Staffroom keeps a second, playback-only Project with the repeats unrolled and plays that one, mapping the playhead back to the written measure. Nothing is ever written back to the written Project.
+
+## How an agent connects
+
+The page serves tools; it does not talk to a model. [`agentTools()`](./src/agent-bridge/tools.ts) wraps the library's DAW tools for the written score and adds `score_guide`, `score_status` and `propose_measures`. [`installAgentBridge()`](./src/agent-bridge/bridge.ts) connects them to the relay (`packages/mcp`) that Claude Code or another MCP client starts, and reports each call so the Agent panel can log it. The switch under the mode buttons turns the connection on; [app/external-session.ts](./src/app/external-session.ts) holds the wiring and `apps/staffroom/MCP.md` lists every tool. In **先提議** the editing tools are refused and the agent sends measures with `propose_measures`; they wait in [`ProposalStore`](./src/proposals.ts) as purple drafts until you accept or reject them. In **直接寫入** its edits land at once as author `agent`, one undo step each.
 
 ## Patterns to Explore
 
@@ -75,7 +82,7 @@ A score with repeats sounds in a different order than it is written, and the tra
 
 `score.writeRange` compares the notes you ask for with the notes that are there, and keeps a note (and its marks) when its start and pitch match or only its length changes. An agent can rewrite a bar without deleting the guitar bend you placed.
 
-[Extensions and operations](../../docs/daw-editing.md#extensions) · [`writeRange()`](../../packages/daw/src/score/range.ts)
+[Extensions and operations](../../docs/daw-editing.md#extensions) · [`writeRange()`](https://github.com/rytho-ai/audiorective/blob/main/packages/daw/src/score/range.ts) · [`writeMeasure()`](./src/proposals.ts)
 
 ### Let two writers share one score
 
@@ -83,11 +90,17 @@ The person's edits and the agent's carry different authors. Undo for one writer 
 
 [Several writers on one song](../../docs/daw-editing.md#several-writers-on-one-song) · [`undoAgentBatch()`](./src/ui/history.ts)
 
+### Let an agent propose instead of write
+
+Serve the same tools in two modes and read the mode on every call. In propose mode every editing tool answers with a refusal that names `propose_measures`, so a measure reaches the score only after the person accepts it, and one accept is one undo step.
+
+[MCP tools for the DAW](../../docs/mcp-daw.md#tools) · [`agentTools()`](./src/agent-bridge/tools.ts) · [`ProposalStore`](./src/proposals.ts)
+
 ### Play a score that jumps
 
 Unroll the written score into a second Project for playback, keep note IDs stable across passes, and map the playhead back to the written measure.
 
-[`createPlayback()`](../../packages/daw/src/score/playback.ts) · [`unrollPlan()`](../../packages/score/src/unroll.ts)
+[Repeats play through a second project](../../docs/daw-score.md#repeats-play-through-a-second-project) · [`createPlayback()`](https://github.com/rytho-ai/audiorective/blob/main/packages/daw/src/score/playback.ts) · [`syncPlayback()`](./src/ui/transport.ts)
 
 ## Run locally
 

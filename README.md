@@ -129,6 +129,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 | App                                             | What to try                                             | Main packages                                |
 | ----------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
 | [DAW Studio](./apps/daw-studio)                 | Arrange a demo song or launch clips in Session view     | daw, launcher, recorder, rack, host, widgets |
+| [Staffroom](./apps/staffroom)                   | Write a score and connect your own agent to edit it     | score, daw, clock, mcp                       |
 | [DJ Booth](./apps/dj-booth)                     | Mix two starter tracks on the ARC-2 controller          | player, analysis, effects                    |
 | [Skiff Rack](./apps/skiff-rack)                 | A modular synth                                         | rack, synth, clock                           |
 | [Slab Sampler](./apps/slab-sampler)             | A performance sampler with skip-back capture            | pads, clock, recorder, effects               |
