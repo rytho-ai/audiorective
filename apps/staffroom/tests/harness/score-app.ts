@@ -18,6 +18,7 @@ import {
   writeDrumPatternOperation,
   writeRangeOperation,
 } from "@audiorective/daw/score";
+import { setNotationOperation } from "../../src/notation";
 import { createScore } from "../../src/templates";
 
 export function scoreApp(templateId = "demo") {
@@ -35,6 +36,7 @@ export function scoreApp(templateId = "demo") {
   project.operations.register(setMeasureCountOperation());
   project.operations.register(setSpellingOperation());
   project.operations.register(setVoiceOperation());
+  project.operations.register(setNotationOperation());
   project.operations.register(setTitleOperation());
   project.operations.register(proposeKeyAndMeterOperation());
   project.operations.register(exportMusicXmlOperation());

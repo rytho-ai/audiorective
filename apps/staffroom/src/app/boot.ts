@@ -23,6 +23,7 @@ import {
   keyCell,
   map,
   marksCell,
+  notationCell,
   others,
   parts,
   partsCell,
@@ -51,6 +52,14 @@ export function startApp() {
     void partsCell.value;
     void others.value;
     scheduleRender();
+  });
+  // How each part is written: the score and the mixer's buttons follow, through an undo too.
+  effect(() => {
+    void notationCell.value;
+    untracked(() => {
+      scheduleRender();
+      refreshPanel();
+    });
   });
   effect(() => {
     void project.cells.historyEntries.value;

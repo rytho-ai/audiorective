@@ -39,9 +39,12 @@ import {
   type InstrumentId,
   INSTRUMENTS,
   isKit,
+  type Jianpu,
+  jianpuHeader,
   isTab,
   KEY_NAMES,
   layoutDrumStaff,
+  layoutJianpu,
   layoutStaff,
   LYRIC_MARK,
   type LyricData,
@@ -63,13 +66,22 @@ import {
   type WrittenEvent,
   writtenKey,
 } from "@audiorective/score";
+import { drawJianpuLinks, drawJianpuMeasure, drawJianpuText, jianpuReach, VOICE_GAP, type Placed } from "./jianpu-draw";
 import { instrumentName } from "./names";
+import type { Notation } from "./notation";
 import { systemBreaks } from "./render-fit";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
 
-export type RenderPart = Readonly<{ clipId: string; trackId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
+export type RenderPart = Readonly<{
+  clipId: string;
+  trackId: string;
+  instrument: InstrumentId;
+  notes: readonly SourceNote[];
+  /** How the part is written; absent is the five-line staff. A drum part is always the staff. */
+  notation?: Notation;
+}>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
 export type RenderInput = Readonly<{
   parts: readonly RenderPart[];
@@ -153,6 +165,8 @@ export type Label = { system: number; text: string; y: number };
 export type Layout = {
   height: number;
   hits: NoteHit[];
+  /** The numbers of a part written on the staff and in numbers ("both"): clickable like `hits`, which holds the staff's own notes. */
+  numbered: NoteHit[];
   staves: StaffBox[];
   columns: Map<number, Column[]>;
   systems: SystemBox[];
@@ -186,6 +200,15 @@ const SLOT = 86;
 /** Extra room under the upper staff of a piano, between the two staves. */
 const SPLIT_GAP = 16;
 const TAB_SLOT = 100;
+/** A numbered line on its own: baseline of the digits from the row's top, and the room below the baseline (two dots under three underlines). */
+const JP_BASELINE = 50;
+const JP_BELOW = 28;
+/** A numbered line under a staff: how far below the staff's bottom line its baseline is, and the room taken from there down. */
+const JP_UNDER = 62;
+const JP_UNDER_BELOW = 28;
+/** Space from the baseline down to the first verse of lyrics, and to a dynamic, on a numbered line. */
+const JP_LYRIC = 36;
+const JP_DYNAMIC = 32;
 const SYSTEM_PAD = 30;
 const CLEF_ROOM = 34;
 const KEY_ROOM = 8;
@@ -252,7 +275,20 @@ type Lane = { part: number; staff: number; events: readonly (readonly WrittenEve
 const isDrumSpec = (spec: StaffSpec) => spec.clef === "percussion";
 
 /** One drawn staff: a five-line staff carrying one or two parts as voices, a drum staff, or a tab staff for one part. */
-type Row = { spec: StaffSpec; voices: { part: number; staff: number }[]; height: number; group: number; label: string; short: string };
+type Row = {
+  spec: StaffSpec;
+  voices: { part: number; staff: number }[];
+  height: number;
+  group: number;
+  label: string;
+  short: string;
+  /** Numbered notation on this row: not at all, instead of the staff's lines ("only"), or as a line under the staff ("under"). */
+  jp: "no" | "only" | "under";
+  /** For a numbered row: the room its chord stacks need above the baseline, whether a second voice has a line, and the baseline's offset from the row's top. */
+  jpUp: number;
+  jpTwo: number;
+  jpY0: number;
+};
 
 const ROMAN = ["I", "II", "III", "IV"];
 function rows(parts: readonly RenderPart[]): Row[] {
@@ -265,7 +301,16 @@ function rows(parts: readonly RenderPart[]): Row[] {
     const nth = (seen.get(p.instrument) ?? 0) + 1;
     seen.set(p.instrument, nth);
     const suffix = (total.get(p.instrument) ?? 1) > 1 ? ` ${ROMAN[nth - 1] ?? nth}` : "";
-    if (inst.sharesStaff && out.length && !isTab(out[out.length - 1].spec) && out[out.length - 1].voices.length === 1) {
+    const notation = isKit(p.instrument) ? "staff" : (p.notation ?? "staff");
+    // A numbered part keeps its own line: it never shares a staff, and no other part joins it.
+    if (
+      notation === "staff" &&
+      inst.sharesStaff &&
+      out.length &&
+      !isTab(out[out.length - 1].spec) &&
+      out[out.length - 1].voices.length === 1 &&
+      out[out.length - 1].jp === "no"
+    ) {
       const row = out[out.length - 1];
       row.voices.push({ part, staff: 0 });
       row.label += `<br>${instrumentName(p.instrument)}`;
@@ -274,6 +319,10 @@ function rows(parts: readonly RenderPart[]): Row[] {
     }
     inst.staves.forEach((spec, staff) =>
       out.push({
+        jp: notation === "staff" || isTab(spec) || isDrumSpec(spec) ? "no" : notation === "numbered" ? "only" : "under",
+        jpUp: 0,
+        jpTwo: 0,
+        jpY0: 0,
         spec,
         voices: [{ part, staff }],
         // The upper staff of a piano leaves room under it for the hairpins and dynamics written between the staves.
@@ -356,13 +405,43 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     }),
   );
 
+  // Numbered notation: the same notes and the same written events (same arguments to layoutStaff), as scale degrees of the part's key.
+  const jianpu: (Jianpu | null)[] = list.map((row, k) => {
+    if (row.jp === "no") return null;
+    const { part, staff } = row.voices[0];
+    const p = parts[part];
+    const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
+    return layoutJianpu(notes, map, { fifths: keyOf(part) }, { spelling: input.spelling, transpose: shift[part], instrument: p.instrument });
+  });
+  list.forEach((row, k) => {
+    const jp = jianpu[k];
+    if (!jp) {
+      row.jp = "no";
+      return;
+    }
+    const { up, two } = jianpuReach(jp.measures);
+    row.jpUp = up;
+    row.jpTwo = two ? VOICE_GAP : 0;
+    if (row.jp === "only") {
+      row.jpY0 = JP_BASELINE + up;
+      row.height = row.jpY0 + JP_BELOW + row.jpTwo;
+    } else {
+      row.jpY0 = 80 + JP_UNDER + up;
+      row.height += JP_UNDER + up + JP_UNDER_BELOW + row.jpTwo - 6;
+    }
+  });
+  // The first digit of a numbered row's baseline, on the page, for the system whose first row starts at `rowTop`.
+
   // A time signature is drawn where the piece starts and wherever the meter changes.
   const showsTime = (m: number) => {
     const bar = map.measures[m];
     const before = map.measures[m - 1];
     return !before || before.numerator !== bar.numerator || before.denominator !== bar.denominator;
   };
-  const widestKey = Math.max(0, ...list.filter((r) => !isTab(r.spec) && !isDrumSpec(r.spec)).map((r) => Math.abs(keyOf(r.voices[0].part))));
+  const widestKey = Math.max(
+    0,
+    ...list.filter((r) => !isTab(r.spec) && !isDrumSpec(r.spec) && r.jp !== "only").map((r) => Math.abs(keyOf(r.voices[0].part))),
+  );
   // The narrowest each measure can be set in is what VexFlow's formatter says for its busiest staff, plus a margin for stems and the bar line.
   const narrowest = map.measures.map(
     (bar, m) =>
@@ -411,6 +490,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   const layout: Layout = {
     height,
     hits: [],
+    numbered: [],
     staves: [],
     columns: new Map(),
     systems: [],
@@ -423,6 +503,12 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     lyrics: [],
   };
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
+  /** The numbered lines drawn, per row, for the ties and slurs that are drawn once every system exists; and the page's SVG to draw them in. */
+  const placedRows: Placed[][] = list.map(() => []);
+  const svg = host.querySelector("svg") as SVGElement;
+  /** Where a row's lyrics start: under the numbers of a numbered line, else under the staff's bottom line. */
+  const lyricBase = (k: number, stave: Stave, y0: number) =>
+    list[k].jp === "no" ? stave.getYForLine(stave.getNumLines() - 1) + gapBelow(list[k]) : y0 + list[k].jpTwo + JP_LYRIC;
   const pendingTies = new Map<string, { note: StaveNote; system: number; pitches: number[] }>();
   const ties: StaveTie[] = [];
   // Technique marks that join two notes (slides, hammer-ons) or span a run (palm mute) are drawn last.
@@ -558,7 +644,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   // Syllables are collected as the notes are drawn, then written once every system exists, so a hyphen can reach a syllable on the same line.
   type Syllable = { x: number; y: number; system: number; line: NonNullable<LyricLine> };
   const syllables = new Map<string, Syllable[]>();
-  const colorFor = (ids: string[], rest: boolean) =>
+  const colorFor = (ids: readonly string[], rest: boolean) =>
     ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
 
   for (let system = 0; system < systems; system++) {
@@ -586,7 +672,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     list.forEach((row, k) => {
       if (!row.label) return;
       const span = list.filter((r) => r.group === row.group);
-      const y = rowTop[k] + 60 + (span.length > 1 ? (span.length - 1) * row.height * 0.5 : 0);
+      const y = rowTop[k] + (row.jp === "only" ? row.jpY0 - 6 : 60) + (span.length > 1 ? (span.length - 1) * row.height * 0.5 : 0);
       layout.labels.push({ system, text: system === 0 && width >= 700 ? row.label : row.short, y });
     });
 
@@ -622,6 +708,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const tabStave = new TabStave(x, rowTop[k] - 8, w, { numLines: spec.tab.length });
           if (m === first) tabStave.addTabGlyph();
           stave = tabStave;
+        } else if (row.jp === "only") {
+          // No lines, clef, key or time signature: the bar lines stand where the staff's would, around the middle of the digits.
+          stave = new Stave(x, rowTop[k] + row.jpY0 - 6 - 60, w);
+          stave.setConfigForLines(Array.from({ length: stave.getNumLines() }, () => ({ visible: false })));
         } else {
           stave = new Stave(x, rowTop[k], w);
           if (m === first) {
@@ -644,7 +734,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         stave.setContext(ctx);
         return stave;
       });
-      const startX = Math.max(...staves.map((s) => s.getNoteStartX()));
+      // A numbered line has no clef or time signature, but keeps room for its "1=E♭ 3/4" header and for a changed meter.
+      const reserve = list.some((r) => r.jp === "only") ? (m === first ? (system === 0 ? 84 : 10) : showsTime(m) ? 26 : 0) : 0;
+      const startX = Math.max(...staves.map((s) => s.getNoteStartX()), x + reserve);
       staves.forEach((s) => s.setNoteStartX(startX + (m === first ? 8 : 4)));
       staves.forEach((s) => s.setStyle(inkStyle).draw());
       for (const { stave, label } of continued.splice(0)) {
@@ -653,6 +745,19 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         ctx.fillText(label, stave.getNoteStartX() - 2, stave.getYForTopText(stave.getNumLines()) + VOLTA_DROP + 15);
         ctx.restore();
       }
+
+      // The numbered line's header at the start of the piece, and a changed meter where a numbered line has no time signature to show it.
+      list.forEach((row, k) => {
+        if (row.jp === "no") return;
+        const bar = map.measures[m];
+        const meter = signatureName(bar.numerator, bar.denominator);
+        const base = rowTop[k] + row.jpY0;
+        // A piano's two lines are one part: the header stands on the upper one.
+        if (m === first && system === 0) {
+          if (row.voices[0].staff === 0)
+            drawJianpuText(svg, jianpuHeader({ fifths: keyOf(row.voices[0].part) }, meter).text, x + 11, base, paint.ink);
+        } else if (row.jp === "only" && showsTime(m)) drawJianpuText(svg, meter, x + 6, base, paint.ink, "jp-meter");
+      });
 
       const voices: Voice[] = [];
       const voiceRow: number[] = [];
@@ -753,10 +858,13 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 note.setStyle({ fillStyle: color, strokeStyle: color });
                 return note;
               });
-              tuplets.push(...attachTuplets(events, notes));
-              const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
-              const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
-              beams.push(...Beam.generateBeams(stemmed, { groups, ...(stem ? { stemDirection: stem } : {}) }));
+              const attached = attachTuplets(events, notes);
+              if (row.jp !== "only") {
+                tuplets.push(...attached);
+                const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
+                const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
+                beams.push(...Beam.generateBeams(stemmed, { groups, ...(stem ? { stemDirection: stem } : {}) }));
+              }
             }
             const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
             voice.addTickables(notes);
@@ -770,10 +878,70 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const formatter = new Formatter();
       list.forEach((_, k) => formatter.joinVoices(voices.filter((_, i) => voiceRow[i] === k)));
       formatter.format(voices, staves[0].getNoteEndX() - staves[0].getNoteStartX() - 12);
-      voices.forEach((voice, i) => voice.draw(ctx, staves[voiceRow[i]]));
+      voices.forEach((voice, i) => {
+        if (list[voiceRow[i]].jp !== "only") return voice.draw(ctx, staves[voiceRow[i]]);
+        // A numbered line has no staff notes. They are still set (the formatter gives the columns and VexFlow marks attach to them) but not shown.
+        const hidden = ctx.openGroup("jp-hidden") as unknown as SVGElement;
+        voice.draw(ctx, staves[voiceRow[i]]);
+        ctx.closeGroup();
+        hidden.setAttribute("display", "none");
+      });
       beams.forEach((b) => b.setStyle(inkStyle).setContext(ctx).draw());
       settleBrackets(tuplets);
       tuplets.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
+
+      // The numbered lines of this measure, standing at the columns VexFlow gave the same notes.
+      const jpPlaced = new Map<string, Placed>();
+      list.forEach((row, k) => {
+        const jp = jianpu[k];
+        if (!jp || row.jp === "no") return;
+        const xs = new Map<string, number>();
+        for (const d of drawn)
+          if (d.row === k)
+            d.events.forEach((ev, i) => {
+              const note = d.notes[i];
+              if (note instanceof StaveNote) xs.set(ev.id, note.getAbsoluteX() + note.getGlyphWidth() / 2);
+            });
+        const stave = staves[k];
+        const got = drawJianpuMeasure({
+          svg,
+          measure: jp.measures[m],
+          system,
+          xs,
+          bar: {
+            start: map.measures[m].startTick,
+            ticks: map.measures[m].ticks,
+            left: stave.getNoteStartX() + 8,
+            right: stave.getX() + stave.getWidth() - 6,
+          },
+          staff: { left: stave.getNoteStartX(), right: stave.getX() + stave.getWidth() },
+          y0: rowTop[k] + row.jpY0,
+          ink: paint.ink,
+          colorOf: colorFor,
+          part: row.voices[0].part,
+          row: k,
+        });
+        placedRows[k].push(...got);
+        // Under a staff the numbers get their own bar lines (a numbered line on its own has the stave's).
+        if (row.jp === "under") {
+          const base = rowTop[k] + row.jpY0;
+          for (const bx of m === first ? [stave.getX(), stave.getX() + stave.getWidth()] : [stave.getX() + stave.getWidth()]) {
+            const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+            for (const [a, b] of Object.entries({
+              class: "jp-bar",
+              x1: bx,
+              x2: bx,
+              y1: base - 18 - row.jpUp,
+              y2: base + 14 + row.jpTwo,
+              stroke: paint.ink,
+              "stroke-width": 1,
+            }))
+              line.setAttribute(a, String(b));
+            svg.appendChild(line);
+          }
+        }
+        for (const p of got) jpPlaced.set(`${k}:${p.el.id}`, p);
+      });
 
       // Geometry and ties.
       const columns = new Map<number, number>();
@@ -788,8 +956,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             system,
             x: stave.getX(),
             width: stave.getWidth(),
-            top: stave.getYForLine(0),
-            bottom: stave.getYForLine(stave.getNumLines() - 1),
+            top: row.jp === "only" ? rowTop[k] + row.jpY0 - 14 - row.jpUp : stave.getYForLine(0),
+            bottom: row.jp === "no" ? stave.getYForLine(stave.getNumLines() - 1) : rowTop[k] + row.jpY0 + 16 + row.jpTwo,
             tab,
           });
         }
@@ -799,7 +967,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       for (const { row: k, events, notes } of drawn)
         events.forEach((ev, i) => {
           const note = notes[i];
-          if (ev.rest || !(note instanceof StaveNote)) return;
+          if (ev.rest || !(note instanceof StaveNote) || list[k].jp === "only") return;
           const at = `${k}:${ev.start}`;
           lowest.set(at, Math.max(lowest.get(at) ?? 0, ...note.getYs()));
         });
@@ -813,7 +981,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const nx = note.getAbsoluteX() + (note instanceof StaveNote ? note.getGlyphWidth() / 2 : 6);
           if (!(ev.rest && ev.length === bar.ticks) && (!columns.has(ev.start) || !ev.rest)) columns.set(ev.start, nx);
           const ys = (note as StaveNote | TabNote).getYs();
-          layout.hits.push({
+          const jpHit = jpPlaced.get(`${k}:${ev.id}`);
+          const hit: NoteHit = {
             part,
             staff,
             measure: m,
@@ -825,7 +994,13 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             tab,
             tuplet: !!ev.tuplet,
             ...(no ? { voice: no } : {}),
-          });
+          };
+          // On a numbered line the digits are what is clicked; under a staff they are a second set of targets for the same notes.
+          if (jpHit && row.jp === "only") layout.hits.push({ ...hit, x: jpHit.x, ys: jpHit.ys, noteIds: jpHit.ids });
+          else {
+            layout.hits.push(hit);
+            if (jpHit) layout.numbered.push({ ...hit, x: jpHit.x, ys: jpHit.ys, noteIds: jpHit.ids });
+          }
           const linkKey = `${k}:${v}:${no}`;
           if (!ev.rest && !ev.tiedFrom && !tab && note instanceof StaveNote) {
             const above = row.voices.length > 1 && v === 0;
@@ -834,7 +1009,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             const lyricId = ev.keys.find((key) => input.marks.notes[key.noteId]?.[LYRIC_MARK])?.noteId;
             lyric?.lines.forEach((line, j) => {
               if (!line || (input.lyricEdit && input.lyricEdit.noteId === lyricId && input.lyricEdit.verse === j)) return;
-              const y = staves[k].getYForLine(staves[k].getNumLines() - 1) + gapBelow(row) + (versesBelow(k, v) + j + 1) * LYRIC_LINE - 5;
+              const y = lyricBase(k, staves[k], rowTop[k] + row.jpY0) + (versesBelow(k, v) + j + 1) * LYRIC_LINE - 5;
               const group = `${k}:${v}:${j}`;
               syllables.set(group, [...(syllables.get(group) ?? []), { x: nx, y, system, line }]);
             });
@@ -842,7 +1017,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               layout.lyrics.push({
                 part,
                 system,
-                y: staves[k].getYForLine(staves[k].getNumLines() - 1) + gapBelow(row) + versesBelow(k, v) * LYRIC_LINE + LYRIC_LINE - 5,
+                y: lyricBase(k, staves[k], rowTop[k] + row.jpY0) + versesBelow(k, v) * LYRIC_LINE + LYRIC_LINE - 5,
               });
             // Dynamics sit under the staff (above it for the upper voice of a shared staff).
             const level = ev.keys.map((key) => input.marks.notes[key.noteId]?.dynamic?.level).find((l) => typeof l === "string") as
@@ -857,12 +1032,18 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               // Under a pedal line the dynamic goes lower, clear of "Ped." and its bracket.
               const underPedal = rangesByPart[part].some((r) => r.mark === "pedal" && ev.start >= r.s0 && ev.start <= r.s1);
               const under = Math.max(stave.getYForLine(stave.getNumLines() - 1) + 34, (lowest.get(`${k}:${ev.start}`) ?? 0) + 24);
-              const y = above ? stave.getYForLine(0) - 22 : under + (underPedal ? 22 : 0);
+              const y =
+                row.jp === "only"
+                  ? rowTop[k] + row.jpY0 + row.jpTwo + JP_DYNAMIC + (underPedal ? 22 : 0)
+                  : above
+                    ? stave.getYForLine(0) - 22
+                    : under + (underPedal ? 22 : 0);
               ctx.fillText(level, nx - ctx.measureText(level).width / 2, y);
               ctx.restore();
             }
             rangesByPart[part].forEach((range, ri) => {
               if (ev.start < range.s0 || ev.start > range.s1) return;
+              if (range.mark === "slur" && row.jp === "only") return; // drawn as a numbered arc
               const home = rangeStaff.get(`${part}:${ri}`);
               if (home === undefined) {
                 if (!ev.keys.some((key) => key.noteId === range.from || key.noteId === range.to)) return;
@@ -891,7 +1072,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               }
             });
           }
-          if (!ev.rest) {
+          if (!ev.rest && row.jp !== "only") {
             const ids = ev.keys.map((key) => key.noteId);
             const pending = links.get(linkKey);
             if (pending && ev.tiedFrom && ids.includes(pending.source)) pending.note = note as StaveNote | TabNote;
@@ -931,7 +1112,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             }
           } else flushPm(linkKey);
           if (!(note instanceof StaveNote)) return;
-          if (ev.rest) return;
+          if (ev.rest || row.jp === "only") return; // a numbered line draws its own ties
           // A tie follows its note, whichever voice the measure writes it in.
           const tieKey = `${k}:${v}:${ev.keys[0].noteId}`;
           const pending = pendingTies.get(tieKey);
@@ -972,6 +1153,15 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     }
   }
   ties.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
+  // Ties and slurs of the numbered lines (a part written on the staff too has its slurs on both).
+  const numberedSlurs = list.flatMap((row, row_k) =>
+    row.jp === "no"
+      ? []
+      : rangesByPart[row.voices[0].part]
+          .filter((r) => r.mark === "slur")
+          .map((r) => ({ part: row.voices[0].part, row: row_k, from: r.from, to: r.to })),
+  );
+  drawJianpuLinks(svg, placedRows, numberedSlurs, paint.ink);
   for (const key of [...pmRuns.keys()]) flushPm(key);
   for (const span of spans.values()) finishSpan(span);
   ctx.setFillStyle(paint.ink);

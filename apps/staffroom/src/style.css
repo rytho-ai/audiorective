@@ -749,6 +749,19 @@ h3 {
   color: var(--ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
+/* The notation choice of one part in the mixer: three buttons in the same segmented style, one under the instrument row. */
+.seg.notation {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+}
+.seg.notation button {
+  padding: 3px 4px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
 .hint {
   margin: 8px 0 0;
   color: var(--muted);

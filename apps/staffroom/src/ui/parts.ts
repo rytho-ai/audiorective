@@ -6,7 +6,8 @@
 
 import { $ } from "../app/dom";
 import { t } from "../i18n";
-import { context, map, marksCell, measures, parts, partsCell, project, syncMine, syncSound } from "../app/model";
+import { context, map, marksCell, measures, notationCell, parts, partsCell, project, syncMine, syncSound } from "../app/model";
+import { NOTATIONS, type Notation, offersNumbered } from "../notation";
 import { endTriplet, state } from "../app/state";
 import { midiClip, setMeasureCount } from "@audiorective/daw/score";
 import { roomAmount, setRoom } from "../room";
@@ -32,12 +33,31 @@ export function renderMixer() {
           <div class="menu ${state.openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
         <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="${t("parts.mute")}">M</button>
         <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="${t("parts.solo")}">S</button>
+        ${notationControl(i, p.instrument, notationCell.value[p.trackId] ?? "staff")}
         <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${t("parts.volume", { name: instrumentName(p.instrument) })}" style="--v:${(track.volume / 1.4) * 100}%">
       </div>`;
     })
     .join("");
   $("#barCount").textContent = `${t("parts.measures", { n: measures() })} · ${meterWords()}`;
   renderSound();
+}
+
+/** How a part is written: staff, numbered, or both. A drum part has no such choice. */
+function notationControl(part: number, instrument: InstrumentId, now: Notation): string {
+  if (!offersNumbered(instrument)) return "";
+  const buttons = NOTATIONS.map(
+    (n) =>
+      `<button data-notation="${part}:${n}" aria-pressed="${n === now}" title="${t(`parts.notation.${n}.tip` as const)}">${t(`parts.notation.${n}` as const)}</button>`,
+  ).join("");
+  return `<div class="seg notation" role="group" aria-label="${t("parts.notation", { name: instrumentName(instrument) })}">${buttons}</div>`;
+}
+
+/** Write a part in the chosen notation, as one undo step of the person's. */
+export function changeNotation(part: number, notation: Notation) {
+  const p = parts()[part];
+  if (!p || (notationCell.value[p.trackId] ?? "staff") === notation) return;
+  project.edit(t("op.notation"), () => void project.operations.call("score.setNotation", { clipId: p.clipId, notation }), { author: YOU });
+  if (state.input?.part === part || state.selection?.part === part) scheduleRender();
 }
 
 /** The room slider and the natural-vibrato switch, from what the song holds. */

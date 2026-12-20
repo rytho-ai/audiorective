@@ -11,7 +11,7 @@ pnpm -r build
 pnpm --filter @audiorective/staffroom dev
 ```
 
-The server listens on `127.0.0.1:5431` (`--strictPort`). Open `http://127.0.0.1:5431/?t=satb` to start from a template. The ids are `demo`, `piano`, `waltz`, `dscoda`, `jig`, `satb`, `quartet`, `winds`, `guitar` and `rock` (see [templates.ts](./src/templates.ts)). In the page, `window.__score` holds the Project, the parts, the agent, the last layout, the selection and the playback Project, which is what the browser checks read back.
+The server listens on `127.0.0.1:5431` (`--strictPort`). Open `http://127.0.0.1:5431/?t=satb` to start from a template. The ids are `demo`, `piano`, `waltz`, `dscoda`, `jig`, `satb`, `quartet`, `winds`, `guitar` and `rock` (see [templates.ts](./src/templates.ts)). Add `&notation=numbered` (or `both`) to write every pitched part in numbered notation (jianpu), for example `?t=satb&notation=numbered`; in the mixer each part has its own Staff / Numbers / Both buttons. The choice is saved in the song (`staffroom.notation`, [notation.ts](./src/notation.ts)) and drawn by [jianpu-draw.ts](./src/jianpu-draw.ts) from `layoutJianpu`, at the columns VexFlow gives the same notes. In the page, `window.__score` holds the Project, the parts, the agent, the last layout, the selection and the playback Project, which is what the browser checks read back.
 
 ## Tests
 
