@@ -199,6 +199,10 @@ const MEASURE_MARGIN_MIN = 6;
 const SLOT = 86;
 /** Extra room under the upper staff of a piano, between the two staves. */
 const SPLIT_GAP = 16;
+/** A dynamic is 16 px bold italic: how far its letters rise above and fall below the baseline, and the air kept around it. */
+const DYNAMIC_ASCENT = 12;
+const DYNAMIC_DESCENT = 5;
+const DYNAMIC_PAD = 4;
 const TAB_SLOT = 100;
 /** A numbered line on its own: baseline of the digits from the row's top, and the room below the baseline (two dots under three underlines). */
 const JP_BASELINE = 50;
@@ -367,6 +371,20 @@ const restKey = (spec: StaffSpec, voice: number, voices: number) => {
 };
 
 export function renderScore(host: HTMLElement, input: RenderInput): Layout {
+  // A dynamic written between two staves must clear what both staves hold, and the staves only know that once they are drawn.
+  // The first pass measures it; if a system needs more room between two rows, it is drawn again with that room added.
+  let gaps = new Map<string, number>();
+  for (let pass = 0; ; pass++) {
+    const need = new Map<string, number>();
+    const layout = drawScore(host, input, gaps, need);
+    if (!need.size || pass === 3) return layout;
+    gaps = new Map(gaps);
+    for (const [key, more] of need) gaps.set(key, (gaps.get(key) ?? 0) + more);
+  }
+}
+
+/** Extra room asked for under row `k` of system `s` is kept under the key `"s:k"`. */
+function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<string, number>, need: Map<string, number>): Layout {
   host.innerHTML = "";
   const { parts, map, width, paint } = input;
   const measures = map.measures.length;
@@ -479,7 +497,15 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   const hasNav = Object.values(input.repeats).some((v) => v.segno || v.coda || v.fine || v.toCoda || v.jump);
   const abovePad = voltas.length || hasNav ? REPEAT_ROOM : 0;
   const systemHeight = rowHeight.reduce((a, h) => a + h, 0) + SYSTEM_PAD + abovePad;
-  const height = systems * systemHeight + 24;
+  /** Room added under a row of a system so a dynamic between two staves has somewhere to stand (see `gaps`). */
+  const gapAt = (system: number, k: number) => gaps.get(`${system}:${k}`) ?? 0;
+  const systemExtra = (system: number) => list.reduce((a, _, k) => a + gapAt(system, k), 0);
+  const systemTops: number[] = [];
+  for (let system = 0, y = 12 + abovePad; system < systems; system++) {
+    systemTops.push(y);
+    y += systemHeight + systemExtra(system);
+  }
+  const height = systems * systemHeight + systemTops.reduce((a, _, system) => a + systemExtra(system), 0) + 24;
 
   const renderer = new Renderer(host as HTMLDivElement, Renderer.Backends.SVG);
   renderer.resize(width, height);
@@ -652,9 +678,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
   for (let system = 0; system < systems; system++) {
     const first = firsts[system];
     const last = (firsts[system + 1] ?? measures) - 1;
-    const top = 12 + abovePad + system * systemHeight;
+    const top = systemTops[system];
     const rowTop: number[] = [];
-    rowHeight.reduce((y, h) => (rowTop.push(y), y + h), top);
+    rowHeight.reduce((y, h, k) => (rowTop.push(y), y + h + gapAt(system, k)), top);
     const usable = width - gutter - 2;
     // Room each measure needs before its first note: clef and key signature at the start of a system, a time signature
     // where the piece starts and wherever it changes. The first measure keeps at least its old fixed room.
@@ -973,6 +999,25 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           const at = `${k}:${ev.start}`;
           lowest.set(at, Math.max(lowest.get(at) ?? 0, ...note.getYs()));
         });
+      // What was drawn on each staff, as boxes VexFlow itself reports (note heads, stems, flags, ledger lines, articulations, beams and
+      // tuplet brackets with their numbers): a dynamic between two staves is placed against these, never against a guessed offset.
+      const inkRows = new Map<Tickable, number>();
+      for (const { row: k, notes } of drawn) for (const n of notes) inkRows.set(n, k);
+      const inkBoxes = new Map<number, { left: number; right: number; top: number; bottom: number }[]>();
+      const addInk = (k: number | undefined, box: { x: number; y: number; w: number; h: number }) => {
+        if (k === undefined || list[k].jp === "only") return;
+        const out = inkBoxes.get(k) ?? [];
+        out.push({ left: box.x, right: box.x + box.w, top: box.y, bottom: box.y + box.h });
+        inkBoxes.set(k, out);
+      };
+      const wantsInk = drawn.some(({ events }) => events.some((ev) => ev.keys.some((key) => input.marks.notes[key.noteId]?.dynamic)));
+      if (wantsInk) {
+        for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
+        for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
+        for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
+      }
+      const inkIn = (k: number, span: { from: number; to: number }) =>
+        (inkBoxes.get(k) ?? []).filter((b) => b.right >= span.from && b.left <= span.to);
       for (const { row: k, voice: v, no, events, notes } of drawn) {
         const row = list[k];
         const { part, staff } = written[k][v];
@@ -1031,16 +1076,29 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               ctx.setFont("Georgia, 'Times New Roman', serif", 16, "bold", "italic");
               ctx.setFillStyle(paint.ink);
               const stave = staves[k];
+              const half = ctx.measureText(level).width / 2;
               // Under a pedal line the dynamic goes lower, clear of "Ped." and its bracket.
               const underPedal = rangesByPart[part].some((r) => r.mark === "pedal" && ev.start >= r.s0 && ev.start <= r.s1);
-              const under = Math.max(stave.getYForLine(stave.getNumLines() - 1) + 34, (lowest.get(`${k}:${ev.start}`) ?? 0) + 24);
+              const staffBottom = stave.getYForLine(stave.getNumLines() - 1);
+              // Between two staves it stands under every glyph of the one above and must end above every glyph of the one below, in its own span.
+              const below = !above && row.jp === "no" && list[k + 1]?.jp === "no" ? staves[k + 1] : undefined;
+              const span = { from: nx - half - DYNAMIC_PAD, to: nx + half + DYNAMIC_PAD };
+              const clearOf = Math.max(staffBottom, ...inkIn(k, span).map((b) => b.bottom));
+              const standsAt = below
+                ? Math.max(staffBottom + 34, clearOf + DYNAMIC_PAD + DYNAMIC_ASCENT)
+                : Math.max(staffBottom + 34, (lowest.get(`${k}:${ev.start}`) ?? 0) + 24);
               const y =
                 row.jp === "only"
                   ? rowTop[k] + row.jpY0 + row.jpTwo + JP_DYNAMIC + (underPedal ? 22 : 0)
                   : above
                     ? stave.getYForLine(0) - 22
-                    : under + (underPedal ? 22 : 0);
-              ctx.fillText(level, nx - ctx.measureText(level).width / 2, y);
+                    : standsAt + (underPedal ? 22 : 0);
+              if (below && !above) {
+                const lowerTop = Math.min(below.getYForLine(0), ...inkIn(k + 1, span).map((b) => b.top));
+                const short = y + DYNAMIC_DESCENT + DYNAMIC_PAD - lowerTop;
+                if (short > 0.5) need.set(`${system}:${k}`, Math.max(need.get(`${system}:${k}`) ?? 0, Math.ceil(short)));
+              }
+              ctx.fillText(level, nx - half, y);
               ctx.restore();
             }
             rangesByPart[part].forEach((range, ri) => {
