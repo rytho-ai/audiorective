@@ -11,7 +11,7 @@ import {
   sweepMarks,
   sweepRecords,
 } from "@audiorective/score";
-import { fretsExt, layersExt, marksExt, spellingExt } from "./extensions";
+import { fretsExt, layersExt, marksExt, spellingExt, voicesExt } from "./extensions";
 import { readParts, type MidiProjectClip } from "./parts";
 
 /** Every MIDI clip of the Project, in track order. */
@@ -131,6 +131,7 @@ export function sweepOrphans(project: Project): { dropped: number } {
   }
   sweep(fretsExt, (id) => anywhere.has(id));
   sweep(spellingExt, (id) => anywhere.has(id));
+  sweep(voicesExt, (id) => anywhere.has(id));
   sweep(layersExt, (id, layer) => byClip.get(layer.clipId)?.has(id) ?? false);
   return { dropped };
 }

@@ -12,12 +12,13 @@ import {
   INSTRUMENTS,
   type MarksData,
   type Spelling,
+  type Voice,
   positionOfBeat,
   supportedSignature,
   validFifths,
 } from "@audiorective/score";
 import { type Dropped, exportMusicXmlReport, type ExportOptions, importMusicXml, type ScoreDoc, type ScoreNote } from "@audiorective/score/musicxml";
-import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt } from "./extensions";
+import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt, voicesExt } from "./extensions";
 import { measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
 import { syncScore, type ScoreEnv } from "./sync";
@@ -75,6 +76,7 @@ export function readScoreDoc(project: Project): ScoreDoc {
       settings: marks.settings,
     },
     spelling: only(project.extension(spellingExt).value),
+    ...(Object.keys(project.extension(voicesExt).value).some((id) => alive.has(id)) ? { voices: only(project.extension(voicesExt).value) } : {}),
     frets: only(project.extension(fretsExt).value),
     repeats: project.extension(repeatsExt).value,
   };
@@ -179,6 +181,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       project.extension(partsExt).set(instruments);
       project.extension(keyExt).set({ fifths: doc.key.fifths, ...(doc.key.mode === "minor" ? { mode: "minor" as const } : {}) });
       project.extension(spellingExt).set(remap<Spelling>(doc.spelling));
+      project.extension(voicesExt).set(remap<Voice>(doc.voices ?? {}));
       project.extension(fretsExt).set(remap<Fret>(doc.frets));
       project.extension(layersExt).set({});
       project.extension(repeatsExt).set(doc.repeats);

@@ -9,6 +9,7 @@ import {
   type MarksData,
   type RepeatMarks,
   type Spelling,
+  type Voice,
 } from "@audiorective/score";
 
 /** Which instrument each MIDI track is, saved in the song so undo and reopen keep it. */
@@ -22,6 +23,12 @@ export const spellingExt = defineExtension({
   id: "score.spelling",
   version: 1,
   defaultValue: (): Record<string, Spelling> => ({}),
+});
+/** The voice (1 stems up, 2 stems down) a note is written in on its staff, by note ID, where a person or agent chose it; other notes take the voice the score's rule gives. */
+export const voicesExt = defineExtension({
+  id: "score.voices",
+  version: 1,
+  defaultValue: (): Record<string, Voice> => ({}),
 });
 /** String (1 = highest) and fret by note ID, where a player chose them; other notes are fingered automatically. */
 export const fretsExt = defineExtension({

@@ -1,7 +1,7 @@
 /** The agent-facing operations on marks: `score.setMark` writes one, `score.read` reads the score as text. */
 import { defineOperation, type Project } from "../project";
 import { describeMarkData, type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
-import { keyExt, marksExt, repeatsExt, spellingExt } from "./extensions";
+import { keyExt, marksExt, repeatsExt, spellingExt, voicesExt } from "./extensions";
 import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
@@ -146,6 +146,7 @@ export function readOperation(env: () => ScoreEnv) {
     readOnly: true,
     input: { type: "object", properties: { clipId: { type: "string", description: "Only this part's clip. Omit for the whole score." } } },
     run(project, { clipId }) {
+      const voices = project.extension(voicesExt).value;
       const parts = readParts(project).flatMap((p) => {
         const clip = midiClip(project, p.clipId);
         return clip
@@ -153,7 +154,10 @@ export function readOperation(env: () => ScoreEnv) {
               {
                 clipId: p.clipId,
                 instrument: p.instrument,
-                notes: clip.midi.notes.value.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, duration: n.duration })),
+                notes: clip.midi.notes.value.map((n) => {
+                  const voice = voices[n.id];
+                  return { id: n.id, pitch: n.pitch, start: n.start, duration: n.duration, ...(voice ? { voice } : {}) };
+                }),
               },
             ]
           : [];
