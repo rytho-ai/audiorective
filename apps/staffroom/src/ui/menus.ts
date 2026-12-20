@@ -64,8 +64,15 @@ export function fitMenus() {
       el.style.top = `${Math.round(anchor.bottom + 6)}px`;
       el.style.left = `${Math.round(anchor.left)}px`;
     }
-    const r = el.getBoundingClientRect();
-    el.style.maxHeight = `${Math.max(140, Math.floor(innerHeight - r.top - 12))}px`;
+    let r = el.getBoundingClientRect();
+    // A palette menu with too little room under its button opens above it instead.
+    const above = !!anchor && innerHeight - r.top < 220 && anchor.top > innerHeight - r.top;
+    el.style.maxHeight = `${Math.max(140, Math.floor(above ? anchor.top - 14 : innerHeight - r.top - 12))}px`;
+    if (above) {
+      r = el.getBoundingClientRect();
+      el.style.top = `${Math.max(8, Math.round(anchor.top - 6 - r.height))}px`;
+      r = el.getBoundingClientRect();
+    }
     const over = r.right - (innerWidth - 8);
     if (over > 0)
       el.style.left = anchor ? `${Math.max(8, Math.round(anchor.left - over))}px` : `${-Math.min(Math.ceil(over), Math.max(0, r.left - 8))}px`;
