@@ -8,10 +8,10 @@ import type { Project } from "@audiorective/daw/project";
 import { selectionsOf } from "@audiorective/daw/selection";
 import { measureCount, measureMapOf, midiClip, readParts, type Part } from "@audiorective/daw/score";
 import { AGENT, YOU } from "../authors";
-import { INSTRUMENTS, measureAtBeat, meterText, pitchOfName } from "@audiorective/score";
+import { INSTRUMENTS, measureAtBeat, meterText, onStaff, pitchOfName } from "@audiorective/score";
 import { notationExt, notationWords } from "../notation";
 import { GUIDE } from "./guide";
-import type { AgentBridgeHost, AgentMode, ProposalResult, ProposedNote } from "./types";
+import type { AgentBridgeHost, AgentMode, ProposalResult, ProposalScope, ProposedNote } from "./types";
 import { writtenWorkspace } from "./written-workspace";
 
 export type AgentTool = McpTool;
@@ -44,7 +44,7 @@ const DESCRIPTIONS: Record<string, string> = {
   select:
     'Move your own pointer and selection (author "agent"); the person sees it as the agent cursor. It never changes the song or their selection. Give any of: trackId, clipIds, openClipId, noteIds, notes [{ clipId, noteId }], range { startBeat, endBeat }, pointer { beat, trackId? } (null clears). Example: { "noteIds": ["note-3"], "pointer": { "beat": 8 } }. Works in both modes.',
   run_operation:
-    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } } }. Start with score.read (the score as text with clip IDs). Others: writeRange, writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setVoice, setNotation (staff, numbered or both; `staff` picks one staff of a piano), setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
+    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "staccato", "noteIds": ["note-3"] } }. Start with score.read (score as text, clip IDs). Others: writeRange (replaces every voice unless you pass "voice" 1 or 2, and "staff" on a piano), writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setVoice, setNotation, setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
   export_midi:
     'Save the written score\'s MIDI tracks as a Standard MIDI File through the page\'s save handler: { name, ppq?, expectedVersion? }, for example { "name": "piece.mid" }. Tempo and time signatures, notes, controllers and pitch bend are in it; audio, volume, pan and devices are not. Works in both modes.',
 };
@@ -109,7 +109,7 @@ function personSelection(project: Project): { part: number | null; measure: numb
   return null;
 }
 
-type Checked = { clipId: string; measureIndex: number; notes: ProposedNote[] };
+type Checked = { clipId: string; measureIndex: number; notes: ProposedNote[]; scope: ProposalScope };
 
 /** Check every measure of a `propose_measures` call; the first problem comes back as a sentence, and then nothing has been sent. */
 function checkProposal(project: Project, args: Record<string, unknown>): { reason: string; items: Checked[] } | string {
@@ -129,6 +129,20 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
     if (seen.has(number)) return `${where}: measure ${number} is listed twice; put all its notes in one entry.`;
     seen.add(number);
     if (!Array.isArray(entry.notes)) return `${where}: "notes" must be an array (empty for a measure of rests).`;
+    const instrument = INSTRUMENTS[part.instrument];
+    if (entry.voice !== undefined && entry.voice !== 1 && entry.voice !== 2)
+      return `${where}: "voice" must be 1 (stems up) or 2 (stems down), not ${JSON.stringify(entry.voice)}; leave it out to replace every voice of the measure.`;
+    if (entry.staff !== undefined && entry.staff !== 0 && entry.staff !== 1)
+      return `${where}: "staff" must be 0 (upper, a piano's right hand) or 1 (lower, the left hand), not ${JSON.stringify(entry.staff)}.`;
+    if (entry.staff !== undefined && !instrument.split)
+      return `${where}: "staff" is for a part with two staves of notes (a piano); this part has one, leave "staff" out.`;
+    if (entry.voice !== undefined && instrument.kit) return `${where}: a drum part has voices of its own (hands up, feet down); leave out "voice".`;
+    if (entry.voice !== undefined && instrument.split && entry.staff === undefined)
+      return `${where}: this part has two staves, so a voice needs "staff": 0 (upper, the right hand) or 1 (lower, the left hand). Example: { "measure": ${number}, "voice": ${entry.voice}, "staff": 0, "notes": [...] }.`;
+    const scope: ProposalScope = {
+      ...(entry.voice !== undefined ? { voice: entry.voice } : {}),
+      ...(entry.staff !== undefined ? { staff: entry.staff } : {}),
+    };
     const measure = map.measures[number - 1];
     const notes: ProposedNote[] = [];
     for (const [j, note] of entry.notes.entries()) {
@@ -153,6 +167,10 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
         return `${at}: "velocity" must be from 0 to 1.`;
       if (voice !== undefined && voice !== 1 && voice !== 2)
         return `${at}: "voice" must be 1 (stems up) or 2 (stems down, such as a held bass under moving notes); leave it out for the automatic voice.`;
+      if (scope.voice !== undefined && voice !== undefined && voice !== scope.voice)
+        return `${at}: the measure is written in voice ${scope.voice}, so a note's "voice" must be ${scope.voice} or left out, not ${JSON.stringify(voice)}; propose the other voice in its own entry.`;
+      if (scope.staff !== undefined && !onStaff(part.instrument, scope.staff, pitch))
+        return `${at}: pitch ${pitch} is not on staff ${scope.staff} (${scope.staff === 0 ? "middle C and above" : "below middle C"}); propose each staff in its own entry.`;
       if (start < -EPS || start >= measure.beats - EPS)
         return `${at}: start ${start} is outside the measure. Measure ${number} is ${measure.numerator}/${measure.denominator}, ${measure.beats} beats long, so start is from 0 up to (not including) ${measure.beats}. "start" counts from the measure's own start, not from the piece.`;
       if (start + duration > measure.beats + EPS)
@@ -166,7 +184,7 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
         ...(voice === 1 || voice === 2 ? { voice } : {}),
       });
     }
-    items.push({ clipId: part.clipId, measureIndex: number - 1, notes });
+    items.push({ clipId: part.clipId, measureIndex: number - 1, notes, scope });
   }
   return { reason: args.reason.trim(), items };
 }
@@ -271,7 +289,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     name: "propose_measures",
     category: "edit",
     description:
-      'Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI) or name (written, such as "Cb5", sets pitch and spelling), start (beats from the measure\'s own start), duration (beats), velocity? 0 to 1, voice? 1 or 2 }] }] (empty = rests), reason (one sentence). A held bass is one long note with voice 2 (see score_guide). A note stays inside its measure. Then call score_status.',
+      'Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (live: use run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch or name ("Cb5"), start (beats from the measure\'s start), duration, velocity? }], voice? 1 or 2, staff? 0 or 1 }], reason. Without voice every voice of the measure is replaced; with voice only that one (a melody in 1 keeps a bass in 2); a piano needs staff (0 upper, 1 lower). Then call score_status.',
     inputSchema: {
       type: "object",
       properties: {
@@ -283,6 +301,13 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
             type: "object",
             properties: {
               measure: { type: "integer", minimum: 1, description: "Measure number, from 1." },
+              voice: {
+                type: "integer",
+                enum: [1, 2],
+                description:
+                  "Replace only this voice of the measure (1 stems up, 2 stems down) and keep the other: a melody in voice 1 over a held bass in voice 2 leaves the bass. Omit to replace every voice. The notes are written in this voice.",
+              },
+              staff: { type: "integer", enum: [0, 1], description: "A piano only: 0 upper (right hand), 1 lower (left hand). Needed with voice." },
               notes: {
                 type: "array",
                 items: {
@@ -325,7 +350,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
       const sent: number[] = [];
       try {
         for (const item of checked.items) {
-          await host.proposals.propose(item.clipId, item.measureIndex, item.notes, checked.reason);
+          await host.proposals.propose(item.clipId, item.measureIndex, item.notes, checked.reason, item.scope);
           sent.push(item.measureIndex + 1);
         }
       } catch (error) {

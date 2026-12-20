@@ -20,7 +20,7 @@ export type { MidiProjectClip, Part } from "./parts";
 export { createPlayback } from "./playback";
 export type { PlaybackMirror, PlaybackOptions } from "./playback";
 export { writeRange, writeRangeOperation } from "./range";
-export type { WriteRangeResult, WrittenNote } from "./range";
+export type { WriteRangeResult, WriteScope, WrittenNote } from "./range";
 export { setSpelling, setSpellingOperation } from "./spelling";
 export type { SetSpellingArgs, SetSpellingResult } from "./spelling";
 export { setVoice, setVoiceOperation } from "./voices";

@@ -321,6 +321,51 @@ try {
     expect(bad.isError && bad.text.includes("must be 1, 2 or null"), bad.text);
   });
 
+  await step(
+    "MCP: writeRange with voice 1 rewrites the melody over the held bass and the bass survives; propose_measures with voice previews and accepts the same way; without voice the whole range goes",
+    async () => {
+      // bar 7 (beats 24-28) still holds the low C in voice 2 under four moving notes in voice 1 (the step above)
+      const bassId = async () => /m7 v2: C2 w @(note-\d+)/.exec((await op("score.read")).text)?.[1];
+      const bass = await bassId();
+      expect(!!bass, "the held bass of bar 7 is not there to start with");
+      const described = (await call("read_project")).text;
+      expect(
+        described.includes('WITHOUT \\"voice\\"') || described.includes('WITHOUT "voice"'),
+        "the writeRange description does not say what happens without voice",
+      );
+      const melody = (pitches) => pitches.map((pitch, i) => ({ pitch, start: 24 + i, duration: 1 }));
+      const w = await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 28, voice: 1, notes: melody([55, 57, 59, 60]) });
+      expect(!w.isError, w.text);
+      const read = (await op("score.read")).text;
+      expect(/ m7 v1: G3 q @\S+ \| A3 q @\S+ \| B3 q @\S+ \| C4 q @/.test(read), `the melody was not rewritten:\n${read}`);
+      expect((await bassId()) === bass, "the held bass did not survive a voice 1 write (or got a new id)");
+      const bad = await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 28, voice: 3, notes: [] });
+      expect(bad.isError && bad.text.includes("[1,2]"), `voice 3 should name 1 and 2: ${bad.text}`);
+
+      // propose mode: the preview keeps the bass drawn, accepting keeps it too
+      await page.click('#modeSeg button[data-mode="propose"]');
+      const p = await call("propose_measures", {
+        part: cello.index,
+        reason: "A lower line over the same bass.",
+        measures: [{ measure: 7, voice: 1, notes: [52, 53, 55, 57].map((pitch, i) => ({ pitch, start: i, duration: 1 })) }],
+      });
+      expect(!p.isError && p.text.includes('"proposed"'), p.text);
+      await until(() => document.querySelectorAll("#overlay .propbox").length === 1);
+      expect(await h(() => window.__score.layout.hits.some((x) => x.voice === 2 && !x.rest)), "the preview does not draw the held bass");
+      await page.click('#overlay [data-accept="6"]');
+      await until(() => document.querySelectorAll("#overlay .propbox").length === 0);
+      expect(/ m7 v1: E3 q @\S+ \| F3 q @\S+ \| G3 q @\S+ \| A3 q @/.test((await op("score.read")).text), "the accepted line is not in bar 7");
+      expect((await bassId()) === bass, "accepting a voice 1 proposal removed the held bass");
+
+      // live again; without voice the range replaces every voice, as the description says
+      await page.click('#modeSeg button[data-mode="live"]');
+      const all = await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 28, notes: [{ pitch: 60, start: 24, duration: 4 }] });
+      expect(!all.isError, all.text);
+      expect(!(await bassId()), "without voice the held bass should have been replaced with everything else");
+      expect(JSON.stringify((await celloNotes(24, 28)).map((n) => n.pitch)) === "[60]", "bar 7 should hold only the new note");
+    },
+  );
+
   await step("an agent's edit label is shown as text in the history, never as markup", async () => {
     const label = '<img src=x onerror="window.__pwned=1">bold <b>label</b>';
     const r = await call("apply_edits", {

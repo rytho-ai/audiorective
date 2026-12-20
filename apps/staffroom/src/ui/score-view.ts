@@ -5,6 +5,7 @@
  */
 
 import { proposals } from "../app/agent-session";
+import { notesKept } from "../proposals";
 import { scoreHost, wrap } from "../app/dom";
 import { staffNotations } from "../notation";
 import { fretsCell, keyCell, map, marksCell, notationCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
@@ -41,10 +42,11 @@ function renderParts(): RenderPart[] {
     if (proposed) {
       for (const [m, add] of proposed) {
         const [from, to] = measureSpan(map(), m);
-        notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= to - 1e-9);
-        add.notes.forEach((n, i) =>
-          notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration, ...(n.voice ? { voice: n.voice } : {}) }),
-        );
+        notes = notesKept(notes, p.instrument, add.scope, from, to, voices);
+        add.notes.forEach((n, i) => {
+          const v = n.voice ?? add.scope?.voice;
+          notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration, ...(v ? { voice: v } : {}) });
+        });
       }
     }
     const notation = staffNotations(notationCell.value, p.trackId, p.instrument);

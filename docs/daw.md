@@ -189,7 +189,7 @@ types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, PlaybackOptions
   ScoreFileMetadata, ScoreMetadataWriter, ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs,
   SetMeasureCountResult, SetRepeatArgs, SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs,
   SetTempoResult, SetTimeSignatureArgs, SetTimeSignatureResult, SetTitleArgs, SetVoiceArgs, SetVoiceResult,
-  TempoChangeArg, WriteDrumPatternResult, WriteRangeResult, WrittenNote
+  TempoChangeArg, WriteDrumPatternResult, WriteRangeResult, WriteScope, WrittenNote
 ```
 
 ## Common errors

@@ -8,6 +8,7 @@ import {
   midiClipsOf,
   partsExt,
   readOperation,
+  setMarkOperation,
   readScoreDoc,
   setVoiceOperation,
   voicesExt,
@@ -126,5 +127,108 @@ describe("voices on one staff", () => {
     expect(Object.fromEntries(clip.map((n) => [n.pitch, back.voices?.[n.key]]))).toEqual({ 36: 2, 52: 1, 53: 1, 55: 1, 57: 1 });
     q.operations.register(readOperation(env));
     expect(q.operations.call<string>("score.read", {})).toMatch(/piano-left m1 v2: C2 w @/);
+  });
+});
+
+describe("score.writeRange with a voice", () => {
+  const MELODY = [
+    { pitch: 60, start: 0, duration: 1 },
+    { pitch: 62, start: 1, duration: 1 },
+    { pitch: 64, start: 2, duration: 2 },
+  ];
+  const write = (p: Project, args: object, author = "agent") =>
+    p.operations.call("score.writeRange", { clipId: clipId(p), from: 0, to: 4, ...args }, { author });
+  const lines = (p: Project) =>
+    read(p)
+      .split("\n")
+      .filter((l) => l.startsWith("piano-"))
+      .join("\n");
+
+  it("rewrites the melody in voice 1 and leaves the held bass in voice 2", () => {
+    const p = project();
+    write(p, { notes: HELD });
+    const bassId = ids(p)[0];
+    write(p, {
+      voice: 1,
+      staff: 1,
+      notes: [
+        { pitch: 55, start: 0, duration: 2 },
+        { pitch: 57, start: 2, duration: 2 },
+      ],
+    });
+    const text = lines(p);
+    expect(text).toMatch(/piano-left m1 v1: G3 h @\S+ \| A3 h @/);
+    expect(text).toMatch(/piano-left m1 v2: C2 w @/);
+    expect(ids(p)).toContain(bassId);
+    expect(ids(p)).toHaveLength(3);
+  });
+
+  it("without voice every voice of the range is replaced, as before", () => {
+    const p = project();
+    write(p, { notes: HELD });
+    write(p, { notes: [{ pitch: 55, start: 0, duration: 2 }] });
+    expect(midiClipsOf(p)[0].midi.notes.value.map((n) => n.pitch)).toEqual([55]);
+  });
+
+  it("keeps a note that keeps its start and pitch the same note, with its marks", () => {
+    const p = project();
+    p.operations.register(setMarkOperation(midiClipsOf, env));
+    write(p, { notes: HELD });
+    const keep = midiClipsOf(p)[0].midi.notes.value.find((n) => n.pitch === 53)!;
+    p.operations.call("score.setMark", { mark: "staccato", noteIds: [keep.id] }, { author: "agent" });
+    write(p, {
+      voice: 1,
+      staff: 1,
+      notes: [
+        { pitch: 53, start: 1, duration: 2 },
+        { pitch: 55, start: 3, duration: 1 },
+      ],
+    });
+    const now = midiClipsOf(p)[0].midi.notes.value;
+    expect(now.find((n) => n.id === keep.id)).toMatchObject({ pitch: 53, duration: 2 });
+    expect(read(p)).toMatch(/F3 q~? \{staccato\}/);
+    expect(now.find((n) => n.pitch === 36)?.duration).toBe(4);
+  });
+
+  it("writes into voice 2 and pins the voice when the automatic rule would pick voice 1", () => {
+    const p = project();
+    write(p, { voice: 2, staff: 1, notes: [{ pitch: 36, start: 0, duration: 4 }] });
+    const [id] = ids(p);
+    expect(p.extension(voicesExt).value).toEqual({ [id]: 2 });
+    write(p, { voice: 1, staff: 1, notes: [{ pitch: 52, start: 0, duration: 4 }] });
+    expect(lines(p)).toMatch(/v1: E3 w @\S+\npiano-left m1 v2: C2 w @/);
+  });
+
+  it("is one undo step under the caller's author", () => {
+    const p = project();
+    write(p, { notes: HELD });
+    p.clearHistory();
+    write(p, { voice: 1, staff: 1, notes: [{ pitch: 55, start: 0, duration: 4 }] });
+    expect(
+      midiClipsOf(p)[0]
+        .midi.notes.value.map((n) => n.pitch)
+        .sort(),
+    ).toEqual([36, 55]);
+    expect(p.undo({ author: "agent" }).status).toBe("applied");
+    expect(
+      midiClipsOf(p)[0]
+        .midi.notes.value.map((n) => n.pitch)
+        .sort((a, b) => a - b),
+    ).toEqual([36, 52, 53, 55, 57]);
+  });
+
+  it("names the accepted values when the voice or staff is wrong", () => {
+    const p = project();
+    expect(() => write(p, { voice: 3, staff: 1, notes: [] })).toThrow(/args\.voice must be one of \[1,2\]/);
+    expect(() => write(p, { voice: 1, notes: MELODY })).toThrow(/"staff": 0 \(upper.*"staff": 1 \(lower/);
+    expect(() => write(p, { voice: 1, staff: 2, notes: [] })).toThrow(/args\.staff must be one of \[0,1\]/);
+    expect(() => write(p, { voice: 1, staff: 1, notes: MELODY })).toThrow(/not on staff 1/);
+    expect(() => write(p, { voice: 1, staff: 0, notes: [{ pitch: 72, start: 0, duration: 1, voice: 2 }] })).toThrow(/must be 1 or left out/);
+    expect(ids(p)).toEqual([]);
+  });
+
+  it("refuses a voice on a drum part", () => {
+    const p = project("drums");
+    expect(() => write(p, { voice: 1, notes: [{ pitch: 36, start: 0, duration: 1 }] })).toThrow(/drum part has voices of its own/);
   });
 });

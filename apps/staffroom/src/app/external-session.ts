@@ -41,8 +41,8 @@ const tools = agentTools({
   /** Read on every call: the panel's switch applies at once. */
   mode: () => state.mode,
   proposals: {
-    propose(clipId, measureIndex, notes, reason) {
-      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: t("agent.proposal") });
+    propose(clipId, measureIndex, notes, reason, scope) {
+      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: t("agent.proposal"), ...(scope ? { scope } : {}) });
       const entry = sent.find((s) => s.clipId === clipId);
       if (entry) entry.measures.push(measureIndex + 1);
       else sent.push({ clipId, measures: [measureIndex + 1] });
