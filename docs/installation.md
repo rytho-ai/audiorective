@@ -10,6 +10,8 @@ The packages stack in layers. A package imports only the layers below it. The ca
 
 Start with `core`, then add what your app needs.
 
+**What is on npm today.** Only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published (version 2.3.2). Every other package in the table, `mcp` and `daw` included, is in this repository but not published yet, so `npm install` of it fails with a 404. Use those from a checkout of the repository (`pnpm install && pnpm --filter @audiorective/<name>... build`); the `npm install` lines for them below and in their READMEs are what to run once they are published.
+
 | Package                               | Install when you need…                                                                                                                        | Peer dependency                  |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
 | **1 · Foundation**                    |                                                                                                                                               |                                  |
@@ -71,7 +73,7 @@ Spatial audio in a three.js scene, no React:
 npm install @audiorective/core @audiorective/threejs
 ```
 
-Browser waveform display and selection:
+Browser waveform display and selection (`widgets` is not published yet, see above):
 
 ```sh
 npm install @audiorective/widgets
@@ -81,7 +83,7 @@ Use `@audiorective/widgets` for the complete selector or `@audiorective/widgets/
 
 The headless capabilities are one package each (`@audiorective/player`, `recorder`, `samples`, `pads`, `analysis`, `sequencer`, `launcher`), and each depends only on core. A drum machine needs only `clock`, `sequencer`, `pads` and `core`. See [Architecture](./architecture.md) and the [shared contracts](./core-engine.md#shared-contracts).
 
-For a small persistent audio/MIDI arrangement, install `@audiorective/daw` and see [DAW project, runtime and DAWproject](./daw.md). `@audiorective/daw/project` and `@audiorective/daw/dawproject` work in Node.js without an AudioContext; the browser `Workspace` in `@audiorective/daw/runtime` borrows one from the app and uses `@audiorective/host` for WebCLAP devices. See [WebCLAP host](./host.md) for serving its worklet and bundle assets.
+For a small persistent audio/MIDI arrangement, install `@audiorective/daw` (once published; until then use the repository checkout) and see [DAW project, runtime and DAWproject](./daw.md). `@audiorective/daw/project` and `@audiorective/daw/dawproject` work in Node.js without an AudioContext; the browser `Workspace` in `@audiorective/daw/runtime` borrows one from the app and uses `@audiorective/host` for WebCLAP devices. See [WebCLAP host](./host.md) for serving its worklet and bundle assets.
 
 Latency tests for your own processors:
 

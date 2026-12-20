@@ -3,6 +3,7 @@ import { uniformMap } from "../src/meter";
 import { keyAlter } from "../src/key";
 import {
   clearSpan,
+  clearVoiceSpan,
   layoutStaff,
   parseSpelledName,
   pitchForLetter,
@@ -12,6 +13,7 @@ import {
   spell,
   spellingOf,
   spellingsOf,
+  voicesOnStaff,
   type SourceNote,
 } from "../src/notation";
 
@@ -166,6 +168,68 @@ describe("spelling chosen by name", () => {
       [1, 0],
       [0, 2],
     ]);
+  });
+});
+
+describe("clearVoiceSpan", () => {
+  const bar = () => [
+    { id: "bass", pitch: 40, start: 0, duration: 4 },
+    { id: "a", pitch: 64, start: 0, duration: 1 },
+    { id: "b", pitch: 65, start: 1, duration: 1 },
+    { id: "c", pitch: 67, start: 2, duration: 2 },
+  ];
+  const all = () => true;
+  const ids = (d: { id: string }[]) => d.map((n) => n.id);
+
+  it("reads a held bass under moving notes as voice 2 by the automatic rule", () => {
+    const v = voicesOnStaff(bar(), all);
+    expect(v.get("bass")).toBe(2);
+    expect(v.get("b")).toBe(1);
+  });
+
+  it("entering in voice 1 clears only voice-1 notes of the span and leaves the held bass whole", () => {
+    const draft = bar();
+    clearVoiceSpan(draft, 1, 2, all, 1);
+    expect(ids(draft)).toEqual(["bass", "a"]);
+    expect(draft[0].duration).toBe(4);
+  });
+
+  it("entering in voice 2 clears the bass and leaves the melody", () => {
+    const draft = bar();
+    clearVoiceSpan(draft, 0, 4, all, 2);
+    expect(ids(draft)).toEqual(["a", "b", "c"]);
+  });
+
+  it("shortens only a note of the target voice that runs into the span", () => {
+    const draft = bar();
+    clearVoiceSpan(draft, 2, 1, all, 1);
+    expect(draft.find((n) => n.id === "bass")!.duration).toBe(4);
+    expect(draft.find((n) => n.id === "c")).toBeUndefined();
+  });
+
+  it("an explicit voice wins over the automatic rule", () => {
+    const draft = bar();
+    // chosen voice 1 for the bass: the moving notes then fall in voice 2, so voice 1 holds the bass alone
+    clearVoiceSpan(draft, 0, 1, all, 1, { bass: 1 });
+    expect(ids(draft)).toEqual(["a", "b", "c"]);
+  });
+
+  it("without a second voice it clears like clearSpan", () => {
+    const one = [
+      { id: "x", pitch: 60, start: 0, duration: 1 },
+      { id: "y", pitch: 62, start: 1, duration: 1 },
+    ];
+    clearVoiceSpan(one, 1, 1, all, 1);
+    expect(ids(one)).toEqual(["x"]);
+  });
+
+  it("leaves notes of the other staff alone", () => {
+    const draft = [
+      { id: "hi", pitch: 72, start: 0, duration: 1 },
+      { id: "lo", pitch: 40, start: 0, duration: 1 },
+    ];
+    clearVoiceSpan(draft, 0, 1, (n) => n.pitch >= 60, 1);
+    expect(ids(draft)).toEqual(["lo"]);
   });
 });
 

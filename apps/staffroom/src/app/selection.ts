@@ -4,8 +4,8 @@
  * Reads: `state.selection`, `state.input`, the Project.
  */
 
-import { measureAtBeat, measureAtTick } from "@audiorective/score";
-import { map, partClip } from "./model";
+import { measureAtBeat, measureAtTick, onStaff, voicesOnStaff } from "@audiorective/score";
+import { map, partClip, parts, voicesCell } from "./model";
 import { state } from "./state";
 
 /** The selected notes in time order, with the part's clip. */
@@ -30,5 +30,21 @@ export function selectedMeasure(): number | undefined {
     const first = selectedNotes()?.notes[0];
     return first ? measureAtBeat(map(), first.start)?.index : undefined;
   }
+  return undefined;
+}
+
+/** The voice (1 or 2) the first of `ids` is written in on its staff: the one chosen for it, else the score's automatic rule. */
+export function voiceOfNote(part: number, staff: number, ids: readonly string[]): 1 | 2 {
+  const { clip } = partClip(part);
+  const instrument = parts()[part].instrument;
+  const voices = voicesOnStaff(clip.midi.notes.value, (n) => onStaff(instrument, staff, n.pitch), voicesCell.value);
+  return ids.map((id) => voices.get(id)).find((v) => v !== undefined) ?? 1;
+}
+
+/** The voice a cursor made from the current selection writes in: a rest's own voice, or the voice of the selected note. */
+export function selectionVoice(): 1 | 2 | undefined {
+  const sel = state.selection;
+  if (sel?.kind === "rest") return sel.voice;
+  if (sel?.kind === "notes") return voiceOfNote(sel.part, sel.staff, sel.ids);
   return undefined;
 }

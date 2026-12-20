@@ -567,7 +567,7 @@ export class MidiClip {
       const base = looping ? pass * length : 0;
       for (const message of source) {
         const beat = base + message.beat;
-        if (beat < from || beat >= to || (looping && message.beat > length)) continue;
+        if (beat < from || beat >= to || (looping && message.beat > length + EPS)) continue;
         const status = message.data[0] & 0xf0;
         emit(message.data, Math.max(timing.beatToTime(beat), now), status === 0xc0 ? 1 : 2);
       }
@@ -594,7 +594,7 @@ export class MidiClip {
     if (looping) {
       const pass = Math.max(0, Math.floor(from / length));
       for (let index = Math.max(0, pass - 1); index <= pass; index++)
-        for (const message of source) if (message.beat <= length) prior.push({ beat: index * length + message.beat, data: message.data });
+        for (const message of source) if (message.beat <= length + EPS) prior.push({ beat: index * length + message.beat, data: message.data });
     } else for (const message of source) prior.push({ beat: message.beat, data: message.data });
     const needed = chaseMessages(prior, from);
     const held = new Map<string, Emitted>();

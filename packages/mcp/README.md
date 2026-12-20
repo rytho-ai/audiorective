@@ -4,10 +4,14 @@ Lets an AI agent drive an audiorective page. Your page serves a list of tools th
 
 ## Install
 
+Not on npm yet (only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are). Build the server from a checkout of the repository and register it with your agent:
+
 ```sh
-claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777   # the server, for your agent
-npm install @audiorective/mcp                                          # the page side
+pnpm --filter @audiorective/mcp build
+claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777   # the server, for your agent
 ```
+
+`<repo>` is the absolute path of your checkout. The page side (`@audiorective/mcp/page`) is imported from the same workspace package. Once the package is published, this becomes `claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777` for the server and `npm install @audiorective/mcp` for the page side.
 
 ## Example
 
@@ -28,7 +32,7 @@ const bridge = connectMcpBridge([play], "ws://127.0.0.1:7777"); // reconnects un
 
 ## What's inside
 
-- The stdio server (`audiorective-mcp`, run with `npx`): relays `tools/list` and `tools/call` to the connected page; holds no app logic.
+- The stdio server (`audiorective-mcp`, `dist/cli.js`): relays `tools/list` and `tools/call` to the connected page; holds no app logic.
 - `/page`: `connectMcpBridge`, `paramTools` (serve params as tools) and `audioBlockedResult`.
 - Ready-made tool lists: `mcpTools` from `@audiorective/daw/mcp` and `rackTools` from `@audiorective/rack/mcp`.
 - Only loopback page origins are accepted by default; see the guide for `--allow-origin` and pairing tokens.

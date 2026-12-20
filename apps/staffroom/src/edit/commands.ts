@@ -20,12 +20,15 @@ import {
   syncMine,
   syncSound,
   tabOf,
+  voicesCell,
 } from "../app/model";
 import { endTriplet, noteLength, state } from "../app/state";
+import { voiceOfNote } from "../app/selection";
 import { editNotes, setVoice } from "@audiorective/daw/score";
 import { YOU } from "../authors";
 import {
   clearSpan,
+  clearVoiceSpan,
   DRUM_RING_SECONDS,
   drumForKey,
   INSTRUMENTS,
@@ -45,6 +48,7 @@ import {
   staffMiddle,
   toBeats,
   toTicks,
+  voicesOnStaff,
 } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
 import { t } from "../i18n";
@@ -141,7 +145,13 @@ export function enterDrum(letter: string): boolean {
   const key = keyForShortcut(letter);
   if (!target || key === undefined) return false;
   if (state.selection?.kind === "rest" && !state.input)
-    state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
+    state.input = {
+      part: state.selection.part,
+      staff: state.selection.staff,
+      pos: state.selection.start,
+      string: 1,
+      ...(state.selection.voice ? { voice: state.selection.voice } : {}),
+    };
   if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
   else if (state.selection?.kind === "notes") retargetDrums(() => key, t("cmd.changeTo", { name: drumNameOfKey(key) ?? t("cmd.drum") }));
   else toast(t("cmd.drumNeedInput"));
@@ -198,7 +208,13 @@ export function enterDrumPiece(key: number) {
   const target = kitTarget();
   if (!target) return toast(t("cmd.drumNeedTarget"));
   if (state.selection?.kind === "rest" && !state.input)
-    state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
+    state.input = {
+      part: state.selection.part,
+      staff: state.selection.staff,
+      pos: state.selection.start,
+      string: 1,
+      ...(state.selection.voice ? { voice: state.selection.voice } : {}),
+    };
   if (state.input) insertDrumAt(state.input.part, state.input.staff, state.input.pos, key);
   else setDrumPiece(key);
 }
@@ -210,6 +226,11 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
   const end = map().totalBeats;
   const length = Math.min(noteLength(), end - start);
   if (length <= 0) return;
+  // The cursor writes in one voice of the staff: what it overwrites is that voice's notes only, so a held bass in the other voice survives.
+  const cursor = state.input && state.input.part === part && state.input.staff === staff ? state.input : undefined;
+  const voice = cursor?.voice ?? 1;
+  const here = (n: { pitch: number }) => onStaff(p.instrument, staff, n.pitch);
+  let madeId: string | undefined;
   project.edit(
     pitch == null
       ? t("cmd.enterRest")
@@ -217,14 +238,18 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
         ? t("cmd.enterFret", { string: fret.string, fret: fret.fret })
         : t("cmd.enterPitch", { name: pitchName(pitch + shiftOf(part), undefined, keyOf(part)) }),
     () => {
+      const before = new Set(clip.midi.notes.value.map((n) => n.id));
       editNotes(project, clip, scoreEnv(), (draft) => {
-        clearSpan(draft, start, length, (n) => onStaff(p.instrument, staff, n.pitch));
+        clearVoiceSpan(draft, start, length, here, voice, voicesCell.value);
         if (pitch != null) draft.push({ pitch, velocity: 0.78, start, duration: length });
       });
-      if (pitch != null && fret) {
-        const made = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-9 && n.pitch === pitch);
-        if (made) fretsCell.update((d) => void (d[made.id] = fret));
+      if (pitch != null) {
+        madeId = clip.midi.notes.value.find((n) => !before.has(n.id) && Math.abs(n.start - start) < 1e-9 && n.pitch === pitch)?.id;
+        // Entered while targeting voice 2: write it as voice 2 whenever the automatic rule would put it in voice 1 (nothing to cross with yet).
+        if (madeId && voice === 2 && voicesOnStaff(clip.midi.notes.value, here, voicesCell.value).get(madeId) !== 2)
+          voicesCell.set({ ...voicesCell.value, [madeId]: 2 });
       }
+      if (madeId && fret) fretsCell.update((d) => void (d[madeId!] = fret));
       syncSound(part);
     },
     { author: YOU },
@@ -232,9 +257,8 @@ export function insertAt(part: number, staff: number, pos: number, pitch: number
   afterHumanEdit(part, [start]);
   if (pitch != null) {
     state.lastPitch.set(`${part}:${staff}`, pitch + shiftOf(part));
-    const created = clip.midi.notes.value.find((n) => Math.abs(n.start - start) < 1e-9 && n.pitch === pitch);
-    state.selection = created ? { kind: "notes", part, staff, ids: [created.id] } : null;
-    syncMine(part, created ? [created.id] : []);
+    state.selection = madeId ? { kind: "notes", part, staff, ids: [madeId] } : null;
+    syncMine(part, madeId ? [madeId] : []);
     audition(part, [pitch]);
   }
   if (state.input) state.input = { ...state.input, pos: Math.min(toTicks(end) - 1, pos + toTicks(length)) };
@@ -304,8 +328,11 @@ export function changeDuration() {
     t("cmd.changeValue"),
     () => {
       editNotes(project, clip, scoreEnv(), (draft) => {
-        // clear what the longer note now covers, then set every selected note's length
-        clearSpan(draft, start + 1e-6, length - 1e-6, (n) => !sel.ids.includes(n.id!) && onStaff(p.instrument, sel.staff, n.pitch));
+        // clear what the longer note now covers in its own voice (a held bass in the other voice stays), then set every selected note's length
+        const here = (n: { pitch: number }) => onStaff(p.instrument, sel.staff, n.pitch);
+        const voices = voicesOnStaff(draft, here, voicesCell.value);
+        const voice = voiceOfNote(sel.part, sel.staff, sel.ids);
+        clearSpan(draft, start + 1e-6, length - 1e-6, (n) => !sel.ids.includes(n.id!) && here(n) && (voices.get(n.id!) ?? 1) === voice);
         for (const n of draft) if (sel.ids.includes(n.id!)) n.duration = length;
       });
     },
@@ -402,7 +429,13 @@ export function setAccidental(alter: -1 | 0 | 1) {
 
 export function enterLetter(letter: string) {
   if (state.selection?.kind === "rest" && !state.input)
-    state.input = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start, string: 1 };
+    state.input = {
+      part: state.selection.part,
+      staff: state.selection.staff,
+      pos: state.selection.start,
+      string: 1,
+      ...(state.selection.voice ? { voice: state.selection.voice } : {}),
+    };
   if (state.input) {
     const p = parts()[state.input.part];
     const ref = state.lastPitch.get(`${state.input.part}:${state.input.staff}`) ?? staffMiddle(p.instrument, state.input.staff);

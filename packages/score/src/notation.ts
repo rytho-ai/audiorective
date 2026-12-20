@@ -519,5 +519,40 @@ export function clearSpan<T extends { start: number; duration: number }>(
   }
 }
 
+/**
+ * The voice each note of one staff is written in (by note ID): its explicit voice (`explicit` by ID, else the note's own `voice`), else the
+ * automatic rule of `assignVoices`. `onStaff` picks the staff's notes out of the part's.
+ */
+export function voicesOnStaff<T extends { id?: string } & Pick<SourceNote, "pitch" | "start" | "duration" | "voice">>(
+  notes: readonly T[],
+  onStaff: (n: T) => boolean,
+  explicit: Readonly<Record<string, Voice>> = {},
+): Map<string, Voice> {
+  const staff = notes.filter((n) => n.id !== undefined && onStaff(n));
+  return assignVoices(
+    staff.map((n) => {
+      const voice = explicit[n.id!] ?? n.voice;
+      return { id: n.id!, pitch: n.pitch, start: n.start, duration: n.duration, ...(voice ? { voice } : {}) };
+    }),
+  );
+}
+
+/**
+ * Like `clearSpan`, but only for the notes of one voice of the staff (see `voicesOnStaff`): what a note or rest entered in `voice`
+ * overwrites. A held bass in the other voice is left alone, and so is any note it shares the span with.
+ * `start` and `length` are in beats.
+ */
+export function clearVoiceSpan<T extends { id?: string } & Pick<SourceNote, "pitch" | "start" | "duration" | "voice">>(
+  draft: T[],
+  start: number,
+  length: number,
+  onStaff: (n: T) => boolean,
+  voice: Voice,
+  explicit: Readonly<Record<string, Voice>> = {},
+): void {
+  const voiceOf = voicesOnStaff(draft, onStaff, explicit);
+  clearSpan(draft, start, length, (n) => onStaff(n) && (n.id === undefined || (voiceOf.get(n.id) ?? 1) === voice));
+}
+
 /** Duration in beats of a palette value. */
 export const DURATIONS: Record<string, number> = { "64": 0.0625, "32": 0.125, "16": 0.25, "8": 0.5, q: 1, h: 2, w: 4 };

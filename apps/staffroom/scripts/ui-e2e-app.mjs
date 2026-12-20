@@ -226,6 +226,77 @@ try {
     expect(Math.abs(r.errorMs) < 3, `the transport started ${r.errorMs} ms from the bar's end`);
     console.log(`      start error ${r.errorMs.toFixed(3)} ms`);
   });
+  await step("entering a note over a held bass keeps the bass, and entering in the bass's voice keeps the melody", async () => {
+    // Measure 5 of the waltz (beats 12 to 15): a held D5 in voice 2 under E5 G5 C6 (the left hand of that bar is replaced away).
+    await h(() => {
+      const s = window.__score;
+      const clipId = s.parts()[0].clipId;
+      s.project.operations.call(
+        "score.writeRange",
+        {
+          clipId,
+          from: 12,
+          to: 15,
+          notes: [
+            { pitch: 74, start: 12, duration: 3, voice: 2 },
+            { pitch: 76, start: 12, duration: 1 },
+            { pitch: 79, start: 13, duration: 1 },
+            { pitch: 84, start: 14, duration: 1 },
+          ],
+        },
+        { author: "agent" },
+      );
+    });
+    await page.waitForTimeout(300);
+    const clickHit = async (voice, order) => {
+      const at = await h(pickNote, { voice, order });
+      expect(at, "no such hit on the page");
+      await h((y) => window.scrollTo(0, Math.max(0, y - 300)), at.pageY);
+      const box = await h(() => document.getElementById("wrap").getBoundingClientRect().toJSON());
+      await page.mouse.click(box.left + at.x, box.top + at.y);
+    };
+    const pickNote = ({ voice, order }) => {
+      const hits = window.__score.layout.hits.filter((x) => x.part === 0 && x.staff === 0 && x.measure === 4 && !x.rest && (x.voice ?? 1) === voice);
+      const hit = hits.sort((a, b) => a.start - b.start)[order];
+      return hit && { x: hit.x, y: hit.ys[0], pageY: document.getElementById("wrap").getBoundingClientRect().top + hit.ys[0] + window.scrollY };
+    };
+    const clipNotes = () =>
+      h(() => {
+        const s = window.__score;
+        const id = s.parts()[0].clipId;
+        const clip = s.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
+        return clip.midi.notes.value
+          .filter((n) => n.start >= 12 && n.start < 15)
+          .map((n) => ({ pitch: n.pitch, start: n.start, duration: n.duration }));
+      });
+    const before = await clipNotes();
+    expect(before && before.length === 4, `the bar was not written: ${JSON.stringify(before)}`);
+    // Voice 1: the second melody note (G5), N for input mode, then the letter A (the palette value is a quarter).
+    await clickHit(1, 1);
+    await page.waitForFunction(() => window.__score.selection?.kind === "notes");
+    await page.keyboard.press("n");
+    await page.keyboard.press("a");
+    await page.waitForTimeout(150);
+    let after = await clipNotes();
+    const bass = after.find((n) => n.pitch === 74);
+    expect(bass && bass.duration === 3, `the held bass did not survive entering over it: ${JSON.stringify(after)}`);
+    expect(
+      after.some((n) => n.start === 13 && n.pitch !== 79 && n.pitch !== 74),
+      `the new note is missing: ${JSON.stringify(after)}`,
+    );
+    expect(!after.some((n) => n.pitch === 79), `the old note under the new one is still there: ${JSON.stringify(after)}`);
+    // Voice 2: the held bass itself, then a letter: the melody must stay.
+    await page.keyboard.press("Escape");
+    await clickHit(2, 0);
+    await page.waitForFunction(() => window.__score.selection?.kind === "notes");
+    await page.keyboard.press("n");
+    await page.keyboard.press("b");
+    await page.waitForTimeout(150);
+    after = await clipNotes();
+    expect(after.filter((n) => n.pitch === 76 || n.pitch === 84).length === 2, `entering in voice 2 cleared the melody: ${JSON.stringify(after)}`);
+    expect(!after.some((n) => n.pitch === 74), `the old bass note was not replaced: ${JSON.stringify(after)}`);
+    await page.keyboard.press("Escape");
+  });
 } finally {
   await browser.close().catch(() => {});
 }
