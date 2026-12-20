@@ -3354,7 +3354,7 @@ export class Project {
   }
 
   /**
-   * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity? }`
+   * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity?, tune? }`
    * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without a WebCLAP device and without a `WorkspaceOptions.instruments` entry for the
    * track, a note sounds every zone whose `lowNote`..`highNote` holds its key and whose `lowVelocity`..`highVelocity` holds its velocity (ends included), layered; each zone plays like a core `Sampler` with those options, repeating `loopStart`..`loopEnd` for the note's whole length when the zone has them. The samples are saved in the `.dawproject` as WAV entries.
    * A zone whose `id` the track already has may leave `audio` out and keeps its sample, so a range or level changes without sending the audio again. An unknown or non-MIDI track, or an invalid
@@ -3363,7 +3363,7 @@ export class Project {
    * A new version like any song edit, recorded for Undo only inside `project.edit(label, …)` or as an `applyEdits` operation (one Undo step there, taking an `author`); called alone it cannot be undone. It conflicts on Undo when a later change touched the track's sampler.
    * The `applyEdits` operation takes the same shape with `audio.channels` as plain arrays of numbers (suited to short sounds; set long ones through `project.setTrackSampler`). A running Workspace applies it as a light edit: notes already sounding on the old sampler end, and the next note plays the new one; Undo and Redo do the same.
    * The saved sampler plays in the Arrangement, in Session clips, for generated notes and in every offline render, through the track's volume, pan, sends and inserts; it plays like the built-in sampler, so a tuning table moves each key's pitch, a note's `detune` and `expression` bend and shape it, and every zone gets the same note, so a layered key bends together.
-   * `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples. Operation `setTrackSampler`.
+   * `project.overview()` and `read_project` list each track's zones (`id`, `name`, `lowNote`, `highNote`, `rootNote`, `release`, `volume`, `tune` when set, `sampleRate`, `channels`, `frames`, `seconds`) and never the samples. Operation `setTrackSampler`.
    */
   setTrackSampler(trackId: string, sampler: TrackSamplerInput | null): void {
     assertProjectActive(this);

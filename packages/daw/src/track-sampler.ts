@@ -44,6 +44,11 @@ export type SamplerZone = Readonly<{
   lowVelocity?: number;
   /** Velocity layer, high end: the highest note velocity (0 to 1) this zone answers to; at least `lowVelocity`. Default 1, left out when not set. See `lowVelocity`. */
   highVelocity?: number;
+  /**
+   * Fine tuning in cents, -100 to 100 (a hundredth of a semitone each, so -100 is a semitone flat): added to every note the zone sounds, on top of the transposition from `rootNote`
+   * and a note's own `detune`, in live playback, offline renders and a reopened file. Default 0, left out when not set or 0. Playback speed (and so length) follows the pitch, as for any repitch.
+   */
+  tune?: number;
 }>;
 
 /** The saved sampler of a MIDI track: its zones, in the order given. A note sounds every zone whose key range holds its pitch and whose velocity range holds its velocity. */
@@ -83,6 +88,8 @@ export type SamplerZoneInput = Readonly<{
   lowVelocity?: number;
   /** Highest velocity the zone answers to, 0 to 1, at least `lowVelocity`, default 1; see `SamplerZone.lowVelocity`. */
   highVelocity?: number;
+  /** Fine tuning in cents, -100 to 100, default 0; see `SamplerZone.tune`. */
+  tune?: number;
 }>;
 
 /** What `setTrackSampler` takes: 1 to 128 zones. */
@@ -92,6 +99,10 @@ export type TrackSamplerInput = Readonly<{
 }>;
 
 export const MAX_SAMPLER_ZONES = 128;
+/** The largest fine tuning of a zone in cents, either way. */
+export const MAX_ZONE_TUNE = 100;
+/** The playback-rate factor of `cents` of tuning: 2 to the power of cents over 1200. */
+export const tuneRate = (cents: number): number => 2 ** (cents / 1200);
 export const MAX_ZONE_SECONDS = 60;
 const MIN_RATE = 8000;
 const MAX_RATE = 192000;
@@ -137,6 +148,7 @@ const ZONE_FIELDS = [
   "loopEnd",
   "lowVelocity",
   "highVelocity",
+  "tune",
 ];
 
 /**
@@ -212,6 +224,9 @@ export function normalizeTrackSampler(input: unknown, current: TrackSampler | nu
     const highVelocity = level(raw.highVelocity, "highVelocity");
     if ((lowVelocity ?? 0) > (highVelocity ?? 1))
       throw new RangeError(`Project sampler ${label} lowVelocity ${lowVelocity} is above highVelocity ${highVelocity ?? 1}.`);
+    if (raw.tune !== undefined && (typeof raw.tune !== "number" || !Number.isFinite(raw.tune) || Math.abs(raw.tune) > MAX_ZONE_TUNE))
+      throw new RangeError(`Project sampler ${label} tune must be cents from -${MAX_ZONE_TUNE} to ${MAX_ZONE_TUNE}.`);
+    const tune = raw.tune === undefined || raw.tune === 0 ? undefined : raw.tune;
     return Object.freeze({
       id,
       ...(raw.name === undefined ? {} : { name: raw.name }),
@@ -225,6 +240,7 @@ export function normalizeTrackSampler(input: unknown, current: TrackSampler | nu
       ...(loopStart === undefined ? {} : { loopStart, loopEnd }),
       ...(lowVelocity === undefined ? {} : { lowVelocity }),
       ...(highVelocity === undefined ? {} : { highVelocity }),
+      ...(tune === undefined ? {} : { tune }),
     });
   });
   return Object.freeze({ zones: Object.freeze(made) });
@@ -260,6 +276,7 @@ export function sameTrackSampler(a: TrackSampler | null, b: TrackSampler | null)
       zone.loopEnd === other.loopEnd &&
       zone.lowVelocity === other.lowVelocity &&
       zone.highVelocity === other.highVelocity &&
+      zone.tune === other.tune &&
       zone.audio.sampleRate === other.audio.sampleRate &&
       sameChannels(zone.audio.channels, other.audio.channels)
     );
@@ -294,6 +311,8 @@ export type TrackSamplerSummary = Readonly<{
     lowVelocity?: number;
     /** Highest velocity the zone answers to; omitted when not set (1). */
     highVelocity?: number;
+    /** Fine tuning in cents, -100 to 100; omitted when not set (0). */
+    tune?: number;
     /** Sample rate of the zone's audio in hertz. */
     sampleRate: number;
     /** Channels of the zone's audio: 1 or 2. */
@@ -309,7 +328,7 @@ export type TrackSamplerSummary = Readonly<{
 export function summarizeTrackSampler(sampler: TrackSampler): TrackSamplerSummary {
   return {
     zones: sampler.zones.map(
-      ({ id, name, rootNote, lowNote, highNote, release, volume, chokeGroup, loopStart, loopEnd, lowVelocity, highVelocity, audio }) => ({
+      ({ id, name, rootNote, lowNote, highNote, release, volume, chokeGroup, loopStart, loopEnd, lowVelocity, highVelocity, tune, audio }) => ({
         id,
         ...(name === undefined ? {} : { name }),
         rootNote,
@@ -321,6 +340,7 @@ export function summarizeTrackSampler(sampler: TrackSampler): TrackSamplerSummar
         ...(loopStart === undefined ? {} : { loopStart, loopEnd }),
         ...(lowVelocity === undefined ? {} : { lowVelocity }),
         ...(highVelocity === undefined ? {} : { highVelocity }),
+        ...(tune === undefined ? {} : { tune }),
         sampleRate: audio.sampleRate,
         channels: audio.channels.length,
         frames: audio.channels[0].length,

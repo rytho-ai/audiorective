@@ -180,6 +180,7 @@ type SamplerZoneInput = Readonly<{
   loopEnd?: number;
   lowVelocity?: number;
   highVelocity?: number;
+  tune?: number;
 }>;
 ```
 
@@ -198,6 +199,7 @@ type SamplerZoneInput = Readonly<{
 | `loopEnd`      | Sustain loop end in seconds into the sample, with `loopStart`; see `SamplerZone.loopStart`.                                                                                                                                               |
 | `lowVelocity`  | Lowest velocity the zone answers to, 0 to 1, default 0; see `SamplerZone.lowVelocity`.                                                                                                                                                    |
 | `highVelocity` | Highest velocity the zone answers to, 0 to 1, at least `lowVelocity`, default 1; see `SamplerZone.lowVelocity`.                                                                                                                           |
+| `tune`         | Fine tuning in cents, -100 to 100, default 0; see `SamplerZone.tune`.                                                                                                                                                                     |
 
 What `setTrackSampler` takes: 1 to 128 zones.
 
