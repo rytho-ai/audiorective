@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Project } from "../src/project";
-import { layersExt, marksExt, syncScore, type MidiProjectClip } from "../src/score";
+import { layersExt, marksExt, partsExt, syncScore, type MidiProjectClip } from "../src/score";
 import { builtinRegistry, evalAt, defineMark, emptyMarks, type Expression, type MarksData } from "@audiorective/score";
 
 const BPS = 1.4;
@@ -38,6 +38,7 @@ const ACCENT = { accent: {} }; // velocity x 1.2
 function setup() {
   const project = new Project({ title: "t", bpm: 84, signature: [4, 4] });
   const track = project.addTrack("Guitar", "midi");
+  project.extension(partsExt).set({ [track.id]: "guitar" }); // the guitar techniques below are only for parts with a tab staff
   project.addMidiClip(
     track.id,
     {
@@ -145,6 +146,7 @@ describe("curve layering in a Project (the six checks of probe B)", () => {
 function velocitySetup() {
   const project = new Project({ title: "t", bpm: 84, signature: [4, 4] });
   const track = project.addTrack("Part", "midi");
+  project.extension(partsExt).set({ [track.id]: "guitar" }); // the palm mute below is a guitar technique
   project.addMidiClip(
     track.id,
     {

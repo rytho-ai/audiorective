@@ -12,7 +12,7 @@ import {
   sweepRecords,
 } from "@audiorective/score";
 import { fretsExt, layersExt, marksExt, spellingExt, voicesExt } from "./extensions";
-import { readParts, type MidiProjectClip } from "./parts";
+import { effectiveMarks, readParts, type MidiProjectClip } from "./parts";
 
 /** Every MIDI clip of the Project, in track order. */
 export const midiClipsOf = (project: Project): MidiProjectClip[] =>
@@ -48,7 +48,7 @@ export function syncExpressions(project: Project, clip: MidiProjectClip, env: Sc
   const result = layerClip({
     clipId: clip.id,
     notes: clip.midi.notes.value,
-    marks: project.extension(marksExt).value,
+    marks: effectiveMarks(project),
     ...(vibrato ? { vibrato } : {}),
     registry: env.registry,
     layers: layersCell.value,

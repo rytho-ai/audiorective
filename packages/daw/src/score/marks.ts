@@ -1,8 +1,19 @@
 /** The agent-facing operations on marks: `score.setMark` writes one, `score.read` reads the score as text. */
 import { defineOperation, type Project } from "../project";
-import { describeMarkData, type DynamicsMode, type MarkRegistry, readScore, validateData, withNoteMark, withRangeMark } from "@audiorective/score";
+import {
+  acceptsGuitarMarks,
+  describeMarkData,
+  type DynamicsMode,
+  INSTRUMENTS,
+  isGuitarMark,
+  type MarkRegistry,
+  readScore,
+  validateData,
+  withNoteMark,
+  withRangeMark,
+} from "@audiorective/score";
 import { keyExt, marksExt, repeatsExt, spellingExt, voicesExt } from "./extensions";
-import { measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
+import { effectiveMarks, instrumentOfClip, measureMapOf, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
@@ -28,6 +39,28 @@ export type SetMarkArgs = {
 /** The clip that holds a note. */
 function clipOf(clips: readonly MidiProjectClip[], noteId: string): MidiProjectClip | undefined {
   return clips.find((c) => c.midi.notes.value.some((n) => n.id === noteId));
+}
+
+/**
+ * The parts that refuse a guitar technique among `clips`, and the parts that accept it, as text for an error; undefined when the mark is not
+ * a guitar technique or every clip is a part with a tab staff. Clearing a mark is always allowed (the caller does not ask).
+ */
+export function guitarMarkRefusal(
+  project: Project,
+  mark: string,
+  clips: readonly MidiProjectClip[],
+): { where: string; accepting: string } | undefined {
+  if (!isGuitarMark(mark)) return undefined;
+  const refused = clips.filter((c) => !acceptsGuitarMarks(instrumentOfClip(project, c.id)));
+  if (!refused.length) return undefined;
+  const nameOf = (clipId: string) => project.tracks.find((t) => t.clips.some((c) => c.id === clipId))?.name ?? clipId;
+  const accepting = readParts(project).filter((p) => acceptsGuitarMarks(p.instrument));
+  return {
+    where: [...new Set(refused.map((c) => `"${nameOf(c.id)}" (${INSTRUMENTS[instrumentOfClip(project, c.id)].name})`))].join(", "),
+    accepting: accepting.length
+      ? `Parts that accept it: ${accepting.map((p) => `"${nameOf(p.clipId)}" (clip ${p.clipId}, ${INSTRUMENTS[p.instrument].name})`).join(", ")}.`
+      : "No part of this score has a tab staff, so none accepts it.",
+  };
 }
 
 /** Set or clear a mark. Call inside `project.edit` or an operation. Throws a RangeError for anything it cannot place. */
@@ -61,6 +94,11 @@ export function setMark(project: Project, clips: readonly MidiProjectClip[], env
     const missing = args.noteIds.filter((_, i) => !found[i]);
     if (missing.length) throw new RangeError(`No such note: ${missing.join(", ")}.`);
     touched = [...new Set(found as MidiProjectClip[])];
+    const refusal = args.clear ? undefined : guitarMarkRefusal(project, def.id, touched);
+    if (refusal)
+      throw new RangeError(
+        `Mark "${def.id}" is a guitar technique and only parts with a tab staff (guitars and bass guitar) take it; ${refusal.where} has no tab staff. ${refusal.accepting}`,
+      );
     count = args.noteIds.length;
     cell.set(withNoteMark(cell.value, args.noteIds, def.id, data));
   } else {
@@ -167,7 +205,7 @@ export function readOperation(env: () => ScoreEnv) {
         parts,
         map: measureMapOf(project),
         key: project.extension(keyExt).value,
-        marks: project.extension(marksExt).value,
+        marks: effectiveMarks(project),
         registry: env().registry,
         ...(env().instrumentName ? { instrumentName: env().instrumentName } : {}),
         spelling: project.extension(spellingExt).value,

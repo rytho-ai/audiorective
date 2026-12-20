@@ -27,7 +27,7 @@ import {
   type ScorePart,
 } from "@audiorective/score/musicxml";
 import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt, voicesExt } from "./extensions";
-import { measureMapOf, readParts } from "./parts";
+import { effectiveMarks, measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
 import { syncScore, type ScoreEnv } from "./sync";
 
@@ -69,7 +69,7 @@ export function readScoreDoc(project: Project, metadata?: ScoreMetadataWriter): 
     const inst = INSTRUMENTS[p.instrument];
     return { id: `P${i + 1}`, name: track.name, instrument: p.instrument, staves: inst.staves.length, transpose: inst.transpose, notes };
   });
-  const marks = project.extension(marksExt).value;
+  const marks = effectiveMarks(project);
   const fields = metadata?.(project, scoreParts) ?? {};
   const only = <T>(record: Readonly<Record<string, T>>): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([id]) => alive.has(id)));

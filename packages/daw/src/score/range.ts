@@ -15,8 +15,8 @@ import {
   type Voice,
   type WantedNote,
 } from "@audiorective/score";
-import { layersExt, marksExt, spellingExt, voicesExt } from "./extensions";
-import { midiClip, readParts, type MidiProjectClip } from "./parts";
+import { layersExt, spellingExt, voicesExt } from "./extensions";
+import { effectiveMarks, midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
 
@@ -207,7 +207,7 @@ export function writeRange(
   const layering = layerClip({
     clipId: clip.id,
     notes: clip.midi.notes.value.filter((n) => !plan.remove.includes(n.id)).map((n) => ({ ...n, ...changes.get(n.id) })),
-    marks: project.extension(marksExt).value,
+    marks: effectiveMarks(project),
     registry: env.registry,
     layers: project.extension(layersExt).value,
     beatsPerSecond: env.beatsPerSecond,
