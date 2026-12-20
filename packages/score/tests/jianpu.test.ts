@@ -125,13 +125,49 @@ describe("jianpu durations", () => {
     expect(show(run([note(60, 0, 1.5), note(62, 1.5, 0.5), note(64, 2, 0.75), note(65, 2.75, 0.25), note(67, 3, 1)]))).toBe("1. 2_ 3_. 4__ 5");
   });
 
-  it("writes rests as 0 and a bar rest with a dash for each quarter after the first", () => {
-    expect(show(run([note(60, 1, 1)]))).toBe("0 1 0-");
-    expect(show(run([note(60, 0, 1), note(60, 4, 1)], 0, [4, 4], 2), 0)).toBe("1 0 0-");
+  it("writes a rest as 0, one per beat, and never with a dash", () => {
+    expect(show(run([note(60, 1, 1)]))).toBe("0 1 0 0");
+    expect(show(run([note(60, 0, 1), note(60, 4, 1)], 0, [4, 4], 2), 0)).toBe("1 0 0 0");
     expect(show(run([note(60, 0, 1)], 0, [3, 4]))).toBe("1 0 0");
-    expect(show(run([], 0, [3, 4]))).toBe("0--");
-    expect(show(run([], 0, [4, 4]))).toBe("0---");
+    expect(show(run([], 0, [3, 4]))).toBe("0 0 0");
+    expect(show(run([], 0, [4, 4]))).toBe("0 0 0 0");
+    expect(show(run([], 0, [2, 4]))).toBe("0 0");
+    expect(show(run([note(60, 0, 2)]))).toBe("1- 0 0");
+    for (const e of elements(run([], 0, [4, 4]))) expect(e).toMatchObject({ rest: true, dashes: 0, underlines: 0, dots: 0, length: 48 });
     expect(elements(run([note(60, 1.5, 0.5)]))[0]).toMatchObject({ rest: true, underlines: 0 });
+  });
+
+  it("cuts a long rest at the meter's beats and keeps a shorter piece's underline and dot", () => {
+    // A dotted quarter rest in 4/4: a beat and an eighth. A rest of 1.5 beats starting on the half beat: an eighth, then a beat.
+    expect(
+      elements(run([note(60, 1.5, 2.5)], 0, [4, 4]))
+        .slice(0, 2)
+        .map((e) => [e.rest, e.start, e.length, e.underlines, e.dots]),
+    ).toEqual([
+      [true, 0, 48, 0, 0],
+      [true, 48, 24, 1, 0],
+    ]);
+    const j = run([note(60, 0, 0.5), note(62, 2, 2)]);
+    expect(elements(j).map((e) => [e.rest, e.start, e.length, e.underlines])).toEqual([
+      [false, 0, 24, 1],
+      [true, 24, 24, 1],
+      [true, 48, 48, 0],
+      [false, 96, 96, 0],
+    ]);
+    // the pieces of one rest name the event they come from; the first keeps its ID
+    const pieces = elements(run([], 0, [4, 4]));
+    expect(pieces.map((e) => e.piece)).toEqual(pieces.map((_, index) => ({ of: pieces[0].id, index })));
+    expect(new Set(pieces.map((e) => e.id)).size).toBe(4);
+  });
+
+  it("writes a rest in 6/8 one dotted-quarter 0 per beat, with its dot", () => {
+    expect(show(run([], 0, [6, 8]))).toBe("0. 0.");
+    expect(show(run([note(60, 0, 1.5)], 0, [6, 8]))).toBe("1. 0.");
+    expect(show(run([note(60, 0, 0.5)], 0, [6, 8]))).toBe("1_ 0_ 0_ 0.");
+    expect(elements(run([], 0, [6, 8])).map((e) => [e.length, e.dots, e.dashes])).toEqual([
+      [72, 1, 0],
+      [72, 1, 0],
+    ]);
   });
 
   it("ties across a bar line", () => {
@@ -189,6 +225,7 @@ describe("jianpu underline groups", () => {
       [true, 1],
       [false, 0],
       [true, 0],
+      [true, 0],
     ]);
     expect(groups(j)[0]).toBe(groups(j)[1]);
   });
@@ -206,7 +243,7 @@ describe("jianpu triplets", () => {
     ]);
     expect(voice.tuplets).toEqual([{ id: "t0", actual: 3, normal: 2, from: 0, to: 2 }]);
     expect(new Set(voice.elements.slice(0, 3).map((e) => e.group)).size).toBe(1);
-    expect(show(j)).toBe("1_ 2_ 3_ 4 0-");
+    expect(show(j)).toBe("1_ 2_ 3_ 4 0 0");
   });
 });
 

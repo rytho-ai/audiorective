@@ -178,3 +178,37 @@ test("at 390 px the header keeps its distance from the first digit", () => {
   expect(first.left - header.right).toBeGreaterThanOrEqual(30);
   done();
 });
+
+test("a rest bar is one 0 per beat with no dash: four in 4/4, two with a dot in 6/8, evenly spread along the bar", () => {
+  for (const [sig, zeros, dots] of [
+    [[4, 4], 4, 0],
+    [[6, 8], 2, 2],
+    [[3, 4], 3, 0],
+  ] as const) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    renderScore(host, {
+      parts: [flute([], "numbered")],
+      map: uniformMap([...sig], 1),
+      width: 700,
+      spelling: {},
+      frets: {},
+      marks: { notes: {}, ranges: [], settings: {} },
+      repeats: {},
+      registry: appRegistry(),
+      key: 0,
+      concert: false,
+      selected: new Set(),
+      agentNotes: new Set(),
+      paint,
+    });
+    const digits = [...host.querySelectorAll("text.jp-digit")];
+    expect(digits.map((d) => d.textContent)).toEqual(Array(zeros).fill("0"));
+    expect(host.querySelectorAll("line.jp-dash").length).toBe(0);
+    expect(host.querySelectorAll("circle.jp-aug").length).toBe(dots);
+    const xs = digits.map((d) => +d.getAttribute("x")!);
+    const gaps = xs.slice(1).map((x, i) => x - xs[i]);
+    expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(0.5);
+    host.remove();
+  }
+});

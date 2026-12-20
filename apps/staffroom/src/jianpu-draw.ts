@@ -171,10 +171,18 @@ export function drawJianpuMeasure(a: MeasureArgs): Placed[] {
   const g = el("g", { class: "jp-measure", "data-part": a.part, "data-measure": a.measure.index, "data-row": a.row }, a.svg);
   for (const voice of a.measure.voices) {
     const y0 = a.y0 + (voice.voice === 2 ? VOICE_GAP : 0);
-    const els = voice.elements.filter((e) => a.xs.has(e.id));
-    const barRest = (e: JianpuElement) => e.rest && e.length === a.bar.ticks;
-    const xOf = (e: JianpuElement) => (barRest(e) ? a.bar.left : a.xs.get(e.id)!);
-    const points = [...els.map((e) => ({ t: e.start, x: xOf(e) })), { t: a.bar.start + a.bar.ticks, x: a.bar.right }].sort((p, q) => p.t - q.t);
+    // A rest longer than a beat comes as one element per beat (`piece`); only the first has a column of its own from the staff.
+    const span = new Map<string, number>();
+    for (const e of voice.elements) if (e.piece) span.set(e.piece.of, (span.get(e.piece.of) ?? 0) + e.length);
+    const els = voice.elements.filter((e) => a.xs.has(e.piece?.of ?? e.id));
+    const barRest = (e: JianpuElement) => e.rest && (e.piece ? span.get(e.piece.of) : e.length) === a.bar.ticks;
+    /** The pieces of a bar's rest are spread evenly along the bar, the first at its start. */
+    const spread = (e: JianpuElement) => a.bar.left + ((a.bar.right - a.bar.left) * (e.start - a.bar.start)) / a.bar.ticks;
+    const own = (e: JianpuElement) => (barRest(e) ? (e.piece ? spread(e) : a.bar.left) : a.xs.get(e.id)!);
+    const owned = els.filter((e) => !e.piece || (e.piece.index === 0 && !barRest(e)));
+    const points = [...owned.map((e) => ({ t: e.start, x: own(e) })), { t: a.bar.start + a.bar.ticks, x: a.bar.right }].sort((p, q) => p.t - q.t);
+    const xOf = (e: JianpuElement) =>
+      e.piece && (e.piece.index > 0 || barRest(e)) ? (barRest(e) ? spread(e) : interpolate(points, e.start)) : own(e);
 
     // Digits, accidentals, octave dots, dashes and augmentation dots, element by element.
     for (const e of els) {
