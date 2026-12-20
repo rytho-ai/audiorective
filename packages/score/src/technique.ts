@@ -3,7 +3,8 @@
  * daw's samplers play (pitch in cents onto the voice's detune, gain as a level multiplier). Curves of
  * several techniques on one note combine through the socket: pitch adds, gain multiplies.
  */
-import { defineMark, type Contribution, type MarkDefinition, type NoteLike, type Point, type SoundContext } from "./marks";
+import { acceptsGuitarMarks, type InstrumentId } from "./instruments";
+import { defineMark, type Contribution, type MarkDefinition, type MarksData, type NoteLike, type Point, type SoundContext } from "./marks";
 
 const round = (x: number) => Math.round(x * 1000) / 1000;
 
@@ -132,3 +133,32 @@ export const vibrato = defineMark<Record<string, never>>({
 });
 
 export const guitarMarks: readonly MarkDefinition[] = [bend, slide, legato, palmMute, vibrato];
+
+/** The IDs of the guitar technique marks. */
+export const GUITAR_MARK_IDS: ReadonlySet<string> = new Set(guitarMarks.map((m) => m.id));
+/** Whether a mark is a guitar technique, which only a part with a tab staff may carry. */
+export const isGuitarMark = (id: string): boolean => GUITAR_MARK_IDS.has(id);
+
+/**
+ * `marks` as drawing, sound and export see it: the guitar techniques written on notes of parts without a tab staff are left out. Such
+ * marks cannot be written any more, but a project saved before that rule, or one whose part was switched from a guitar, may still
+ * hold them; they stay in the data and have no effect. Returns `marks` itself when there is nothing to leave out.
+ */
+export function withoutStrayGuitarMarks(
+  marks: MarksData,
+  parts: readonly { instrument: InstrumentId; notes: readonly { id?: string }[] }[],
+): MarksData {
+  let notes: Record<string, MarksData["notes"][string]> | undefined;
+  for (const part of parts) {
+    if (acceptsGuitarMarks(part.instrument)) continue;
+    for (const { id } of part.notes) {
+      const here = id === undefined ? undefined : marks.notes[id];
+      if (!here || !Object.keys(here).some(isGuitarMark)) continue;
+      notes ??= { ...marks.notes };
+      const kept = Object.fromEntries(Object.entries(here).filter(([mark]) => !isGuitarMark(mark)));
+      if (Object.keys(kept).length) notes[id!] = kept;
+      else delete notes[id!];
+    }
+  }
+  return notes ? { ...marks, notes } : marks;
+}

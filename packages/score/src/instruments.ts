@@ -181,6 +181,9 @@ export type Fret = Readonly<{ string: number; fret: number }>;
 /** Whether a staff is a tablature staff (the guitars) rather than a five-line staff. */
 export const isTab = (s: StaffSpec): s is { tab: readonly number[] } => !!s.tab;
 
+/** Whether an instrument has a tablature staff: the only parts the guitar techniques (`guitar.bend`, `guitar.slide`, ...) mean anything on. */
+export const acceptsGuitarMarks = (id: InstrumentId): boolean => INSTRUMENTS[id].staves.some(isTab);
+
 /**
  * The key signature a transposing instrument shows when the piece is in `fifths` and written pitch = sounding pitch +
  * `transpose` semitones (B♭ clarinet +2, guitar +12). The octave instruments show the piece's own signature, even at

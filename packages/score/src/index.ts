@@ -1,6 +1,7 @@
 export { proposeKeyAndMeter } from "./analysis";
 export type { BeatsAnalysis, KeyAndMeterProposal } from "./analysis";
 export { builtinRegistry } from "./builtin";
+export { GUITAR_MARK_IDS, isGuitarMark, withoutStrayGuitarMarks } from "./technique";
 export {
   DRUM_CELLS,
   DRUM_PATTERNS,
@@ -16,7 +17,7 @@ export {
 } from "./drums";
 export type { DrumEvent, DrumMap, DrumPiece, PatternOptions } from "./drums";
 export { LEVELS, LEVEL_FACTOR } from "./dynamics";
-export { INSTRUMENTS, finger, isKit, isTab, writtenKey } from "./instruments";
+export { INSTRUMENTS, acceptsGuitarMarks, finger, isKit, isTab, writtenKey } from "./instruments";
 export type { Fret, Instrument, InstrumentId, StaffSpec } from "./instruments";
 export { KEY_NAMES, MAJOR_KEYS, MAX_FIFTHS, MIN_FIFTHS, keyLabel, keyName, signatureText, tonicName, validFifths } from "./key";
 export type { KeyData, KeyMode } from "./key";

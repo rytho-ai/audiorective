@@ -8,11 +8,12 @@
  * Everything the model cannot hold is counted in `dropped` (what, where, count) and never silently lost.
  */
 import { GM_DRUMS, drumForKey } from "../drums";
-import { writtenKey } from "../instruments";
+import { acceptsGuitarMarks, writtenKey } from "../instruments";
 import { emptyMarks, type MarksData, type RangeMark } from "../marks";
 import { spell, spellingOf, type Spelling } from "../notation";
 import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
 import type { Voice } from "../voices";
+import { isGuitarMark } from "../technique";
 import { approximatedNotes } from "./audit";
 import { HOLD_TAG, MusicXmlError, TARGET_TAG, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
 import { chooseInstrument } from "./instrument";
@@ -884,6 +885,17 @@ export function importMusicXml(text: string): ImportResult {
       transpose: p.transpose,
       notes: notes.map((r) => ({ key: keys.get(r)!, pitch: r.pitch, start: r.abs, duration: r.dur, velocity: r.vel }) satisfies ScoreNote),
     });
+    // The guitar techniques mean something only on a part with a tab staff: on any other part they are left out and listed.
+    if (!acceptsGuitarMarks(instrument))
+      for (const r of notes) {
+        const key = keys.get(r)!;
+        for (const mark of Object.keys(noteMarks[key] ?? {})) {
+          if (!isGuitarMark(mark)) continue;
+          delete noteMarks[key][mark];
+          drop(`guitar technique ${mark.slice("guitar.".length)} on a part without a tab staff`, where);
+        }
+        if (noteMarks[key] && !Object.keys(noteMarks[key]).length) delete noteMarks[key];
+      }
   }
 
   for (const [k, lines] of Object.entries(lyricLines)) (noteMarks[k] ??= {}).lyric = { lines };
