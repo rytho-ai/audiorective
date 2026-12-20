@@ -29,11 +29,13 @@ export type ScorePart = {
   /** The id in the source file (`P1`). */
   id: string;
   name: string;
+  /** The instrument the importer chose (or the app gave). */
   instrument: InstrumentId;
   /** Number of staves in the source file, tablature staves included. */
   staves: number;
   /** Written pitch minus sounding pitch, as the source file says (B♭ clarinet 2). */
   transpose: number;
+  /** The part's notes in time order. */
   notes: ScoreNote[];
 };
 

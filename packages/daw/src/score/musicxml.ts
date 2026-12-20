@@ -110,6 +110,19 @@ export function exportScore(project: Project, options: ExportOptions & { metadat
 /** Every instrument a doc plays, so the caller can load their samplers before the edit. */
 export const instrumentsOf = (doc: ScoreDoc): InstrumentId[] => [...new Set(doc.parts.map((p) => p.instrument))];
 
+/** What a file's metadata hands an app on import. */
+export type ScoreFileMetadata = {
+  /** The file's miscellaneous fields by name; `{}` when it had none. */
+  metadata: Readonly<Record<string, string>>;
+  /** The tracks made for the file's parts, in file order. */
+  parts: readonly {
+    /** The part's MusicXML id (`P1`), as the field names use it. */
+    id: string;
+    /** The track made for it. */
+    trackId: string;
+  }[];
+};
+
 /** What `applyScoreDoc` and `importScore` take. */
 export type ApplyScoreOptions = {
   /** The marks the song may use, the tempo, and the instrument names for the tracks it creates. */
@@ -130,7 +143,7 @@ export type ApplyScoreOptions = {
    * and the tracks made for its parts in file order (`parts[i].id` is the MusicXML part id the metadata names). An app reads its own
    * fields here, and clears what it kept for the old tracks, which the import removed.
    */
-  readMetadata?: (project: Project, file: { metadata: Readonly<Record<string, string>>; parts: readonly { id: string; trackId: string }[] }) => void;
+  readMetadata?: (project: Project, file: ScoreFileMetadata) => void;
 };
 
 /**

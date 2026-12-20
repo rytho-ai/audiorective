@@ -668,7 +668,7 @@ function proposeKeyAndMeterOperation(): ProjectOperation<
 The operation agents call to read the score as MusicXML. A query: it changes nothing.
 
 ```typescript fragment: generated from the declarations
-function exportMusicXmlOperation(): ProjectOperation<Record<string, never>, string>;
+function exportMusicXmlOperation(options?: { metadata?: ScoreMetadataWriter }): ProjectOperation<Record<string, never>, string>;
 ```
 
 <!-- /api -->
@@ -700,10 +700,10 @@ type PlaybackMirror = Readonly<{
 | `refresh` | Bring the mirror in step with the written Project; returns the new plan.                          |
 | `dispose` | —                                                                                                 |
 
-The song as a `ScoreDoc`: parts with sounding notes (the note IDs are the note keys), key, meters, tempo, marks, spelling, frets and repeats.
+The song as a `ScoreDoc`: parts with sounding notes (the note IDs are the note keys), key, meters, tempo, marks, spelling, frets and repeats; `metadata` adds the app's own fields.
 
 ```typescript fragment: generated from the declarations
-function readScoreDoc(project: Project): ScoreDoc;
+function readScoreDoc(project: Project, metadata?: ScoreMetadataWriter): ScoreDoc;
 ```
 
 The song as MusicXML text, and what the file format could not hold.
@@ -711,7 +711,9 @@ The song as MusicXML text, and what the file format could not hold.
 ```typescript fragment: generated from the declarations
 function exportScore(
   project: Project,
-  options?: ExportOptions,
+  options?: ExportOptions & {
+    metadata?: ScoreMetadataWriter;
+  },
 ): {
   xml: string;
   skipped: Dropped[];
@@ -739,16 +741,18 @@ type ApplyScoreOptions = {
   author?: string;
   label?: string;
   restore?: (project: Project) => void;
+  readMetadata?: (project: Project, file: ScoreFileMetadata) => void;
 };
 ```
 
-| Member    | What it does                                                                                                                                                                                                                                                             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `env`     | The marks the song may use, the tempo, and the instrument names for the tracks it creates.                                                                                                                                                                               |
-| `zones`   | The sampler zones of each instrument. An instrument without an entry gets a track without a sampler (tests).                                                                                                                                                             |
-| `author`  | Who makes the edit, recorded in the history entry. Default: no author.                                                                                                                                                                                                   |
-| `label`   | The label of the Undo step. Default: "Import MusicXML".                                                                                                                                                                                                                  |
-| `restore` | Called inside the edit once the parts and their data are written, before the marks are laid out. The import removes every track of the Project, so this is where an app puts back what it keeps beside the score (a shared reverb bus and the sends to it, for example). |
+| Member         | What it does                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`          | The marks the song may use, the tempo, and the instrument names for the tracks it creates.                                                                                                                                                                                                                                                          |
+| `zones`        | The sampler zones of each instrument. An instrument without an entry gets a track without a sampler (tests).                                                                                                                                                                                                                                        |
+| `author`       | Who makes the edit, recorded in the history entry. Default: no author.                                                                                                                                                                                                                                                                              |
+| `label`        | The label of the Undo step. Default: "Import MusicXML".                                                                                                                                                                                                                                                                                             |
+| `restore`      | Called inside the edit once the parts and their data are written, before the marks are laid out. The import removes every track of the Project, so this is where an app puts back what it keeps beside the score (a shared reverb bus and the sends to it, for example).                                                                            |
+| `readMetadata` | Called inside the edit, after the tracks and the score's own data are written, with the file's metadata (`{}` when it had none) and the tracks made for its parts in file order (`parts[i].id` is the MusicXML part id the metadata names). An app reads its own fields here, and clears what it kept for the old tracks, which the import removed. |
 
 Every instrument a doc plays, so the caller can load their samplers before the edit.
 
