@@ -104,7 +104,10 @@ test("a system keeps its ink clear of the systems above and below it", () => {
   let system = 0;
   for (const g of svg.querySelectorAll("g.vf-stave, g.vf-stavenote, g.vf-beam, g.vf-tuplet")) {
     if (g.classList.contains("vf-stave")) {
-      while (seen >= perSystem[system]) ((seen = 0), system++);
+      if (seen >= perSystem[system]) {
+        seen = 0;
+        system++;
+      }
       seen++;
       staves[system].push(boxOf(g));
     } else for (const e of g.querySelectorAll("path, text, rect, line")) owned.set(e, system);
