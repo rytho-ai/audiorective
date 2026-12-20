@@ -17,7 +17,15 @@ import {
   supportedSignature,
   validFifths,
 } from "@audiorective/score";
-import { type Dropped, exportMusicXmlReport, type ExportOptions, importMusicXml, type ScoreDoc, type ScoreNote } from "@audiorective/score/musicxml";
+import {
+  type Dropped,
+  exportMusicXmlReport,
+  type ExportOptions,
+  importMusicXml,
+  type ScoreDoc,
+  type ScoreNote,
+  type ScorePart,
+} from "@audiorective/score/musicxml";
 import { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingExt, voicesExt } from "./extensions";
 import { measureMapOf, readParts } from "./parts";
 import { trimRepeatMarks } from "./repeats";
@@ -26,8 +34,17 @@ import { syncScore, type ScoreEnv } from "./sync";
 /** The text without control characters, which a Project title refuses. */
 const withoutControls = (text: string): string => [...text].filter((c) => c.charCodeAt(0) >= 32 || c === "\t" || c === "\n" || c === "\r").join("");
 
-/** The song as a `ScoreDoc`: parts with sounding notes (the note IDs are the note keys), key, meters, tempo, marks, spelling, frets and repeats. */
-export function readScoreDoc(project: Project): ScoreDoc {
+/**
+ * What an app writes into the file's miscellaneous fields (`ScoreDoc.metadata`): given the project and the parts as the file will
+ * name them (`parts[i].id` is the part's MusicXML id, `P1`, `P2`...), returns name/value pairs. Return `{}` for none.
+ */
+export type ScoreMetadataWriter = (project: Project, parts: readonly ScorePart[]) => Record<string, string>;
+
+/**
+ * The song as a `ScoreDoc`: parts with sounding notes (the note IDs are the note keys), key, meters, tempo, marks, spelling, frets and
+ * repeats; `metadata` adds the app's own fields.
+ */
+export function readScoreDoc(project: Project, metadata?: ScoreMetadataWriter): ScoreDoc {
   const parts = readParts(project);
   const map = measureMapOf(project, parts);
   const timeSignatures: ScoreDoc["timeSignatures"] = [];
@@ -53,6 +70,7 @@ export function readScoreDoc(project: Project): ScoreDoc {
     return { id: `P${i + 1}`, name: track.name, instrument: p.instrument, staves: inst.staves.length, transpose: inst.transpose, notes };
   });
   const marks = project.extension(marksExt).value;
+  const fields = metadata?.(project, scoreParts) ?? {};
   const only = <T>(record: Readonly<Record<string, T>>): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([id]) => alive.has(id)));
   return {
@@ -79,12 +97,14 @@ export function readScoreDoc(project: Project): ScoreDoc {
     ...(Object.keys(project.extension(voicesExt).value).some((id) => alive.has(id)) ? { voices: only(project.extension(voicesExt).value) } : {}),
     frets: only(project.extension(fretsExt).value),
     repeats: project.extension(repeatsExt).value,
+    ...(Object.keys(fields).length ? { metadata: fields } : {}),
   };
 }
 
 /** The song as MusicXML text, and what the file format could not hold. */
-export function exportScore(project: Project, options: ExportOptions = {}): { xml: string; skipped: Dropped[] } {
-  return exportMusicXmlReport(readScoreDoc(project), options);
+export function exportScore(project: Project, options: ExportOptions & { metadata?: ScoreMetadataWriter } = {}): { xml: string; skipped: Dropped[] } {
+  const { metadata, ...rest } = options;
+  return exportMusicXmlReport(readScoreDoc(project, metadata), rest);
 }
 
 /** Every instrument a doc plays, so the caller can load their samplers before the edit. */
@@ -105,6 +125,12 @@ export type ApplyScoreOptions = {
    * Project, so this is where an app puts back what it keeps beside the score (a shared reverb bus and the sends to it, for example).
    */
   restore?: (project: Project) => void;
+  /**
+   * Called inside the edit, after the tracks and the score's own data are written, with the file's metadata (`{}` when it had none)
+   * and the tracks made for its parts in file order (`parts[i].id` is the MusicXML part id the metadata names). An app reads its own
+   * fields here, and clears what it kept for the old tracks, which the import removed.
+   */
+  readMetadata?: (project: Project, file: { metadata: Readonly<Record<string, string>>; parts: readonly { id: string; trackId: string }[] }) => void;
 };
 
 /**
@@ -151,6 +177,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       const prefix = `x${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
       const idOf = (key: string) => `${prefix}${key}`;
       const instruments: Record<string, InstrumentId> = {};
+      const made: { id: string; trackId: string }[] = [];
       for (const part of doc.parts) {
         const track = project.addTrack(nameOf(part.instrument), "midi");
         const zones = options.zones?.get(part.instrument);
@@ -165,6 +192,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
           { name: part.name || nameOf(part.instrument) },
         );
         instruments[track.id] = part.instrument;
+        made.push({ id: part.id, trackId: track.id });
       }
       project.setTimeSignatureChanges(changes);
       const laterTempos = (doc.tempoChanges ?? [])
@@ -194,6 +222,7 @@ export function applyScoreDoc(project: Project, doc: ScoreDoc, options: ApplySco
       project.extension(marksExt).set(marks);
       trimRepeatMarks(project);
       options.restore?.(project);
+      options.readMetadata?.(project, { metadata: doc.metadata ?? {}, parts: made });
       syncScore(project, { ...options.env, beatsPerSecond: doc.tempo / 60 });
     },
     options.author ? { author: options.author } : undefined,
@@ -208,13 +237,13 @@ export function importScore(project: Project, text: string, options: ApplyScoreO
 }
 
 /** The operation agents call to read the score as MusicXML. A query: it changes nothing. */
-export function exportMusicXmlOperation() {
+export function exportMusicXmlOperation(options: { metadata?: ScoreMetadataWriter } = {}) {
   return defineOperation<Record<string, never>, string>({
     name: "score.exportMusicXml",
     description:
       "Read the whole score as a MusicXML 4.0 (score-partwise) text: parts with their clefs and transposition, key and time signatures, tempo, ties, triplets, articulations, dynamics, hairpins, slurs, lyrics, chord symbols, guitar techniques and repeats. Returns the XML text; marks the file format cannot hold are left out.",
     readOnly: true,
     input: { type: "object", properties: {} },
-    run: (project) => exportScore(project).xml,
+    run: (project) => exportScore(project, options).xml,
   });
 }
