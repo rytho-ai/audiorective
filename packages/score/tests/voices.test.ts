@@ -114,4 +114,9 @@ describe("layoutStaff in two voices", () => {
     expect(lane(measures[0], 1)).toBe("c/5:h r:h");
     expect(lane(measures[0], 2)).toBe("e/4:q f/4:q r:h");
   });
+
+  it("writes a dotted quarter that starts on an offbeat as an eighth tied to a quarter, not three pieces", () => {
+    const measures = lay([note(60, 0.5, 1.5), note(36, 0, 2, 2)], 1);
+    expect(lane(measures[0], 1)).toBe("r:8 c/4:8~ c/4:q r:h");
+  });
 });

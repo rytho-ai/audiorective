@@ -11,7 +11,18 @@ import { TICKS_PER_BEAT } from "./meter";
 export type Voice = 1 | 2;
 
 /** What the voice rule reads of a note: `voice` is the person's or agent's explicit choice, when there is one. */
-export type VoiceNote = Readonly<{ id: string; pitch: number; start: number; duration: number; voice?: Voice }>;
+export type VoiceNote = Readonly<{
+  /** The note's ID. */
+  id: string;
+  /** MIDI note number. */
+  pitch: number;
+  /** Start in beats from the start of the piece. */
+  start: number;
+  /** Length in beats. */
+  duration: number;
+  /** The chosen voice, when there is one. */
+  voice?: Voice;
+}>;
 
 /**
  * Two chords overlapping by less than this (a sixteenth, in ticks) are not "at the same time": a legato overlap

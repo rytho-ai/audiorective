@@ -270,8 +270,8 @@ function allowed(measure: Measure, offset: number, v: { length: number; dots: nu
   return !crosses || (legacy ? offset === 0 : fills);
 }
 
-/** Split a span inside one measure into the written values `allowed` lets sit there, longest first. */
-function splitValues(measure: Measure, start: number, length: number, rest = false) {
+/** Split a span inside one measure greedily: the longest value `allowed` lets sit at each place, longest first. */
+function splitGreedy(measure: Measure, start: number, length: number, rest: boolean) {
   const out: { start: number; length: number; code: string; dots: number }[] = [];
   let pos = start;
   let left = length;
@@ -286,6 +286,20 @@ function splitValues(measure: Measure, start: number, length: number, rest = fal
     left -= value.length;
   }
   return out;
+}
+
+/**
+ * Split a span inside one measure into the written values `allowed` lets sit there, longest first. A span that starts off the
+ * beat and runs past it (an eighth-note syncopation of a dotted quarter) is also tried as "up to the next beat, then the rest",
+ * and that is used when it needs fewer pieces: an eighth tied to a quarter, not a dotted eighth, a sixteenth and an eighth.
+ */
+function splitValues(measure: Measure, start: number, length: number, rest = false) {
+  const greedy = splitGreedy(measure, start, length, rest);
+  const offset = start - measure.startTick;
+  const next = measure.startTick + (Math.floor(offset / measure.beatTicks) + 1) * measure.beatTicks;
+  if (offset % measure.beatTicks === 0 || start + length <= next || greedy.length < 3) return greedy;
+  const viaBeat = [...splitGreedy(measure, start, next - start, rest), ...splitGreedy(measure, next, start + length - next, rest)];
+  return viaBeat.length < greedy.length ? viaBeat : greedy;
 }
 
 const q = (beats: number) => Math.round((beats * TICKS_PER_BEAT) / GRID) * GRID;
