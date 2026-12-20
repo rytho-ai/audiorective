@@ -85,3 +85,8 @@
   right: 8px;
   bottom: auto;
 }
+/* Staffroom's right column runs to the bottom of the window; its left column ends early. */
+.first-play[data-app="staffroom"] .fp-open {
+  right: auto;
+  left: 12px;
+}
