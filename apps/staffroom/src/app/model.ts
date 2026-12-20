@@ -27,7 +27,9 @@ import {
   setTimeSignatureOperation,
   setTitleOperation,
   spellingExt,
+  setVoiceOperation,
   syncScore,
+  voicesExt,
   writeDrumPatternOperation,
   writeRangeOperation,
 } from "@audiorective/daw/score";
@@ -42,6 +44,7 @@ const templateId = new URLSearchParams(location.search).get("t") ?? "demo";
 export const { project, template } = createScore(templateId);
 
 export const spellingCell = project.extension(spellingExt);
+export const voicesCell = project.extension(voicesExt);
 export const fretsCell = project.extension(fretsExt);
 export const marksCell = project.extension(marksExt);
 export const repeatsCell = project.extension(repeatsExt);
@@ -66,6 +69,7 @@ project.operations.register(setKeyOperation({ label: "調號" }));
 project.operations.register(setTitleOperation({ label: "標題" }));
 project.operations.register(setMeasureCountOperation({ label: "小節數" }));
 project.operations.register(setSpellingOperation({ label: "寫法" }));
+project.operations.register(setVoiceOperation({ label: "聲部" }));
 project.operations.register(proposeKeyAndMeterOperation());
 project.operations.register(exportMusicXmlOperation());
 export const partsCell = project.extension(partsExt);

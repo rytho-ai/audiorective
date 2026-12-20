@@ -132,6 +132,8 @@ export type NoteHit = {
   tab: boolean;
   /** The note or rest is a member of a triplet. */
   tuplet: boolean;
+  /** Which voice of a two-voice measure it is drawn in; absent in a measure of one voice. */
+  voice?: 1 | 2;
 };
 export type StaffBox = {
   part: number;
@@ -176,8 +178,10 @@ const LYRIC_GAP = 36;
 const gapBelow = (row: { voices: readonly unknown[] }) => LYRIC_GAP + (row.voices.length > 1 ? 14 : 0);
 
 /** Distance from the staff edge to the middle of a hairpin. */
-const HAIRPIN_GAP = 18;
+const HAIRPIN_GAP = 12;
 const SLOT = 86;
+/** Extra room under the upper staff of a piano, between the two staves. */
+const SPLIT_GAP = 16;
 const TAB_SLOT = 100;
 const SYSTEM_PAD = 30;
 const CLEF_ROOM = 34;
@@ -197,25 +201,40 @@ const JUMP_TYPE = {
   dsAlCoda: Repetition.type.DS_AL_CODA,
 } as const;
 
-/** The narrowest width, in pixels, VexFlow's formatter can set one measure of one staff in. */
+/** The events of one measure of a staff, by voice: one list for a measure of one voice, voice 1 then voice 2 for a measure written in two. */
+function byVoice<T extends { voice?: 1 | 2 }>(events: readonly T[]): { no: 0 | 1 | 2; events: readonly T[] }[] {
+  return events.some((ev) => ev.voice)
+    ? [1 as const, 2 as const].map((no) => ({ no, events: events.filter((ev) => ev.voice === no) }))
+    : [{ no: 0, events }];
+}
+
+/** The narrowest width, in pixels, VexFlow's formatter can set one measure of one staff in (both voices together, in a measure of two). */
 function minWidthOf(events: readonly WrittenEvent[], bar: Measure, spec: StaffSpec): number {
-  const notes = events.map((ev) => {
-    const note = new StaveNote({
-      keys: ev.rest ? [restKey(spec, 0, 1)] : ev.keys.map((key) => key.key),
-      duration: ev.duration + (ev.rest ? "r" : ""),
-      dots: ev.dots,
-      clef: spec.clef,
-      autoStem: true,
+  const voices = byVoice(events).map(({ no, events: list }) => {
+    const notes = list.map((ev) => {
+      const note = new StaveNote({
+        keys: ev.rest ? [restKey(spec, no ? no - 1 : 0, no ? 2 : 1)] : ev.keys.map((key) => key.key),
+        duration: ev.duration + (ev.rest ? "r" : ""),
+        dots: ev.dots,
+        clef: spec.clef,
+        autoStem: true,
+      });
+      if (ev.dots) Dot.buildAndAttach([note], { all: true });
+      ev.keys.forEach((key, i) => {
+        if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+      });
+      return note;
     });
-    if (ev.dots) Dot.buildAndAttach([note], { all: true });
-    ev.keys.forEach((key, i) => {
-      if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
-    });
-    return note;
+    const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
+    voice.addTickables(notes);
+    return voice;
   });
-  const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
-  voice.addTickables(notes);
-  return new Formatter().joinVoices([voice]).preCalculateMinTotalWidth([voice]);
+  const joint = new Formatter().joinVoices(voices).preCalculateMinTotalWidth(voices);
+  if (voices.length < 2) return joint;
+  // Two voices set together need more than either alone, but VexFlow's joint minimum is generous (it counts the second voice's
+  // stems and ledger lines in full, and flags where beams are drawn): a quarter of the way from the widest voice alone to the joint minimum.
+  const widest = Math.max(...voices.map((v) => new Formatter().joinVoices([v]).preCalculateMinTotalWidth([v])));
+  return widest + (joint - widest) * 0.25;
 }
 
 export function measuresPerSystem(width: number): number {
@@ -254,7 +273,8 @@ function rows(parts: readonly RenderPart[]): Row[] {
       out.push({
         spec,
         voices: [{ part, staff }],
-        height: isTab(spec) ? TAB_SLOT : SLOT,
+        // The upper staff of a piano leaves room under it for the hairpins and dynamics written between the staves.
+        height: isTab(spec) ? TAB_SLOT : SLOT + (inst.split && staff === 0 ? SPLIT_GAP : 0),
         group: part,
         label: staff === 0 ? instrumentName(p.instrument) + suffix : "",
         short: staff === 0 ? inst.short + suffix : "",
@@ -313,7 +333,12 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const p = parts[part];
       if (isKit(p.instrument)) {
         const kit = layoutDrumStaff(p.notes, map);
-        return (["up", "down"] as const).map((voice) => ({ part, staff, drum: true, events: kit.measures.map((m) => m[voice]) }));
+        return (["up", "down"] as const).map((voice) => ({
+          part,
+          staff,
+          drum: true,
+          events: kit.measures.map((m) => m[voice]) as unknown as WrittenEvent[][],
+        }));
       }
       const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
       return [
@@ -321,7 +346,8 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           part,
           staff,
           drum: false,
-          events: layoutStaff(notes, map, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part]),
+          // A tab staff shows the same notes in one voice; the five-line staff above it is the one written in two.
+          events: layoutStaff(notes, map, input.spelling, isTab(row.spec) ? 0 : keyOf(part), isTab(row.spec) ? 0 : shift[part], !isTab(row.spec)),
         },
       ];
     }),
@@ -436,11 +462,36 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         return { ...r, s0: Math.min(a, b), s1: Math.max(a, b) };
       });
   const rangesByPart = parts.map((_, i) => rangesOf(i));
+  /**
+   * The staves of a piano that write the same dynamic at the same time: only the upper one prints it (between the staves, as is
+   * written), so the two hands do not print it twice on top of each other.
+   */
+  const dynamicStaves = new Map<string, Set<number>>();
+  parts.forEach((p, part) => {
+    if (!INSTRUMENTS[p.instrument].split) return;
+    for (const n of p.notes) {
+      const level = input.marks.notes[n.id]?.dynamic?.level;
+      if (typeof level !== "string") continue;
+      const staff = onStaff(p.instrument, 0, n.pitch) ? 0 : 1;
+      const key = `${part}:${toTicks(n.start)}:${level}`;
+      dynamicStaves.set(key, (dynamicStaves.get(key) ?? new Set()).add(staff));
+    }
+  });
   /** `continued`: the mark came from the system before, so its piece starts at the left of the staff. */
-  type Span = { range: (typeof rangesByPart)[number][number]; first: StaveNote; last: StaveNote; system: number; above: boolean; continued: boolean };
+  type Span = {
+    range: (typeof rangesByPart)[number][number];
+    first: StaveNote;
+    last: StaveNote;
+    system: number;
+    above: boolean;
+    continued: boolean;
+    low: number;
+  };
   const spans = new Map<string, Span>();
   /** The staff each range mark is drawn on: the one that holds its first note to be reached (a piano's mark stays on the staff its notes are on). */
   const rangeStaff = new Map<string, number>();
+  /** The voice (of a measure written in two) each range mark follows, once it reaches one: the voice of its first note, else voice 1. */
+  const rangeVoice = new Map<string, number>();
   /**
    * Draw the part of a slur or hairpin that lies in one system. `continues` says the mark goes on in the next system, so this
    * piece runs to the right end of the staff; a piece that `continued` from the system before starts at its left end.
@@ -458,7 +509,10 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     if (range.mark === "pedal" || range.mark === "rit" || range.mark === "accel") {
       const text = span.continued ? "" : range.mark === "pedal" ? "Ped." : range.mark === "rit" ? "rit." : "accel.";
       const bracket = new TextBracket({ start: first, stop: last, text, position: range.mark === "pedal" ? -1 : 1 });
-      bracket.setLine(range.mark === "pedal" ? 1 : 0);
+      // The pedal line runs under the lowest note it covers, so "Ped." never sits on a low bass note.
+      const stave = first.getStave();
+      const spaces = stave && range.mark === "pedal" ? Math.max(0, Math.ceil((span.low - stave.getYForLine(stave.getNumLines() - 1)) / 10)) : 0;
+      bracket.setLine(range.mark === "pedal" ? 1 + spaces : 0);
       bracket.renderOptions.showBracket = range.mark === "pedal" && !continues;
       bracket.renderOptions.dashed = range.mark !== "pedal";
       extras.push(bracket);
@@ -468,9 +522,16 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     const stave = last.getStave();
     const right = continues && stave ? stave.getX() + stave.getWidth() - 10 - last.getAbsoluteX() : first === last ? 44 : 6;
     const left = span.continued && stave ? stave.getNoteStartX() - first.getAbsoluteX() + 4 : -2;
+    // A long hairpin opens a little wider, so a swell over two bars is not a pair of near-parallel hairlines.
+    const reach = Math.max(6, right) + last.getAbsoluteX() - (first.getAbsoluteX() + left);
     const hairpin = new StaveHairpin({ firstNote: first, lastNote: last }, type)
       .setPosition(span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW)
-      .setRenderOptions({ height: 10, yShift: 0, leftShiftPx: left, rightShiftPx: Math.max(6, right) });
+      .setRenderOptions({
+        height: Math.round(Math.min(14, Math.max(9, reach / 28))),
+        yShift: 0,
+        leftShiftPx: left,
+        rightShiftPx: Math.max(6, right),
+      });
     // Sit just outside the staff of the notes it spans (the stave of its first note), whatever the heights of the notes are.
     const home = first.getStave();
     if (home) hairpin.setLayoutBaseline(span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP);
@@ -590,105 +651,112 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       const voiceRow: number[] = [];
       const beams: Beam[] = [];
       const tuplets: Tuplet[] = [];
-      const drawn: { row: number; voice: number; events: readonly WrittenEvent[]; notes: Tickable[] }[] = [];
+      const drawn: { row: number; voice: number; no: 0 | 1 | 2; events: readonly WrittenEvent[]; notes: Tickable[] }[] = [];
       const tabIds = new Map<Tickable, string[]>();
       /** The note ids of a drum event in the order its heads are drawn (bottom up). */
       const drumIds = new Map<Tickable, string[]>();
       list.forEach((row, k) => {
         written[k].forEach((lane, v) => {
-          const events = lane.events[m];
-          const two = written[k].length > 1;
-          let notes: Tickable[];
-          if (isTab(row.spec)) {
-            const tuning = row.spec.tab;
-            notes = events.map((ev) => {
-              if (ev.rest || ev.tiedFrom) return new GhostNote({ duration: ev.duration + (ev.dots ? "d" : "") });
-              const fixed = new Map<number, { string: number; fret: number }>();
-              const order = ev.keys.map((key, i) => ({ key, i })).sort((a, b) => b.key.pitch - a.key.pitch);
-              order.forEach(({ key }, j) => {
-                const f = input.frets[key.noteId];
-                if (f) fixed.set(j, f);
-              });
-              const chosen = finger(
-                order.map((o) => o.key.pitch),
-                tuning,
-                fixed,
-              );
-              const positions = chosen.map((c, j) => {
-                const f = c ?? { string: 1, fret: order[j].key.pitch - tuning[0] };
-                fingering.set(order[j].key.noteId, f);
-                return { str: f.string, fret: c ? f.fret : "?" };
-              });
-              const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
-              const tech = techOf(ev.keys.map((key) => key.noteId));
-              if (tech?.bend) note.addModifier(new Bend([{ type: Bend.UP, text: tech.bend === 1 ? "1/2" : "full" }]), 0);
-              if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
-              tabIds.set(
-                note,
-                order.map((o) => o.key.noteId),
-              );
-              const color = colorFor(
-                ev.keys.map((key) => key.noteId),
-                false,
-              );
-              note.setStyle({ fillStyle: color, strokeStyle: color });
-              return note;
-            });
-            tuplets.push(...attachTuplets(events, notes));
-          } else {
-            const clef = row.spec.clef;
-            notes = events.map((ev) => {
-              // A drum event is drawn from its description: keys with noteheads, bottom up.
-              const drum = lane.drum ? drawDrumEvent(ev as DrumEvent, ev.length === bar.ticks) : undefined;
-              const note = new StaveNote({
-                keys: drum ? [...drum.keys] : ev.rest ? [restKey(row.spec, v, row.voices.length)] : ev.keys.map((key) => key.key),
-                duration: ev.duration + (ev.rest ? "r" : ""),
-                dots: ev.dots,
-                clef,
-                ...(two ? { stemDirection: v === 0 ? 1 : -1 } : { autoStem: true }),
-                ...(ev.rest && ev.length === bar.ticks && (!two || lane.drum) ? { alignCenter: true } : {}),
-              });
-              if (ev.dots) Dot.buildAndAttach([note], { all: true });
-              if (drum) {
-                for (const i of drum.open) note.addModifier(new Articulation("ao").setPosition(ModifierPosition.ABOVE), i);
-                drumIds.set(note, [...drum.noteIds]);
-              }
-              if (!drum)
-                ev.keys.forEach((key, i) => {
-                  if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+          // A measure written in two voices is drawn as two VexFlow voices on the one stave: voice 1 stems up, voice 2 stems down.
+          for (const { no, events } of lane.drum || isTab(row.spec) ? [{ no: 0 as const, events: lane.events[m] }] : byVoice(lane.events[m])) {
+            const two = written[k].length > 1;
+            const stem = no ? (no === 1 ? 1 : -1) : two ? (v === 0 ? 1 : -1) : undefined;
+            let notes: Tickable[];
+            if (isTab(row.spec)) {
+              const tuning = row.spec.tab;
+              notes = events.map((ev) => {
+                if (ev.rest || ev.tiedFrom) return new GhostNote({ duration: ev.duration + (ev.dots ? "d" : "") });
+                const fixed = new Map<number, { string: number; fret: number }>();
+                const order = ev.keys.map((key, i) => ({ key, i })).sort((a, b) => b.key.pitch - a.key.pitch);
+                order.forEach(({ key }, j) => {
+                  const f = input.frets[key.noteId];
+                  if (f) fixed.set(j, f);
                 });
-              const tech = ev.rest || ev.tiedFrom || lane.drum ? undefined : techOf(ev.keys.map((key) => key.noteId));
-              if (tech?.bend)
-                note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
-              if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
-              if (!ev.rest && !ev.tiedFrom) {
-                const ids = ev.keys.map((key) => key.noteId);
-                for (const mark of Object.keys(ARTICULATION_CODE))
-                  if (ids.some((id) => input.marks.notes[id]?.[mark]))
-                    note.addModifier(
-                      new Articulation(ARTICULATION_CODE[mark]).setPosition(lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE),
-                      0,
-                    );
-                const text = plainText(ids);
-                if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
-              }
-              const color = colorFor(
-                ev.keys.map((key) => key.noteId),
-                ev.rest,
-              );
-              note.setStyle({ fillStyle: color, strokeStyle: color });
-              return note;
-            });
-            tuplets.push(...attachTuplets(events, notes));
-            const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
-            const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
-            beams.push(...Beam.generateBeams(stemmed, { groups, ...(two ? { stemDirection: v === 0 ? 1 : -1 } : {}) }));
+                const chosen = finger(
+                  order.map((o) => o.key.pitch),
+                  tuning,
+                  fixed,
+                );
+                const positions = chosen.map((c, j) => {
+                  const f = c ?? { string: 1, fret: order[j].key.pitch - tuning[0] };
+                  fingering.set(order[j].key.noteId, f);
+                  return { str: f.string, fret: c ? f.fret : "?" };
+                });
+                const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
+                const tech = techOf(ev.keys.map((key) => key.noteId));
+                if (tech?.bend) note.addModifier(new Bend([{ type: Bend.UP, text: tech.bend === 1 ? "1/2" : "full" }]), 0);
+                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                tabIds.set(
+                  note,
+                  order.map((o) => o.key.noteId),
+                );
+                const color = colorFor(
+                  ev.keys.map((key) => key.noteId),
+                  false,
+                );
+                note.setStyle({ fillStyle: color, strokeStyle: color });
+                return note;
+              });
+              tuplets.push(...attachTuplets(events, notes));
+            } else {
+              const clef = row.spec.clef;
+              notes = events.map((ev) => {
+                // A drum event is drawn from its description: keys with noteheads, bottom up.
+                const drum = lane.drum ? drawDrumEvent(ev as unknown as DrumEvent, ev.length === bar.ticks) : undefined;
+                const note = new StaveNote({
+                  keys: drum
+                    ? [...drum.keys]
+                    : ev.rest
+                      ? [no ? restKey(row.spec, no - 1, 2) : restKey(row.spec, v, row.voices.length)]
+                      : ev.keys.map((key) => key.key),
+                  duration: ev.duration + (ev.rest ? "r" : ""),
+                  dots: ev.dots,
+                  clef,
+                  ...(stem ? { stemDirection: stem } : { autoStem: true }),
+                  ...(ev.rest && ev.length === bar.ticks && !no && (!two || lane.drum) ? { alignCenter: true } : {}),
+                });
+                if (ev.dots) Dot.buildAndAttach([note], { all: true });
+                if (drum) {
+                  for (const i of drum.open) note.addModifier(new Articulation("ao").setPosition(ModifierPosition.ABOVE), i);
+                  drumIds.set(note, [...drum.noteIds]);
+                }
+                if (!drum)
+                  ev.keys.forEach((key, i) => {
+                    if (key.accidental) note.addModifier(new Accidental(key.accidental), i);
+                  });
+                const tech = ev.rest || ev.tiedFrom || lane.drum ? undefined : techOf(ev.keys.map((key) => key.noteId));
+                if (tech?.bend)
+                  note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
+                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                if (!ev.rest && !ev.tiedFrom) {
+                  const ids = ev.keys.map((key) => key.noteId);
+                  for (const mark of Object.keys(ARTICULATION_CODE))
+                    if (ids.some((id) => input.marks.notes[id]?.[mark]))
+                      note.addModifier(
+                        new Articulation(ARTICULATION_CODE[mark]).setPosition(lane.drum && v === 1 ? ModifierPosition.BELOW : ModifierPosition.ABOVE),
+                        0,
+                      );
+                  const text = plainText(ids);
+                  if (text) note.addModifier(new Annotation(text).setFont("Inter", 11).setVerticalJustification(1), 0);
+                }
+                const color = colorFor(
+                  ev.keys.map((key) => key.noteId),
+                  ev.rest,
+                );
+                note.setStyle({ fillStyle: color, strokeStyle: color });
+                return note;
+              });
+              tuplets.push(...attachTuplets(events, notes));
+              const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
+              const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
+              beams.push(...Beam.generateBeams(stemmed, { groups, ...(stem ? { stemDirection: stem } : {}) }));
+            }
+            const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
+            voice.addTickables(notes);
+            voices.push(voice);
+            voiceRow.push(k);
+            drawn.push({ row: k, voice: v, no, events, notes });
           }
-          const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
-          voice.addTickables(notes);
-          voices.push(voice);
-          voiceRow.push(k);
-          drawn.push({ row: k, voice: v, events, notes });
         });
       });
       // Voices of one stave share modifier contexts; formatting them all together only aligns beats across staves.
@@ -719,7 +787,16 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
           });
         }
       });
-      for (const { row: k, voice: v, events, notes } of drawn) {
+      // The lowest note head (y) at each position of each staff, over both voices: dynamics and pedal lines go under it.
+      const lowest = new Map<string, number>();
+      for (const { row: k, events, notes } of drawn)
+        events.forEach((ev, i) => {
+          const note = notes[i];
+          if (ev.rest || !(note instanceof StaveNote)) return;
+          const at = `${k}:${ev.start}`;
+          lowest.set(at, Math.max(lowest.get(at) ?? 0, ...note.getYs()));
+        });
+      for (const { row: k, voice: v, no, events, notes } of drawn) {
         const row = list[k];
         const { part, staff } = written[k][v];
         const tab = isTab(row.spec);
@@ -740,8 +817,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             rest: ev.rest,
             tab,
             tuplet: !!ev.tuplet,
+            ...(no ? { voice: no } : {}),
           });
-          const linkKey = `${k}:${v}`;
+          const linkKey = `${k}:${v}:${no}`;
           if (!ev.rest && !ev.tiedFrom && !tab && note instanceof StaveNote) {
             const above = row.voices.length > 1 && v === 0;
             // Verses sit under the staff: the first voice's right below it, a second voice's under those.
@@ -763,12 +841,16 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             const level = ev.keys.map((key) => input.marks.notes[key.noteId]?.dynamic?.level).find((l) => typeof l === "string") as
               | string
               | undefined;
-            if (level) {
+            const both = level && dynamicStaves.get(`${part}:${ev.start}:${level}`)?.size === 2;
+            if (level && !(both && staff === 1)) {
               ctx.save();
               ctx.setFont("Georgia, 'Times New Roman', serif", 16, "bold", "italic");
               ctx.setFillStyle(paint.ink);
               const stave = staves[k];
-              const y = above ? stave.getYForLine(0) - 22 : stave.getYForLine(stave.getNumLines() - 1) + 34;
+              // Under a pedal line the dynamic goes lower, clear of "Ped." and its bracket.
+              const underPedal = rangesByPart[part].some((r) => r.mark === "pedal" && ev.start >= r.s0 && ev.start <= r.s1);
+              const under = Math.max(stave.getYForLine(stave.getNumLines() - 1) + 34, (lowest.get(`${k}:${ev.start}`) ?? 0) + 24);
+              const y = above ? stave.getYForLine(0) - 22 : under + (underPedal ? 22 : 0);
               ctx.fillText(level, nx - ctx.measureText(level).width / 2, y);
               ctx.restore();
             }
@@ -778,7 +860,13 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
               if (home === undefined) {
                 if (!ev.keys.some((key) => key.noteId === range.from || key.noteId === range.to)) return;
                 rangeStaff.set(`${part}:${ri}`, staff);
+                if (no) rangeVoice.set(`${part}:${ri}`, no);
               } else if (home !== staff) return;
+              // In a measure of two voices a mark follows one of them: the voice of its first note, else the upper.
+              if (no) {
+                const follows = rangeVoice.get(`${part}:${ri}`) ?? (rangeVoice.set(`${part}:${ri}`, 1), 1);
+                if (follows !== no) return;
+              }
               const key = `${k}:${v}:${range.mark}:${range.from}:${range.to}:${ri}`;
               let span = spans.get(key);
               let continued = false;
@@ -787,8 +875,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
                 span = undefined;
                 continued = true;
               }
-              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above, continued }));
+              if (!span) spans.set(key, (span = { range, first: note, last: note, system, above, continued, low: 0 }));
               else span.last = note;
+              span.low = Math.max(span.low, lowest.get(`${k}:${ev.start}`) ?? 0);
               if (ev.start === range.s1) {
                 finishSpan(span);
                 spans.delete(key);
@@ -835,11 +924,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
             }
           } else flushPm(linkKey);
           if (!(note instanceof StaveNote)) return;
-          const tieKey = `${k}:${v}`;
-          if (ev.rest) {
-            pendingTies.delete(tieKey);
-            return;
-          }
+          if (ev.rest) return;
+          // A tie follows its note, whichever voice the measure writes it in.
+          const tieKey = `${k}:${v}:${ev.keys[0].noteId}`;
           const pending = pendingTies.get(tieKey);
           if (ev.tiedFrom && pending) {
             const indexes = ev.keys.map((_, j) => j).filter((j) => pending.pitches.includes(ev.keys[j].pitch));

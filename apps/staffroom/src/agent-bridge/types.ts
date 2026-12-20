@@ -10,6 +10,8 @@ export type ProposedNote = Readonly<{
   duration: number;
   velocity: number;
   /** How the note is written, such as `"Cb5"`, when the agent named it. */ name?: string;
+  /** The voice of its staff the note is written in, 1 (stems up) or 2 (stems down), when the agent chose; absent: automatic. */
+  voice?: 1 | 2;
 }>;
 
 /** Where `propose_measures` hands its notes. The host shows them in the score and lets the person accept or reject. */

@@ -10,6 +10,7 @@ import {
   setMarkOperation,
   setRepeatOperation,
   setSpellingOperation,
+  setVoiceOperation,
   setTempoOperation,
   setTimeSignatureOperation,
   setTitleOperation,
@@ -31,6 +32,7 @@ export function scoreApp(templateId = "demo") {
   project.operations.register(setKeyOperation());
   project.operations.register(setMeasureCountOperation());
   project.operations.register(setSpellingOperation());
+  project.operations.register(setVoiceOperation());
   project.operations.register(setTitleOperation());
   project.operations.register(proposeKeyAndMeterOperation());
   project.operations.register(exportMusicXmlOperation());

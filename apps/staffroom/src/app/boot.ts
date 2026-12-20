@@ -34,6 +34,7 @@ import {
   scriptsFit,
   spellingCell,
   syncSound,
+  voicesCell,
 } from "./model";
 import { state } from "./state";
 import { effect, untracked } from "@audiorective/core";
@@ -44,6 +45,7 @@ export function startApp() {
   effect(() => {
     void project.cells.content.value;
     void spellingCell.value;
+    void voicesCell.value;
     void keyCell.value;
     void marksCell.value;
     void repeatsCell.value;

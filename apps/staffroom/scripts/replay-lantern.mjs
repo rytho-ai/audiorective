@@ -99,7 +99,7 @@ try {
   }, recorded.ops);
   const readOf = () => page.evaluate(() => window.__score.project.operations.call("score.read", {}));
   const read1 = await readOf();
-  check("the replay wrote 24 measures of music", /Score: 24 measures/.test(read1) && /piano-right m24:/.test(read1), {
+  check("the replay wrote 24 measures of music", /Score: 24 measures/.test(read1) && /piano-right m24( v1)?:/.test(read1), {
     noteIdOffset: applied.offset,
   });
 
