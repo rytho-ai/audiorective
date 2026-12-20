@@ -47,17 +47,20 @@ const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx }); /
 
 Pass `audio: ctx` so the agent can tell whether the page can sound, and return `audioBlockedResult(ctx)` from a tool that makes sound (see [Page status](#page-status)).
 
-Run the server and register it with the agent (see `packages/mcp/README.md`). In a checkout of this repository there is no `dist` until you build it, so run `pnpm --filter @audiorective/mcp build` first (`node packages/mcp/dist/cli.js --port 7777` then starts it):
+Run the server and register it with the agent (see `packages/mcp/README.md`). `@audiorective/mcp` is not published to npm yet, so build it from a checkout of this repository (there is no `dist` until you do) and point the agent at the built file; this is what the Staffroom panel shows:
 
 ```sh
-claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
+pnpm --filter @audiorective/mcp build
+claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777
 # Codex, in ~/.codex/config.toml:
 # [mcp_servers.audiorective]
-# command = "npx"
-# args = ["-y", "@audiorective/mcp", "--port", "7777"]
+# command = "node"
+# args = ["<repo>/packages/mcp/dist/cli.js", "--port", "7777"]
 ```
 
-Run `audiorective-mcp --help` for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
+`<repo>` is the absolute path of your checkout. Once the package is published, `npx -y @audiorective/mcp --port 7777` will start the same server without a checkout; until then it fails with a 404 from npm.
+
+Run `node <repo>/packages/mcp/dist/cli.js --help` (`audiorective-mcp --help` once installed) for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
 
 `mcpTools(workspace, options?)` returns `readonly McpTool[]` that passes straight to `connectMcpBridge`. A `mcpTools` tool never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }`. **`McpToolResult.data` never reaches the agent**: put every number or fact the agent must see in `content`, as JSON text.
 
@@ -172,7 +175,7 @@ The server refuses any page whose **origin** is not allowed, so another web page
 **Origins.** The server accepts only loopback origins by default (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`). Name any other origin of your app with `--allow-origin` (repeatable) or `allowedOrigins` in `PageBridge.listen`. A rejected page sees only a failed connection, so check the server's stderr for the reason.
 
 ```sh
-claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777 --allow-origin https://app.example.com
+claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777 --allow-origin https://app.example.com
 ```
 
 **Pairing token (optional, off by default).** Add one when the page is served from a non-loopback origin (a LAN address or a tunnel) or the machine is shared: start the server with `--token <token>`, `AUDIORECTIVE_MCP_TOKEN=<token>` or `--token auto`, then pass the same token to the page:
