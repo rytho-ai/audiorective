@@ -234,4 +234,21 @@ describe("the orphan sweep", () => {
   });
 });
 
+describe("writing a range over two voices (the agent path)", () => {
+  it("replaces the notes of every voice that start in the range: a held bass survives only when it is listed again with voice 2", () => {
+    const { project } = createScore("waltz");
+    const clipId = readParts(project)[0].clipId;
+    project.operations.register(writeRangeOperation(() => ENV));
+    const write = (notes: object[]) => project.operations.call("score.writeRange", { clipId, from: 12, to: 15, notes }, { author: "agent" });
+    const inBar = () => midiClip(project, clipId)!.midi.notes.value.filter((n) => n.start >= 12 && n.start < 15);
+    const bass = { pitch: 74, start: 12, duration: 3, voice: 2 };
+    const melody = [76, 79, 84].map((pitch, i) => ({ pitch, start: 12 + i, duration: 1 }));
+    write([bass, ...melody]);
+    expect(inBar().some((n) => n.pitch === 74 && n.duration === 3)).toBe(true);
+    // the melody alone: the bass starts in the range, so it is replaced away (the range states what the bar holds afterwards)
+    write(melody);
+    expect(inBar().some((n) => n.pitch === 74)).toBe(false);
+  });
+});
+
 export type { Project };

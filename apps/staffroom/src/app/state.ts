@@ -15,8 +15,10 @@ import { Workspace } from "@audiorective/daw/runtime";
 
 /** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */
 type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string };
-export type RestSel = { kind: "rest"; part: number; staff: number; start: number };
-type InputCursor = { part: number; staff: number; pos: number; string: number };
+/** `voice` is the voice of the rest on a staff written in two voices: typing over it writes into that voice. */
+export type RestSel = { kind: "rest"; part: number; staff: number; start: number; voice?: 1 | 2 };
+/** `voice` is the voice the cursor writes in (see `entryVoice`); without it the cursor writes in voice 1 and leaves a second voice alone. */
+type InputCursor = { part: number; staff: number; pos: number; string: number; voice?: 1 | 2 };
 /**
  * A triplet being entered: the cursor fills `unit` ticks at a time until `end`, then the value the person had comes back
  * (Ctrl+3 as in MuseScore, or Alt+3). While it runs, `duration` shows the unit's note (an eighth for an eighth triplet).

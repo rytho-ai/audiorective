@@ -52,7 +52,9 @@ export function bindPointer() {
       const dx = Math.abs(h.x - x);
       if (dx > 14) continue;
       if (h.rest) {
-        if (dx < bestD) [best, bestD, bestKey] = [h, dx, 0];
+        // A rest of the second voice sits at the same place along the bar as the first voice's: the click's height tells them apart.
+        const d = dx + (h.ys.length ? Math.abs(h.ys[0] - y) * 0.6 : 0);
+        if (d < bestD) [best, bestD, bestKey] = [h, d, 0];
         continue;
       }
       h.ys.forEach((yy, k) => {

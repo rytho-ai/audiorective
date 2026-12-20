@@ -188,7 +188,7 @@ export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperation
   return defineOperation<{ clipId: string; from: number; to: number; notes: WrittenNote[] }, WriteRangeResult>({
     name: "score.writeRange",
     description:
-      'Replace the notes that start in a beat range of a part; marks stay on notes that keep or re-pitch. Example: { "clipId": "<clip>", "from": 0, "to": 4, "notes": [{ "pitch": 60, "start": 0, "duration": 1 }, { "name": "Cb5", "start": 1, "duration": 3 }] }. "name" sets pitch and written spelling together; "pitch" is a MIDI number.',
+      'Replace the notes that start in a beat range of a part, in every voice of its staves: a held bass (voice 2) that starts in the range is removed unless it is listed again with "voice": 2. Marks stay on notes that keep or re-pitch. Example: { "clipId": "<clip>", "from": 0, "to": 4, "notes": [{ "pitch": 60, "start": 0, "duration": 1 }, { "name": "Cb5", "start": 1, "duration": 3 }] }. "name" sets pitch and written spelling together; "pitch" is a MIDI number.',
     label: options.label ?? "Rewrite measures",
     example: {
       clipId: "clip2",

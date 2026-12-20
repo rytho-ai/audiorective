@@ -80,6 +80,8 @@ export {
   DURATIONS,
   alterText,
   clearSpan,
+  clearVoiceSpan,
+  voicesOnStaff,
   layoutStaff,
   parseSpelledName,
   pitchForLetter,

@@ -5,7 +5,7 @@
  */
 
 import { fretsCell, map, mine, partClip, parts, project, scoreEnv, shiftOf, syncMine } from "../app/model";
-import { selectedNotes } from "../app/selection";
+import { selectedNotes, selectionVoice } from "../app/selection";
 import { endTriplet, noteLength, state } from "../app/state";
 import { editNotes } from "@audiorective/daw/score";
 import { YOU } from "../authors";
@@ -30,7 +30,8 @@ export function toggleInput() {
       pos = n ? toTicks(n.start) : 0;
     }
     const f = sel.kind === "notes" ? (fretsCell.value[sel.ids[0]] ?? state.layout?.fingering.get(sel.ids[0])) : undefined;
-    state.input = { part: sel.part, staff: sel.staff, pos, string: f?.string ?? 1 };
+    const voice = selectionVoice();
+    state.input = { part: sel.part, staff: sel.staff, pos, string: f?.string ?? 1, ...(voice ? { voice } : {}) };
   } else state.input = { part: 0, staff: 0, pos: 0, string: 1 };
   const p = state.input && parts()[state.input.part];
   mine.point(state.input && p ? { trackId: p.trackId, beat: toBeats(state.input.pos) } : null);
@@ -73,6 +74,7 @@ export function makeTriplet() {
   if (!bar || bar.compound) return toast(t("triplet.compound"));
   if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks) return toast(t("triplet.placement"));
   const restore = { duration: state.duration, dotted: state.dotted };
+  const voice = state.input ? state.input.voice : selectionVoice();
   const first = where.pos + (notes && !state.input ? triplet.unit : 0);
   if (notes && !state.input) {
     const { clip } = partClip(notes.sel.part);
@@ -92,7 +94,7 @@ export function makeTriplet() {
   state.tripletRun = { end: where.pos + span, unit: triplet.unit, restore };
   state.duration = triplet.code;
   state.dotted = false;
-  state.input = { part: where.part, staff: where.staff, pos: first, string: state.input?.string ?? 1 };
+  state.input = { part: where.part, staff: where.staff, pos: first, string: state.input?.string ?? 1, ...(voice ? { voice } : {}) };
   const p = parts()[where.part];
   mine.point({ trackId: p.trackId, beat: toBeats(first) });
   scheduleRender();
@@ -111,7 +113,9 @@ export function moveSelection(dir: 1 | -1) {
   if (!state.selection) return;
   const sel = state.selection;
   const list = state.layout.hits.filter((h) => h.part === sel.part && h.staff === sel.staff).sort((a, b) => a.start - b.start);
-  const at = list.findIndex((h) => (sel.kind === "notes" ? h.noteIds.some((id) => sel.ids.includes(id)) : h.rest && h.start === sel.start));
+  const at = list.findIndex((h) =>
+    sel.kind === "notes" ? h.noteIds.some((id) => sel.ids.includes(id)) : h.rest && h.start === sel.start && (h.voice ?? 1) === (sel.voice ?? 1),
+  );
   const next = list[at + dir];
   if (!next) return;
   selectHit(next);
@@ -119,7 +123,7 @@ export function moveSelection(dir: 1 | -1) {
 
 export function selectHit(h: Layout["hits"][number], keyIndex?: number) {
   if (h.rest) {
-    state.selection = { kind: "rest", part: h.part, staff: h.staff, start: h.start };
+    state.selection = { kind: "rest", part: h.part, staff: h.staff, start: h.start, ...(h.voice ? { voice: h.voice } : {}) };
     syncMine(null, []);
     mine.point({ trackId: parts()[h.part].trackId, beat: toBeats(h.start) });
   } else {
