@@ -44,7 +44,7 @@ function renderConnection() {
   const st = $("#extStatus");
   st.dataset.state = ext.on ? ext.status.state : "off";
   $("#extStatusLabel").textContent = status.label;
-  $("#extStatusDetail").textContent = ext.on ? status.detail : "還沒有 Agent 連上。照下面三步做，再打開上面的開關，頁面才會去連 relay。";
+  $("#extStatusDetail").textContent = ext.on ? status.detail : "還沒有 Agent 連上。";
   $("#extReconnect").hidden = !(ext.on && ext.status.state === "failed");
   const connected = ext.on && ext.status.state === "connected";
   $("#extHowBtn").hidden = !connected;

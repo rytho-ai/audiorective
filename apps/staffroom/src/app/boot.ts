@@ -15,7 +15,6 @@ import { renderKitMenu, renderTemplateMenu } from "../ui/menus";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { frame, syncLoop, syncPlayback, writtenBeatNow } from "../ui/transport";
-import { proposals } from "./agent-session";
 import { $, wrap } from "./dom";
 import {
   context,
@@ -139,8 +138,6 @@ export function exposeDebugHandle() {
     __score: {
       project,
       parts,
-      /** The open proposals: tests drive the store the way `propose_measures` does. */
-      proposals,
       get layout() {
         return state.layout;
       },

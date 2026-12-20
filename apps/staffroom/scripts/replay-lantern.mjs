@@ -44,6 +44,8 @@ const check = (name, pass, detail) => {
 };
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  // The guided first play starts on a first visit; these scripts drive the page without it (scripts/first-play-e2e.mjs covers the guide).
+  await context.addInitScript(() => localStorage.setItem("first-play:staffroom", "seen"));
   await context.addInitScript(wallClock);
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));

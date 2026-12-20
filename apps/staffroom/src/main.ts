@@ -30,6 +30,7 @@ import { bindParts } from "./ui/parts";
 import { bindRedraw } from "./ui/render-loop";
 import { render } from "./ui/score-view";
 import { bindTempo } from "./ui/tempo";
+import { startFirstPlay } from "./ui/first-play";
 import { bindTransport } from "./ui/transport";
 
 bindRedraw({ score: render, panel: renderPanel, chat: renderChat });
@@ -49,3 +50,4 @@ startApp();
 exposeDebugHandle();
 startExternalSession();
 Object.assign((window as unknown as { __score: object }).__score, { proposals, external: state.external });
+startFirstPlay();
