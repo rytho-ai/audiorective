@@ -15,7 +15,6 @@ import {
   Repetition,
   Stave,
   StaveConnector,
-  StaveHairpin,
   StaveNote,
   StaveLine,
   StaveTie,
@@ -67,6 +66,7 @@ import {
   writtenKey,
 } from "@audiorective/score";
 import { drawJianpuLinks, drawJianpuMeasure, drawJianpuText, jianpuReach, VOICE_GAP, type Placed } from "./jianpu-draw";
+import { Hairpin } from "./hairpin";
 import { instrumentName } from "./names";
 import type { Notation } from "./notation";
 import { systemBreaks } from "./render-fit";
@@ -607,24 +607,26 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
       extras.push(bracket);
       return;
     }
-    const type = range.data.direction === "diminuendo" ? StaveHairpin.type.DECRESC : StaveHairpin.type.CRESC;
+    const crescendo = range.data.direction !== "diminuendo";
     const stave = last.getStave();
     const right = continues && stave ? stave.getX() + stave.getWidth() - 10 - last.getAbsoluteX() : first === last ? 44 : 6;
     const left = span.continued && stave ? stave.getNoteStartX() - first.getAbsoluteX() + 4 : -2;
-    // A long hairpin opens a little wider, so a swell over two bars is not a pair of near-parallel hairlines.
-    const reach = Math.max(6, right) + last.getAbsoluteX() - (first.getAbsoluteX() + left);
-    const hairpin = new StaveHairpin({ firstNote: first, lastNote: last }, type)
-      .setPosition(span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW)
-      .setRenderOptions({
-        height: Math.round(Math.min(14, Math.max(9, reach / 28))),
-        yShift: 0,
-        leftShiftPx: left,
-        rightShiftPx: Math.max(6, right),
-      });
     // Sit just outside the staff of the notes it spans (the stave of its first note), whatever the heights of the notes are.
     const home = first.getStave();
-    if (home) hairpin.setLayoutBaseline(span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP);
-    extras.push(hairpin);
+    if (!home) return;
+    const position = span.above ? ModifierPosition.ABOVE : ModifierPosition.BELOW;
+    const baseline = () => (span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP);
+    // The opening is the same for every length (see hairpin.ts); a piece cut by a system break ends part open.
+    extras.push(
+      new Hairpin(() => ({
+        x0: first.getModifierStartXY(position, 0).x + left,
+        x1: last.getModifierStartXY(position, 0).x + Math.max(6, right),
+        y: baseline(),
+        crescendo,
+        continued: span.continued,
+        continues,
+      })),
+    );
   };
   /** The text of the marks on a note that this file does not draw: what `describe` says. */
   const plainText = (ids: readonly string[]): string => {
