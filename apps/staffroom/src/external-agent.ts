@@ -105,6 +105,7 @@ const OPERATION_WORDS: Record<string, MsgId> = {
   "score.setTempo": "agent.op.setTempo",
   "score.setRepeat": "agent.op.setRepeat",
   "score.exportMusicXml": "agent.op.exportMusicXml",
+  "score.setNotation": "agent.op.setNotation",
   "score.proposeKeyAndMeter": "agent.op.proposeKeyAndMeter",
 };
 

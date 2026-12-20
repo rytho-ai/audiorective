@@ -9,6 +9,7 @@ import { selectionsOf } from "@audiorective/daw/selection";
 import { measureCount, measureMapOf, midiClip, readParts, type Part } from "@audiorective/daw/score";
 import { AGENT, YOU } from "../authors";
 import { INSTRUMENTS, measureAtBeat, meterText, pitchOfName } from "@audiorective/score";
+import { notationOf } from "../notation";
 import { GUIDE } from "./guide";
 import type { AgentBridgeHost, AgentMode, ProposalResult, ProposedNote } from "./types";
 import { writtenWorkspace } from "./written-workspace";
@@ -43,14 +44,20 @@ const DESCRIPTIONS: Record<string, string> = {
   select:
     'Move your own pointer and selection (author "agent"); the person sees it as the agent cursor. It never changes the song or their selection. Give any of: trackId, clipIds, openClipId, noteIds, notes [{ clipId, noteId }], range { startBeat, endBeat }, pointer { beat, trackId? } (null clears). Example: { "noteIds": ["note-3"], "pointer": { "beat": 8 } }. Works in both modes.',
   run_operation:
-    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } } }. Start with score.read (the score as text with clip IDs). Others: writeRange, writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setVoice, setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
+    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } } }. Start with score.read (the score as text with clip IDs). Others: writeRange, writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setVoice, setNotation (staff, numbered or both), setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
   export_midi:
     'Save the written score\'s MIDI tracks as a Standard MIDI File through the page\'s save handler: { name, ppq?, expectedVersion? }, for example { "name": "piece.mid" }. Tempo and time signatures, notes, controllers and pitch bend are in it; audio, volume, pan and devices are not. Works in both modes.',
 };
 
+/** ", notation numbered" for a part that is not on the five-line staff; nothing for the default. */
+function notationNote(project: Project, part: Part): string {
+  const n = notationOf(project, part.trackId);
+  return n === "staff" ? "" : `, notation ${n}`;
+}
+
 function partsText(project: Project): string {
   const parts = untracked(() => readParts(project));
-  return parts.length ? parts.map((p, i) => `${i} = ${p.instrument} (clip ${p.clipId})`).join("; ") : "none";
+  return parts.length ? parts.map((p, i) => `${i} = ${p.instrument} (clip ${p.clipId})${notationNote(project, p)}`).join("; ") : "none";
 }
 
 /** A part named by 0-based index (number or digits) or by clip ID. */
@@ -253,7 +260,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
           pending: asked.pending.map((p) => ({ part: index(p.clipId), measures: p.measures.map((m) => m + 1) })),
           lastProposal: outcome.size ? [...outcome].map(([part, row]) => ({ part, ...pick(row) })) : null,
           selection: personSelection(project),
-          parts: parts.map((p, i) => `${i} ${partName(project, p)} ${p.instrument} ${p.clipId}`).join("; ") || "none",
+          parts: parts.map((p, i) => `${i} ${partName(project, p)} ${p.instrument} ${p.clipId}${notationNote(project, p)}`).join("; ") || "none",
         };
       });
       return { content: JSON.stringify(value), data: value };
