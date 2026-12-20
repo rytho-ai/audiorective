@@ -51,7 +51,7 @@ project.tempoMap.secondsToBeat(4); // beat 6
 project.tempoMap.snapSeconds(4.4); // 4 seconds, the nearest beat
 ```
 
-When the tempo changes, MIDI clips move and stretch with it, and audio clips stay where they are in seconds. The live Workspace's clock counts bars in the starting time signature; later signature changes live in the Project, not in the clock.
+When the tempo changes, MIDI clips move and stretch with it, and audio clips stay where they are in seconds. The live Workspace's clock counts bars through the Project's time signature changes, and follows an edit made while playing. See [Bars and time signature changes](./clock.md#bars-and-time-signature-changes).
 
 ## Long audio takes and media ownership
 

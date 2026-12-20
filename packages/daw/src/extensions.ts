@@ -128,6 +128,8 @@ export interface ProjectOperation<Args extends object = Readonly<Record<string, 
   readonly input: JsonSchema & { readonly type: "object" };
   /** The Undo label. Default `description`. */
   readonly label?: string;
+  /** One valid `args` object. A call whose arguments fail the check (or that `run` refuses with a RangeError) answers with it appended to the message, so a caller can correct itself. */
+  readonly example?: Readonly<Record<string, unknown>>;
   /** `true` for a query: `call` runs it without an Undo step, `run` may only read, and a call that changes the song throws. Default `false`. */
   readonly readOnly?: boolean;
   /** Synchronously reads or edits the project with validated arguments; throws to roll back an editing operation. */
@@ -151,6 +153,8 @@ export type OperationInfo = Readonly<{
   description: string;
   /** JSON Schema used to validate arguments before the operation runs. */
   input: JsonSchema;
+  /** One valid `args` object, when the operation gives one. */
+  example?: Readonly<Record<string, unknown>>;
   /** True for a query that cannot change the project or create an Undo step. */
   readOnly: boolean;
 }>;
@@ -221,6 +225,19 @@ export function checkArguments(operation: string, schema: JsonSchema, value: unk
       if (schema.minimum !== undefined && (value as number) < schema.minimum) fail(`must be at least ${schema.minimum}`);
       if (schema.maximum !== undefined && (value as number) > schema.maximum) fail(`must be at most ${schema.maximum}`);
       return;
+  }
+}
+
+/** `checkArguments` for a registered operation: a failure names the operation's `example` when it has one. */
+export function checkOperationArguments(
+  operation: { name: string; input: JsonSchema; example?: Readonly<Record<string, unknown>> },
+  value: unknown,
+): void {
+  try {
+    checkArguments(operation.name, operation.input, value);
+  } catch (error) {
+    if (error instanceof RangeError && operation.example !== undefined) error.message += ` Example args: ${JSON.stringify(operation.example)}`;
+    throw error;
   }
 }
 

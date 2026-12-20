@@ -117,6 +117,8 @@ For MIDI, notes are beats with velocity 0..1 and play into an instrument (a `Sam
 | Stretching audio, moving an interior transient, seamless loops, cancelling a pitch-preserving render                      | `references/effects.md` → TimeStretch                                 |
 | MIDI files, piano-roll layout/drawing/plugins, note drag/resize and caller-owned audition                                 | `references/midi.md`                                                  |
 | Capturing Web MIDI messages and projecting a note take against the audio clock                                            | `references/midi.md` → Record a MIDI take                             |
+| A staff from MIDI notes, key and meter rules, marks, repeats, drum notation, MusicXML                                     | `references/score.md`                                                 |
+| Notation data saved in a song with undo, agent operations, repeats playback or a MusicXML import into a Project           | `references/daw-score.md`                                             |
 | Takes, tempo, beat MIDI, clip editing/stretch/warp, Session launch, step sequencing, bus routing and DAWproject save/open | `references/daw.md`                                                   |
 | Edit a running Project, wait with `flush()`, or rebuild with `sync()`                                                     | `references/daw-workspace.md` → Apply Project edits to the live graph |
 | Host a WebCLAP device, choose a CLAP ID from a bundle, bind a Param or save a patch                                       | `references/host.md` + `references/daw.md`                            |

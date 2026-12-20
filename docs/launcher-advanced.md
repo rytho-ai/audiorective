@@ -48,7 +48,7 @@ Return the request, change `quantize` for another boundary or `beat` for an exac
 
 A scene's `tempo` (a cell on `launcher.scenes[i].tempo`) becomes the clock tempo at the scene's boundary. Buffer clips follow it, and `clock.bpm` ramps, because `warp` defaults to `"repitch"`, which moves the pitch with the speed. Use `warp: "stretch"` to keep the pitch, or `warp: false` for a clip that keeps its own speed; its `bpm` then only describes its beat grid (see `ClipWarp`).
 
-A waiting boundary is fixed in beats, so when the tempo changes its `when` moves with it and the `queued` cells show the new time. A `scene` boundary is one beat for every track. A buffer's material beats are its seconds x `bpm` / 60; a `sound` factory or scheduler clip's beats are transport beats. `clip.duration` is one pass in seconds at the current tempo.
+A waiting boundary is fixed in beats, so when the tempo changes its `when` moves with it and the `queued` cells show the new time. A boundary that came from a bar quantize (`"1m"`, `"2m"`) also follows a meter edit: when `clock.meterChanges` or `clock.meter` changes, each waiting launch resolves its bar line again from the moment it was requested, a new `queued` event reports the new `when`, and a line that is by then behind the playhead (its bar no longer exists or is in the past) becomes the next line after now. A launch already handed to the audio graph (inside the look-ahead) does not move; an exact beat (`launch({ at })`, a scene chain) never does. A `scene` boundary is one beat for every track. A buffer's material beats are its seconds x `bpm` / 60; a `sound` factory or scheduler clip's beats are transport beats. `clip.duration` is one pass in seconds at the current tempo.
 
 ## Pattern clips
 

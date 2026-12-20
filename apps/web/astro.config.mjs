@@ -104,6 +104,7 @@ export default defineConfig({
                 { label: "Launcher", slug: "docs/launcher" },
                 { label: "Launcher: advanced", slug: "docs/launcher-advanced" },
                 { label: "MIDI and Piano Roll", slug: "docs/midi" },
+                { label: "Score", slug: "docs/score" },
               ],
             },
             {
@@ -148,6 +149,7 @@ export default defineConfig({
             { label: "DAW: The Live Workspace", slug: "docs/daw-workspace" },
             { label: "DAW: Mixing, Effects and Automation", slug: "docs/daw-mixing" },
             { label: "DAW: Session and Clip Launcher", slug: "docs/daw-session" },
+            { label: "DAW: Score in a Song", slug: "docs/daw-score" },
             { label: "DAW: Reference", slug: "docs/daw-reference" },
             { label: "DAWproject support", slug: "docs/dawproject-support" },
             { label: "DAWproject: What Audiorective Writes", slug: "docs/dawproject-format" },

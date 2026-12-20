@@ -109,7 +109,7 @@ const SCHEMA = {
   // 外部 agent（MCP）
   /** Let an external agent (Claude Code, Codex) drive the open song through the local relay. Off until the person turns it on. */
   mcpEnabled: [false, bool],
-  /** Port of the relay on 127.0.0.1 (`npx @audiorective/mcp --port <n>`). */
+  /** Port of the relay on 127.0.0.1 (`node packages/mcp/dist/cli.js --port <n>`). */
   mcpPort: [7777, num(1024, 65535)],
 } as const;
 

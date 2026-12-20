@@ -121,6 +121,25 @@ describe("MidiClip messages in a ClipLauncher", () => {
     expect(sustain.slice(0, 4)).toEqual(["127@0.25", "0@1", "127@1.25", "0@2"]);
   });
 
+  test("the release at the pass end is sent at the wrap even when the loop length is a few ulps short of the beat (a length that went through time and back)", async () => {
+    // A launcher works the loop length out from seconds and tempo, so it can come out as 1.9999999999999998 for a clip whose release lies on beat 2.
+    // The release was then skipped in the passes whose window saw that length, and a pedal stayed down.
+    for (const length of [2, 2 * (1 - Number.EPSILON), 2 * (1 + Number.EPSILON)]) {
+      const { ctx, ticks, clock } = launcherRig(3);
+      const { inst, calls } = instrument();
+      const clip = new MidiClip([note(60, 0, 0.5)], {
+        instrument: inst,
+        messages: [msg(0.5, 0xb0, 64, 127), msg(2, 0xb0, 64, 0)],
+        loop: true,
+        length,
+      });
+      clock.attach(clip);
+      await driveOffline(ctx, ticks, [], () => clock.start());
+      const sustain = calls.filter((c) => c.kind === "msg" && c.value[1] === 64).map((c) => `${c.value[2]}@${+c.when.toFixed(2)}`);
+      expect(sustain.slice(0, 3), `loop length ${length}`).toEqual(["127@0.25", "0@1", "127@1.25"]);
+    }
+  });
+
   test("stopping a clip with the pedal down puts the controllers it moved back at the stop; a message still ahead is withdrawn", async () => {
     const { ctx, ticks, clock } = launcherRig(4);
     const { inst, calls, cancels } = instrument();

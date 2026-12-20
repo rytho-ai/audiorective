@@ -23,6 +23,7 @@ export const IN_SCOPE = [
   "analysis",
   "synth",
   "rack",
+  "score",
 ];
 
 /** Public entries of a package: `{ entry: "." | "./web" …, file: absolute .d.ts }`. Entries without a built declaration are returned with `file: null`. */

@@ -2,7 +2,7 @@ import { encode } from "@toon-format/toon";
 import { encodeWavBytes, untracked, type PCMData } from "@audiorective/core";
 import { saveWorkspace } from "./compose";
 import { PROJECT_EDIT_TYPES, type ProjectEditOperation, type ProjectEditRequest, type ProjectVersion } from "./project-edits";
-import { checkArguments } from "./extensions";
+import { checkOperationArguments } from "./extensions";
 import { midiPasses } from "./clip-loop";
 import { findSlotClip } from "./session-state";
 import { renderMixRange } from "./mix-range";
@@ -624,7 +624,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setTrackSampler: {
     summary:
-      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1; chokeGroup optional string of 1-64 letters, digits, - or _: a new note on a zone releases the sounding voices of the other zones with the same chokeGroup, as a drum kit's open and closed hat do). A note sounds every zone whose lowNote..highNote holds it, layered; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
+      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity?, tune? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1; chokeGroup optional string of 1-64 letters, digits, - or _: a new note on a zone releases the sounding voices of the other zones with the same chokeGroup, as a drum kit's open and closed hat do). A note sounds every zone whose lowNote..highNote holds its key and whose lowVelocity..highVelocity (0-1, default 0 and 1, ends included) holds its velocity, layered; a note that matches no zone is silent. loopStart and loopEnd together (seconds into the sample at its natural pitch, 0 <= loopStart < loopEnd <= the sample length) make a zone hold for the whole note by repeating that region, then fade over release; without them it plays once. tune (cents, -100 to 100, default 0) tunes the zone finely on top of its transposition from rootNote, and shortens or lengthens the sample with the pitch. Velocity layers switch at the boundary, with no crossfade; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
     properties: { trackId: TRACK, sampler: { type: ["object", "null"], description: "{ zones } as described, or null." } },
     required: ["trackId", "sampler"],
   },
@@ -1020,6 +1020,7 @@ function projectView(workspace: Workspace, author?: string) {
         clipIds: [...selection.clipIds],
         openClipId: selection.openClipId,
         noteIds: [...selection.noteIds],
+        notes: selection.notes.map(({ clipId, noteId }) => ({ clipId, noteId })),
         range: selection.range ? { startBeat: selection.range.startBeat, endBeat: selection.range.endBeat } : null,
         pointer: selection.pointer ? { trackId: selection.pointer.trackId, beat: selection.pointer.beat } : null,
       },
@@ -1046,6 +1047,7 @@ function projectView(workspace: Workspace, author?: string) {
                   clipIds: [...state.clipIds],
                   openClipId: state.openClipId,
                   noteIds: [...state.noteIds],
+                  notes: state.notes.map(({ clipId, noteId }) => ({ clipId, noteId })),
                   range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
                   pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
                 },
@@ -1585,7 +1587,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
     {
       name: "select",
       category: "edit",
-      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears), range ({ startBeat, endBeat } in project beats, or null), pointer ({ beat, trackId? } where you are pointing on the timeline: a track lane, or the ruler with trackId null or left out; beat >= 0; or null to clear). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
+      description: `Set your own selection (as "${author ?? ""}"), which other writers see in read_project under \`selections\` and which never changes the person's selection or the song. Give any of: trackId (string, or null to clear), clipIds (arrangement clip IDs; [] clears; also selects the first clip's track unless trackId is given), openClipId (string or null), noteIds (note IDs of the open MIDI clip; [] clears; replaces only the open clip's notes), notes (array of { clipId, noteId } across any MIDI clips; replaces the whole note selection, [] clears; noteIds in the result then lists the ones in the open clip), range ({ startBeat, endBeat } in project beats, or null), pointer ({ beat, trackId? } where you are pointing on the timeline: a track lane, or the ruler with trackId null or left out; beat >= 0; or null to clear). Fields you leave out keep their value. IDs must exist; a wrong one is an error and nothing changes.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -1593,6 +1595,10 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
           clipIds: { type: "array", items: { type: "string" } },
           openClipId: { type: ["string", "null"] },
           noteIds: { type: "array", items: { type: "string" } },
+          notes: {
+            type: "array",
+            items: { type: "object", properties: { clipId: { type: "string" }, noteId: { type: "string" } }, required: ["clipId", "noteId"] },
+          },
           range: { type: ["object", "null"], properties: { startBeat: { type: "number" }, endBeat: { type: "number" } } },
           pointer: {
             type: ["object", "null"],
@@ -1602,7 +1608,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         },
       },
       call: guard(async (args) => {
-        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "range", "pointer"];
+        const fields = ["trackId", "clipIds", "openClipId", "noteIds", "notes", "range", "pointer"];
         const unknown = Object.keys(args).find((name) => !fields.includes(name));
         if (unknown !== undefined) return fail(`Unknown field "${unknown}". Allowed: ${fields.join(", ")}.`);
         if (!fields.some((name) => args[name] !== undefined)) return fail(`Give at least one of: ${fields.join(", ")}.`);
@@ -1613,6 +1619,16 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             : fail(`"${name}" must be an array of ID strings.`);
         const bad = idList("clipIds") ?? idList("noteIds");
         if (bad) return bad;
+        let noteRefs: { clipId: string; noteId: string }[] | undefined;
+        if (args.notes !== undefined) {
+          const given = args.notes;
+          if (
+            !Array.isArray(given) ||
+            !given.every((ref) => ref && typeof ref === "object" && typeof ref.clipId === "string" && typeof ref.noteId === "string")
+          )
+            return fail('"notes" must be an array of { clipId, noteId }.');
+          noteRefs = given.map(({ clipId, noteId }) => ({ clipId, noteId }));
+        }
         for (const name of ["trackId", "openClipId"])
           if (args[name] !== undefined && args[name] !== null && typeof args[name] !== "string")
             return fail(`"${name}" must be an ID string or null.`);
@@ -1652,10 +1668,17 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             const unknownNote = noteIds.find((id) => !known.has(id));
             if (unknownNote !== undefined) return fail(`No note "${unknownNote}" in clip "${clip.id}".`);
           }
+          for (const { clipId, noteId } of noteRefs ?? []) {
+            const clip = project.tracks.flatMap((track) => track.clips).find(({ id }) => id === clipId);
+            if (!clip) return fail(`No arrangement clip "${clipId}".`);
+            if (clip.kind !== "midi") return fail(`Clip "${clipId}" is not a MIDI clip.`);
+            if (!clip.midi.notes.value.some(({ id }) => id === noteId)) return fail(`No note "${noteId}" in clip "${clipId}".`);
+          }
           if (args.clipIds !== undefined) mine.selectClips(args.clipIds as string[]);
           if (args.trackId !== undefined) mine.selectTrack(args.trackId as string | null);
           if (args.openClipId !== undefined) mine.openClip(args.openClipId as string | null);
           if (args.noteIds !== undefined) mine.selectNotes(args.noteIds as string[]);
+          if (noteRefs !== undefined) mine.selectClipNotes(noteRefs);
           if (range !== undefined) mine.selectRange(range);
           if (pointer !== undefined) mine.point(pointer);
           const state = mine.state.value;
@@ -1666,6 +1689,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
               clipIds: [...state.clipIds],
               openClipId: state.openClipId,
               noteIds: [...state.noteIds],
+              notes: state.notes.map(({ clipId, noteId }) => ({ clipId, noteId })),
               range: state.range ? { startBeat: state.range.startBeat, endBeat: state.range.endBeat } : null,
               pointer: state.pointer ? { trackId: state.pointer.trackId, beat: state.pointer.beat } : null,
             },
@@ -1696,7 +1720,8 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         const operations = untracked(() => project.operations.list());
         const known = operations.map((operation) => operation.name);
         if (!known.includes(name)) return fail(`No operation named "${name}". Available: ${known.length ? known.join(", ") : "none"}.`);
-        const { input, readOnly } = operations.find((operation) => operation.name === name)!;
+        const found = operations.find((operation) => operation.name === name)!;
+        const { input, readOnly } = found;
         const refusal = operationRefusal(allowed, readOnly === true, name);
         if (refusal) return fail(refusal);
         if (!readOnly && args.expectedVersion !== undefined && args.expectedVersion !== current)
@@ -1710,9 +1735,11 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
             true,
           );
         try {
-          checkArguments(name, input, args.args ?? {});
+          checkOperationArguments(found, args.args ?? {});
         } catch (error) {
-          return fail(`${error instanceof Error ? error.message : String(error)} Input schema: ${JSON.stringify(input)}`);
+          return fail(
+            `${error instanceof Error ? error.message : String(error)}${found.example === undefined ? ` Input schema: ${JSON.stringify(input)}` : ""}`,
+          );
         }
         const result = project.operations.call(name, args.args ?? {}, { author });
         if (readOnly) return json({ status: "read", result: result ?? null, version: untracked(() => project.cells.version.value) });

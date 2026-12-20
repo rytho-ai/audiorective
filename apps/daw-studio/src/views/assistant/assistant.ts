@@ -302,7 +302,7 @@ export function mountAssistant(root: HTMLElement, app: App): () => void {
       if (!writers[app.author])
         rows.unshift([
           app.author,
-          { trackId: null, clipIds: [], openClipId: null, noteIds: [], range: null, pointer: null } as (typeof writers)[string],
+          { trackId: null, clipIds: [], openClipId: null, noteIds: [], notes: [], range: null, pointer: null } as (typeof writers)[string],
         ]);
       rows.sort(([a], [b]) => Number(b === app.author) - Number(a === app.author));
       const lines = rows.map(([name, s]) => {

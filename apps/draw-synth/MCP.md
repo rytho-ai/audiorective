@@ -10,8 +10,8 @@ An agent can drive the synth the way a person does (set the wave, the controls, 
 
    ```sh
    claude mcp add audiorective -- node /path/to/audiorective/packages/mcp/dist/cli.js --port 7777
-   # published package: claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777
-   # Codex, ~/.codex/config.toml:  [mcp_servers.audiorective]  command = "npx"  args = ["-y", "@audiorective/mcp", "--port", "7777"]
+   # Codex, ~/.codex/config.toml:  [mcp_servers.audiorective]  command = "node"  args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
+   # (@audiorective/mcp is not on npm yet, so there is no `npx` form; once it is published, `npx -y @audiorective/mcp --port 7777` will do.)
    ```
 
 4. Open the page with the tools on: `http://127.0.0.1:5406/?mcp` (`?mcp=7790` for another port, `?mcp=ws://host:port` for another host, `&mcptoken=<token>` when the server runs with `--token`). The page reconnects on its own until the server is up. One page at a time: a newer page replaces the older.

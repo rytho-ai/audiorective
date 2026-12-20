@@ -67,10 +67,25 @@ export type TransportAttachment = Readonly<{
     /** Current playback phase: stopped, playing or paused. */
     readonly value: "stopped" | "playing" | "paused";
   }>;
-  /** Borrowed meter reader used to resolve bar-based note values. */
+  /** Borrowed meter reader used to resolve bar-based note values: the starting signature. */
   meter: Readonly<{
     /** Meter tuple [numerator, denominator]; [4, 4] means four quarter notes per bar. */
     readonly value: readonly [number, number];
+  }>;
+  /**
+   * Optional bar lines of the transport (a clock's `bars`): when present, a bar-based quantize or length ("1m", "2m") follows every signature change instead of the starting `meter`.
+   * Without it, bars are `meter` bars from beat 0.
+   */
+  bars?: Readonly<{
+    /** The first bar line at or after `beat`; with `every` above 1, only a line that starts a bar whose number is a multiple of it. */
+    ceilToBar(beat: number, every?: number): number;
+    /** The beat `bars` whole bars after `beat`, keeping its place in the bar. */
+    advanceBars(beat: number, bars: number): number;
+  }>;
+  /** Optional bar arithmetic of the transport (a clock's `meterMap`): replaced whenever a signature changes. A launcher watches it so a waiting bar-quantized launch follows the edit. */
+  meterMap?: Readonly<{
+    /** The current bar arithmetic; a new object whenever the signature changes. */
+    readonly value: unknown;
   }>;
   /** Retracts and refills this scheduler's pending events after an edit. */
   refresh(): void;
@@ -90,10 +105,10 @@ export type Scheduler = {
   transport?(change: TransportChange): void;
 };
 
-/** "none" starts at once; otherwise the next boundary: "1m" a bar of `clock.meter` (4 beats in 4/4), "2m" two bars, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one. */
+/** "none" starts at once; otherwise the next boundary: "1m" the next bar line of the clock (a bar of `clock.meter`, 4 beats in 4/4, through every `clock.meterChanges` signature), "2m" every second bar, "4n" a beat, "8n" half a beat. A call exactly on a boundary starts there, not on the next one. */
 export type Quantize = "none" | `${number}m` | `${number}n`;
 
-/** A length: seconds, or a note value ("1m" is a bar, "4n" a beat) measured at the tempo when the clip starts. */
+/** A length: seconds, or a note value ("1m" is a bar, "4n" a beat) measured at the tempo when the clip starts; bars are counted from where the clip starts, through the clock's signature changes. */
 export type ClipLength = number | Exclude<Quantize, "none">;
 
 /**

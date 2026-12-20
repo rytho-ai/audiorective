@@ -43,6 +43,8 @@ const reopened = await openWorkspace(context, bytes, {
 // Inspect reopened.cells.warnings.value and reopened.project before playing.
 ```
 
+To start on an exact audio time, such as the downbeat after a count-in, pass it: `await workspace.play({ at })` with `at` in `AudioContext` seconds. The song position sounds at exactly `at` and nothing sounds before it, whatever moment the call is made, so a metronome count-in placed with `countInClicks(workspace.clock.bars, startBeat, { when: at, bpm })` ends one beat before the first note. An `at` that is earlier than the soonest start the workspace can make (now plus the lead it needs to prepare media) starts at that soonest time. From the call on, `workspace.player.isPlaying` reads `true` while the position holds until `at`; call the method a little before `at` (a few tenths of a second) so the preparation fits.
+
 For a song built from remote recordings, [play while recordings download](./daw.md#play-while-recordings-download). Create the Workspace from the Project and let ready tracks play. If the first beat needs a particular recording, await its `media.loaded` before calling `workspace.play()`.
 
 A file from another application may hold compressed audio. `openWorkspace` and `workspace.open` decode it before the song starts (see `openWorkspace` in the Reference). With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
@@ -174,20 +176,30 @@ type SamplerZoneInput = Readonly<{
   release?: number;
   volume?: number;
   chokeGroup?: string;
+  loopStart?: number;
+  loopEnd?: number;
+  lowVelocity?: number;
+  highVelocity?: number;
+  tune?: number;
 }>;
 ```
 
-| Member       | What it does                                                                                                                                                                                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | Zone ID; see `SamplerZone.id`. It names the zone in the file and in later edits.                                                                                                                                                          |
-| `name`       | Display name; see `SamplerZone.name`.                                                                                                                                                                                                     |
-| `audio`      | The sample, copied, so later changes to your arrays do not reach the song; see `SamplerZone.audio`. 1 or 2 equal-length `Float32Array`s of finite samples. May be left out only for a zone the track already has, which keeps its sample. |
-| `rootNote`   | MIDI note at which the sample plays unshifted, integer 0-127.                                                                                                                                                                             |
-| `lowNote`    | Lowest MIDI note the zone plays, integer 0-127.                                                                                                                                                                                           |
-| `highNote`   | Highest MIDI note the zone plays, integer 0-127, at least `lowNote`.                                                                                                                                                                      |
-| `release`    | Seconds of fade-out on release, 0 to 30.                                                                                                                                                                                                  |
-| `volume`     | Zone level, 0 to 1.                                                                                                                                                                                                                       |
-| `chokeGroup` | Choke group, 1 to 64 letters, digits, `-` or `_`; see `SamplerZone.chokeGroup`. Omitted for no group.                                                                                                                                     |
+| Member         | What it does                                                                                                                                                                                                                              |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`           | Zone ID; see `SamplerZone.id`. It names the zone in the file and in later edits.                                                                                                                                                          |
+| `name`         | Display name; see `SamplerZone.name`.                                                                                                                                                                                                     |
+| `audio`        | The sample, copied, so later changes to your arrays do not reach the song; see `SamplerZone.audio`. 1 or 2 equal-length `Float32Array`s of finite samples. May be left out only for a zone the track already has, which keeps its sample. |
+| `rootNote`     | MIDI note at which the sample plays unshifted, integer 0-127.                                                                                                                                                                             |
+| `lowNote`      | Lowest MIDI note the zone plays, integer 0-127.                                                                                                                                                                                           |
+| `highNote`     | Highest MIDI note the zone plays, integer 0-127, at least `lowNote`.                                                                                                                                                                      |
+| `release`      | Seconds of fade-out on release, 0 to 30.                                                                                                                                                                                                  |
+| `volume`       | Zone level, 0 to 1.                                                                                                                                                                                                                       |
+| `chokeGroup`   | Choke group, 1 to 64 letters, digits, `-` or `_`; see `SamplerZone.chokeGroup`. Omitted for no group.                                                                                                                                     |
+| `loopStart`    | Sustain loop start in seconds into the sample, with `loopEnd`; see `SamplerZone.loopStart`. A zone that leaves both out plays once.                                                                                                       |
+| `loopEnd`      | Sustain loop end in seconds into the sample, with `loopStart`; see `SamplerZone.loopStart`.                                                                                                                                               |
+| `lowVelocity`  | Lowest velocity the zone answers to, 0 to 1, default 0; see `SamplerZone.lowVelocity`.                                                                                                                                                    |
+| `highVelocity` | Highest velocity the zone answers to, 0 to 1, at least `lowVelocity`, default 1; see `SamplerZone.lowVelocity`.                                                                                                                           |
+| `tune`         | Fine tuning in cents, -100 to 100, default 0; see `SamplerZone.tune`.                                                                                                                                                                     |
 
 What `setTrackSampler` takes: 1 to 128 zones.
 
@@ -270,6 +282,27 @@ zones: [
 });
 
 ````
+
+**Hold a note with a sustain loop.** A sample has a finite length, so a longer note would go silent. Give the zone `loopStart` and `loopEnd` (seconds into the sample at its natural pitch; both or neither, `0 <= loopStart < loopEnd <=` the sample's length) and it plays the part before `loopStart` once, repeats the loop region for the note's whole length, then fades over `release`. The loop keeps its place at any transposition, live, in renders and in a reopened file. A choke releases a looping voice like any other. The engine does not crossfade the seam, so bake a smooth loop into the sample (a region of whole cycles, or one you crossfaded yourself):
+
+```ts fragment: continues the sampler examples above, where `keys` is a MIDI track and `organ` one sampled note at C3
+project.setTrackSampler(keys.id, {
+  zones: [{ id: "organ", audio: { sampleRate, channels: [organ] }, rootNote: 48, loopStart: 0.25, loopEnd: 0.75 }],
+});
+```
+
+**Choose a zone by velocity.** Give zones the same keys and different `lowVelocity` / `highVelocity` (0 to 1, ends included, defaults 0 and 1) to record a soft and a loud version of one instrument:
+
+```ts fragment: continues the sampler examples above, where `keys` is a MIDI track, `soft` and `loud` the same note played gently and hard
+project.setTrackSampler(keys.id, {
+  zones: [
+    { id: "soft", audio: { sampleRate, channels: [soft] }, rootNote: 60, highVelocity: 0.5 },
+    { id: "loud", audio: { sampleRate, channels: [loud] }, rootNote: 60, lowVelocity: 0.5001 },
+  ],
+});
+```
+
+**Which zones sound.** A note sounds every zone whose key range holds its pitch and whose velocity range holds its velocity. Zones that overlap in both layer, as overlapping key ranges always have; a note that matches no zone is silent. Velocity is compared as the note sounds: MIDI carries it in 127 steps, so velocity 0.5 plays as 64/127 (0.504) in a clip, a live `playNote` and an offline render alike, and falls in a zone starting at 0.5001. A zone switches on at its boundary, with no crossfade between layers. Round robin, release samples and engine-made loop crossfades are not supported.
 
 **In the file.** A saved sampler survives `saveWorkspace` and `openWorkspace` sample for sample. A sample that is missing or cannot be decoded is skipped on open, and `cells.warnings` names the zone and track. The track's other zones still play.
 

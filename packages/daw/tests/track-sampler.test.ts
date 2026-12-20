@@ -181,7 +181,7 @@ describe("setTrackSampler validation", () => {
     throws({ zones: [{ ...base, release: 31 }] }, /zone "a" release must be seconds from 0 to 30/);
     throws({ zones: [{ ...base, volume: 1.5 }] }, /zone "a" volume must be from 0 to 1/);
     throws({ zones: [{ ...base, name: 5 }] }, /zone "a" name must be a string/);
-    throws({ zones: [{ ...base, loopStart: 1 }] }, /zone 0 has no field "loopStart"/);
+    throws({ zones: [{ ...base, loopLength: 1 }] }, /zone 0 has no field "loopLength"/);
     throws({ zones: [{ id: "bad id", audio: audio(10) }] }, /zone 0 id must be 1 to 64 letters/);
     throws({ zones: [base, base] }, /ids must be unique; "a" is repeated/);
     throws({ zones: [5] }, /zone 0 must be an object/);
@@ -484,5 +484,182 @@ describe("choke groups", () => {
       "hat",
       undefined,
     ]);
+  });
+});
+
+describe("sustain loops and velocity layers", () => {
+  // 960 frames at 48 kHz is exactly 0.02 s.
+  const base = { id: "a", audio: audio(960) };
+  const seconds = 960 / RATE;
+  const withZone = (extra: Record<string, unknown>) => {
+    const { project, keys } = song();
+    return { project, keys, set: () => project.setTrackSampler(keys.id, { zones: [{ ...base, ...extra }] }) };
+  };
+
+  test("a zone keeps the four fields; a zone that sets none has none of them", () => {
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, {
+      zones: [
+        { ...base, loopStart: 0.005, loopEnd: seconds, lowVelocity: 0.25, highVelocity: 0.75 },
+        { id: "plain", audio: audio(480) },
+      ],
+    });
+    const [looped, plain] = project.tracks[0].sampler!.zones;
+    expect(looped).toMatchObject({ loopStart: 0.005, loopEnd: seconds, lowVelocity: 0.25, highVelocity: 0.75 });
+    for (const field of ["loopStart", "loopEnd", "lowVelocity", "highVelocity"]) expect(field in plain).toBe(false);
+  });
+
+  test("refuses a loop with one bound, an empty or backwards loop, and a loop beyond the sample, naming the zone", () => {
+    expect(() => withZone({ loopStart: 0.005 }).set()).toThrow(/zone "a" needs both loopStart and loopEnd/);
+    expect(() => withZone({ loopEnd: 0.01 }).set()).toThrow(/needs both loopStart and loopEnd/);
+    expect(() => withZone({ loopStart: 0.01, loopEnd: 0.01 }).set()).toThrow(/zone "a" loopStart 0.01 must be below loopEnd/);
+    expect(() => withZone({ loopStart: 0.015, loopEnd: 0.01 }).set()).toThrow(/must be below loopEnd/);
+    expect(() => withZone({ loopStart: 0, loopEnd: seconds + 0.001 }).set()).toThrow(/zone "a" loopEnd .* beyond the end of the sample/);
+    expect(() => withZone({ loopStart: -0.1, loopEnd: 0.01 }).set()).toThrow(/zone "a" loopStart must be seconds/);
+    expect(() => withZone({ loopStart: 0, loopEnd: Number.NaN }).set()).toThrow(/loopEnd must be seconds/);
+    expect(() => withZone({ loopStart: "0", loopEnd: 0.01 }).set()).toThrow(/loopStart must be seconds/);
+    expect(() => withZone({ loopStart: 0, loopEnd: seconds }).set()).not.toThrow();
+  });
+
+  test("refuses velocities outside 0 to 1, not numbers, or a low above the high", () => {
+    expect(() => withZone({ lowVelocity: -0.1 }).set()).toThrow(/zone "a" lowVelocity must be a velocity from 0 to 1/);
+    expect(() => withZone({ highVelocity: 1.01 }).set()).toThrow(/zone "a" highVelocity must be a velocity from 0 to 1/);
+    expect(() => withZone({ highVelocity: Number.NaN }).set()).toThrow(/highVelocity/);
+    expect(() => withZone({ lowVelocity: "0.2" }).set()).toThrow(/lowVelocity/);
+    expect(() => withZone({ lowVelocity: 0.6, highVelocity: 0.5 }).set()).toThrow(/zone "a" lowVelocity 0.6 is above highVelocity 0.5/);
+    expect(() => withZone({ lowVelocity: 0.6 }).set()).not.toThrow();
+    expect(() => withZone({ highVelocity: 0 }).set()).not.toThrow();
+    expect(() => withZone({ lowVelocity: 0.5, highVelocity: 0.5 }).set()).not.toThrow();
+  });
+
+  test("a failed write changes nothing", () => {
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, pitched);
+    const before = fingerprint(project);
+    expect(() => project.setTrackSampler(keys.id, { zones: [{ ...base, loopStart: 0.01 }] })).toThrow();
+    expect(fingerprint(project)).toBe(before);
+  });
+
+  test("a zone named by id without audio keeps its sample and the loop is checked against it", () => {
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, { zones: [base] });
+    project.setTrackSampler(keys.id, { zones: [{ id: "a", loopStart: 0, loopEnd: 0.01, lowVelocity: 0.5 }] });
+    expect(project.tracks[0].sampler!.zones[0]).toMatchObject({ loopStart: 0, loopEnd: 0.01, lowVelocity: 0.5 });
+    expect(project.tracks[0].sampler!.zones[0].audio.channels[0]).toHaveLength(960);
+    expect(() => project.setTrackSampler(keys.id, { zones: [{ id: "a", loopStart: 0, loopEnd: 0.5 }] })).toThrow(/beyond the end/);
+  });
+
+  test("changing only a loop or a velocity is one Undo step and a new version; the same values change nothing", () => {
+    for (const change of [{ loopStart: 0.002, loopEnd: 0.01 }, { lowVelocity: 0.3 }, { highVelocity: 0.9 }]) {
+      const { project, keys } = song();
+      project.setTrackSampler(keys.id, { zones: [base] });
+      applyAndUndo(project, [{ type: "setTrackSampler", trackId: keys.id, sampler: { zones: [{ id: "a", ...change }] } }]);
+      expect(project.tracks[0].sampler!.zones[0]).toMatchObject(change);
+    }
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, { zones: [base] });
+    project.edit("loop", () => project.setTrackSampler(keys.id, { zones: [{ id: "a", loopStart: 0.002, loopEnd: 0.01 }] }));
+    const looped = version(project);
+    project.setTrackSampler(keys.id, { zones: [{ id: "a", loopStart: 0.002, loopEnd: 0.01 }] });
+    expect(version(project)).toEqual(looped);
+    project.undo();
+    expect("loopStart" in project.tracks[0].sampler!.zones[0]).toBe(false);
+  });
+
+  test("the operation accepts the fields and reports a bad one with the rule", () => {
+    const { project, keys } = song();
+    const wire = { sampleRate: RATE, channels: [Array.from({ length: 960 }, (_, i) => Math.sin(i / 10))] };
+    applyAndUndo(project, [
+      {
+        type: "setTrackSampler",
+        trackId: keys.id,
+        sampler: { zones: [{ id: "a", audio: wire, loopStart: 0.004, loopEnd: 0.016, highVelocity: 0.5 }] },
+      },
+    ]);
+    apply(project, [
+      {
+        type: "setTrackSampler",
+        trackId: keys.id,
+        sampler: { zones: [{ id: "a", audio: wire, loopStart: 0.004, loopEnd: 0.016, highVelocity: 0.5 }] },
+      },
+    ]);
+    expect(project.tracks[0].sampler!.zones[0]).toMatchObject({ loopStart: 0.004, loopEnd: 0.016, highVelocity: 0.5 });
+    expect(reject(project, { type: "setTrackSampler", trackId: keys.id, sampler: { zones: [{ id: "a", loopStart: 0.004 }] } })).toMatchObject({
+      code: "edit-failed",
+      reason: expect.stringContaining("needs both loopStart and loopEnd"),
+    });
+    expect(reject(project, { type: "setTrackSampler", trackId: keys.id, sampler: { zones: [{ id: "a", lowVelocity: 2 }] } })).toMatchObject({
+      code: "edit-failed",
+      reason: expect.stringContaining('zone "a" lowVelocity'),
+    });
+    expect(reject(project, { type: "setTrackSampler", trackId: keys.id, sampler: { zones: [{ id: "a", loopStart: 0, loopEnd: 5 }] } })).toMatchObject(
+      {
+        reason: expect.stringContaining("beyond the end"),
+      },
+    );
+  });
+
+  test("overview shows the fields on the zone that has them only", () => {
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, {
+      zones: [
+        { ...base, loopStart: 0.004, loopEnd: 0.016, lowVelocity: 0.5 },
+        { id: "b", audio: audio(480) },
+      ],
+    });
+    const [a, b] = project.overview().tracks.find((track) => track.id === keys.id)!.sampler!.zones;
+    expect(a).toMatchObject({ loopStart: 0.004, loopEnd: 0.016, lowVelocity: 0.5 });
+    expect(Object.keys(a)).not.toContain("highVelocity");
+    for (const field of ["loopStart", "loopEnd", "lowVelocity", "highVelocity"]) expect(Object.keys(b)).not.toContain(field);
+  });
+
+  test("the file writes the fields only where set, opens them back, and an older file opens unchanged", async () => {
+    const { project, keys, drums } = song();
+    project.setTrackSampler(keys.id, {
+      zones: [
+        { ...base, loopStart: 0.004, loopEnd: 0.016, lowVelocity: 0.25, highVelocity: 0.75 },
+        { id: "b", audio: audio(480) },
+      ],
+    });
+    project.setTrackSampler(drums.id, kit);
+    const bytes = saveDawProject(project);
+    const state = JSON.parse(strFromU8(unzipSync(bytes)["audiorective/state.json"]));
+    expect(state.samplers[keys.id].zones[0]).toMatchObject({ loopStart: 0.004, loopEnd: 0.016, lowVelocity: 0.25, highVelocity: 0.75 });
+    for (const zone of [state.samplers[keys.id].zones[1], ...state.samplers[drums.id].zones])
+      for (const field of ["loopStart", "loopEnd", "lowVelocity", "highVelocity"]) expect(field in zone).toBe(false);
+    const opened = await openDawProject(bytes);
+    expect(opened.warnings).toEqual([]);
+    expect(opened.project.tracks[0].sampler!.zones[0]).toMatchObject({ loopStart: 0.004, loopEnd: 0.016, lowVelocity: 0.25, highVelocity: 0.75 });
+    expect(fingerprint(opened.project)).toBe(fingerprint(project));
+    opened.project.dispose();
+
+    // A file written by code that knew none of the four fields: state rows without them.
+    const old = saveDawProject(
+      (() => {
+        const p = song();
+        p.project.setTrackSampler(p.keys.id, pitched);
+        return p.project;
+      })(),
+    );
+    const files = unzipSync(old);
+    expect(strFromU8(files["audiorective/state.json"])).not.toMatch(/loopStart|lowVelocity|highVelocity|loopEnd/);
+    const reopened = await openDawProject(old);
+    expect(reopened.warnings).toEqual([]);
+    const zone = reopened.project.tracks[0].sampler!.zones[0];
+    for (const field of ["loopStart", "loopEnd", "lowVelocity", "highVelocity"]) expect(field in zone).toBe(false);
+    reopened.project.dispose();
+  });
+
+  test("a file whose loop does not fit its sample skips that sampler with a warning instead of failing", async () => {
+    const { project, keys } = song();
+    project.setTrackSampler(keys.id, { zones: [{ ...base, loopStart: 0.004, loopEnd: 0.016 }] });
+    const files = unzipSync(saveDawProject(project));
+    const state = JSON.parse(strFromU8(files["audiorective/state.json"]));
+    state.samplers[keys.id].zones[0].loopEnd = 3;
+    files["audiorective/state.json"] = strToU8(JSON.stringify(state));
+    const opened = await openDawProject(zipSync(files));
+    expect(opened.warnings.join("\n")).toMatch(/Invalid Audiorective sampler/);
+    expect(opened.project.tracks[0].sampler).toBeNull();
+    opened.project.dispose();
   });
 });

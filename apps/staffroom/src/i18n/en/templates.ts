@@ -1,0 +1,36 @@
+import type { Messages } from "../types";
+import type { templates as zh } from "../zh/templates";
+
+/** English: the templates (menu name, one-line hint, piece title). */
+export const templates: Messages<typeof zh> = {
+  "tpl.demo.name": "Little study",
+  "tpl.demo.hint": "A melody for the flute; the violin, cello and piano are left blank for you to write",
+  "tpl.demo.title": "Little Study",
+  "tpl.piano.name": "Piano",
+  "tpl.piano.hint": "Grand staff: melody in the right hand, bass in the left",
+  "tpl.piano.title": "Piano Piece",
+  "tpl.waltz.name": "Waltz 3/4",
+  "tpl.waltz.hint": "Piano in three: melody in the right hand, one low and two high in the left",
+  "tpl.waltz.title": "Little Waltz",
+  "tpl.dscoda.name": "D.S. al Coda",
+  "tpl.dscoda.hint": "Piano: Segno, To Coda, D.S. al Coda and Coda; playback jumps back, then continues with the coda",
+  "tpl.dscoda.title": "Hopscotch",
+  "tpl.jig.name": "Jig 6/8",
+  "tpl.jig.hint": "Flute and guitar in compound time: one dotted quarter per beat",
+  "tpl.jig.title": "Little Jig",
+  "tpl.satb.name": "Four-part choir SATB",
+  "tpl.satb.hint": "Two staves with two voices each, the format of a harmony exercise",
+  "tpl.satb.title": "Four-Part Chorale",
+  "tpl.quartet.name": "String quartet",
+  "tpl.quartet.hint": "Two violins, viola (alto clef) and cello",
+  "tpl.quartet.title": "Quartet",
+  "tpl.winds.name": "Transposing winds",
+  "tpl.winds.hint": "Flute, clarinet in B♭ and trumpet in B♭: what is written is not the sounding pitch",
+  "tpl.winds.title": "Wind Trio",
+  "tpl.guitar.name": "Guitar solo",
+  "tpl.guitar.hint": "Staff and tab linked; the arpeggio follows the chosen strings and frets",
+  "tpl.guitar.title": "Guitar Etude",
+  "tpl.rock.name": "Rock band",
+  "tpl.rock.hint": "Lead and rhythm guitar, bass guitar and drum kit",
+  "tpl.rock.title": "Garage Practice",
+};

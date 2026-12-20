@@ -1,0 +1,26 @@
+/** Traditional Chinese: the status line under the score. */
+export const status = {
+  "status.where": "{name} · 第 {measure} 小節第 {beat} 拍",
+  "status.voice": " · 聲部 {n}",
+  "status.voiceAuto": " · 聲部 {n}（自動）",
+  "status.drumKey": "{name}（MIDI {pitch}）",
+  "status.notInKit": "不在鼓組對應表裡",
+  "status.concert": "（實際 {name}）",
+  "status.fret": " · 第 {string} 弦 {fret} 格",
+  "status.voiceBadge.auto": "自動判斷的聲部",
+  "status.voiceBadge.set": "指定的聲部",
+  "status.dotted": "附點",
+  "status.triplet": "三連音",
+  "status.lyric": "歌詞輸入 · {name} · 第 {verse} 段 · 空白鍵＝下一個音，連字號＝這個字還沒完，Enter／↓＝下一段，↑＝上一段，Esc＝結束",
+  "status.inputTab": "輸入模式 · {where} · 第 {string} 弦 · {value} · 數字鍵輸入格數，↑↓ 換弦，+ 變短、− 變長",
+  "status.inputKit":
+    "輸入模式 · {where} · {value} · 按鼓件的字母輸入：A 大鼓、B 小鼓、C 閉合腳踏鈸、D 開放腳踏鈸、E 碎音鈸、F 叮叮鈸（同一拍再按另一個字母就是和弦；選一個音按 Delete 刪掉）",
+  "status.input": "輸入模式 · {where} · {value} · 按 A–G 輸入",
+  "status.notesSelected": "選了 {n} 個音",
+  "status.beats": "{n} 拍",
+  "status.clickNote": "點一顆音符開始編輯",
+  "status.rest": "{where} · 休止符 · 按 A–G 填入音符",
+  "status.idle": "點一顆音符或休止符開始編輯，按 N 進入輸入模式",
+  "tech.bend.half": "推弦 ½",
+  "tech.bend.whole": "推弦 全",
+} as const;

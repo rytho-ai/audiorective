@@ -241,7 +241,7 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.claude": "Register with Claude Code",
   "settings.mcp.codex": "Register with Codex (~/.codex/config.toml)",
   "settings.mcp.commands.note":
-    "Once registered, the agent starts the relay itself (npx -y @audiorective/mcp); no separate terminal is needed. Needs Node.js.",
+    "The relay is not on npm yet: build it once in the audiorective folder with pnpm --filter @audiorective/mcp build, and replace <repo> with that folder. Once registered, the agent starts the relay itself; no separate terminal is needed. Needs Node.js.",
   "settings.mcp.origin.note":
     "By default the relay accepts only pages from localhost / 127.0.0.1; a page opened from another address needs --allow-origin <origin> on the relay.",
   "settings.mcp.copy": "Copy",

@@ -223,7 +223,17 @@ type Inst = {
   owned: Map<{ cancel(time?: number): void }, { when: number; cut: number | null }>;
   cutFrom: number | null;
 };
-type Pending = { clip: Clip | null; source: LaunchSource; quantize: Quantize; beat: number | null; legato: boolean; asIf?: boolean; chain?: number };
+type Pending = {
+  clip: Clip | null;
+  source: LaunchSource;
+  quantize: Quantize;
+  beat: number | null;
+  legato: boolean;
+  asIf?: boolean;
+  chain?: number;
+  /** Set when `beat` came from quantizing the request made at transport beat `from`: a meter edit then resolves it again from `from`. Absent for an exact beat (`at`, scenes in a chain). */
+  from?: number;
+};
 /** A `playChain` in progress: `entry` is the next entry to begin, at transport beat `start` (null until the transport gives the first one a beat). */
 type ChainRun = { scenes: readonly number[]; entry: number; start: number | null };
 type Commit = { kind: "start"; inst: Inst; when: number } | { kind: "stop"; target: Inst; when: number; beat: number };
@@ -397,7 +407,7 @@ export class Clip {
   }
   /**
    * Changes options after construction (`name`, `loop`, `length`, `offsetBeats`, `quantize`, `mode`, `repeatBeats`, `chance`, `follow`, `legato`, `bpm`, `warp`; `null` clears a nullable one), in one batch.
-   * `quantize`, `chance`, `legato` and `name` apply to the next launch or stop (a launch already waiting keeps its boundary and its draw); `repeatBeats` to the next retrigger;
+   * `quantize`, `chance`, `legato` and `name` apply to the next launch or stop (a launch already waiting keeps its quantize and its draw; its bar line follows a meter edit, see `queued`); `repeatBeats` to the next retrigger;
    * `follow` at once, also on a playing clip (re-armed from its start, due immediately and still quantized if the new `after` has passed; `null` cancels it);
    * `loop` at the playing buffer clip's next loop wrap (the current pass finishes first); `mode`, `length`, `offsetBeats`, `bpm` and `warp` from the clip's next start, so a playing clip keeps them.
    * Throws RangeError for `chance` outside 0..1, `repeatBeats` <= 0, or a loop with endBeat <= startBeat.
@@ -508,7 +518,7 @@ export class Track {
  * (beat 0 by default; `when` defaults to now). Pausing freezes the launcher: the clips go silent, and on `resume()` playing clips continue from the material position they paused at, waiting
  * launches and pending follows keep their beats and happen as the transport reaches them (a launch made while paused waits for `resume()`); no event is dispatched for the pause itself. Stopping, seeking or detaching silences every clip and clears the waiting
  * changes and pending follows; `start()` while playing silences the clips but keeps the waiting ones. A waiting launch per track: launching a track replaces only that
- * track's waiting launch. A waiting boundary is fixed in beats: when the tempo changes its `when` moves (the `queued` cells and the "queued" event carry the new `when`, a host's `onSchedule` is called again after its `cancel()`).
+ * track's waiting launch. A waiting boundary is fixed in beats (one that came from a bar quantize is resolved again when the meter edits, see `followMeter`): when the tempo changes its `when` moves (the `queued` cells and the "queued" event carry the new `when`, a host's `onSchedule` is called again after its `cancel()`).
  * Commands never subscribe a calling effect. A one-shot ends at its exact end.
  * A `scheduler` clip (a step sequencer or any clock scheduler) is played by the launcher, not attached to the clock: it sees windows whose beat 0 is the clip's start and is reset when the clip stops.
  * Its sound is routed into the track's output by the launcher, so the caller never connects it. Several pattern clips playing at once share this launcher's one scheduler on the clock:
@@ -615,28 +625,51 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private beatTime(beat: number): number {
     return this.timeline!.beatToTime(beat);
   }
-  private barBeats(): number {
-    const [n, d] = this.handle ? untracked(() => this.handle!.meter.value) : [4, 4];
+  /** Quarter-note beats of a bar at `at` (default the beat now, or 0 while the transport is not playing): the signature in force there when the clock reports bars, else the starting meter. */
+  private barBeats(at?: number): number {
+    const handle = this.handle;
+    if (handle?.bars && this.timeline) {
+      const reading = untracked(() => handle.bars!.advanceBars(at ?? this.barsFrom(), 1) - (at ?? this.barsFrom()));
+      return reading;
+    }
+    const [n, d] = handle ? untracked(() => handle.meter.value) : [4, 4];
     return (n * 4) / d;
+  }
+  private barsFrom(): number {
+    return this.isPlaying() ? this.nowBeat() : 0;
+  }
+  /** A note value in beats: bars are counted through the clock's signature changes from `at`; "4n" and the like are fixed. */
+  private noteLength(value: string, at?: number): number {
+    const m = /^(\d+)m$/.exec(value);
+    const bars = this.handle?.bars;
+    if (m && bars && this.timeline) {
+      const from = at ?? this.barsFrom();
+      return untracked(() => bars.advanceBars(from, Number(m[1]))) - from;
+    }
+    return noteBeats(value, this.barBeats(at));
   }
   /** @internal */ _tempoNow(): number {
     const tl = this.timeline;
     return tl ? untracked(() => tl.bpm.value) : 120;
   }
   /** @internal The material of a clip is [0, this): a buffer's own length (a shorter `length` cuts it), `length` for a factory or scheduler, null when endless. */
-  _materialBeats(clip: Clip, cfg: ClipSettings = clip._opts.value): number | null {
+  _materialBeats(clip: Clip, cfg: ClipSettings = clip._opts.value, at?: number): number | null {
     const src = clip._src;
     const bufBeats = src.kind === "buffer" ? (src.buffer.duration * cfg.bpm) / 60 : null;
     if (cfg.length == null) return bufBeats;
-    const beats = bufBeats != null && typeof cfg.length === "number" ? (cfg.length * cfg.bpm) / 60 : this._beats(cfg.length);
+    const beats = bufBeats != null && typeof cfg.length === "number" ? (cfg.length * cfg.bpm) / 60 : this._beats(cfg.length, undefined, at);
     return bufBeats == null ? beats : Math.min(beats, bufBeats);
   }
-  /** @internal */ _beats(len: ClipLength, tempo = this._tempoNow()): number {
-    return typeof len === "number" ? (len * tempo) / 60 : noteBeats(len, this.barBeats());
+  /** @internal */ _beats(len: ClipLength, tempo = this._tempoNow(), at?: number): number {
+    return typeof len === "number" ? (len * tempo) / 60 : this.noteLength(len, at);
   }
   private boundary(q: Quantize, base: number): number {
     if (q === "none") return base;
-    const size = noteBeats(q, this.barBeats());
+    const bars = this.handle?.bars;
+    const m = /^(\d+)m$/.exec(q);
+    // a whole number of bars is a bar line of the clock, wherever its signature changes; "4n" and fractions stay a fixed size
+    if (m && bars && Number(m[1]) >= 1) return untracked(() => bars.ceilToBar(base, Number(m[1])));
+    const size = noteBeats(q, this.barBeats(base));
     return Math.ceil(base / size - EPS) * size;
   }
   private whenOf(beat: number): number {
@@ -857,13 +890,13 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (tempo != null) this.addSceneTempo(base, tempo);
   }
   // A chain scene lasts as long as its longest clip.
-  private sceneBeats(scene: number): number {
+  private sceneBeats(scene: number, at?: number): number {
     let beats = 0;
     for (const t of Object.values(this.tracks)) {
       const clip = t._clips[scene];
-      if (clip) beats = Math.max(beats, this._materialBeats(clip) ?? 0);
+      if (clip) beats = Math.max(beats, this._materialBeats(clip, undefined, at) ?? 0);
     }
-    return beats > EPS ? beats : this.barBeats();
+    return beats > EPS ? beats : this.barBeats(at);
   }
   // When the transport reaches the beat an entry begins (it is sounding, so no track's commit can still be withdrawn), report it and queue the next entry, or every
   // track's stop, on the beat it ends. Driven by the chain's own beats, it advances through empty scenes and launches dropped by `chance` or `transform`.
@@ -876,7 +909,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       return true;
     }
     const index = run.entry;
-    const end = run.start + this.sceneBeats(run.scenes[index]);
+    const end = run.start + this.sceneBeats(run.scenes[index], run.start);
     this.chainCell.value = Object.freeze({ scenes: run.scenes, index });
     run.entry = index + 1;
     run.start = end;
@@ -1045,6 +1078,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (idle) return;
     const base = o.baseBeat ?? (this.isPlaying() ? this.nowBeat() : 0);
     let beat: number | null = !this.isPlaying() ? null : o.fixedBeat !== undefined ? o.fixedBeat : this.boundary(quantize, base);
+    // A beat that came from quantizing stays tied to the moment of the request, so a meter edit can resolve it again.
+    let quantized = beat != null && o.fixedBeat === undefined;
     const id = clip ? clip._uid : `track:${track.name}`;
     const count = clip ? clip._count++ : 0;
     const rnd = this.rnd(id, count);
@@ -1053,8 +1088,10 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       const req: LaunchRequest = { track, clip, source, quantize, beat, when: beat == null ? null : this.whenOf(beat), legato };
       const out = this.transform(req, rnd);
       if (!out) return void this.emit("skipped", track, clip, null);
-      if (beat != null && out.beat != null && out.beat !== req.beat) beat = out.beat;
-      else if (beat != null && out.quantize !== quantize) beat = this.boundary(out.quantize, base);
+      if (beat != null && out.beat != null && out.beat !== req.beat) {
+        beat = out.beat;
+        quantized = false;
+      } else if (beat != null && out.quantize !== quantize) beat = this.boundary(out.quantize, base);
       quantize = out.quantize;
       legato = out.legato;
     }
@@ -1063,7 +1100,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       if (p < 1 && rnd("chance") >= p) return void this.emit("skipped", track, clip, beat == null ? null : this.whenOf(beat));
     }
     if (!o.keepWaiting) this.withdraw(track, "cancelled");
-    track.pending = { clip, source, quantize, beat, legato, asIf: o.asIf, chain: o.chain };
+    track.pending = { clip, source, quantize, beat, legato, asIf: o.asIf, chain: o.chain, ...(quantized ? { from: base } : {}) };
     this.emit("queued", track, clip, beat == null ? null : this.beatTime(beat));
     this.syncCells(track);
     // A stretch clip's audio goes into its node while the launch waits for its boundary.
@@ -1147,7 +1184,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const wmode = this.modeFor(clip, cfg);
     const pf = wmode === "stretch" ? 1 : semis(clip.pitch.value);
     const loopSetting = cfg.loop;
-    const lengthBeats = this._materialBeats(clip, cfg);
+    const lengthBeats = this._materialBeats(clip, cfg, startBeat);
     const loop =
       src.kind === "buffer" && loopSetting
         ? typeof loopSetting === "object"
@@ -1196,7 +1233,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.buildSource(inst, when);
     this.addItem(when, 1, inst, () => this.onStarted(inst));
     this.armEnd(inst);
-    if (cfg.follow) inst.follow = { beat: startBeat + this._beats(cfg.follow.after) };
+    if (cfg.follow) inst.follow = { beat: startBeat + this._beats(cfg.follow.after, undefined, startBeat) };
     if (cfg.mode === "repeat") inst.repeatBeat = startBeat + cfg.repeatBeats;
     return inst;
   }
@@ -1489,7 +1526,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         const f = clip._opts.value.follow;
         inst.follow = null;
         if (f) {
-          const due = inst.startBeat + this._beats(f.after);
+          const due = inst.startBeat + this._beats(f.after, undefined, inst.startBeat);
           inst.follow = { beat: Math.max(due, this.isPlaying() ? this.nowBeat() : due) };
         }
       }
@@ -1505,7 +1542,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const lead = 0.02;
     for (const inst of clip.track.insts) {
       if (inst.clip !== clip || inst.state === "ended" || inst.kind !== "buffer") continue;
-      const lengthBeats = this._materialBeats(clip, inst.cfg)!;
+      const lengthBeats = this._materialBeats(clip, inst.cfg, inst.startBeat)!;
       const setting = inst.cfg.loop;
       const region = inst.loop
         ? typeof setting === "object"
@@ -1572,7 +1609,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   private swapAtWrap(inst: Inst, now: number): void {
     const next = inst.clip._opts.value.loop;
     const buf = (inst.clip._src as { buffer: AudioBuffer }).buffer;
-    const bufBeats = this._materialBeats(inst.clip, inst.cfg)!;
+    const bufBeats = this._materialBeats(inst.clip, inst.cfg, inst.startBeat)!;
     const pos = this.posOf(inst, now);
     const wrapAt = inst.loop ? inst.loop.end : (inst.endMat ?? bufBeats);
     const remBeats = wrapAt - pos;
@@ -1620,7 +1657,17 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     return untracked(() => {
       this.handle = handle;
       for (const t of Object.values(this.tracks)) for (const c of t._clips) if (c && c._bpmPending) this.fixBpm(c);
+      // A meter edit moves the bar lines under launches that are still waiting: each resolves its boundary again.
+      let first = true;
+      const stopMeter = handle.meterMap
+        ? effect(() => {
+            void handle.meterMap!.value;
+            if (first) return void (first = false);
+            untracked(() => this.followMeter());
+          })
+        : undefined;
       return () => {
+        stopMeter?.();
         if (this.handle === handle) this.handle = null;
       };
     });
@@ -1647,6 +1694,27 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       this.inWindow = false;
       this.dirtyFrom = null;
     }
+  }
+  /**
+   * The clock's bar lines changed: every waiting launch or stop whose boundary was quantized resolves it again from the beat it was requested at, in the new bar lines.
+   * A boundary that is then already behind the playhead (its bar no longer exists, or lies in the past) moves to the next boundary of its quantize after now. Exact beats (`at`, chains) stay.
+   * A boundary already handed to the audio graph is sounding within the look-ahead and does not move.
+   */
+  private followMeter(): void {
+    if (!this.isPlaying()) return;
+    const now = this.nowBeat();
+    for (const t of Object.values(this.tracks)) {
+      const p = t.pending;
+      if (!p || p.beat == null || p.from === undefined) continue;
+      let beat = this.boundary(p.quantize, p.from);
+      if (beat < now - EPS) beat = this.boundary(p.quantize, now);
+      if (Math.abs(beat - p.beat) < EPS) continue;
+      p.beat = beat;
+      this.emit("queued", t, p.clip, this.beatTime(beat));
+      this.syncCells(t);
+      if (this.commitDue(p)) this.commitPending(t);
+    }
+    this.finishCommand();
   }
   /** Commits every waiting boundary inside the part of the look-ahead already handed out; fires follows and repeats. */
   private pump(): void {
@@ -1711,8 +1779,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
             legato: target._opts.value.legato,
           });
           if (!(inst.stopBeat != null || inst.track.pending || inst.track.commit?.kind === "start") && again)
-            inst.follow = { beat: F + this._beats(f.after) };
-        } else if (again) inst.follow = { beat: F + this._beats(f.after) };
+            inst.follow = { beat: F + this._beats(f.after, undefined, F) };
+        } else if (again) inst.follow = { beat: F + this._beats(f.after, undefined, F) };
         changed = true;
       }
     }

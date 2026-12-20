@@ -206,5 +206,9 @@
   {
     "query": "Our browser DAW waits for every remote recording to download before Play works. I want the ready tracks to play immediately, with the others joining at the right position as they arrive, even if someone moved a clip.",
     "should_trigger": true
+  },
+  {
+    "query": "Our web notation editor keeps each part as a MIDI clip in a DAW project. We need to draw the staff with ties and triplets, put articulation marks on notes that save with the song, and import MusicXML with an undo step.",
+    "should_trigger": true
   }
 ]

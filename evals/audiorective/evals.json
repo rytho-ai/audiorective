@@ -2073,6 +2073,42 @@
         "Creates a stereo RollingAudioBuffer with capacityFrames equal to 40 times the sample rate.",
         "Feeds AudioRecorder onChunk data to write and uses read(start, end), handling null."
       ]
+    },
+    {
+      "id": 161,
+      "prompt": "I'm building a browser score editor on top of a DAW project. Show the notes of a MIDI part as a staff with correct note values, ties across bar lines and triplets, and let the user put an accent on the selected notes. The accents must be saved with the song and undo like any other edit.",
+      "expected_output": "Use the score rules for layout and the daw score entry for the saved marks.",
+      "files": [],
+      "required_references": ["audiorective/references/score.md", "audiorective/references/daw-score.md"],
+      "expectations": [
+        "Lays the staff out with layoutStaff from @audiorective/score with a measure map (uniformMap or buildMeasureMap), and does not write its own note-value, tie or triplet rules.",
+        "Stores the accent as a mark through marksExt of @audiorective/daw/score (a note mark keyed by note id), not in a separate store of the app.",
+        "Changes the marks and calls syncScore inside one project.edit so the mark and its sound are one undo step."
+      ]
+    },
+    {
+      "id": 162,
+      "prompt": "Let an AI assistant that is connected to the open song set its key and tempo and put staccato on notes it names. Each change must be one undo step under the assistant's name, and the assistant must not be able to corrupt the notation data.",
+      "expected_output": "Register the score operations and let the assistant call them; do not hand it the extension.",
+      "files": [],
+      "required_references": ["audiorective/references/daw-score.md"],
+      "expectations": [
+        "Registers setKeyOperation, setTempoOperation and setMarkOperation of @audiorective/daw/score on the project, passing a ScoreEnv (a mark registry and beats per second) to the last two.",
+        "The assistant calls the operations by name (score.setKey, score.setTempo, score.setMark), through run_operation of the DAW MCP tools or project.operations.call with an author.",
+        "States or follows that agent-writable app data goes through defineOperation rather than writing project.extension directly."
+      ]
+    },
+    {
+      "id": 163,
+      "prompt": "Add File > Open MusicXML to my score app. Replace the song with the file, tell the user which notation could not be kept, and make the whole import one undo step. My app keeps a shared reverb bus that must survive the import.",
+      "expected_output": "Import with importMusicXml, show dropped, apply with applyScoreDoc and restore the bus.",
+      "files": [],
+      "required_references": ["audiorective/references/daw-score.md", "audiorective/references/score.md"],
+      "expectations": [
+        "Reads the file with importMusicXml from @audiorective/score/musicxml and shows the dropped list to the user, or uses importScore and shows what it returns.",
+        "Applies the doc with applyScoreDoc (or importScore) from @audiorective/daw/score, which is one undo step.",
+        "Puts the reverb bus back in the restore option of applyScoreDoc, because the import removes every track."
+      ]
     }
   ]
 }

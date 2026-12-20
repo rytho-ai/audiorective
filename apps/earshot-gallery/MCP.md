@@ -10,7 +10,7 @@ An agent can walk the visitor, change the mix, carry the radio, mount and unmoun
 
 ```sh
 claude mcp add earshot-gallery -- node <worktree>/packages/mcp/dist/cli.js --port 7777 --wait-ms 30000
-# or, once published: claude mcp add earshot-gallery -- npx -y @audiorective/mcp --port 7777
+# (@audiorective/mcp is not on npm yet, so there is no `npx` form; once it is published, `npx -y @audiorective/mcp --port 7777` will do.)
 # Codex (~/.codex/config.toml): [mcp_servers.earshot-gallery] command = "node", args = ["<worktree>/packages/mcp/dist/cli.js", "--port", "7777"]
 ```
 

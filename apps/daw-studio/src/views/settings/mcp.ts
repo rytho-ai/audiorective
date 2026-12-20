@@ -70,7 +70,7 @@ export function mcpRows(d: Dispose): HTMLElement[] {
         d,
         "claude",
         t("settings.mcp.claude"),
-        () => `claude mcp add audiorective -- npx -y @audiorective/mcp --port ${settings.mcpPort.value}`,
+        () => `claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port ${settings.mcpPort.value}`,
       ),
     ),
     row(
@@ -79,7 +79,7 @@ export function mcpRows(d: Dispose): HTMLElement[] {
         d,
         "codex",
         t("settings.mcp.codex"),
-        () => `[mcp_servers.audiorective]\ncommand = "npx"\nargs = ["-y", "@audiorective/mcp", "--port", "${settings.mcpPort.value}"]`,
+        () => `[mcp_servers.audiorective]\ncommand = "node"\nargs = ["<repo>/packages/mcp/dist/cli.js", "--port", "${settings.mcpPort.value}"]`,
       ),
       t("settings.mcp.commands.note"),
     ),

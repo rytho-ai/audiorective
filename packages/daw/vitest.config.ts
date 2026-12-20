@@ -14,6 +14,7 @@ export default defineConfig({
             "@audiorective/daw/dawproject": entry("dawproject"),
             "@audiorective/daw/runtime": entry("runtime-entry"),
             "@audiorective/daw/mcp": entry("mcp"),
+            "@audiorective/daw/score": entry("score/index"),
           },
         },
         test: {

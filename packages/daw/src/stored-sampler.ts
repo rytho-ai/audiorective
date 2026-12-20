@@ -3,7 +3,7 @@
  */
 import { Sampler, type CancellableEvent } from "@audiorective/core";
 import type { HitExpression } from "@audiorective/midi";
-import { SamplerSink, type MidiSink } from "./midi-sink";
+import { SamplerSink, midiVelocityByte, type MidiSink } from "./midi-sink";
 import type { SamplerZone, TrackSampler } from "./track-sampler";
 
 /** The decoded buffer of a zone's audio, made once per context: a rebuilt sampler reuses the buffers of the zones it keeps. */
@@ -39,12 +39,16 @@ function together(events: readonly CancellableEvent[]): CancellableEvent {
   };
 }
 
+/** Whether `zone` sounds a note: its key is in the key range and its velocity (the byte the note sounds at, over 127) is in the velocity range, both ends included. */
+const answers = (zone: SamplerZone, note: number, velocity: number): boolean =>
+  note >= zone.lowNote && note <= zone.highNote && velocity >= (zone.lowVelocity ?? 0) && velocity <= (zone.highVelocity ?? 1);
+
 type Entry = { zone: SamplerZone; sampler: Sampler; sink: SamplerSink };
 const ALL_NOTES_OFF = [0xb0, 123, 0] as const;
 
 /**
- * The sound of a track's `sampler`: a note sounds every zone whose `lowNote`..`highNote` holds it (the zones layer), each as a core `Sampler` with the zone's
- * `rootNote`, `release` and `volume`. A note on a zone with a `chokeGroup` releases the sounding voices of the other zones of that group. Messages go to every zone's sink, so releases, the sustain pedal and all-notes-off reach the voices wherever they started.
+ * The sound of a track's `sampler`: a note sounds every zone whose `lowNote`..`highNote` holds its key and whose `lowVelocity`..`highVelocity` holds its velocity (the zones layer;
+ * none matching is silence), each as a core `Sampler` with the zone's `rootNote`, `release`, `volume` and `tune` (cents added to the note's pitch), and a zone with `loopStart`/`loopEnd` repeats that region while the note is held. A note on a zone with a `chokeGroup` releases the sounding voices of the other zones of that group. Messages go to every zone's sink, so releases, the sustain pedal and all-notes-off reach the voices wherever they started.
  */
 export class StoredSampler implements MidiSink {
   readonly appliesExpression = true;
@@ -70,7 +74,11 @@ export class StoredSampler implements MidiSink {
         volume: zone.volume,
       });
       sampler.connect(this.output);
-      return { zone, sampler, sink: new SamplerSink(sampler, context) };
+      const loop =
+        zone.loopStart !== undefined && zone.loopEnd !== undefined
+          ? ({ loop: true, loopStart: zone.loopStart, loopEnd: zone.loopEnd } as const)
+          : undefined;
+      return { zone, sampler, sink: new SamplerSink(sampler, context, loop) };
     });
   }
 
@@ -78,8 +86,12 @@ export class StoredSampler implements MidiSink {
     note: number,
     options: Readonly<{ velocity?: number; when?: number; channel?: number; detune?: number; expression?: HitExpression }> = {},
   ): CancellableEvent {
-    const holding = this.zones.filter(({ zone }) => note >= zone.lowNote && note <= zone.highNote);
-    return together([...this.choke(holding, options.when ?? this.context.currentTime), ...holding.map(({ sink }) => sink.noteOn(note, options))]);
+    const level = options.velocity === undefined ? 1 : options.velocity > 0 ? midiVelocityByte(options.velocity) / 127 : 0;
+    const holding = this.zones.filter(({ zone }) => answers(zone, note, level));
+    return together([
+      ...this.choke(holding, options.when ?? this.context.currentTime),
+      ...holding.map(({ zone, sink }) => sink.noteOn(note, zone.tune ? { ...options, detune: (options.detune ?? 0) + zone.tune } : options)),
+    ]);
   }
 
   /**
@@ -103,10 +115,13 @@ export class StoredSampler implements MidiSink {
     when: number,
     note?: Readonly<{ detune: number; expression?: HitExpression }>,
   ): CancellableEvent {
-    // A note-on goes only to the zones that hold its key; everything else (note-offs, pedal, all-notes-off) goes to every zone.
+    // A note-on goes only to the zones that hold its key and velocity; everything else (note-offs, pedal, all-notes-off) goes to every zone.
     const on = (data[0] & 0xf0) === 0x90 && data[2] > 0;
-    const reached = this.zones.filter(({ zone }) => !on || (data[1] >= zone.lowNote && data[1] <= zone.highNote));
-    return together([...(on ? this.choke(reached, when) : []), ...reached.map(({ sink }) => sink.scheduleMidi(data, when, note))]);
+    const reached = this.zones.filter(({ zone }) => !on || answers(zone, data[1], data[2] / 127));
+    // A zone's fine tuning joins the note's own detune; it applies to note-ons only (a note-off has no pitch to move).
+    const tuned = ({ zone }: Entry) =>
+      on && zone.tune ? { detune: (note?.detune ?? 0) + zone.tune, ...(note?.expression ? { expression: note.expression } : {}) } : note;
+    return together([...(on ? this.choke(reached, when) : []), ...reached.map((entry) => entry.sink.scheduleMidi(data, when, tuned(entry)))]);
   }
 
   allNotesOff(): void {

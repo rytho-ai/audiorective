@@ -56,6 +56,11 @@ test("fill replaces only block bodies, including empty and adjacent blocks", () 
   );
 });
 
+test("clean drops bundler import namespaces whose numbers change between builds", () => {
+  assert.equal(clean("ranges: readonly _audiorective_score4.RangeMark[];"), "ranges: readonly RangeMark[];");
+  assert.equal(clean("x: _audiorective_score0.KeyMode;"), "x: KeyMode;");
+});
+
 test("render writes the doc, a clean signature without private members, and a member table", () => {
   const md = render(loaded(), "Knob", null, "@audiorective/fixture");
   assert.match(md, /^A knob value\./);

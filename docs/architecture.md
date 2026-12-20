@@ -59,7 +59,7 @@ Layer 4  Apps          DAW Studio, Glass Piano, Music Pinball, your app
 Layer 3  Project and   widgets  ∥  daw (daw/runtime, daw/dawproject, daw/project)
          interaction
 Layer 2  Capabilities  clock, midi, effects, host, player, recorder,
-                       samples, pads, analysis,
+                       samples, pads, analysis, score,
                        sequencer, launcher
 Layer 1  Foundation    core
 Side     (core only)   react, threejs, playcanvas, devtools
@@ -73,8 +73,10 @@ Side     (core only)   react, threejs, playcanvas, devtools
 | `widgets`           | core; the pure `midi` root (values and types); types of `player`; or local structural contracts | `daw`; capability runtime classes, other capability packages |
 | `daw/runtime`       | `daw/project`, core, the capability modules it needs                                            | `widgets`, `daw/dawproject`                                  |
 | `daw/dawproject`    | `daw/project`, core                                                                             | the runtime, anything needing an `AudioContext`              |
+| `daw/score`         | `daw/project`, `@audiorective/score`                                                            | the runtime, the codec, `AudioContext`, any other package    |
 | `daw/project`       | core (including `PCMData`), `midi` root, `effects/equalizer-bands`                              | the runtime, the codec, `AudioContext`, the DOM              |
 | A capability module | core                                                                                            | other capability modules, layer 3                            |
+| `score`             | nothing (pure rules; `daw/score` applies them to a Project)                                     | every other `@audiorective/*` package                        |
 | `core`              | nothing                                                                                         | everything                                                   |
 
 `pnpm check:layers` enforces these edges over the real import graph. A new edge between capability modules needs a written reason.
@@ -87,7 +89,7 @@ A capability module is classified by whether it imports a sibling and whether it
 
 | Kind           | Test                                                                     | Modules                                                                                          |
 | -------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
-| **Standalone** | Imports only core; give it an `AudioContext` and it works                | `clock`, `midi`, `effects`, `host`, `player`, `recorder`, `samples`, `pads`, `analysis`          |
+| **Standalone** | Imports only core; give it an `AudioContext` and it works                | `clock`, `midi`, `effects`, `host`, `player`, `recorder`, `samples`, `pads`, `analysis`, `score` |
 | **Borrowing**  | Imports only core, but cannot run until the caller supplies an interface | `sequencer` (attaches to a clock or transport), `launcher` (attaches to a clock)                 |
 | **Composed**   | Imports a sibling capability module                                      | none; an exception needs a written reason and an edge that disappears when the feature is unused |
 

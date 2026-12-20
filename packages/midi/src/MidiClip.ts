@@ -17,7 +17,7 @@ import { noteBeats, normalizeNotes, type HitExpression, type NoteDraft, type Ins
 import { mpeNoteVoice, mpeState } from "./mpe";
 import { chaseMessages, controllerStateKey, restOf } from "./midi-rest";
 
-/** A clip length in beats, or a note value of the clock's meter: "2m" two bars, "4n" one beat. */
+/** A clip length in beats, or a note value of the clock's meter: "2m" two bars (counted from beat 0 through the clock's signature changes), "4n" one beat. */
 export type ClipLength = number | `${number}m` | `${number}n`;
 /** Why a clock resets its schedulers: it started, stopped, paused or jumped, or the scheduler is leaving. */
 export type ClipResetReason = "start" | "stop" | "pause" | "seek" | "detach";
@@ -57,6 +57,16 @@ export type ClipTransport = Readonly<{
   meter?: Readonly<{
     /** Meter tuple [numerator, denominator]; used to interpret bar-based note values. */
     value: readonly [number, number];
+  }>;
+  /**
+   * Optional bar lines of the transport (a clock's `bars`): when present, a bar-based `length` ("2m") and the default loop length (the end of the
+   * last note rounded up to a bar line) follow every signature change instead of the starting `meter`.
+   */
+  bars?: Readonly<{
+    /** The first bar line at or after `beat`; with `every` above 1, only a line that starts a bar whose number is a multiple of it. */
+    ceilToBar(beat: number, every?: number): number;
+    /** The beat `bars` whole bars after `beat`, keeping its place in the bar. */
+    advanceBars(beat: number, bars: number): number;
   }>;
 }>;
 /** One change of the transport, reported after it is applied. */
@@ -324,12 +334,23 @@ export class MidiClip {
     return this.loop ? this.loopBeats(notes) : null;
   }
 
+  /** The bar lines of the first attached transport that reports them (a clock's `bars`), or undefined: bars are then `meter` bars from beat 0. */
+  private barLines(): ClipTransport["bars"] {
+    for (const handle of this.handles) if (handle.bars) return handle.bars;
+    return undefined;
+  }
+
   private loopBeats(notes: readonly MidiNote[]): number {
     if (typeof this.length === "number") return this.length;
+    const lines = this.barLines();
+    const whole = typeof this.length === "string" ? /^(\d+)m$/.exec(this.length) : null;
+    // Bars are counted from beat 0 through the clock's signature changes; "4n" and fractions of a bar stay a fixed size.
+    if (lines && whole && Number(whole[1]) >= 1) return untracked(() => lines.advanceBars(0, Number(whole[1])));
     const bar = this.barBeats();
     if (typeof this.length === "string") return noteBeats(this.length, bar);
     let end = 0;
     for (const note of notes) end = Math.max(end, note.start + note.duration);
+    if (lines) return untracked(() => Math.max(lines.advanceBars(0, 1), lines.ceilToBar(Math.max(0, end - EPS))));
     return Math.max(1, Math.ceil(end / bar - EPS)) * bar;
   }
 
@@ -546,7 +567,7 @@ export class MidiClip {
       const base = looping ? pass * length : 0;
       for (const message of source) {
         const beat = base + message.beat;
-        if (beat < from || beat >= to || (looping && message.beat > length)) continue;
+        if (beat < from || beat >= to || (looping && message.beat > length + EPS)) continue;
         const status = message.data[0] & 0xf0;
         emit(message.data, Math.max(timing.beatToTime(beat), now), status === 0xc0 ? 1 : 2);
       }
@@ -573,7 +594,7 @@ export class MidiClip {
     if (looping) {
       const pass = Math.max(0, Math.floor(from / length));
       for (let index = Math.max(0, pass - 1); index <= pass; index++)
-        for (const message of source) if (message.beat <= length) prior.push({ beat: index * length + message.beat, data: message.data });
+        for (const message of source) if (message.beat <= length + EPS) prior.push({ beat: index * length + message.beat, data: message.data });
     } else for (const message of source) prior.push({ beat: message.beat, data: message.data });
     const needed = chaseMessages(prior, from);
     const held = new Map<string, Emitted>();

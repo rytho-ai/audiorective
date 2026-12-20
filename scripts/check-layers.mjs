@@ -197,6 +197,8 @@ const DAW_RUNTIME = [
   "workspace-warning.ts",
 ];
 const DAW_ROOT = ["index.ts", "compose.ts"];
+/** The score entry (`@audiorective/daw/score`): the notation rules of `@audiorective/score` applied to a Project. It sits beside the runtime and never touches the audio graph. */
+const DAW_SCORE = ["score/*"];
 /**
  * The capability packages `daw/runtime` may import (layer 3 may import capability modules), each with the reason it is there. A new edge needs a line here.
  * `@audiorective/core*` is always allowed.
@@ -216,8 +218,11 @@ const DAW_RUNTIME_CAPABILITIES = {
 /** The mcp entry: tools over a live Workspace. It sits beside the runtime and may also use the root's `saveWorkspace`. */
 const DAW_MCP = ["mcp.ts", "mcp-policy.ts"];
 
-/** App-level packages that take no `@audiorective/*` package at runtime. */
-const STANDALONE = ["mcp"];
+/**
+ * Packages that take no `@audiorective/*` package at runtime: `mcp` (a Node server and its browser-safe page entry) and `score`
+ * (notation rules as pure functions of plain data; `daw/score` is where they meet a Project).
+ */
+const STANDALONE = ["mcp", "score"];
 
 /** The mcp package's browser-safe entry: `@audiorective/mcp/page` its param-tools file and the protocol file it shares with the server. They import nothing else. */
 const MCP_PAGE = ["page.ts", "param-tools.ts", "protocol.ts"];
@@ -433,6 +438,7 @@ function dawGroup(rel) {
   if (inGroup(rel, DAW_RUNTIME)) return "runtime";
   if (inGroup(rel, DAW_ROOT)) return "root";
   if (inGroup(rel, DAW_MCP)) return "mcp";
+  if (inGroup(rel, DAW_SCORE)) return "score";
   return null;
 }
 
@@ -482,6 +488,12 @@ function checkDaw(rel, imp, target, v) {
       if (isRelative(spec) && targetGroup === "codec") v(imp, "daw mcp files must not import the DAWproject codec");
       if (isScoped(spec) && within(spec, "@audiorective/daw")) v(imp, "daw mcp files must not import the daw package entries");
       if (!isRelative(spec) && !matchesAny(spec, MCP_EXTERNAL)) v(imp, "daw mcp files may import only core*, @toon-format/toon and other daw files");
+      break;
+    case "score":
+      if (isRelative(spec) && targetGroup !== "project" && targetGroup !== "score")
+        v(imp, "daw score files may import only project files and each other");
+      if (isScoped(spec) && !within(spec, "@audiorective/core") && !within(spec, "@audiorective/score"))
+        v(imp, "daw score files may import only core* and @audiorective/score* (the rules; never the runtime, codec, mcp or another package)");
       break;
     case "root":
       break;

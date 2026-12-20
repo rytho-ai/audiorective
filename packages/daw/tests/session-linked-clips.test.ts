@@ -93,9 +93,9 @@ describe("linked clips across Session slots and the timeline", () => {
     expect(project.redo().status).toBe("applied");
     expect(pitches(stored)[0]).toBe(80);
     expect(project.undo().status).toBe("applied");
-    asMidi(placed).midi.edit((notes) => (notes[1].pitch = 90));
+    asMidi(placed).midi.edit((notes) => (notes[0].pitch = 90));
     expect(project.redo().status).toBe("conflict");
-    expect(pitches(stored)).toEqual([60, 90]);
+    expect(pitches(stored)).toEqual([90, 64]);
   });
 
   it("clearing a slot or removing a scene leaves the rest of the group linked and alive; removing the timeline clip keeps the slot's notes", () => {

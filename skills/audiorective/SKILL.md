@@ -33,6 +33,7 @@ Read only the sections the task needs. A self-contained example can import publi
 | Record on a bar, overdub, skip back or capture long takes | [AudioRecorder](references/recorder.md)                                                                                          |
 | Import samples and play pads                              | [Samples](references/samples.md), [Pads](references/pads.md)                                                                     |
 | Edit MIDI notes, play a keyboard or map a controller      | [MIDI](references/midi.md)                                                                                                       |
+| Draw a staff, mark notes, play repeats, read MusicXML     | [Score](references/score.md), [Score in a song](references/daw-score.md)                                                         |
 | Identify beats, chords, onsets, key or live pitch         | [Analysis and LivePitch](references/analysis.md)                                                                                 |
 | Mix channels, cue headphones or route sends               | [Channel and SendBus](references/effects-mixing.md), [DJ mixer and pre-fader cue](references/effects-mixing.md#dj-mixer-recipes) |
 | Blend impulse responses or model a speaker cabinet        | [Convolver](references/effects-reference.md) with gain controls for blending                                                     |

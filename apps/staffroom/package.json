@@ -1,0 +1,37 @@
+{
+  "name": "@audiorective/staffroom",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5431 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:mcp-e2e": "node scripts/mcp-e2e.mjs",
+    "test:mcp-e2e-app": "node scripts/mcp-e2e-app.mjs",
+    "test:ui-e2e-app": "node scripts/ui-e2e-app.mjs",
+    "test:first-play-e2e": "node scripts/first-play-e2e.mjs",
+    "test:replay": "node scripts/replay-lantern.mjs",
+    "test:language-e2e": "node scripts/language-e2e.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@vitest/browser": "^4.0.18",
+    "@vitest/browser-playwright": "^4.0.18",
+    "playwright": "^1.58.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3",
+    "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "@audiorective/clock": "workspace:^",
+    "@audiorective/core": "workspace:^",
+    "@audiorective/daw": "workspace:^",
+    "@audiorective/mcp": "workspace:^",
+    "@audiorective/score": "workspace:^",
+    "fflate": "^0.8.2",
+    "vexflow": "^5.12.0"
+  }
+}

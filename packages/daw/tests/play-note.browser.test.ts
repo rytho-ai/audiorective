@@ -130,6 +130,35 @@ describe("workspace.playNote", () => {
     closed.noteOff();
   }, 30_000);
 
+  test("a live note on a looped zone outlasts its sample, and a note outside every velocity layer is silent", async () => {
+    const short = (hz: number) => ({ sampleRate: RATE, channels: [tone(hz, 0.4)] });
+    const layered: TrackSamplerInput = {
+      zones: [
+        { id: "soft", audio: short(440), rootNote: 69, loopStart: 0.1, loopEnd: 0.3, highVelocity: 0.4, release: 0.03 },
+        { id: "loud", audio: short(880), rootNote: 69, loopStart: 0.1, loopEnd: 0.3, lowVelocity: 0.6, release: 0.03 },
+      ],
+    };
+    const { workspace, track } = await setup((project, id) => project.setTrackSampler(id, layered));
+    const soft = workspace.playNote(track.id, { pitch: 69, velocity: 0.3 });
+    // The sample is 0.4 s long: at 1 s only the loop can still be sounding, at the soft zone's pitch.
+    await wait(1000);
+    const held = await tap(workspace, track.id, 200);
+    expect(held.peak).toBeGreaterThan(0.05);
+    expect(Math.abs(held.hz - 440)).toBeLessThan(30);
+    soft.noteOff();
+    await wait(300);
+    expect((await tap(workspace, track.id, 100)).peak).toBeLessThan(0.001);
+    const loud = workspace.playNote(track.id, { pitch: 69, velocity: 0.9 });
+    await wait(1000);
+    expect(Math.abs((await tap(workspace, track.id, 200)).hz - 880)).toBeLessThan(60);
+    loud.noteOff();
+    await wait(300);
+    // Velocity 0.5 is in the gap between the layers: no zone answers.
+    const gap = workspace.playNote(track.id, { pitch: 69, velocity: 0.5 });
+    expect((await tap(workspace, track.id, 300)).peak).toBeLessThan(0.001);
+    gap.noteOff();
+  }, 30_000);
+
   test("it applies the track's tuning table", async () => {
     const octaveUp: Tuning = { reference: { key: 69, hz: 880 }, period: 1200, degrees: Array.from({ length: 12 }, (_, i) => i * 100) };
     const { workspace, track } = await setup((project, id) => project.setTrackTuning(id, octaveUp));

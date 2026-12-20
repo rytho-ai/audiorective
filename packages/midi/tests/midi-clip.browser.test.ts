@@ -101,6 +101,38 @@ describe("MidiClip on a Clock", () => {
     ]);
   });
 
+  test("bars are the clock's bar lines through a signature change: the default loop length and a bar `length`", async () => {
+    // 120 bpm: a beat is half a second. 4/4 from the start, 3/4 from beat 4: bar lines at 0, 4, 7, 10.
+    const run = async (options: { length?: "2m" }) => {
+      const ctx = new OfflineAudioContext(1, 5 * SR, SR);
+      const ticks = new ManualTickSource();
+      const clock = new Clock({
+        context: ctx,
+        tickSource: ticks,
+        bpm: 120,
+        lookAhead: 0.1,
+        meterChanges: [{ beat: 4, numerator: 3, denominator: 4 }],
+      });
+      disposers.push(() => clock.dispose());
+      const { inst, calls } = instrument();
+      const clip = new MidiClip([note(60, 0, 1), note(62, 4.5, 1)], { instrument: inst, loop: true, ...options });
+      disposers.push(() => clip.dispose());
+      clock.attach(clip);
+      await driveOffline(ctx, ticks, [], () => clock.start());
+      return ons(calls.filter((c) => c.when < 5)).filter(([pitch]) => pitch === 60);
+    };
+    // The last note ends at beat 5.5, inside the 3/4 bar from 4 to 7: the loop is 7 beats (3.5 s), not the 8 of a 4/4 bar rounding.
+    expect(await run({})).toEqual([
+      [60, 0],
+      [60, 3.5],
+    ]);
+    // "2m" is the first two bars of the clock: 4 + 3 beats.
+    expect(await run({ length: "2m" })).toEqual([
+      [60, 0],
+      [60, 3.5],
+    ]);
+  });
+
   test("the default loop length is the end of the last note rounded up to a whole bar", async () => {
     const { clock, run } = rig(5);
     const { inst, calls } = instrument();

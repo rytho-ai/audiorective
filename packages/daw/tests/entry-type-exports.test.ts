@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const srcDir = resolve(packageDir, "src") + "/";
-const entries = ["index", "project", "selection", "dawproject", "runtime-entry", "mcp"].map((name) => resolve(srcDir, `${name}.ts`));
+const entries = ["index", "project", "selection", "dawproject", "runtime-entry", "mcp", "score/index"].map((name) => resolve(srcDir, `${name}.ts`));
 
 /**
  * Rule: a type named in the signature of an exported declaration must itself be exported from an entry of the package,

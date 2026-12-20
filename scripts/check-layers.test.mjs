@@ -13,7 +13,8 @@ const manifests = {
   player: dep("core"),
   sequencer: dep("core"),
   widgets: dep("core", "midi", "player"),
-  daw: dep("core", "midi", "effects", "player"),
+  daw: dep("core", "midi", "effects", "player", "score"),
+  score: dep(),
 };
 
 const clean = {
@@ -30,6 +31,9 @@ const clean = {
   "packages/daw/src/runtime.ts": `import "./project"; import "@audiorective/player";`,
   "packages/daw/src/compose.ts": `import "./runtime"; import "./dawproject";`,
   "packages/daw/src/index.ts": `export * from "./compose";`,
+  "packages/daw/src/score/index.ts": `import "@audiorective/score"; import "../project";`,
+  "packages/score/src/index.ts": `export * from "./meter";`,
+  "packages/score/src/meter.ts": `export const m = 1;`,
 };
 
 const run = (overrides, m = manifests) => checkLayers({ files: { ...clean, ...overrides }, manifests: m });
@@ -87,6 +91,21 @@ const cases = [
   ["5 mcp page imports security", { "packages/mcp/src/page.ts": `import "./security";`, "packages/mcp/src/security.ts": `` }, /mcp page entry files/],
   ["5 mcp imports audiorective", { "packages/mcp/src/index.ts": `import "@audiorective/core";` }, /mcp imports no @audiorective/],
   ["5 unclassified daw file", { "packages/daw/src/new-thing.ts": `` }, /unclassified daw file/],
+  ["6 score imports a package", { "packages/score/src/meter.ts": `import "@audiorective/core";` }, /score imports no @audiorective/],
+  ["6 score imports midi", { "packages/score/src/meter.ts": `import type { N } from "@audiorective/midi";` }, /score imports no @audiorective/],
+  ["6 daw score imports runtime", { "packages/daw/src/score/sync.ts": `import "../runtime";` }, /daw score files may import only project files/],
+  ["6 daw score imports the codec", { "packages/daw/src/score/sync.ts": `import "../dawproject";` }, /daw score files may import only project files/],
+  [
+    "6 daw score imports effects",
+    { "packages/daw/src/score/sync.ts": `import "@audiorective/effects";` },
+    /daw score files may import only core\* and @audiorective\/score/,
+  ],
+  [
+    "6 project imports score",
+    { "packages/daw/src/project.ts": `import "./score/sync";`, "packages/daw/src/score/sync.ts": `` },
+    /only other project files/,
+  ],
+  ["6 runtime imports the score entry", { "packages/daw/src/runtime.ts": `import "@audiorective/score";` }, /DAW_RUNTIME_CAPABILITIES/],
 ];
 for (const [name, files, re] of cases) {
   test(`rule ${name}`, () => {
@@ -97,6 +116,14 @@ for (const [name, files, re] of cases) {
     );
   });
 }
+
+test("daw/score may import its own files, project files and @audiorective/score", () => {
+  const vs = run({
+    "packages/daw/src/score/index.ts": `export * from "./sync";`,
+    "packages/daw/src/score/sync.ts": `import { Project } from "../project"; import "@audiorective/score"; import "@audiorective/score/musicxml"; import "./index";`,
+  });
+  assert.deepEqual(vs, []);
+});
 
 test("rule 6 undeclared and unused dependencies", () => {
   const undeclared = run({}, { ...manifests, clock: {} });
@@ -124,13 +151,16 @@ test("analysis: the beats entry may import the root and its helpers; a helper ma
 });
 
 test("daw runtime may import the listed capability packages (analysis among them) and no other", () => {
-  const withDeps = { ...manifests, daw: dep("core", "midi", "effects", "player", "analysis", "sequencer"), analysis: dep() };
+  const withDeps = { ...manifests, daw: dep("core", "midi", "effects", "player", "analysis", "sequencer", "score"), analysis: dep() };
   const files = (extra) => ({
     "packages/analysis/src/index.ts": `export const a = 1;`,
     "packages/sequencer/src/StepSequencer.ts": `import "@audiorective/core"; import "./notation";`,
     "packages/daw/src/runtime.ts": `import "./project"; import "@audiorective/player"; ${extra}`,
   });
-  assert.deepEqual(run(files(`import "@audiorective/analysis";`), { ...withDeps, daw: dep("core", "midi", "effects", "player", "analysis") }), []);
+  assert.deepEqual(
+    run(files(`import "@audiorective/analysis";`), { ...withDeps, daw: dep("core", "midi", "effects", "player", "analysis", "score") }),
+    [],
+  );
   const vs = run(files(`import "@audiorective/sequencer";`), withDeps);
   assert.ok(
     rules(vs).some((r) => /DAW_RUNTIME_CAPABILITIES/.test(r)),

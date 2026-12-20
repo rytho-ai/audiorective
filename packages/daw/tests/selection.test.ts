@@ -1,7 +1,7 @@
 import { Cell, effect } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
 import { Project } from "../src/project";
-import { selectionFor } from "../src/selection";
+import { releaseSelection, selectionFor, selectionsOf } from "../src/selection";
 
 function song() {
   const project = new Project({ bpm: 120 });
@@ -40,6 +40,7 @@ describe("ProjectSelection", () => {
       clipIds: [vocal.id, keys.id],
       openClipId: null,
       noteIds: [],
+      notes: [],
       range: null,
       pointer: null,
     });
@@ -97,7 +98,7 @@ describe("ProjectSelection", () => {
     selection.openClip(vocal.id);
     expect(selection.state.value).toMatchObject({ openClipId: vocal.id, noteIds: [] });
     selection.clear();
-    expect(selection.state.value).toEqual({ trackId: null, clipIds: [], openClipId: null, noteIds: [], range: null, pointer: null });
+    expect(selection.state.value).toEqual({ trackId: null, clipIds: [], openClipId: null, noteIds: [], notes: [], range: null, pointer: null });
   });
 
   it("rejects content that does not exist", () => {
@@ -148,5 +149,137 @@ describe("ProjectSelection created inside an effect", () => {
     expect(selectionFor(fresh).state.value.clipIds).toEqual([]);
     stop();
     expect(project.tracks[0].clips[0]).toBe(vocal);
+  });
+});
+
+describe("ProjectSelection notes across clips", () => {
+  function twoClips() {
+    const base = song();
+    const second = base.project.addMidiClip(base.midi.id, { duration: 4, notes: [{ id: "m1", pitch: 64, velocity: 0.5, start: 0, duration: 1 }] }, 8);
+    return { ...base, second };
+  }
+
+  it("selects notes in two clips, in order, without touching the open clip", () => {
+    const { selection, keys, second } = twoClips();
+    selection.selectClipNotes([
+      { clipId: keys.id, noteId: "n2" },
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n2" },
+    ]);
+    expect(selection.state.value.notes).toEqual([
+      { clipId: keys.id, noteId: "n2" },
+      { clipId: second.id, noteId: "m1" },
+    ]);
+    expect(selection.state.value).toMatchObject({ openClipId: null, noteIds: [] });
+    expect(JSON.parse(JSON.stringify(selection.state.value)).notes).toHaveLength(2);
+    selection.toggleClipNote({ clipId: keys.id, noteId: "n1" });
+    selection.toggleClipNote({ clipId: keys.id, noteId: "n2" });
+    expect(selection.state.value.notes).toEqual([
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n1" },
+    ]);
+  });
+
+  it("states one rule: noteIds is the notes of the open clip", () => {
+    const { selection, keys, second } = twoClips();
+    selection.selectClipNotes([
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n1" },
+    ]);
+    selection.openClip(keys.id);
+    expect(selection.state.value.noteIds).toEqual([]);
+    selection.openClip(null);
+    selection.selectClipNotes([
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n1" },
+    ]);
+    selection.openClip(keys.id);
+    // opening another clip clears every selected note
+    expect(selection.state.value).toMatchObject({ openClipId: keys.id, noteIds: [], notes: [] });
+    selection.selectClipNotes([
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n1" },
+    ]);
+    expect(selection.state.value.noteIds).toEqual(["n1"]);
+    // selectNotes replaces only the open clip's entries
+    selection.selectNotes(["n2"]);
+    expect(selection.state.value.notes).toEqual([
+      { clipId: second.id, noteId: "m1" },
+      { clipId: keys.id, noteId: "n2" },
+    ]);
+    selection.selectNotes([]);
+    expect(selection.state.value.notes).toEqual([{ clipId: second.id, noteId: "m1" }]);
+  });
+
+  it("keeps the single-clip API state exactly as before, plus notes as pairs", () => {
+    const { selection, keys, audio, midi } = song();
+    selection.openClip(keys.id);
+    selection.selectNotes(["n1", "n2"]);
+    expect(selection.state.value).toEqual({
+      trackId: null,
+      clipIds: [],
+      openClipId: keys.id,
+      noteIds: ["n1", "n2"],
+      notes: [
+        { clipId: keys.id, noteId: "n1" },
+        { clipId: keys.id, noteId: "n2" },
+      ],
+      range: null,
+      pointer: null,
+    });
+    expect(audio.id).not.toBe(midi.id);
+    expect(() => selection.selectNotes(["nope"])).toThrow(/existing notes of the open clip/);
+    selection.openClip(null);
+    expect(selection.state.value).toMatchObject({ openClipId: null, noteIds: [], notes: [] });
+  });
+
+  it("rejects a missing clip, an audio clip and a missing note, changing nothing", () => {
+    const { selection, keys, vocal } = twoClips();
+    selection.selectClipNotes([{ clipId: keys.id, noteId: "n1" }]);
+    expect(() => selection.selectClipNotes([{ clipId: "nope", noteId: "n1" }])).toThrow(/existing clips/);
+    expect(() => selection.selectClipNotes([{ clipId: vocal.id, noteId: "n1" }])).toThrow(/MIDI clips/);
+    expect(() => selection.selectClipNotes([{ clipId: keys.id, noteId: "zzz" }])).toThrow(/existing notes/);
+    expect(() => selection.toggleClipNote({ clipId: keys.id, noteId: "m1" })).toThrow(/existing notes/);
+    expect(() =>
+      selection.selectClipNotes([
+        { clipId: keys.id, noteId: "n2" },
+        { clipId: keys.id, noteId: "zzz" },
+      ]),
+    ).toThrow();
+    expect(selection.state.value.notes).toEqual([{ clipId: keys.id, noteId: "n1" }]);
+  });
+
+  it("is per writer and listed in selectionsOf", () => {
+    const { project, selection, keys, second } = twoClips();
+    const bot = selectionFor(project, "bot");
+    bot.selectClipNotes([
+      { clipId: keys.id, noteId: "n1" },
+      { clipId: second.id, noteId: "m1" },
+    ]);
+    expect(selection.state.value.notes).toEqual([]);
+    expect(selectionFor(project, "other").state.value.notes).toEqual([]);
+    expect(selectionsOf(project).value.bot.notes).toHaveLength(2);
+    expect(releaseSelection(project, "bot")).toBe(true);
+  });
+
+  it("drops entries whose note or clip is deleted, and stays out of undo and the version", () => {
+    const { project, selection, keys, second } = twoClips();
+    const version = project.cells.version.value;
+    const history = project.cells.history.value;
+    selection.selectClipNotes([
+      { clipId: keys.id, noteId: "n1" },
+      { clipId: keys.id, noteId: "n2" },
+      { clipId: second.id, noteId: "m1" },
+    ]);
+    expect(project.cells.version.value).toBe(version);
+    expect(project.cells.history.value).toEqual(history);
+    keys.midi.edit((notes) => void notes.splice(1, 1));
+    expect(selection.state.value.notes.map((ref) => ref.noteId)).toEqual(["n1", "m1"]);
+    project.edit("Delete", () => project.removeClip(second.id));
+    expect(selection.state.value.notes).toEqual([{ clipId: keys.id, noteId: "n1" }]);
+    project.undo();
+    expect(selection.state.value.notes).toEqual([{ clipId: keys.id, noteId: "n1" }]);
+    selection.clear();
+    expect(selection.state.value.notes).toEqual([]);
   });
 });

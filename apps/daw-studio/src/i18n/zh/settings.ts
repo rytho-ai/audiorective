@@ -227,7 +227,8 @@ export const settings = {
   "settings.mcp.retry": "重試",
   "settings.mcp.claude": "註冊到 Claude Code",
   "settings.mcp.codex": "註冊到 Codex（~/.codex/config.toml）",
-  "settings.mcp.commands.note": "註冊後，agent 啟動時會自己跑 relay（npx -y @audiorective/mcp），不必另外開終端機。需要 Node.js。",
+  "settings.mcp.commands.note":
+    "relay 還沒發佈到 npm：先在 audiorective 資料夾跑一次 pnpm --filter @audiorective/mcp build，再把 <repo> 換成那個資料夾。註冊後，agent 啟動時會自己跑 relay，不必另外開終端機。需要 Node.js。",
   "settings.mcp.origin.note": "relay 預設只接受 localhost / 127.0.0.1 的頁面；從其他網址開的頁面要在 relay 加 --allow-origin <來源>。",
   "settings.mcp.copy": "複製",
   "settings.mcp.copied": "已複製",

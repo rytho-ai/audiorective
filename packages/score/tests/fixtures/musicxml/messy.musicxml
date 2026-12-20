@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- exported by a very opinionated program -->
+<!DOCTYPE score-partwise [ <!ENTITY note "x"> ]>
+<score-partwise version="4.0" xmlns:foo="urn:foo">
+  <work><work-title><![CDATA[Messy <Piece>]]></work-title></work>
+  <identification><creator type="composer">Nobody</creator></identification>
+  <defaults><scaling><millimeters>7</millimeters><tenths>40</tenths></scaling><page-layout><page-height>1700</page-height></page-layout><appearance/></defaults>
+  <credit page="1"><credit-words>Messy</credit-words></credit>
+  <credit page="1"><credit-words>Nobody</credit-words></credit>
+  <part-list>
+    <score-part id="P1"><part-name>Mystery</part-name></score-part>
+    <score-part id="P2"><part-name>Drums</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1" width="200">
+      <print><system-layout><system-margins/></system-layout></print>
+      <attributes>
+        <divisions>2</divisions>
+        <key><fifths>0</fifths></key>
+        <time><beats>2</beats><beat-type>4</beat-type></time>
+        <clef><sign>G</sign><line>2</line></clef>
+        <foo:unknown-attributes-child/>
+      </attributes>
+      <foo-bar><baz qux="1"/></foo-bar>
+      <note><grace/><pitch><step>D</step><octave>5</octave></pitch><type>16th</type></note>
+      <note default-x="12"><pitch><step>C</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type><stem>up</stem><beam number="1">begin</beam><weird/>
+        <notations><fermata/><ornaments><trill-mark/></ornaments><technical><fingering>3</fingering></technical></notations></note>
+      <figured-bass><figure><figure-number>6</figure-number></figure></figured-bass>
+      <harmony><root><root-step>C</root-step></root><kind>major</kind></harmony>
+      <note><pitch><step>E</step><octave>5</octave></pitch><duration>2</duration><type>quarter</type><stem>down</stem></note>
+    </measure>
+    <measure number="2">
+      <attributes><key><fifths>-2</fifths></key><clef><sign>F</sign><line>4</line></clef></attributes>
+      <direction><direction-type><words>rit.</words></direction-type></direction>
+      <direction><direction-type><pedal type="start"/></direction-type></direction>
+      <note><pitch><step>B</step><alter>-1</alter><octave>3</octave></pitch><duration>4</duration><type>half</type></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes><divisions>2</divisions><clef><sign>percussion</sign></clef></attributes>
+      <note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>2</duration><type>quarter</type></note>
+      <note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>2</duration><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <note><rest/><duration>4</duration></note>
+    </measure>
+  </part>
+</score-partwise>

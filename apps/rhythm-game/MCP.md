@@ -13,7 +13,7 @@ agent (Claude Code, Codex)  --MCP over stdio-->  audiorective-mcp (Node, started
 
 1. Build the server once in a checkout (`pnpm --filter @audiorective/mcp build`, no `dist` otherwise) and register it with the agent:
    `claude mcp add rhythm-game -- node <repo>/packages/mcp/dist/cli.js --port 7777`
-   (or `npx -y @audiorective/mcp --port 7777`; Codex: `[mcp_servers.rhythm-game]` with `command`/`args` in `~/.codex/config.toml`).
+   (Codex: `[mcp_servers.rhythm-game]` with `command = "node"` and `args` in `~/.codex/config.toml`; `@audiorective/mcp` is not on npm yet, so there is no `npx` form).
 2. Start the game (`pnpm --filter @audiorective/rhythm-game dev`) and open `http://127.0.0.1:5400/?mcp` (port 7777) or `?mcp=7788` for another port.
 3. **Click the page once, anywhere.** A browser keeps a new AudioContext suspended until a click or key press on the page; any click or key press anywhere on it is enough (not only Start), including one made through a browser tool, but an MCP tool call cannot make one. Tools that make sound answer with the standard "ask the person to click the page" error until then. `audiorective_status` (added by the server, call it first) shows the page URL and whether audio runs.
 4. Only one page is served at a time (the newest wins); a reload reconnects by itself (backoff up to 10 s) and the server's `tools/list` waits for it.

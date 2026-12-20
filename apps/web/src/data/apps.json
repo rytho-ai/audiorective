@@ -57,6 +57,14 @@
     "category": "Studio"
   },
   {
+    "slug": "staffroom",
+    "title": "Staffroom",
+    "blurb": "Write a score on a staff, then connect your own AI agent to edit it beside you.",
+    "packages": ["score", "daw", "clock", "mcp"],
+    "query": "?t=satb",
+    "category": "Studio"
+  },
+  {
     "slug": "slab-sampler",
     "title": "Slab Sampler",
     "blurb": "A hand-held performance sampler: pads, patterns, sidechain and skip-back capture.",

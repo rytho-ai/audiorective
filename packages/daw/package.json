@@ -44,6 +44,10 @@
       "types": "./dist/mcp.d.ts",
       "import": "./dist/mcp.js"
     },
+    "./score": {
+      "types": "./dist/score.d.ts",
+      "import": "./dist/score.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -64,6 +68,7 @@
     "@audiorective/player": "workspace:^",
     "@audiorective/rack": "workspace:^",
     "@audiorective/recorder": "workspace:^",
+    "@audiorective/score": "workspace:^",
     "@toon-format/toon": "4.4.0",
     "@xmldom/xmldom": "^0.9.8",
     "fflate": "^0.8.2"

@@ -1,0 +1,710 @@
+{
+  "flute": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "main",
+        "lowVelocity": 0.0,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 60,
+            "loopStart": 1.106485,
+            "loopEnd": 2.455941
+          },
+          {
+            "root": 64,
+            "loopStart": 1.105011,
+            "loopEnd": 2.331043
+          },
+          {
+            "root": 68,
+            "loopStart": 1.107256,
+            "loopEnd": 2.181134
+          },
+          {
+            "root": 72,
+            "loopStart": 1.169116,
+            "loopEnd": 2.469909
+          },
+          {
+            "root": 76,
+            "loopStart": 0.596372,
+            "loopEnd": 1.946372
+          },
+          {
+            "root": 80,
+            "loopStart": 1.166349,
+            "loopEnd": 2.391156
+          },
+          {
+            "root": 84,
+            "loopStart": 1.031882,
+            "loopEnd": 2.406825
+          },
+          {
+            "root": 88,
+            "loopStart": 0.595465,
+            "loopEnd": 2.045465
+          },
+          {
+            "root": 92,
+            "loopStart": 1.153243,
+            "loopEnd": 2.303515
+          },
+          {
+            "root": 96,
+            "loopStart": 0.577415,
+            "loopEnd": 1.852426
+          }
+        ]
+      }
+    ]
+  },
+  "clarinet": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "soft",
+        "lowVelocity": 0.0,
+        "highVelocity": 0.54,
+        "zones": [
+          {
+            "root": 50,
+            "cents": 0.4,
+            "loopStart": 0.656916,
+            "loopEnd": 1.453605
+          },
+          {
+            "root": 53,
+            "cents": 1.0,
+            "loopStart": 0.848435,
+            "loopEnd": 2.147732
+          },
+          {
+            "root": 58,
+            "cents": 4.5,
+            "loopStart": 0.690726,
+            "loopEnd": 2.090045
+          },
+          {
+            "root": 62,
+            "cents": 4.6,
+            "loopStart": 0.620771,
+            "loopEnd": 1.422222
+          },
+          {
+            "root": 65,
+            "cents": 0.8,
+            "loopStart": 0.606054,
+            "loopEnd": 1.905646
+          },
+          {
+            "root": 70,
+            "cents": 3.8,
+            "loopStart": 0.485329,
+            "loopEnd": 1.786712
+          },
+          {
+            "root": 74,
+            "cents": 2.9,
+            "loopStart": 0.750703,
+            "loopEnd": 1.950862
+          },
+          {
+            "root": 77,
+            "cents": 2.1,
+            "loopStart": 0.525374,
+            "loopEnd": 1.224739
+          },
+          {
+            "root": 82,
+            "cents": 2.4,
+            "loopStart": 1.196236,
+            "loopEnd": 2.096122
+          },
+          {
+            "root": 86,
+            "cents": 3.5,
+            "loopStart": 0.450023,
+            "loopEnd": 1.250476
+          },
+          {
+            "root": 89,
+            "cents": 0.9,
+            "loopStart": 1.027188,
+            "loopEnd": 1.727256
+          }
+        ]
+      },
+      {
+        "name": "medium",
+        "lowVelocity": 0.5401,
+        "highVelocity": 0.88,
+        "zones": [
+          {
+            "root": 50,
+            "cents": 0.4,
+            "loopStart": 1.187256,
+            "loopEnd": 2.487687
+          },
+          {
+            "root": 53,
+            "cents": 0.3,
+            "loopStart": 1.051791,
+            "loopEnd": 2.351587
+          },
+          {
+            "root": 58,
+            "cents": 0.9,
+            "loopStart": 1.188231,
+            "loopEnd": 2.290249
+          },
+          {
+            "root": 62,
+            "cents": -0.2,
+            "loopStart": 1.199093,
+            "loopEnd": 2.599274
+          },
+          {
+            "root": 65,
+            "cents": 2.5,
+            "loopStart": 1.084785,
+            "loopEnd": 2.185034
+          },
+          {
+            "root": 70,
+            "cents": 2.3,
+            "loopStart": 0.503515,
+            "loopEnd": 1.30263
+          },
+          {
+            "root": 74,
+            "cents": 0.9,
+            "loopStart": 1.19839,
+            "loopEnd": 2.398163
+          },
+          {
+            "root": 77,
+            "cents": 2.0,
+            "loopStart": 1.155896,
+            "loopEnd": 1.955238
+          },
+          {
+            "root": 82,
+            "cents": 1.0,
+            "loopStart": 1.03288,
+            "loopEnd": 2.232517
+          },
+          {
+            "root": 86,
+            "cents": 5.3,
+            "loopStart": 0.468707,
+            "loopEnd": 1.769229
+          },
+          {
+            "root": 89,
+            "cents": 1.9,
+            "loopStart": 0.468912,
+            "loopEnd": 1.26839
+          }
+        ]
+      },
+      {
+        "name": "loud",
+        "lowVelocity": 0.8801,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 50,
+            "cents": 0.9,
+            "loopStart": 1.198209,
+            "loopEnd": 2.600431
+          },
+          {
+            "root": 53,
+            "cents": -0.2,
+            "loopStart": 1.05068,
+            "loopEnd": 2.150249
+          },
+          {
+            "root": 58,
+            "cents": -0.1,
+            "loopStart": 1.153016,
+            "loopEnd": 2.354444
+          },
+          {
+            "root": 62,
+            "cents": -0.0,
+            "loopStart": 1.082313,
+            "loopEnd": 2.083197
+          },
+          {
+            "root": 65,
+            "cents": 0.2,
+            "loopStart": 0.588277,
+            "loopEnd": 1.988209
+          },
+          {
+            "root": 70,
+            "cents": 1.4,
+            "loopStart": 0.674739,
+            "loopEnd": 1.875102
+          },
+          {
+            "root": 74,
+            "cents": 3.0,
+            "loopStart": 0.450816,
+            "loopEnd": 1.251542
+          },
+          {
+            "root": 77,
+            "cents": 1.3,
+            "loopStart": 0.80322,
+            "loopEnd": 1.603107
+          },
+          {
+            "root": 82,
+            "cents": 0.8,
+            "loopStart": 0.88737,
+            "loopEnd": 2.286825
+          },
+          {
+            "root": 86,
+            "cents": 0.9,
+            "loopStart": 1.199184,
+            "loopEnd": 2.399048
+          },
+          {
+            "root": 89,
+            "cents": -1.7,
+            "loopStart": 0.934739,
+            "loopEnd": 1.935125
+          }
+        ]
+      }
+    ]
+  },
+  "violin": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "main",
+        "lowVelocity": 0.0,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 55,
+            "loopStart": 1.116599,
+            "loopEnd": 2.46873
+          },
+          {
+            "root": 59,
+            "loopStart": 1.058186,
+            "loopEnd": 2.456712
+          },
+          {
+            "root": 63,
+            "loopStart": 1.00424,
+            "loopEnd": 2.478934
+          },
+          {
+            "root": 67,
+            "loopStart": 1.117619,
+            "loopEnd": 2.466281
+          },
+          {
+            "root": 71,
+            "loopStart": 1.058571,
+            "loopEnd": 2.533469
+          },
+          {
+            "root": 75,
+            "loopStart": 1.151383,
+            "loopEnd": 2.626803
+          },
+          {
+            "root": 79,
+            "loopStart": 1.164286,
+            "loopEnd": 2.089342
+          },
+          {
+            "root": 83,
+            "loopStart": 1.093061,
+            "loopEnd": 1.992154
+          },
+          {
+            "root": 87,
+            "loopStart": 1.001497,
+            "loopEnd": 2.026122
+          },
+          {
+            "root": 91,
+            "loopStart": 1.125306,
+            "loopEnd": 2.250612
+          },
+          {
+            "root": 95,
+            "loopStart": 0.969478,
+            "loopEnd": 1.844331
+          },
+          {
+            "root": 99,
+            "loopStart": 1.013016,
+            "loopEnd": 2.563084
+          }
+        ]
+      }
+    ]
+  },
+  "cello": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "main",
+        "lowVelocity": 0.0,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 36,
+            "loopStart": 1.071066,
+            "loopEnd": 1.774921
+          },
+          {
+            "root": 40,
+            "loopStart": 1.193197,
+            "loopEnd": 2.625488
+          },
+          {
+            "root": 44,
+            "loopStart": 1.137483,
+            "loopEnd": 2.487823
+          },
+          {
+            "root": 48,
+            "loopStart": 0.961927,
+            "loopEnd": 2.461066
+          },
+          {
+            "root": 52,
+            "loopStart": 1.164422,
+            "loopEnd": 2.488209
+          },
+          {
+            "root": 56,
+            "loopStart": 1.179501,
+            "loopEnd": 2.380839
+          },
+          {
+            "root": 60,
+            "loopStart": 1.171837,
+            "loopEnd": 2.146757
+          },
+          {
+            "root": 64,
+            "loopStart": 0.797075,
+            "loopEnd": 2.046077
+          },
+          {
+            "root": 68,
+            "loopStart": 1.181066,
+            "loopEnd": 2.206803
+          },
+          {
+            "root": 72,
+            "loopStart": 0.925692,
+            "loopEnd": 1.951134
+          },
+          {
+            "root": 76,
+            "loopStart": 0.896508,
+            "loopEnd": 2.122041
+          }
+        ]
+      }
+    ]
+  },
+  "piano": [24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100, 104],
+  "viola": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "main",
+        "lowVelocity": 0.0,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 48,
+            "loopStart": 1.039546,
+            "loopEnd": 2.489433
+          },
+          {
+            "root": 52,
+            "loopStart": 1.19576,
+            "loopEnd": 2.199615
+          },
+          {
+            "root": 56,
+            "loopStart": 0.801837,
+            "loopEnd": 2.328776
+          },
+          {
+            "root": 60,
+            "loopStart": 1.011043,
+            "loopEnd": 2.412517
+          },
+          {
+            "root": 64,
+            "loopStart": 1.182063,
+            "loopEnd": 2.33195
+          },
+          {
+            "root": 68,
+            "loopStart": 1.129252,
+            "loopEnd": 2.377302
+          },
+          {
+            "root": 72,
+            "loopStart": 1.186576,
+            "loopEnd": 2.586032
+          },
+          {
+            "root": 76,
+            "loopStart": 1.087551,
+            "loopEnd": 1.962971
+          },
+          {
+            "root": 80,
+            "loopStart": 0.951927,
+            "loopEnd": 2.001542
+          },
+          {
+            "root": 84,
+            "loopStart": 1.072766,
+            "loopEnd": 2.0222
+          },
+          {
+            "root": 88,
+            "loopStart": 1.06059,
+            "loopEnd": 1.935669
+          }
+        ]
+      }
+    ]
+  },
+  "choir": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "main",
+        "lowVelocity": 0.0,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 40,
+            "loopStart": 0.815125,
+            "loopEnd": 2.383787
+          },
+          {
+            "root": 44,
+            "loopStart": 0.522993,
+            "loopEnd": 1.94102
+          },
+          {
+            "root": 48,
+            "loopStart": 0.526939,
+            "loopEnd": 1.948231
+          },
+          {
+            "root": 52,
+            "loopStart": 0.900136,
+            "loopEnd": 2.297937
+          },
+          {
+            "root": 56,
+            "loopStart": 1.107143,
+            "loopEnd": 1.831927
+          },
+          {
+            "root": 60,
+            "loopStart": 0.875737,
+            "loopEnd": 2.028844
+          },
+          {
+            "root": 64,
+            "loopStart": 0.999025,
+            "loopEnd": 2.325011
+          },
+          {
+            "root": 68,
+            "loopStart": 0.936553,
+            "loopEnd": 2.285329
+          },
+          {
+            "root": 72,
+            "loopStart": 0.934082,
+            "loopEnd": 2.033946
+          },
+          {
+            "root": 76,
+            "loopStart": 0.912971,
+            "loopEnd": 1.913673
+          },
+          {
+            "root": 80,
+            "loopStart": 0.918163,
+            "loopEnd": 2.493651
+          },
+          {
+            "root": 84,
+            "loopStart": 1.083197,
+            "loopEnd": 2.332676
+          }
+        ]
+      }
+    ]
+  },
+  "trumpet": {
+    "format": "flac",
+    "layers": [
+      {
+        "name": "soft",
+        "lowVelocity": 0.0,
+        "highVelocity": 0.7,
+        "zones": [
+          {
+            "root": 53,
+            "cents": 2.0,
+            "loopStart": 0.969569,
+            "loopEnd": 2.171361
+          },
+          {
+            "root": 57,
+            "cents": -3.0,
+            "loopStart": 0.942925,
+            "loopEnd": 2.044626
+          },
+          {
+            "root": 60,
+            "cents": 0.5,
+            "loopStart": 0.94356,
+            "loopEnd": 2.243583
+          },
+          {
+            "root": 63,
+            "cents": 1.6,
+            "loopStart": 0.758254,
+            "loopEnd": 2.058889
+          },
+          {
+            "root": 67,
+            "cents": 7.8,
+            "loopStart": 0.450181,
+            "loopEnd": 1.45068
+          },
+          {
+            "root": 70,
+            "cents": 0.4,
+            "loopStart": 1.189138,
+            "loopEnd": 2.489184
+          },
+          {
+            "root": 74,
+            "cents": -0.0,
+            "loopStart": 0.73195,
+            "loopEnd": 1.731565
+          },
+          {
+            "root": 77,
+            "cents": 1.3,
+            "loopStart": 1.195306,
+            "loopEnd": 2.595941
+          },
+          {
+            "root": 81,
+            "cents": 0.3,
+            "loopStart": 0.83356,
+            "loopEnd": 1.733537
+          },
+          {
+            "root": 84,
+            "cents": -0.5,
+            "loopStart": 1.176236,
+            "loopEnd": 2.476712
+          }
+        ]
+      },
+      {
+        "name": "loud",
+        "lowVelocity": 0.7001,
+        "highVelocity": 1.0,
+        "zones": [
+          {
+            "root": 53,
+            "cents": -0.9,
+            "loopStart": 1.160998,
+            "loopEnd": 2.163537
+          },
+          {
+            "root": 57,
+            "cents": -3.3,
+            "loopStart": 0.670748,
+            "loopEnd": 2.173673
+          },
+          {
+            "root": 60,
+            "cents": -2.5,
+            "loopStart": 0.988639,
+            "loopEnd": 2.389796
+          },
+          {
+            "root": 63,
+            "cents": -0.6,
+            "loopStart": 0.772041,
+            "loopEnd": 2.071156
+          },
+          {
+            "root": 67,
+            "cents": 3.6,
+            "loopStart": 1.0039,
+            "loopEnd": 2.503673
+          },
+          {
+            "root": 70,
+            "cents": 0.6,
+            "loopStart": 0.674286,
+            "loopEnd": 1.973855
+          },
+          {
+            "root": 74,
+            "cents": 3.2,
+            "loopStart": 0.675442,
+            "loopEnd": 1.674898
+          },
+          {
+            "root": 77,
+            "cents": -3.5,
+            "loopStart": 0.488458,
+            "loopEnd": 1.388027
+          },
+          {
+            "root": 81,
+            "cents": 1.8,
+            "loopStart": 0.759161,
+            "loopEnd": 1.859388
+          },
+          {
+            "root": 84,
+            "cents": -1.6,
+            "loopStart": 1.124082,
+            "loopEnd": 2.023515
+          }
+        ]
+      }
+    ]
+  },
+  "nylon": [40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88],
+  "clean": [40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88],
+  "drive": [40, 44, 48, 52, 56, 60, 64, 68, 72, 76, 80, 84, 88],
+  "bass": [28, 32, 36, 40, 44, 48, 52, 56, 60, 64]
+}

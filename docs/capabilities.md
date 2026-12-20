@@ -35,6 +35,11 @@ Find the interaction you want, then open the named guide for the API and its exa
 | A MIDI clip fixed in seconds (does not move with tempo) | `project.addMidiClip(trackId, { duration, notes, timeBase: "seconds" }, startSeconds)`; `daw-arrange.md` (MIDI clips in seconds) | beats clips with compensated times |
 | Record MIDI notes from a keyboard | `midi/web` `MidiRecorder`: `clock.attach(recorder)`, `await recorder.record({ quantize, length })` → `MidiTake`; `midi.md` | raw `midimessage` listeners, manual note pairing |
 | Play a MIDI keyboard live into a synth | `midi/web` `MidiKeyboard.open(context, { instrument })` from a click; `midi.md` | decoding status bytes yourself |
+| A staff from MIDI notes: note values, ties, triplets, spelling, keys, meters, drum staves | `score` `layoutStaff(notes, uniformMap([4, 4], bars), spelling)`, `layoutDrumStaff`, `INSTRUMENTS`; `score.md` | writing your own beaming and tie rules, a second note store |
+| Marks on notes (articulations, dynamics, slurs, chord symbols) that change the sound, and your own marks | `score` `defineMark`, `builtinRegistry().with(mark)`, `soundOf`, `layerClip`; `score.md` (Marks) | mutating `expression` curves by hand where a mark should own them |
+| Repeats, endings, Segno, Coda, D.S. played back in order | `score` `playbackOrder`, `unrollNotes`; `daw/score` `createPlayback(project)` for a second project to play; `daw-score.md` | looping the clip and counting passes yourself |
+| Read or write MusicXML | `score/musicxml` `importMusicXml`, `exportMusicXml`; `daw/score` `importScore`, `exportScore` for a Project; `score.md` (MusicXML) | scraping the XML with regular expressions |
+| Notation data saved in the song, with undo, authors and agent operations | `daw/score` `partsExt`, `marksExt`, `syncScore`, `setMarkOperation`, `writeRangeOperation`; agent-writable app data goes through `defineOperation`; `daw-score.md` | marks in a side store, an agent writing the extension directly |
 
 ## DJ controls and analysis
 

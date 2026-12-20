@@ -27,7 +27,7 @@ A sequential File decoder and independent audition player. The caller owns the a
 ```typescript fragment: generated from the declarations
 class SampleLibrary {
   readonly output: GainNode;
-  readonly state: _audiorective_core0.ReadonlyCell<
+  readonly state: ReadonlyCell<
     Readonly<{
       rows: readonly SampleRow[];
       decodedBytes: number;
