@@ -8,20 +8,26 @@ type Step = {
   enter?: () => void;
 };
 
+/** The two words the cue shows itself. An app whose own text is not English passes both. */
+type Labels = { open: string; skip: string };
+
 /** A single live cue. The instrument remains playable and owns every action. */
-export function firstPlay(id: string, accent: string, steps: Step[], optional = false) {
+export function firstPlay(id: string, accent: string, steps: Step[], optional = false, labels: Labels = { open: "How to play", skip: "Skip" }) {
   const key = "first-play:" + id;
   const root = document.createElement("div");
   root.className = "first-play";
   root.dataset.app = id;
   root.style.setProperty("--cue", accent);
   root.innerHTML = `
-    <button type="button" class="fp-open" aria-label="How to play" title="How to play">?</button>
+    <button type="button" class="fp-open">?</button>
     <div class="fp-ring"></div>
-    <aside><button type="button" class="fp-skip">Skip</button>
+    <aside><button type="button" class="fp-skip"></button>
       <div role="status" aria-atomic="true"><strong></strong><p></p></div>
     </aside>`;
   const open = root.querySelector("button")!;
+  open.setAttribute("aria-label", labels.open);
+  open.title = labels.open;
+  root.querySelector(".fp-skip")!.textContent = labels.skip;
   const card = root.querySelector("aside")!;
   const ring = root.querySelector<HTMLElement>(".fp-ring")!;
   const title = root.querySelector("strong")!;
