@@ -523,7 +523,7 @@ export function clearSpan<T extends { start: number; duration: number }>(
  * The voice each note of one staff is written in (by note ID): its explicit voice (`explicit` by ID, else the note's own `voice`), else the
  * automatic rule of `assignVoices`. `onStaff` picks the staff's notes out of the part's.
  */
-export function voicesOnStaff<T extends { id?: string; pitch: number; start: number; duration: number; voice?: Voice }>(
+export function voicesOnStaff<T extends { id?: string } & Pick<SourceNote, "pitch" | "start" | "duration" | "voice">>(
   notes: readonly T[],
   onStaff: (n: T) => boolean,
   explicit: Readonly<Record<string, Voice>> = {},
@@ -540,8 +540,9 @@ export function voicesOnStaff<T extends { id?: string; pitch: number; start: num
 /**
  * Like `clearSpan`, but only for the notes of one voice of the staff (see `voicesOnStaff`): what a note or rest entered in `voice`
  * overwrites. A held bass in the other voice is left alone, and so is any note it shares the span with.
+ * `start` and `length` are in beats.
  */
-export function clearVoiceSpan<T extends { id?: string; pitch: number; start: number; duration: number; voice?: Voice }>(
+export function clearVoiceSpan<T extends { id?: string } & Pick<SourceNote, "pitch" | "start" | "duration" | "voice">>(
   draft: T[],
   start: number,
   length: number,
