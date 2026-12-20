@@ -14,13 +14,21 @@ export type ProposedNote = Readonly<{
   voice?: 1 | 2;
 }>;
 
+/** Which voice of which staff a proposed measure replaces; absent: every voice (what `score.writeRange` does without `voice`). */
+export type ProposalScope = Readonly<{
+  /** Replace only the notes of this voice, leave the other alone. */
+  voice?: 1 | 2;
+  /** The staff of a two-staff part (0 upper, 1 lower); needed with `voice` on a piano. */
+  staff?: 0 | 1;
+}>;
+
 /** Where `propose_measures` hands its notes. The host shows them in the score and lets the person accept or reject. */
 export interface ProposalSink {
   /**
    * Offer `notes` as the new content of one measure of one part. `measureIndex` counts from 0. The measure is already checked: every
    * note starts and ends inside it. Throw (or reject) with a sentence the agent can act on to refuse, for example when another proposal is still open.
    */
-  propose(clipId: string, measureIndex: number, notes: readonly ProposedNote[], reason: string): void | Promise<void>;
+  propose(clipId: string, measureIndex: number, notes: readonly ProposedNote[], reason: string, scope?: ProposalScope): void | Promise<void>;
   /**
    * What `score_status` reports about this agent's proposals: the ones still waiting for the person (measures from 0), and what became of the ones
    * answered since the last call (each reported once). Without it the status says nothing is pending and nothing was answered.

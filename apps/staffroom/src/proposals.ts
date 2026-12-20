@@ -7,6 +7,8 @@
  */
 import type { Project } from "@audiorective/daw/project";
 import { type WriteRangeResult } from "@audiorective/daw/score";
+import { onStaff, voicesOnStaff, type InstrumentId, type SourceNote, type Voice } from "@audiorective/score";
+import type { ProposalScope } from "./agent-bridge/types";
 import { AGENT } from "./authors";
 import { t } from "./i18n";
 import type { NoteInit } from "./templates";
@@ -15,7 +17,7 @@ import type { NoteInit } from "./templates";
 export type ProposalSource = "external";
 
 /** What one proposed measure holds. `notes` start at beats from the start of the piece. */
-export type ProposedMeasure = { notes: NoteInit[]; by: ProposalSource; reason: string; label: string };
+export type ProposedMeasure = { notes: NoteInit[]; by: ProposalSource; reason: string; label: string; scope?: ProposalScope };
 
 /** Which proposal an action means: one measure (0-based) of one part, or of every part when `clipId` is absent. */
 export type ProposalKey = { clipId?: string; measure: number };
@@ -29,13 +31,21 @@ export type ProposalHost = {
 };
 
 /** Rewrite the notes that start in `[from, to)` of a part as author "agent", in place, so the marks of the notes that stay stay. */
-export function writeMeasure(project: Project, [from, to]: readonly [number, number], clipId: string, notes: readonly NoteInit[]): WriteRangeResult {
+export function writeMeasure(
+  project: Project,
+  [from, to]: readonly [number, number],
+  clipId: string,
+  notes: readonly NoteInit[],
+  scope: ProposalScope = {},
+): WriteRangeResult {
   return project.operations.call(
     "score.writeRange",
     {
       clipId,
       from,
       to,
+      ...(scope.voice ? { voice: scope.voice } : {}),
+      ...(scope.staff !== undefined ? { staff: scope.staff } : {}),
       notes: notes.map((x) => ({
         pitch: x.pitch,
         start: x.start,
@@ -47,6 +57,26 @@ export function writeMeasure(project: Project, [from, to]: readonly [number, num
     },
     { author: AGENT },
   ) as WriteRangeResult;
+}
+
+/**
+ * The notes of a part that stay on the page while a proposed measure `[from, to)` is shown: what accepting would replace is gone from the preview.
+ * Without a voice that is every note starting in the range; with a voice only that voice of that staff, as the notes are now, so the other voice is still drawn.
+ */
+export function notesKept(
+  notes: readonly SourceNote[],
+  instrument: InstrumentId,
+  scope: ProposalScope | undefined,
+  from: number,
+  to: number,
+  explicit: Readonly<Record<string, Voice>>,
+): SourceNote[] {
+  const { voice, staff } = scope ?? {};
+  const here = (n: { pitch: number }) => staff === undefined || onStaff(instrument, staff, n.pitch);
+  const voiceOf = voice ? voicesOnStaff(notes, here, explicit) : undefined;
+  return notes.filter(
+    (n) => n.start < from - 1e-9 || n.start >= to - 1e-9 || !here(n) || (voiceOf !== undefined && (voiceOf.get(n.id) ?? 1) !== voice),
+  );
 }
 
 /** What became of one proposed measure: the person accepted it, rejected it, or edited it (which drops the proposal). */
@@ -103,7 +133,12 @@ export class ProposalStore {
   }
 
   /** Offer `notes` as the new content of a measure. */
-  add(clipId: string, measure: number, notes: readonly NoteInit[], meta: { by: ProposalSource; reason: string; label: string }): void {
+  add(
+    clipId: string,
+    measure: number,
+    notes: readonly NoteInit[],
+    meta: { by: ProposalSource; reason: string; label: string; scope?: ProposalScope },
+  ): void {
     const m = this.byClip.get(clipId) ?? new Map<number, ProposedMeasure>();
     m.set(measure, {
       notes: notes.map((n) => ({
@@ -122,11 +157,11 @@ export class ProposalStore {
 
   /** Write proposed measures into the song as one agent edit; all of them when `only` is absent. */
   accept(only?: ProposalKey): void {
-    const writes: { clipId: string; measure: number; notes: NoteInit[]; label: string }[] = [];
+    const writes: { clipId: string; measure: number; notes: NoteInit[]; label: string; scope?: ProposalScope }[] = [];
     for (const [clipId, measures] of this.byClip)
       for (const [measure, p] of measures) {
         if (only && ((only.clipId && only.clipId !== clipId) || only.measure !== measure)) continue;
-        writes.push({ clipId, measure, notes: p.notes, label: p.label });
+        writes.push({ clipId, measure, notes: p.notes, label: p.label, ...(p.scope ? { scope: p.scope } : {}) });
       }
     if (!writes.length) return;
     const labels = [...new Set(writes.map((w) => w.label))];
@@ -135,7 +170,7 @@ export class ProposalStore {
       // One agent edit for everything accepted together; a measure that cannot be written undoes the lot.
       touched = this.host.project.edit(
         labels.length === 1 ? labels[0] : t("agent.proposal"),
-        () => writes.flatMap((w) => writeMeasure(this.host.project, this.host.span(w.measure), w.clipId, w.notes).touched),
+        () => writes.flatMap((w) => writeMeasure(this.host.project, this.host.span(w.measure), w.clipId, w.notes, w.scope).touched),
         {
           author: AGENT,
         },

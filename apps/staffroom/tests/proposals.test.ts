@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { agentTools } from "../src/agent-bridge";
 import { midiClip, readParts } from "@audiorective/daw/score";
 import { AGENT, YOU } from "../src/authors";
-import { ProposalStore } from "../src/proposals";
+import { ProposalStore, notesKept } from "../src/proposals";
 import { scoreApp } from "./harness/score-app";
 
 /** The demo piece is 4/4, so measure m (0-based) spans beats [4m, 4m+4). */
@@ -160,5 +160,102 @@ describe("ProposalStore", () => {
     store.accept();
     project.undo({ author: AGENT });
     expect(notesIn(flute, 0, 4)).toEqual(personal);
+  });
+});
+
+describe("a proposed measure written in one voice", () => {
+  /** The piano template with a held low C (voice 2) and a left-hand line over it in bar 1, plus a store and the tools wired to it. */
+  function pianoSetup() {
+    const { project } = scoreApp("piano");
+    const clipId = readParts(project)[0].clipId;
+    expect(readParts(project)[0].instrument).toBe("piano");
+    project.operations.call(
+      "score.writeRange",
+      {
+        clipId,
+        from: 0,
+        to: 4,
+        notes: [
+          { pitch: 36, start: 0, duration: 4, voice: 2 },
+          { pitch: 52, start: 0, duration: 1 },
+          { pitch: 53, start: 1, duration: 1 },
+          { pitch: 55, start: 2, duration: 2 },
+        ],
+      },
+      { author: YOU },
+    );
+    const store = new ProposalStore({ project, span, changed: () => {} });
+    const tools = agentTools({
+      project,
+      mode: () => "propose",
+      proposals: {
+        propose: (c, m, notes, reason, scope) => store.add(c, m, notes, { by: "external", reason, label: "L", ...(scope ? { scope } : {}) }),
+      },
+    });
+    const call = (args: unknown) => tools.find((t) => t.name === "propose_measures")!.call(args);
+    const bar = () =>
+      untracked(() => midiClip(project, clipId)!.midi.notes.value)
+        .filter((n) => n.start < 4)
+        .map((n) => n.pitch)
+        .sort((a, b) => a - b);
+    return { project, clipId, store, call, bar };
+  }
+
+  it("keeps the other voice when accepted, in one undo step, and replaces every voice without a voice", async () => {
+    const { project, store, call, bar } = pianoSetup();
+    expect(bar()).toEqual([36, 52, 53, 55]);
+    const res = await call({
+      part: 0,
+      reason: "new line",
+      measures: [
+        {
+          measure: 1,
+          voice: 1,
+          staff: 1,
+          notes: [
+            { pitch: 57, start: 0, duration: 2 },
+            { pitch: 59, start: 2, duration: 2 },
+          ],
+        },
+      ],
+    });
+    expect(res.isError).toBeUndefined();
+    expect(bar()).toEqual([36, 52, 53, 55]); // nothing changed yet
+    store.accept();
+    expect(bar()).toEqual([36, 57, 59]);
+    expect(project.undo({ author: AGENT }).status).toBe("applied");
+    expect(bar()).toEqual([36, 52, 53, 55]);
+    await call({ part: 0, reason: "all", measures: [{ measure: 1, notes: [{ pitch: 57, start: 0, duration: 4 }] }] });
+    store.accept();
+    expect(bar()).toEqual([57]);
+  });
+
+  it("previews the other voice as it stays, and drops only the voice being replaced", async () => {
+    const { clipId, project, store, call } = pianoSetup();
+    await call({ part: 0, reason: "r", measures: [{ measure: 1, voice: 1, staff: 1, notes: [{ pitch: 57, start: 0, duration: 4 }] }] });
+    const scope = store.byClip.get(clipId)!.get(0)!.scope;
+    expect(scope).toEqual({ voice: 1, staff: 1 });
+    const notes = untracked(() => midiClip(project, clipId)!.midi.notes.value).map((n) => ({
+      id: n.id,
+      pitch: n.pitch,
+      start: n.start,
+      duration: n.duration,
+    }));
+    const explicit = Object.fromEntries(notes.filter((n) => n.pitch === 36).map((n) => [n.id, 2 as const]));
+    const low = (list: { pitch: number; start: number }[]) => list.filter((n) => n.pitch < 60 && n.start < 4).map((n) => n.pitch);
+    expect(low(notesKept(notes, "piano", scope, 0, 4, explicit))).toEqual([36]);
+    expect(low(notesKept(notes, "piano", undefined, 0, 4, explicit))).toEqual([]);
+  });
+
+  it("names the accepted values and refuses what cannot be written, sending nothing", async () => {
+    const { call, store } = pianoSetup();
+    const one = (extra: object, notes = [{ pitch: 57, start: 0, duration: 1 }]) =>
+      call({ part: 0, reason: "r", measures: [{ measure: 1, notes, ...extra }] });
+    expect((await one({ voice: 3, staff: 1 })).content).toMatch(/"voice" must be 1 \(stems up\) or 2 \(stems down\), not 3/);
+    expect((await one({ voice: 1 })).content).toMatch(/needs "staff": 0 \(upper.*1 \(lower/);
+    expect((await one({ voice: 1, staff: 2 })).content).toMatch(/"staff" must be 0 .* or 1 /);
+    expect((await one({ voice: 1, staff: 0 }, [{ pitch: 57, start: 0, duration: 1 }])).content).toMatch(/not on staff 0/);
+    expect((await one({ voice: 1, staff: 1 }, [{ pitch: 57, start: 0, duration: 1, voice: 2 } as never])).content).toMatch(/must be 1 or left out/);
+    expect(store.count).toBe(0);
   });
 });
