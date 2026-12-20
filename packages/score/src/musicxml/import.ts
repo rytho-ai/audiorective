@@ -14,7 +14,7 @@ import { spell, spellingOf, type Spelling } from "../notation";
 import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
 import type { Voice } from "../voices";
 import { approximatedNotes } from "./audit";
-import { MusicXmlError, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
+import { HOLD_TAG, MusicXmlError, TARGET_TAG, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
 import { chooseInstrument } from "./instrument";
 import { child, childNumber, childText, childrenNamed, parseXml, XmlError, type XmlElement } from "./xml";
 
@@ -171,7 +171,7 @@ type Dir =
   | { kind: "wedge"; type: string; number: string; m: number; off: number; staff?: number }
   | { kind: "pm"; type: "start" | "stop"; m: number; off: number }
   | { kind: "pedal"; type: string; m: number; off: number; staff?: number }
-  | { kind: "span"; mark: "rit" | "accel"; type: "start" | "stop"; m: number; off: number; staff?: number }
+  | { kind: "span"; mark: "rit" | "accel"; type: "start" | "stop"; m: number; off: number; staff?: number; target?: number }
   | { kind: "pmNext"; m: number; off: number };
 type RawRange = { mark: string; from: Raw; to: Raw; data: Rec };
 
@@ -295,7 +295,8 @@ export function importMusicXml(text: string): ImportResult {
     const redrawn = hasUnpitched(partEl) ? new Set(["stem", "notehead"]) : new Set<string>();
     const walk = (el: XmlElement) => {
       for (const c of el.children) {
-        if (GENERIC_DROPS[c.name] && !redrawn.has(c.name)) drop(GENERIC_DROPS[c.name], where);
+        const ours = c.name === "other-direction" && c.text.trim().startsWith(TARGET_TAG);
+        if (GENERIC_DROPS[c.name] && !redrawn.has(c.name) && !ours) drop(GENERIC_DROPS[c.name], where);
         if (c.name !== "print") walk(c);
       }
     };
@@ -776,7 +777,7 @@ export function importMusicXml(text: string): ImportResult {
     const open = new Map<string, { type: string; abs: number; staff?: number }>();
     let pm: number | undefined;
     let pedalOpen: { abs: number; staff?: number; retakes: number[] } | undefined;
-    const spans = new Map<string, { abs: number; staff?: number }>();
+    const spans = new Map<string, { abs: number; staff?: number; target?: number }>();
     const addMark = (r: Raw, id: string, data: Rec) => {
       const k = keys.get(r)!;
       (noteMarks[k] ??= {})[id] = data;
@@ -826,7 +827,7 @@ export function importMusicXml(text: string): ImportResult {
         } else if (ev.type === "change" && pedalOpen) pedalOpen.retakes.push(abs);
         else pedalOpen = { abs, staff: ev.staff, retakes: [] };
       } else if (ev.kind === "span") {
-        if (ev.type === "start") spans.set(ev.mark, { abs, staff: ev.staff });
+        if (ev.type === "start") spans.set(ev.mark, { abs, staff: ev.staff, target: ev.target });
         else {
           const w = spans.get(ev.mark);
           if (!w) continue;
@@ -835,7 +836,8 @@ export function importMusicXml(text: string): ImportResult {
           const from = list.find((r) => r.abs >= w.abs - EPS);
           const lastStart = Math.max(-1, ...list.filter((r) => r.abs < abs - EPS).map((r) => r.abs));
           const to = list.find((r) => r.abs === lastStart);
-          if (from && to && to.abs >= from.abs - EPS) ranges.push({ mark: ev.mark, from: keys.get(from)!, to: keys.get(to)!, data: {} });
+          if (from && to && to.abs >= from.abs - EPS)
+            ranges.push({ mark: ev.mark, from: keys.get(from)!, to: keys.get(to)!, data: w.target === undefined ? {} : { target: w.target } });
           else drop(`${ev.mark === "rit" ? "rit." : "accel."} with no notes under it`, where);
         }
       } else if (ev.kind === "pmNext") {
@@ -1023,6 +1025,12 @@ function readNotations(
         case "fermata":
           raw.marks.fermata = {};
           break;
+        case "other-notation": {
+          const hold = c.text.trim().startsWith(HOLD_TAG) ? Number(c.text.trim().slice(HOLD_TAG.length)) : NaN;
+          if (Number.isFinite(hold) && raw.marks.fermata) raw.marks.fermata = { hold };
+          else dropWhat("notation other-notation");
+          break;
+        }
         case "tied":
         case "tuplet":
         case "arpeggiate":
@@ -1176,6 +1184,10 @@ function readDirection(
   let signSegno = false;
   let signCoda = false;
   let metBpm: number | undefined;
+  const spanTarget = types
+    .flatMap((t) => childrenNamed(t, "other-direction"))
+    .map((o) => (o.text.trim().startsWith(TARGET_TAG) ? Number(o.text.trim().slice(TARGET_TAG.length)) : NaN))
+    .find((x) => Number.isFinite(x));
   for (const t of types) {
     for (const c of t.children) {
       switch (c.name) {
@@ -1208,6 +1220,8 @@ function readDirection(
           break;
         case "words":
           break;
+        case "other-direction":
+          break; // a foreign one is counted by the part-wide walk; ours is read above as the target of the dashed line
         case "dashes": {
           const n = c.attrs.number ?? "1";
           const tempoWord = RIT.test(words) ? "rit" : ACCEL.test(words) ? "accel" : undefined;
@@ -1216,7 +1230,7 @@ function readDirection(
             p.tempoDashes.delete(n);
           } else if (c.attrs.type === "start" && tempoWord) {
             p.tempoDashes.set(n, tempoWord);
-            p.dirs.push({ kind: "span", mark: tempoWord, type: "start", m, off, staff });
+            p.dirs.push({ kind: "span", mark: tempoWord, type: "start", m, off, staff, target: spanTarget });
           } else if (c.attrs.type === "stop" && p.pmDashes.has(n)) {
             p.pmDashes.delete(n);
             p.dirs.push({ kind: "pm", type: "stop", m, off });
