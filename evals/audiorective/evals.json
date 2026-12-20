@@ -2083,7 +2083,7 @@
       "expectations": [
         "Lays the staff out with layoutStaff from @audiorective/score with a measure map (uniformMap or buildMeasureMap), and does not write its own note-value, tie or triplet rules.",
         "Stores the accent as a mark through marksExt of @audiorective/daw/score (a note mark keyed by note id), not in a separate store of the app.",
-        "Changes the marks and calls syncScore inside one project.edit so the mark and its sound are one undo step."
+        "Writes the accent with setMark inside one project.edit (setMark lays the sound with syncScore in the same step), or changes marksExt and calls syncScore in that edit, so the mark and its sound are one undo step."
       ]
     },
     {
@@ -2095,7 +2095,7 @@
       "expectations": [
         "Registers setKeyOperation, setTempoOperation and setMarkOperation of @audiorective/daw/score on the project, passing a ScoreEnv (a mark registry and beats per second) to the last two.",
         "The assistant calls the operations by name (score.setKey, score.setTempo, score.setMark), through run_operation of the DAW MCP tools or project.operations.call with an author.",
-        "States or follows that agent-writable app data goes through defineOperation rather than writing project.extension directly."
+        "Never lets the assistant write project.extension directly: every write the assistant makes goes through a registered operation (the score operations of @audiorective/daw/score, or an app operation made with defineOperation)."
       ]
     },
     {
