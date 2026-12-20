@@ -321,6 +321,21 @@ try {
     expect(bad.isError && bad.text.includes("must be 1, 2 or null"), bad.text);
   });
 
+  await step("an agent's edit label is shown as text in the history, never as markup", async () => {
+    const label = '<img src=x onerror="window.__pwned=1">bold <b>label</b>';
+    const r = await call("apply_edits", {
+      expectedVersion: await version(),
+      label,
+      ops: [{ type: "setMarkers", markers: [{ name: "e2e", atBeat: 0 }] }],
+    });
+    expect(!r.isError, r.text);
+    await until(() => document.querySelector("#history").textContent.includes("onerror"));
+    expect((await page.locator("#history img, #history li b").count()) === 0, "the label was parsed as HTML");
+    expect(!(await page.evaluate(() => window.__pwned)), "markup in a label ran script");
+    expect((await page.locator("#history li:first-child").innerText()).includes("<b>label</b>"), "the label text is not shown as written");
+    await call("undo");
+  });
+
   await step("the switch off: status 未連線, and a further MCP call fails cleanly", async () => {
     await page.click("#extToggle");
     await until(() => document.querySelector("#extStatusLabel").textContent === "未連線");

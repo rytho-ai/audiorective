@@ -8,7 +8,7 @@
 import type { AgentMode } from "../agent-bridge";
 import { proposals } from "../app/agent-session";
 import { reconnectExternal, setExternalOn, setExternalPort } from "../app/external-session";
-import { $ } from "../app/dom";
+import { $, esc } from "../app/dom";
 import { state } from "../app/state";
 import { locale, t } from "../i18n";
 import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
@@ -55,7 +55,6 @@ function renderConnection() {
   $("#cmdRegister").textContent = cmd.register;
 }
 
-const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour12: false });
 
 /** The agent's calls, oldest first. */

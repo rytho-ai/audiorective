@@ -4,7 +4,7 @@
  * Reads: the Project's history entries.
  */
 
-import { $ } from "../app/dom";
+import { $, esc } from "../app/dom";
 import { historyLabel, t } from "../i18n";
 import { project, syncMine } from "../app/model";
 import { endTriplet, state } from "../app/state";
@@ -62,7 +62,7 @@ export function renderHistory() {
         .slice(0, 14)
         .map(
           (g) =>
-            `<li class="${g.side}"><span class="dot ${g.author === AGENT ? "agent" : "you"}"></span><span>${g.author === AGENT ? g.label : historyLabel(g.label)}${g.count > 1 ? ` <em>× ${g.count}</em>` : ""}</span><span class="side">${g.side === "redo" ? t("history.undone") : ""}</span></li>`,
+            `<li class="${g.side}"><span class="dot ${g.author === AGENT ? "agent" : "you"}"></span><span>${esc(g.author === AGENT ? g.label : historyLabel(g.label))}${g.count > 1 ? ` <em>× ${g.count}</em>` : ""}</span><span class="side">${g.side === "redo" ? t("history.undone") : ""}</span></li>`,
         )
         .join("")
     : `<li class="empty">${t("history.empty")}</li>`;
