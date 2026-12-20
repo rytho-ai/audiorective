@@ -113,7 +113,8 @@ test("staccato, accent, tenuto and fermata are drawn over the digit, above its o
     ranges: [],
     settings: {},
   };
-  const { host, done } = draw([flute(notes)], marks);
+  // the techniques are for parts with a tab staff, so this tune is a guitar's
+  const { host, done } = draw([{ ...flute(notes), instrument: "guitar" }], marks);
   const count = (m: string) => host.querySelectorAll(`.jp-mark[data-mark="${m}"]`).length;
   expect(count("staccato")).toBe(2);
   expect(count("accent")).toBe(2);

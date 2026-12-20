@@ -2,7 +2,7 @@
 import { Workspace, renderMixRange } from "@audiorective/daw";
 import { Project } from "@audiorective/daw/project";
 import { appRegistry } from "../src/app-marks";
-import { marksExt, setMark, syncScore, type MidiProjectClip } from "@audiorective/daw/score";
+import { marksExt, partsExt, setMark, syncScore, type MidiProjectClip } from "@audiorective/daw/score";
 import type { DynamicsMode, MarksData } from "@audiorective/score";
 
 export const RATE = 48000;
@@ -22,6 +22,7 @@ export type Setup = (api: {
 export async function renderSong(notes: readonly SongNote[], setup: Setup, seconds: number) {
   const project = new Project({ bpm: BPM });
   const track = project.addTrack("Part", "midi");
+  project.extension(partsExt).set({ [track.id]: "guitar" }); // the guitar techniques these songs use are for parts with a tab staff
   project.addMidiClip(track.id, { duration: 16, notes: notes.map((n) => ({ pitch: 69, velocity: 0.6, ...n })) }, 0);
   const sine = new Float32Array(8 * RATE).map((_, i) => Math.sin((2 * Math.PI * HZ * i) / RATE));
   project.setTrackSampler(track.id, { zones: [{ rootNote: 69, audio: { sampleRate: RATE, channels: [sine] } }] });

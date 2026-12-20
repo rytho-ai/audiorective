@@ -177,14 +177,15 @@ types: McpTool, McpToolCategory, McpToolResult, McpToolsOptions, OpSpec
 ### `@audiorective/daw/score`
 
 ```text
-values: MAX_MEASURES, applyScoreDoc, createPlayback, editNotes, exportMusicXmlOperation, exportScore, fretsExt,
-  importScore, instrumentsOf, keyExt, layersExt, lyricOf, marksExt, measureCount, measureMapOf, midiClip, midiClipsOf,
-  partsExt, proposeKeyAndMeterOperation, readKey, readMeter, readOperation, readParts, readRepeats, readScoreDoc,
-  readTempo, readTempoChanges, readTitle, repeatsExt, setDynamicsMode, setKey, setKeyOperation, setLyric, setMark,
-  setMarkOperation, setMeasureCount, setMeasureCountOperation, setNaturalVibrato, setRepeat, setRepeatOperation,
-  setSpelling, setSpellingOperation, setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, setTitle,
-  setTitleOperation, setVoice, setVoiceOperation, spellingExt, syncScore, trimRepeatMarks, voicesExt,
-  writeDrumPatternOperation, writeRange, writeRangeOperation
+values: MAX_MEASURES, applyScoreDoc, createPlayback, editNotes, effectiveMarks, exportMusicXmlOperation, exportScore,
+  fretsExt, guitarMarkRefusal, importScore, instrumentOfClip, instrumentsOf, keyExt, layersExt, lyricOf, marksExt,
+  measureCount, measureMapOf, midiClip, midiClipsOf, partsExt, proposeKeyAndMeterOperation, readKey, readMeter,
+  readOperation, readParts, readRepeats, readScoreDoc, readTempo, readTempoChanges, readTitle, repeatsExt,
+  setDynamicsMode, setKey, setKeyOperation, setLyric, setMark, setMarkOperation, setMeasureCount,
+  setMeasureCountOperation, setNaturalVibrato, setRepeat, setRepeatOperation, setSpelling, setSpellingOperation,
+  setTempo, setTempoOperation, setTimeSignature, setTimeSignatureOperation, setTitle, setTitleOperation, setVoice,
+  setVoiceOperation, spellingExt, syncScore, trimRepeatMarks, voicesExt, writeDrumPatternOperation, writeRange,
+  writeRangeOperation
 types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, PlaybackOptions, ProposeKeyAndMeterArgs, ScoreEnv,
   ScoreFileMetadata, ScoreMetadataWriter, ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs,
   SetMeasureCountResult, SetRepeatArgs, SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs,

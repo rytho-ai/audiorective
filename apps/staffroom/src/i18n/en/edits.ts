@@ -36,6 +36,10 @@ export const edits: Messages<typeof zh> = {
   },
   "parts.keptToKit": ". Notes keep their MIDI keys; each key is one drum piece",
   "parts.keptToPitch": ". Notes keep their MIDI keys, now read as pitches (drum keys are all in the low register)",
+  "parts.guitarMarksKept": {
+    one: ". Its {n} guitar technique mark is kept but not drawn or played; switching back brings it back",
+    other: ". Its {n} guitar technique marks are kept but not drawn or played; switching back brings them back",
+  },
   "parts.loadingSound": "Loading the {name} sound…",
   "parts.changeTo": "Change to {name}",
   "parts.changed": "Part {part} is now {name}{note}",

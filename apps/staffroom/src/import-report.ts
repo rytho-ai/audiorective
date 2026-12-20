@@ -53,6 +53,7 @@ const LABEL_PATTERNS: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^dynamic (.+)$/, (m) => t("drop.dynamic", { name: m[1] })],
   [/^sound attribute (.+)$/, (m) => t("drop.sound", { name: m[1] })],
   [/^articulation (.+)$/, (m) => t("drop.articulation", { name: m[1] })],
+  [/^guitar technique (.+) on a part without a tab staff$/, (m) => t("drop.guitarOffTab", { name: m[1] })],
   [/^technical (.+)$/, (m) => t("drop.technical", { name: m[1] })],
   [/^unknown element (.+)$/, (m) => t("drop.unknown", { name: m[1] })],
 ];

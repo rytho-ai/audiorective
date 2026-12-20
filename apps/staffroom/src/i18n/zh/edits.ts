@@ -28,6 +28,7 @@ export const edits = {
   "parts.keptToKit.lost": "。音符照原本的 MIDI 音鍵留著，{n} 個不是鼓件，會畫在譜中間那條線上",
   "parts.keptToKit": "。音符照原本的 MIDI 音鍵留著，每個音鍵就是一件鼓",
   "parts.keptToPitch": "。音符照原本的 MIDI 音鍵留著，現在當成音高來讀（鼓的音鍵都在低音域）",
+  "parts.guitarMarksKept": "。{n} 個吉他技巧記號還留在資料裡，但不會畫也不會發聲；換回吉他就會回來",
   "parts.loadingSound": "載入{name}音色…",
   "parts.changeTo": "換成{name}",
   "parts.changed": "第 {part} 聲部換成{name}{note}",

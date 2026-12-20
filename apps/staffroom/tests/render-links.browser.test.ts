@@ -84,8 +84,27 @@ test("a slide whose first note is in the lower voice and whose voice has no note
   // bar 1: a held C5 over C4, E4; bar 2: one voice. The E4 of the lower voice slides to the G4 that starts bar 2.
   const low2 = n(64, 2, 2, 2);
   const notes = [n(72, 0, 4, 1), n(60, 0, 2, 2), low2, n(67, 4, 2), n(65, 6, 2)];
-  const plain = draw("piano", notes, {}, 2);
-  const marked = draw("piano", notes, { [low2.id]: { "guitar.slide": {} } }, 2);
+  const plain = draw("guitar", notes, {}, 2);
+  const marked = draw("guitar", notes, { [low2.id]: { "guitar.slide": {} } }, 2);
   const lines = (h: HTMLElement) => h.querySelectorAll("path, line").length;
   expect(lines(marked.host)).toBeGreaterThan(lines(plain.host));
+});
+
+test("a piano that still holds guitar techniques (saved before the rule) draws exactly what it draws without them", () => {
+  const techniques = [
+    { "guitar.slide": {} },
+    { "guitar.legato": {} },
+    { "guitar.pm": {} },
+    { "guitar.bend": { semitones: 2 } },
+    { "guitar.vibrato": {} },
+  ] as Record<string, Record<string, unknown>>[];
+  const strayOn = (list: SourceNote[]) => Object.fromEntries(list.map((q, i) => [q.id, techniques[i % techniques.length]]));
+  const same = (h: HTMLElement) => h.innerHTML.replace(/ id="[^"]*"/g, "").replace(/(url\(#|href="#)[^")]*/g, "$1");
+  const notes = run(2);
+  const plain = draw("piano", notes, {}, 2);
+  const marked = draw("piano", notes, strayOn(notes), 2);
+  expect(same(marked.host)).toBe(same(plain.host));
+  expect(marked.host.textContent).not.toMatch(/P\.M\./);
+  // the same marks on a guitar do draw something
+  expect(same(draw("guitar", notes, strayOn(notes), 2).host)).not.toBe(same(draw("guitar", notes, {}, 2).host));
 });

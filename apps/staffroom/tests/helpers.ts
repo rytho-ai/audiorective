@@ -1,9 +1,10 @@
 import { Project } from "@audiorective/daw/project";
-import type { MidiProjectClip } from "@audiorective/daw/score";
+import { partsExt, type MidiProjectClip } from "@audiorective/daw/score";
 import {
   builtinRegistry,
   emptyMarks,
   instancesIn,
+  type InstrumentId,
   type MarkRegistry,
   type NoteLike,
   type RangeMark,
@@ -46,9 +47,13 @@ export const at = (points: readonly { time: number; value: number }[] | undefine
 };
 
 /** A guitar-like project: three notes in one clip. */
-export function guitarProject(notes: { pitch: number; start: number; duration: number; velocity?: number }[] = []) {
+export function guitarProject(
+  notes: { pitch: number; start: number; duration: number; velocity?: number }[] = [],
+  instrument: InstrumentId = "guitar",
+) {
   const project = new Project({ title: "t", bpm: 84, signature: [4, 4] });
   const track = project.addTrack("Guitar", "midi");
+  project.extension(partsExt).set({ [track.id]: instrument });
   project.addMidiClip(
     track.id,
     {

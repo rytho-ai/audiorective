@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { marksExt, syncScore, readParts, type MidiProjectClip } from "@audiorective/daw/score";
-import { createScore } from "../src/templates";
+import { TEMPLATES, createScore } from "../src/templates";
+import { acceptsGuitarMarks, isGuitarMark } from "@audiorective/score";
 import { BPS, ENV, at, guitarProject, note, soundFor } from "./helpers";
 
 const expressionOf = (n: ReturnType<typeof note>, marks: Record<string, Record<string, unknown>>, notes = [n]) =>
@@ -94,5 +95,20 @@ describe("the guitar template", () => {
     expect(lick.some((n) => n.expression?.gain?.[0].value === 0.55)).toBe(true);
     expect(lick.filter((n) => n.expression?.gain?.at(-1)?.value === 0.03)).toHaveLength(4);
     expect(readParts(project)).toHaveLength(1);
+  });
+});
+
+describe("guitar techniques stay on parts with a tab staff", () => {
+  it("no template writes one anywhere else", () => {
+    for (const { id } of TEMPLATES) {
+      const { project } = createScore(id);
+      const marks = project.extension(marksExt).value;
+      for (const part of readParts(project)) {
+        if (acceptsGuitarMarks(part.instrument)) continue;
+        const clip = project.tracks.flatMap((t) => t.clips).find((c) => c.id === part.clipId) as MidiProjectClip;
+        for (const n of clip.midi.notes.value)
+          expect(Object.keys(marks.notes[n.id] ?? {}).filter(isGuitarMark), `${id}: ${part.instrument}`).toEqual([]);
+      }
+    }
   });
 });

@@ -44,6 +44,7 @@ export const files: Messages<typeof zh> = {
   "drop.dynamic": "Dynamic {name}",
   "drop.sound": "Playback setting ({name})",
   "drop.articulation": "Articulation ({name})",
+  "drop.guitarOffTab": "Guitar technique ({name}) on a part without a tab staff",
   "drop.technical": "Technique mark ({name})",
   "drop.unknown": "Unknown element <{name}>",
   "export.left": { one: "{n} mark does not fit in the file and was left out", other: "{n} marks do not fit in the file and were left out" },

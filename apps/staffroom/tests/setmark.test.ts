@@ -159,12 +159,15 @@ describe("score.read", () => {
   });
 
   it("writes chords with +, ties with ~, and the two ends of a range mark", () => {
-    const { project } = guitarProject([
-      { pitch: 60, start: 0, duration: 1 },
-      { pitch: 64, start: 0, duration: 1 },
-      { pitch: 67, start: 0, duration: 1 },
-      { pitch: 62, start: 3, duration: 2 }, // across the bar line: a tie
-    ]);
+    const { project } = guitarProject(
+      [
+        { pitch: 60, start: 0, duration: 1 },
+        { pitch: 64, start: 0, duration: 1 },
+        { pitch: 67, start: 0, duration: 1 },
+        { pitch: 62, start: 3, duration: 2 }, // across the bar line: a tie
+      ],
+      "piano",
+    );
     register(project);
     const noteIds = (project.tracks[0].clips[0] as MidiProjectClip).midi.notes.value.map((n) => n.id);
     call(project, { mark: "slur", range: { from: noteIds[0], to: noteIds[3] } });

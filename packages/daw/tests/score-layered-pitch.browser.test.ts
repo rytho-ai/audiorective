@@ -5,7 +5,7 @@
 import { expect, test } from "vitest";
 import { Workspace, renderMixRange } from "../src";
 import { Project } from "../src/project";
-import { marksExt, syncScore, type MidiProjectClip } from "../src/score";
+import { marksExt, partsExt, syncScore, type MidiProjectClip } from "../src/score";
 import { builtinRegistry, evalAt, type Point } from "@audiorective/score";
 
 const RATE = 48000;
@@ -25,6 +25,7 @@ const cents = (hz: number) => 1200 * Math.log2(hz / HZ);
 async function measure(marks: "none" | "bend", manual: boolean) {
   const project = new Project({ bpm: BPM });
   const track = project.addTrack("Guitar", "midi");
+  project.extension(partsExt).set({ [track.id]: "guitar" });
   const manualCurve = {
     pitch: [
       { time: 0, value: 0 },

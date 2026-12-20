@@ -37,21 +37,21 @@ for (const [instrument, pitch] of [
   });
 }
 
-test("a bend and a vibrato mark on a looped, sustained clarinet note reach the pitch they say", async () => {
-  // A4 on the clarinet: the zone of root 70 shifted down a semitone, looping for the whole 6 s note.
+test("a bend and a vibrato curve on a looped, sustained clarinet note reach the pitch they say", async () => {
+  // A4 on the clarinet: the zone of root 70 shifted down a semitone, looping for the whole 6 s note. The curves are the ones the guitar
+  // techniques write (a whole-tone bend, ±35 cents at 5.5 Hz); a clarinet takes no guitar mark, so they are written on the notes themselves.
+  const BEND = [
+    { time: 0, value: 0 },
+    { time: 0.25, value: 200 },
+    { time: 12, value: 200 },
+  ];
+  const cyclesPerBeat = 5.5 / 2; // cycles per beat at 120 BPM
+  const WAVE = [{ time: 0, value: 0 }];
+  for (let t = 0.2; t <= 12; t += 1 / cyclesPerBeat / 8)
+    WAVE.push({ time: Math.round(t * 1000) / 1000, value: Math.round(35 * Math.sin(2 * Math.PI * cyclesPerBeat * (t - 0.2))) });
   const plain = await render("clarinet", [{ start: 0, duration: 12 }], {}, 6.5);
-  const bent = await render(
-    "clarinet",
-    [{ start: 0, duration: 12 }],
-    { setup: ({ mark, ids }) => mark({ mark: "guitar.bend", noteIds: ids, data: { semitones: 2 } }) },
-    6.5,
-  );
-  const waved = await render(
-    "clarinet",
-    [{ start: 0, duration: 12 }],
-    { setup: ({ mark, ids }) => mark({ mark: "guitar.vibrato", noteIds: ids }) },
-    6.5,
-  );
+  const bent = await render("clarinet", [{ start: 0, duration: 12, expression: { pitch: BEND } }], {}, 6.5);
+  const waved = await render("clarinet", [{ start: 0, duration: 12, expression: { pitch: WAVE } }], {}, 6.5);
   const read = (data: Float32Array, from: number, to: number) => pitchHz(data, from, to, 300, 700);
 
   const base = read(plain.channel, 3.5, 3.8);

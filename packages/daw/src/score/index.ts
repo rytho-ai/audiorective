@@ -6,7 +6,7 @@ export { fretsExt, keyExt, layersExt, marksExt, partsExt, repeatsExt, spellingEx
 export { readKey, setKey, setKeyOperation } from "./key";
 export type { SetKeyArgs } from "./key";
 export { lyricOf, setLyric } from "./lyrics";
-export { readOperation, setDynamicsMode, setMark, setMarkOperation, setNaturalVibrato } from "./marks";
+export { guitarMarkRefusal, readOperation, setDynamicsMode, setMark, setMarkOperation, setNaturalVibrato } from "./marks";
 export type { SetMarkArgs } from "./marks";
 export { MAX_MEASURES, setMeasureCount, setMeasureCountOperation } from "./measures";
 export type { SetMeasureCountArgs, SetMeasureCountResult } from "./measures";
@@ -15,7 +15,7 @@ export type { SetTimeSignatureArgs, SetTimeSignatureResult } from "./meter";
 export { applyScoreDoc, exportMusicXmlOperation, exportScore, importScore, instrumentsOf, readScoreDoc } from "./musicxml";
 export type { ApplyScoreOptions, ScoreFileMetadata, ScoreMetadataWriter } from "./musicxml";
 export type { ScoreOperationOptions } from "./options";
-export { measureCount, measureMapOf, midiClip, readParts } from "./parts";
+export { effectiveMarks, instrumentOfClip, measureCount, measureMapOf, midiClip, readParts } from "./parts";
 export type { MidiProjectClip, Part } from "./parts";
 export { createPlayback } from "./playback";
 export type { PlaybackMirror, PlaybackOptions } from "./playback";

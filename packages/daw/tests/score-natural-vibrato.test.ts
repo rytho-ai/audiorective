@@ -95,20 +95,20 @@ describe("what replaces it or leaves it alone", () => {
     expect(s.notesNow()[0].expression).toEqual(gain);
   });
 
-  it("an explicit vibrato, bend or slide mark replaces the default on that note, and removing it brings the default back", () => {
+  it("a guitar technique cannot be put on an instrument without a tab staff, so it never replaces the default there; one already in the data is ignored", () => {
     const s = song("flute", [4, 4]);
     s.sync();
     const [a, b] = s.notesNow().map((n) => n.id!);
     const natural = JSON.stringify(s.notesNow()[0].expression);
-    s.mark({ mark: "guitar.bend", noteIds: [a], data: { semitones: 2 } });
-    s.mark({ mark: "guitar.vibrato", noteIds: [b] });
-    const bent = s.notesNow()[0].expression!.pitch!;
-    expect(bent.at(-1)!.value).toBe(200); // a whole tone and nothing on top
-    expect(bent.every((p) => p.value >= 0)).toBe(true);
-    expect(s.notesNow()[1].expression!.pitch!.some((p) => p.value === 35)).toBe(true); // the mark's own ±35 cents, not the flute's ±16
-    expect(Math.max(...s.notesNow()[1].expression!.pitch!.map((p) => Math.abs(p.value)))).toBe(35);
-    s.mark({ mark: "guitar.bend", noteIds: [a], clear: true });
+    expect(() => s.mark({ mark: "guitar.bend", noteIds: [a], data: { semitones: 2 } })).toThrow(/tab staff/);
+    expect(() => s.mark({ mark: "guitar.vibrato", noteIds: [b] })).toThrow(/tab staff/);
+    // a project saved before the rule may hold such a mark: it stays in the data and the flute keeps its own vibrato
+    s.project.edit("stray", () => {
+      s.project.extension(marksExt).set({ notes: { [a]: { "guitar.bend": { semitones: 2 } } }, ranges: [], settings: {} });
+      syncScore(s.project, env);
+    });
     expect(JSON.stringify(s.notesNow()[0].expression)).toBe(natural);
+    expect(s.project.extension(marksExt).value.notes[a]).toEqual({ "guitar.bend": { semitones: 2 } });
   });
 
   it("a curve someone writes over it afterwards is theirs and is not reported as detached", () => {
