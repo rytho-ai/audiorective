@@ -19,6 +19,12 @@ const UL_FIRST = 3.2;
 const UL_STEP = 3.6;
 const DOT_R = 1.45;
 const DOT_STEP = 4.6;
+const STACCATO_H = 7;
+const TENUTO_H = 6;
+const ACCENT_H = 8;
+const FERMATA_H = 10;
+const VIBRATO_H = 7;
+const TEXT_H = 12;
 const FONT = "Inter, 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif";
 
 const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number>, parent: Element): SVGElementTagNameMap[K] => {
@@ -35,6 +41,40 @@ const dotsBelow = (p: JianpuPitch) => Math.max(0, -p.octave);
 /** The gap from the digit above to the digit under it in a chord: room for the upper one's low dots and this one's high dots. */
 const chordStep = (upper: JianpuPitch, lower: JianpuPitch) => 16 + DOT_STEP * (dotsBelow(upper) + dotsAbove(lower));
 
+/**
+ * The marks written on a note that a numbered line draws above its digit: the articulations the staff draws (staccato, tenuto, accent,
+ * fermata), the guitar techniques (a bend, vibrato, a slide or legato to the next note, palm muting) and the text of any other mark.
+ * The caller reads them from the song's marks; this file only draws them.
+ */
+export type JpMarks = {
+  staccato?: boolean;
+  tenuto?: boolean;
+  accent?: boolean;
+  fermata?: boolean;
+  bend?: 1 | 2;
+  vibrato?: boolean;
+  slide?: boolean;
+  legato?: boolean;
+  pm?: boolean;
+  /** The `describe` text of marks that have no drawing (a chord symbol, an ornament). */
+  text?: string;
+};
+
+/** The height a stack of marks takes above a digit's top, in pixels. */
+export function marksHeight(m: JpMarks | undefined): number {
+  if (!m) return 0;
+  let h = 0;
+  if (m.staccato) h += STACCATO_H;
+  if (m.tenuto) h += TENUTO_H;
+  if (m.accent) h += ACCENT_H;
+  if (m.fermata) h += FERMATA_H;
+  if (m.bend) h += TEXT_H;
+  if (m.vibrato) h += VIBRATO_H;
+  if (m.pm) h += TEXT_H;
+  if (m.text) h += TEXT_H;
+  return h ? h + 2 : 0;
+}
+
 /** How far the numbers of one element rise above its baseline (a chord's upper digits and their dots; the top digit's own dots count). */
 export function elementReach(e: JianpuElement): number {
   let up = 0;
@@ -42,15 +82,35 @@ export function elementReach(e: JianpuElement): number {
   return up;
 }
 
-/** The room a numbered line of these measures needs above its baseline (chord stacks) and below the first voice (a second voice). */
-export function jianpuReach(measures: readonly JianpuMeasure[]): { up: number; two: boolean } {
+/** How far the ink of one element reaches below its baseline: its underlines, or the octave dots under the lowest digit. */
+export function elementDepth(e: JianpuElement): number {
+  const low = e.pitches[e.pitches.length - 1];
+  const underDepth = e.underlines ? UL_FIRST + (e.underlines - 1) * UL_STEP + 3.4 : 0;
+  const dots = dotsBelow(low);
+  return dots ? 3.4 + underDepth + (dots - 1) * DOT_STEP + DOT_R : e.underlines ? UL_FIRST + (e.underlines - 1) * UL_STEP + 1 : 0;
+}
+
+/**
+ * The room a numbered line of these measures needs: above its baseline (chord stacks, and the marks over the tallest) and below the
+ * first voice (a second voice), and `down`, how far the ink reaches under the lowest voice's baseline (underlines and dots below).
+ * `marksOf` gives the marks of an element, to count their height.
+ */
+export function jianpuReach(
+  measures: readonly JianpuMeasure[],
+  marksOf?: (e: JianpuElement) => JpMarks | undefined,
+): { up: number; two: boolean; down: number } {
   let up = 0;
+  let down = 0;
   let two = false;
   for (const m of measures) {
     if (m.voices.length > 1) two = true;
-    for (const v of m.voices) for (const e of v.elements) up = Math.max(up, elementReach(e));
+    for (const v of m.voices)
+      for (const e of v.elements) {
+        up = Math.max(up, elementReach(e) + marksHeight(marksOf?.(e)));
+        down = Math.max(down, elementDepth(e));
+      }
   }
-  return { up, two };
+  return { up, two, down };
 }
 
 /** One drawn element, kept for the ties and slurs that are drawn once every system exists. */
@@ -64,6 +124,8 @@ export type Placed = {
   y0: number;
   /** The highest ink of the element: where an arc or bracket above it must clear. */
   top: number;
+  /** The marks drawn on it that join it to a later element (a slide, legato, palm muting): the links pass reads them. */
+  marks?: JpMarks;
   voice: number;
   system: number;
   /** The left and right end of the staff it is drawn on, for an arc that goes on past a system break. */
@@ -85,6 +147,8 @@ export type MeasureArgs = {
   y0: number;
   ink: string;
   colorOf: (ids: readonly string[], rest: boolean) => string;
+  /** The marks written on an element (by its note IDs), drawn above its digit. Absent: none. */
+  marksOf?: (e: JianpuElement, ids: readonly string[]) => JpMarks | undefined;
   part: number;
   row: number;
 };
@@ -192,6 +256,8 @@ export function drawJianpuMeasure(a: MeasureArgs): Placed[] {
           el("circle", { class: "jp-oct", cx: x, cy: base + 3.4 + underDepth + d * DOT_STEP, r: DOT_R, fill: color, "data-dir": "down" }, group);
         if (i === 0) top = base - CAP - (above ? 3.6 + (above - 1) * DOT_STEP + DOT_R : 0);
       }
+      const marks = a.marksOf?.(e, ids);
+      if (marks) top = drawMarks(group, marks, x, top, color);
       // Dashes sit where the next beats fall; an augmentation dot follows the number (or the last dash).
       let end = x + DIGIT_W / 2;
       for (let k = 1; k <= e.dashes; k++) {
@@ -204,7 +270,19 @@ export function drawJianpuMeasure(a: MeasureArgs): Placed[] {
         );
       }
       for (let d = 0; d < e.dots; d++) el("circle", { class: "jp-aug", cx: end + 3.5 + d * 5, cy: y0 - 3.5, r: DOT_R + 0.1, fill: color }, group);
-      placed.push({ el: e, ids, ys, x, y0, top, voice: voice.voice, system: a.system, left: a.staff.left, right: a.staff.right });
+      placed.push({
+        el: e,
+        ids,
+        ys,
+        x,
+        y0,
+        top,
+        ...(marks ? { marks } : {}),
+        voice: voice.voice,
+        system: a.system,
+        left: a.staff.left,
+        right: a.staff.right,
+      });
     }
 
     // Underlines: the first runs under a whole group (a beat), the second under the stretch of it that has two, and so on.
@@ -278,6 +356,57 @@ export function drawJianpuMeasure(a: MeasureArgs): Placed[] {
   return placed;
 }
 
+/**
+ * Draw the marks of one element above its digit, nearest first: staccato wedge, tenuto, accent, fermata, then the guitar marks and text.
+ * `top` is the highest ink of the digit and its octave dots; returns the new top, so ties, slurs and brackets clear the marks.
+ */
+function drawMarks(g: Element, m: JpMarks, x: number, top: number, color: string): number {
+  let y = top - 2;
+  const path = (d: string, extra: Record<string, string | number>) => el("path", { class: "jp-mark", fill: "none", stroke: color, ...extra, d }, g);
+  const text = (content: string, cls: string, size: number, style?: Record<string, string | number>) => {
+    const t = el("text", { class: cls, x, y: y - 2.5, "text-anchor": "middle", fill: color, "font-family": FONT, "font-size": size, ...style }, g);
+    t.textContent = content;
+    y -= TEXT_H;
+  };
+  if (m.staccato) {
+    // A small solid wedge, point down, over the digit: the jianpu staccato.
+    path(`M${x - 2.6},${y - 5.5} L${x + 2.6},${y - 5.5} L${x},${y - 0.8} Z`, {
+      class: "jp-mark jp-staccato",
+      fill: color,
+      stroke: "none",
+      "data-mark": "staccato",
+    });
+    y -= STACCATO_H;
+  }
+  if (m.tenuto) {
+    path(`M${x - 4},${y - 3} H${x + 4}`, { class: "jp-mark jp-tenuto", "stroke-width": 1.5, "data-mark": "tenuto" });
+    y -= TENUTO_H;
+  }
+  if (m.accent) {
+    path(`M${x - 4.5},${y - 7} L${x + 4.5},${y - 4} L${x - 4.5},${y - 1}`, {
+      class: "jp-mark jp-accent",
+      "stroke-width": 1.3,
+      "data-mark": "accent",
+    });
+    y -= ACCENT_H;
+  }
+  if (m.fermata) {
+    // The bird's eye: an arc with a dot under its crown, over everything else.
+    path(`M${x - 7.5},${y - 1} A7.5,7.5 0 0 1 ${x + 7.5},${y - 1}`, { class: "jp-mark jp-fermata", "stroke-width": 1.3, "data-mark": "fermata" });
+    el("circle", { class: "jp-mark jp-fermata-dot", cx: x, cy: y - 3, r: 1.4, fill: color, "data-mark": "fermata" }, g);
+    y -= FERMATA_H;
+  }
+  if (m.bend) text(m.bend === 1 ? "↗ ½" : "↗ full", "jp-mark jp-bend", 10);
+  if (m.vibrato) {
+    path(`M${x - 7},${y - 2.5} q1.75,-3.5 3.5,0 t3.5,0 t3.5,0 t3.5,0`, { class: "jp-mark jp-vibrato", "stroke-width": 1.1, "data-mark": "vibrato" });
+    y -= VIBRATO_H;
+  }
+  // Palm muting is one label and a dashed line over the whole run, drawn with the links; here only its room is kept.
+  if (m.pm) y -= TEXT_H;
+  if (m.text) text(m.text, "jp-mark jp-text", 10.5);
+  return Math.min(top, y);
+}
+
 /** A curved line from one place to another, bowing up by `lift`. */
 function arc(
   svg: SVGElement,
@@ -318,6 +447,65 @@ export function drawJianpuLinks(
   const g = el("g", { class: "jp-links" }, svg);
   rows.forEach((list, row) => {
     const ordered = [...list].sort((p, q) => p.system - q.system || p.el.start - q.el.start || p.voice - q.voice);
+    // Guitar marks that join notes: a legato or slide to the next note of the voice, and palm muting over a run.
+    ordered.forEach((p, i) => {
+      if (p.el.rest || p.el.tiedFrom || !p.marks) return;
+      const next = ordered.slice(i + 1).find((q) => q.voice === p.voice && !q.el.rest && !q.el.tiedFrom);
+      if (!next || next.system !== p.system) return;
+      if (p.marks.legato) arc(g, p.x, next.x, Math.min(p.top, next.top) - 3, 7, ink, "slur", { class: "jp-legato" });
+      if (p.marks.slide)
+        el(
+          "line",
+          {
+            class: "jp-slide",
+            x1: p.x + 7,
+            y1: p.ys[0] + (next.ys[0] >= p.ys[0] ? 2 : -2),
+            x2: next.x - 7,
+            y2: next.ys[0] + (next.ys[0] >= p.ys[0] ? -2 : 2),
+            stroke: ink,
+            "stroke-width": 1.2,
+          },
+          g,
+        );
+    });
+    let run: Placed[] = [];
+    const flushRun = () => {
+      if (!run.length) return;
+      const y = Math.min(...run.map((q) => q.top)) + TEXT_H - 2.5;
+      const first = run[0];
+      const label = el(
+        "text",
+        { class: "jp-pm", x: first.x - 4, y, fill: ink, "font-family": FONT, "font-size": 10, "font-weight": 600, "text-anchor": "start" },
+        g,
+      );
+      label.textContent = "P.M.";
+      const last = run[run.length - 1];
+      if (last.x - first.x > 30)
+        el(
+          "line",
+          {
+            class: "jp-pm-line",
+            x1: first.x + 24,
+            x2: last.x + 4,
+            y1: y - 3.5,
+            y2: y - 3.5,
+            stroke: ink,
+            "stroke-width": 1,
+            "stroke-dasharray": "3 2.5",
+          },
+          g,
+        );
+      run = [];
+    };
+    ordered.forEach((p) => {
+      if (p.el.rest || p.el.tiedFrom) return;
+      if (p.marks?.pm && (!run.length || (run[0].system === p.system && run[0].voice === p.voice))) run.push(p);
+      else {
+        flushRun();
+        if (p.marks?.pm) run.push(p);
+      }
+    });
+    flushRun();
     ordered.forEach((p, i) => {
       if (!p.el.tieNext) return;
       const ids = new Set(p.ids);
@@ -347,6 +535,71 @@ export function drawJianpuLinks(
       });
     }
   });
+}
+
+/** A mark that runs along a numbered line, drawn under the digits: a hairpin, a pedal line, a rit. or accel. line. */
+export type JpRange = {
+  mark: "hairpin" | "pedal" | "rit" | "accel";
+  direction?: "crescendo" | "diminuendo";
+  /** The ends on the page, and the middle of the band the mark sits in. */
+  x1: number;
+  x2: number;
+  y: number;
+  /** The mark came from the system before (no label, opens at the left of the line), or goes on into the next (no end hook). */
+  continued: boolean;
+  continues: boolean;
+  ink: string;
+};
+
+/**
+ * Draw one range mark under a numbered line, in a band of its own: the caller says where (`y` is the middle of the band), so it never
+ * crosses a digit, an octave dot or an underline. A hairpin is two lines opening or closing; the pedal is "Ped." and a line with an
+ * upturned end; rit. and accel. are the word and a dashed line.
+ */
+export function drawJianpuRange(svg: SVGElement, r: JpRange): void {
+  const g = el(
+    "g",
+    { class: `jp-range jp-${r.mark}`, "data-mark": r.mark, "data-x1": r.x1.toFixed(1), "data-x2": r.x2.toFixed(1), "data-y": r.y.toFixed(1) },
+    svg,
+  );
+  if (r.mark === "hairpin") {
+    const h = Math.round(Math.min(10, Math.max(6, (r.x2 - r.x1) / 28)));
+    const opening = r.direction !== "diminuendo";
+    const [a, b] = opening ? [r.x1, r.x2] : [r.x2, r.x1];
+    for (const sign of [-1, 1])
+      el("line", { class: "jp-hairpin-line", x1: a, y1: r.y, x2: b, y2: r.y + sign * (h / 2), stroke: r.ink, "stroke-width": 1.2 }, g);
+    return;
+  }
+  const word = r.mark === "pedal" ? "Ped." : r.mark === "rit" ? "rit." : "accel.";
+  let from = r.x1;
+  if (!r.continued) {
+    const t = el(
+      "text",
+      {
+        class: "jp-range-word",
+        x: r.x1,
+        y: r.y + 4,
+        fill: r.ink,
+        "font-family": "Georgia, 'Times New Roman', serif",
+        "font-size": 13,
+        "font-style": "italic",
+      },
+      g,
+    );
+    t.textContent = word;
+    from = r.x1 + (r.mark === "pedal" ? 25 : r.mark === "rit" ? 17 : 33);
+  }
+  if (r.x2 - from < 4) return;
+  if (r.mark === "pedal") {
+    // A line under the pedal that is down, with a short upturned end where it comes up.
+    const hook = r.continues ? "" : ` v-6`;
+    el("path", { class: "jp-pedal-line", d: `M${from},${r.y + 1} H${r.x2}${hook}`, fill: "none", stroke: r.ink, "stroke-width": 1.1 }, g);
+  } else
+    el(
+      "line",
+      { class: "jp-range-dash", x1: from, y1: r.y + 1, x2: r.x2, y2: r.y + 1, stroke: r.ink, "stroke-width": 1, "stroke-dasharray": "4 3" },
+      g,
+    );
 }
 
 /** A line of text: the "1=E♭ 3/4" header and a meter change. */
