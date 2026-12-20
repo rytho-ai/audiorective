@@ -639,10 +639,100 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   const ties: StaveTie[] = [];
   // Technique marks that join two notes (slides, hammer-ons) or span a run (palm mute) are drawn last.
   const extras: { setContext(c: typeof ctx): { draw(): void } }[] = [];
-  const links = new Map<
-    string,
-    { note: StaveNote | TabNote; source: string; kind: "slide" | "legato"; pitch: number; system: number; tab: boolean }
-  >();
+  /** Every sounding note drawn on a staff or tab, for the slides and hammer-ons that lead from one to the next (`drawLinks`). */
+  type LinkNote = {
+    row: number;
+    part: number;
+    /** 1 or 2; a measure written in one voice counts as the first. */
+    voice: number;
+    system: number;
+    start: number;
+    note: StaveNote | TabNote;
+    ids: string[];
+    source: string;
+    pitch: number;
+    tiedFrom: boolean;
+    kind: "slide" | "legato" | undefined;
+    tab: boolean;
+  };
+  const linkNotes: LinkNote[] = [];
+  /** A short straight stroke, for the piece of a slide that runs to a system break or starts after one. */
+  const stub = (x1: number, y1: number, x2: number, y2: number) => {
+    let target: typeof ctx | undefined;
+    return {
+      setContext(c: typeof ctx) {
+        target = c;
+        return this;
+      },
+      draw() {
+        if (!target) return;
+        target.save();
+        target.setLineWidth(1.3);
+        target.beginPath();
+        target.moveTo(x1, y1);
+        target.lineTo(x2, y2);
+        target.stroke();
+        target.closePath();
+        target.restore();
+      },
+    };
+  };
+  /**
+   * Draw the slides and hammer-ons / pull-offs of the staves and tabs. A mark on a note (or on the last piece of a note tied across a bar)
+   * leads to the next note of the same voice and part; a voice with no note left leads to the next note of any voice (what the sound does,
+   * see `nextOf` in technique.ts). A mark that crosses a system break is drawn in two pieces, one in each system, as a tie is.
+   */
+  const drawLinks = () => {
+    const groups = new Map<string, LinkNote[]>();
+    for (const r of linkNotes) groups.set(`${r.row}:${r.part}`, [...(groups.get(`${r.row}:${r.part}`) ?? []), r]);
+    for (const group of groups.values()) {
+      group.sort((a, b) => a.start - b.start);
+      group.forEach((head, i) => {
+        if (head.tiedFrom || !head.kind) return;
+        const end = group.slice(i + 1).reduce((e, q) => (q.tiedFrom && q.voice === head.voice && q.ids.includes(head.source) ? q : e), head);
+        const later = group.filter((q) => !q.tiedFrom && q.start > end.start);
+        const next = later.find((q) => q.voice === head.voice) ?? later[0];
+        if (!next) return;
+        const up = next.pitch >= head.pitch;
+        const a = end.note;
+        const b = next.note;
+        if (next.system === end.system) {
+          const pair = { firstNote: a, lastNote: b, firstIndexes: [0], lastIndexes: [0] };
+          let drawn: { setContext(c: typeof ctx): unknown; draw(): void };
+          if (head.tab && head.kind === "slide") drawn = up ? TabSlide.createSlideUp(pair) : TabSlide.createSlideDown(pair);
+          else if (head.tab) drawn = up ? TabTie.createHammeron(pair) : TabTie.createPulloff(pair);
+          else if (head.kind === "slide")
+            drawn = new StaveLine(pair as { firstNote: StaveNote; lastNote: StaveNote; firstIndexes: number[]; lastIndexes: number[] });
+          else drawn = new Curve(a as StaveNote, b as StaveNote, {});
+          extras.push(drawn as (typeof extras)[number]);
+          if (head.kind === "legato") curveInk(drawn, end.system, end.row);
+          return;
+        }
+        const sign = up ? -1 : 1;
+        const aStave = a.getStave();
+        const bStave = b.getStave();
+        if (!aStave || !bStave) return;
+        if (head.kind === "slide") {
+          const ay = a.getYs()[0];
+          const by = b.getYs()[0];
+          const x0 = a.getAbsoluteX() + 14;
+          const x1 = aStave.getX() + aStave.getWidth() - 6;
+          if (x1 - x0 > 4) extras.push(stub(x0, ay - sign * 2, x1, ay + sign * 5));
+          const y0 = bStave.getNoteStartX() - 2;
+          const y1 = b.getAbsoluteX() - 4;
+          if (y1 - y0 > 4) extras.push(stub(y0, by - sign * 5, y1, by + sign * 2));
+          return;
+        }
+        const halves = head.tab
+          ? [new TabTie({ firstNote: a as TabNote, firstIndexes: [0] }, up ? "H" : "P"), new TabTie({ lastNote: b as TabNote, lastIndexes: [0] }, "")]
+          : [new Curve(a as StaveNote, undefined, {}), new Curve(undefined, b as StaveNote, {})];
+        halves.forEach((half, j) => {
+          extras.push(half as (typeof extras)[number]);
+          curveInk(half, j === 0 ? end.system : next.system, j === 0 ? end.row : next.row);
+        });
+      });
+    }
+  };
   const pmRuns = new Map<string, { first: StaveNote; last: StaveNote; system: number }>();
   const techOf = (ids: readonly string[]): Technique | undefined => {
     for (const id of ids) {
@@ -1404,32 +1494,22 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
           }
           if (!ev.rest && row.jp !== "only") {
             const ids = ev.keys.map((key) => key.noteId);
-            const pending = links.get(linkKey);
-            if (pending && ev.tiedFrom && ids.includes(pending.source)) pending.note = note as StaveNote | TabNote;
-            else if (pending && !ev.tiedFrom) {
-              links.delete(linkKey);
-              if (pending.system === system) {
-                const pair = { firstNote: pending.note, lastNote: note as StaveNote | TabNote, firstIndexes: [0], lastIndexes: [0] };
-                const up = ev.keys[0].pitch >= pending.pitch;
-                if (pending.tab && pending.kind === "slide") extras.push(up ? TabSlide.createSlideUp(pair) : TabSlide.createSlideDown(pair));
-                else if (pending.tab) extras.push(up ? TabTie.createHammeron(pair) : TabTie.createPulloff(pair));
-                else if (pending.kind === "slide")
-                  extras.push(new StaveLine(pair as { firstNote: StaveNote; lastNote: StaveNote; firstIndexes: number[]; lastIndexes: number[] }));
-                else extras.push(new Curve(pending.note, note as StaveNote, {}));
-              }
-            }
             const tech = ev.tiedFrom ? undefined : techOf(ids);
-            if (tech && (tech.slide || tech.legato)) {
-              const key = ev.keys.reduce((a, b) => (b.pitch > a.pitch ? b : a));
-              links.set(linkKey, {
-                note: note as StaveNote | TabNote,
-                source: key.noteId,
-                kind: tech.slide ? "slide" : "legato",
-                pitch: key.pitch,
-                system,
-                tab,
-              });
-            }
+            const top = ev.keys.reduce((a, b) => (b.pitch > a.pitch ? b : a));
+            linkNotes.push({
+              row: k,
+              part: v,
+              voice: no || 1,
+              system,
+              start: ev.start,
+              note: note as StaveNote | TabNote,
+              ids,
+              source: top.noteId,
+              pitch: top.pitch,
+              tiedFrom: ev.tiedFrom,
+              kind: tech?.slide ? "slide" : tech?.legato ? "legato" : undefined,
+              tab,
+            });
             if (!tab && note instanceof StaveNote && !ev.tiedFrom) {
               const run = pmRuns.get(linkKey);
               if (tech?.pm) {
@@ -1482,6 +1562,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       x += w;
     }
   }
+  drawLinks();
   ties.forEach((t) => t.setStyle(inkStyle).setContext(ctx).draw());
   // Ties and slurs of the numbered lines (a part written on the staff too has its slurs on both).
   const numberedSlurs = list.flatMap((row, row_k) =>
