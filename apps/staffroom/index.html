@@ -131,8 +131,6 @@
             <span class="smufl">&#xE1D5;</span><span data-i18n="palette.input"></span> <kbd>N</kbd>
           </button>
           <span class="sep"></span>
-          <button class="tool" data-dur="64" data-i18n-title="palette.d64.tip"><span class="smufl">&#xE1DD;</span></button>
-          <button class="tool" data-dur="32" data-i18n-title="palette.d32.tip"><span class="smufl">&#xE1DB;</span></button>
           <button class="tool" data-dur="16" data-i18n-title="palette.d16.tip"><span class="smufl">&#xE1D9;</span></button>
           <button class="tool" data-dur="8" data-i18n-title="palette.d8.tip"><span class="smufl">&#xE1D7;</span></button>
           <button class="tool" data-dur="q" data-i18n-title="palette.dq.tip" aria-pressed="true"><span class="smufl">&#xE1D5;</span></button>
@@ -150,7 +148,28 @@
           <button class="tool" data-acc="1" data-i18n-title="palette.sharp.tip"><span class="smufl">&#xE262;</span></button>
           <button class="tool" data-acc="-1" data-i18n-title="palette.flat.tip"><span class="smufl">&#xE260;</span></button>
           <button class="tool" data-acc="0" data-i18n-title="palette.natural.tip"><span class="smufl">&#xE261;</span></button>
-          <button class="tool" id="respellBtn" data-i18n-title="palette.respell.tip" data-i18n-aria="palette.respell">♯⇄♭</button>
+          <div class="pick dynpick morepick">
+            <button class="tool" id="moreBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="more.tip" data-i18n-aria="more.button">
+              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="3" cy="8" r="1.4" fill="currentColor" />
+                <circle cx="8" cy="8" r="1.4" fill="currentColor" />
+                <circle cx="13" cy="8" r="1.4" fill="currentColor" />
+              </svg>
+            </button>
+            <div class="menu dynmenu moremenu" id="moreMenu" role="menu" data-i18n-aria="more.button">
+              <p class="menuhead" data-i18n="more.group.values"></p>
+              <button class="tool row" role="menuitem" data-dur="64" data-i18n-title="palette.d64.tip">
+                <span class="smufl">&#xE1DD;</span><span data-i18n="palette.d64"></span><kbd>1</kbd>
+              </button>
+              <button class="tool row" role="menuitem" data-dur="32" data-i18n-title="palette.d32.tip">
+                <span class="smufl">&#xE1DB;</span><span data-i18n="palette.d32"></span><kbd>2</kbd>
+              </button>
+              <p class="menuhead" data-i18n="more.group.spelling"></p>
+              <button class="tool row" role="menuitem" id="respellBtn" data-i18n-title="palette.respell.tip">
+                <span class="respellglyph">♯⇄♭</span><span data-i18n="palette.respell"></span><kbd>J</kbd>
+              </button>
+            </div>
+          </div>
           <span class="sep"></span>
           <div class="pick dynpick">
             <button class="tool wide" id="voiceBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="voice.tip">

@@ -102,13 +102,13 @@ const browser = await chromium.launch({
 });
 
 /** A page in a fresh browser profile with the given language and width, loaded and ready. */
-async function open(locale, width = 1440, height = 900) {
+async function open(locale, width = 1440, height = 900, query = "") {
   const context = await browser.newContext({ viewport: { width, height }, locale });
   await context.addInitScript(wallClock);
   await context.addInitScript(() => localStorage.getItem("first-play:staffroom") ?? localStorage.setItem("first-play:staffroom", "seen"));
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));
-  await page.goto(pageUrl);
+  await page.goto(query ? `${pageUrl.split("?")[0]}${query}` : pageUrl);
   await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 60000 });
   return { context, page, h: (fn, arg) => page.evaluate(fn, arg) };
 }
@@ -267,6 +267,63 @@ try {
     const box = await page.locator("#langMenu").boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390, `the language menu leaves the window: ${JSON.stringify(box)}`);
     await shot(page, "en-390-switch-open", { clip: { x: 0, y: 0, width: 390, height: 340 } });
+    await context.close();
+  });
+
+  // The tool palette is one row at 1440 px for every template in both languages, with controls no smaller than 28 px; at 390 px it is
+  // still one row (it scrolls sideways), and the "More" menu opens under its button and answers the keyboard.
+  const TEMPLATES = ["demo", "piano", "waltz", "dscoda", "jig", "satb", "quartet", "winds", "guitar", "rock"];
+  const rowsOf = () => {
+    const pal = document.querySelector(".palette");
+    const tools = [...pal.querySelectorAll(".tool")].filter((e) => e.offsetParent && !e.closest(".menu"));
+    return {
+      rows: new Set(tools.map((e) => Math.round(e.getBoundingClientRect().top))).size,
+      small: tools
+        .filter((e) => e.getBoundingClientRect().width < 28 || e.getBoundingClientRect().height < 28)
+        .map((e) => e.id || e.dataset.dur || e.dataset.acc),
+      scrolls: pal.scrollWidth > pal.clientWidth + 1,
+    };
+  };
+  for (const [locale, name] of [
+    ["en-US", "English"],
+    ["zh-TW", "Chinese"],
+  ]) {
+    await step(`${name}: the palette is one row at 1440 px for every template, and at 390 px`, async () => {
+      for (const [width, height] of [
+        [1440, 900],
+        [390, 844],
+      ]) {
+        for (const id of TEMPLATES) {
+          const { context, page, h } = await open(locale, width, height, `?t=${id}`);
+          const r = await h(rowsOf);
+          expect(r.rows === 1, `${id} at ${width}: the palette has ${r.rows} rows`);
+          expect(!r.small.length, `${id} at ${width}: controls under 28 px: ${r.small.join(", ")}`);
+          if (width === 1440) expect(!r.scrolls, `${id} at 1440: the palette needs to scroll sideways`);
+          await context.close();
+        }
+      }
+    });
+  }
+  await step("the More menu opens under its button, is closed by Escape, and its items work from the keyboard", async () => {
+    const { context, page, h } = await open("en-US", 1440, 900, "?t=rock");
+    await page.locator("#moreBtn").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    const first = await h(() => document.activeElement?.dataset.dur);
+    expect(first === "64", `focus did not go to the first item (${first})`);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    expect((await h(() => document.querySelector("[data-dur][aria-pressed=true]")?.dataset.dur)) === "32", "the 32nd note was not chosen");
+    expect(!(await h(() => document.getElementById("moreMenu").classList.contains("on"))), "the menu stayed open after a choice");
+    await page.locator("#moreBtn").click();
+    const box = await page.locator("#moreMenu").boundingBox();
+    const bar = await page.locator("#moreBtn").boundingBox();
+    expect(box && bar && box.y >= bar.y + bar.height && box.x + box.width <= 1440, `the menu is not under its button: ${JSON.stringify([box, bar])}`);
+    await page.keyboard.press("Escape");
+    expect(
+      (await h(() => [document.getElementById("moreMenu").classList.contains("on"), document.activeElement?.id])).join() === "false,moreBtn",
+      "Escape did not close it and return to the button",
+    );
     await context.close();
   });
 } finally {
