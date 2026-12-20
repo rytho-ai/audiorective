@@ -23,6 +23,8 @@ const FONT = "Inter, 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif";
 
 const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number>, parent: Element): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(NS, name);
+  // The page's SVG may carry a stroke from VexFlow's context: filled marks (text, dots) must not inherit it.
+  if (name === "text" || name === "circle") node.setAttribute("stroke", "none");
   for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
   parent.appendChild(node);
   return node;
