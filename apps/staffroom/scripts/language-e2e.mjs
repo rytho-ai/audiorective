@@ -233,6 +233,31 @@ try {
     expect(label === "加一小節", `label: ${label}`);
   });
 
+  await step(
+    "the history list follows the language: labels made in Chinese read in English after a switch, and back, stored text untouched",
+    async () => {
+      const { page, h } = english;
+      const lines = () => h(() => [...document.querySelectorAll("#history li span:nth-child(2)")].map((e) => e.textContent.trim()));
+      const stored = () => h(() => window.__score.project.cells.historyEntries.value.map((e) => e.label));
+      const zhLabel = (await stored())[0];
+      expect((await lines())[0].startsWith(zhLabel), `the Chinese line: ${JSON.stringify(await lines())}`);
+      await page.locator("#langBtn").click();
+      await page.locator('#langMenu [data-lang="en"]').click();
+      const inEnglish = await lines();
+      expect(/^[\x00-\x7f]+$/.test(inEnglish[0]), `after the switch to English the history still says: ${JSON.stringify(inEnglish)}`);
+      expect((await stored())[0] === zhLabel, "the switch rewrote the stored label");
+      await page.locator("#addBar").click(); // made in English
+      expect(/^[\x00-\x7f]+$/.test((await lines())[0]), "an English edit shows no English");
+      await page.locator("#langBtn").click();
+      await page.locator('#langMenu [data-lang="zh-Hant"]').click();
+      const back = await lines();
+      expect(
+        back.every((l) => !/^[\x00-\x7f]+$/.test(l)),
+        `back in Chinese the history still says: ${JSON.stringify(back)}`,
+      );
+    },
+  );
+
   await step("the choice is saved and survives a reload, even in a browser whose language is English", async () => {
     const { page, h } = english;
     expect((await h(() => localStorage.getItem("staffroom.language"))) === "zh-Hant", "not saved");

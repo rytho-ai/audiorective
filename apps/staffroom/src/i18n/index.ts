@@ -11,10 +11,13 @@
  * redraws the menus, panels, history and the score. The piece being edited is untouched by a switch.
  *
  * Choice: the saved one, else the browser language (zh-* is Traditional Chinese, anything else English). Edit labels that go into the
- * Project's undo history are stored as text in the language they were made in, as daw-studio does.
+ * Project's undo history are stored as text in the language they were made in (so a saved project loads whatever its labels are); the
+ * history list shows them in the current language by reading each back to its message (`historyLabel`, i18n/labels.ts). An agent's own
+ * label is shown as it was written.
  */
 import { zh } from "./zh";
 import { en } from "./en";
+import { labelIn } from "./labels";
 import type { Message, Params } from "./types";
 
 export type Language = "zh-Hant" | "en";
@@ -109,3 +112,8 @@ export const t = (id: MsgId, params?: Params): string => translate(current, id, 
 
 /** Whether the catalogue has a message for `id` (an id built from data may have none). */
 export const hasMessage = (id: string): boolean => id in zh;
+
+/** An edit label of the history (made by the app, in any language) in the current language; a label the app did not make is returned as it is. */
+export function historyLabel(label: string): string {
+  return labelIn(current, label);
+}

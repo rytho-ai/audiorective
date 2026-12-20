@@ -6,7 +6,8 @@ import { en } from "../src/i18n/en";
 import { zh } from "../src/i18n/zh";
 import { PROBLEM_CODES } from "../src/repeat-text";
 import { TEMPLATES } from "../src/templates";
-import { detectLanguage, language, onLanguageChange, setLanguage, STORAGE_KEY, t, translate } from "../src/i18n";
+import { detectLanguage, historyLabel, language, onLanguageChange, setLanguage, STORAGE_KEY, t, translate } from "../src/i18n";
+import { labelIn } from "../src/i18n/labels";
 import { droppedLabel } from "../src/import-report";
 import { measureRanges, statusText, toolWords } from "../src/external-agent";
 import { instrumentName, keyLabel } from "../src/names";
@@ -175,5 +176,49 @@ describe("the English wording", () => {
     const enCmd = connectCommands(7777, "http://localhost:5431");
     expect(enCmd.build).toBe(zhCmd.build);
     expect(enCmd.register.replace("<repo path>", "X")).toBe(zhCmd.register.replace("<repo 路徑>", "X"));
+  });
+});
+
+describe("history labels follow the language", () => {
+  it("every message with no placeholder reads back to itself in the other language", () => {
+    for (const id of Object.keys(zh) as (keyof typeof zh)[]) {
+      if (placeholders(zh[id]).length) continue;
+      const made = translate("zh-Hant", id);
+      // two ids can read the same in Chinese (a menu button and an edit label): the label then follows the one made for the history, so
+      // the check is that the English text is one of the English texts of the ids sharing the Chinese text
+      const sharing = (Object.keys(zh) as (keyof typeof zh)[]).filter((k) => !placeholders(zh[k]).length && zh[k] === made);
+      expect(
+        sharing.map((k) => translate("en", k)),
+        id,
+      ).toContain(labelIn("en", made));
+    }
+  });
+
+  it("a label made in Chinese reads in English after a switch, values kept, and back", () => {
+    const made = [translate("zh-Hant", "cmd.enterRest"), translate("zh-Hant", "cmd.enterPitch", { name: "C#4" }), translate("zh-Hant", "op.voice")];
+    expect(made.map((l) => labelIn("en", l))).toEqual([
+      translate("en", "cmd.enterRest"),
+      translate("en", "cmd.enterPitch", { name: "C#4" }),
+      translate("en", "op.voice"),
+    ]);
+    setLanguage("en");
+    expect(historyLabel(made[1]!)).toBe(translate("en", "cmd.enterPitch", { name: "C#4" }));
+    // and back: a label made in English reads in Chinese with the same values
+    const fret = translate("en", "cmd.enterFret", { string: 2, fret: 5 });
+    setLanguage("zh-Hant");
+    expect(historyLabel(fret)).toBe(translate("zh-Hant", "cmd.enterFret", { string: 2, fret: 5 }));
+  });
+
+  it("a label no message made (an agent's, or an old project's own) is left as written", () => {
+    setLanguage("en");
+    expect(historyLabel("Tighten the bridge")).toBe("Tighten the bridge");
+    expect(historyLabel("把橋段改緊")).toBe("把橋段改緊");
+  });
+
+  it("a count in a label keeps its number and picks the plural of the new language", () => {
+    const id = (Object.keys(zh) as (keyof typeof zh)[]).find((k) => typeof en[k] !== "string" && placeholders(zh[k]).includes("n"));
+    if (!id) return;
+    const made = translate("zh-Hant", id, { n: 1 });
+    expect(labelIn("en", made)).toBe(translate("en", id, { n: 1 }));
   });
 });
