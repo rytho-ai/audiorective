@@ -215,7 +215,7 @@ export const TEMPLATES: Template[] = [
   {
     id: "demo",
     name: "小練習曲",
-    hint: "長笛、小提琴、大提琴、鋼琴，Agent 劇本最齊全",
+    hint: "長笛有一段旋律，小提琴、大提琴、鋼琴留白等你寫",
     title: "小練習曲",
     bpm: 88,
     parts: [{ instrument: "flute", notes: lines(MELODY) }, { instrument: "violin" }, { instrument: "cello" }, { instrument: "piano" }],
