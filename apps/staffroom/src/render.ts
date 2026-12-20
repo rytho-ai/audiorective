@@ -179,6 +179,9 @@ const gapBelow = (row: { voices: readonly unknown[] }) => LYRIC_GAP + (row.voice
 
 /** Distance from the staff edge to the middle of a hairpin. */
 const HAIRPIN_GAP = 12;
+/** Room added to VexFlow's narrowest width of a measure for stems and the bar line, and the least of it a crowded line may keep. */
+const MEASURE_MARGIN = 22;
+const MEASURE_MARGIN_MIN = 6;
 const SLOT = 86;
 /** Extra room under the upper staff of a piano, between the two staves. */
 const SPLIT_GAP = 16;
@@ -368,11 +371,11 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         ...written.flatMap((lane, k) =>
           lane.map((l) => (isTab(list[k].spec) ? 0 : l.drum ? (l.events[m]?.length ?? 0) * 18 : minWidthOf(l.events[m] ?? [], bar, list[k].spec))),
         ),
-      ) + 22,
+      ) + MEASURE_MARGIN,
   );
   const lead = map.measures.map((_, m) => (showsTime(m) ? TIME_ROOM : 0));
   const leadFirst = CLEF_ROOM + (widestKey ? KEY_ROOM + KEY_STEP * widestKey : 0);
-  const firsts = systemBreaks(narrowest, lead, leadFirst, width - gutter - 2, measuresPerSystem(width));
+  const firsts = systemBreaks(narrowest, lead, leadFirst, width - gutter - 2, measuresPerSystem(width), MEASURE_MARGIN - MEASURE_MARGIN_MIN);
   const systems = firsts.length;
   // Verses written under a row (a second voice on a shared staff goes under the first voice's verses) make the row taller.
   const verses = list.map((row) =>
@@ -573,8 +576,12 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     };
     let fixed = 0;
     for (let m = first; m <= last; m++) fixed += room(m);
-    // The room left after the fixed parts is shared in proportion to what each measure needs at the least.
-    const share = (usable - fixed) / narrowest.slice(first, last + 1).reduce((a, b) => a + b, 0);
+    // The room left after the fixed parts is shared in proportion to what each measure needs at the least. When the line is
+    // over by a little, the shortfall comes out of each measure's margin in equal parts, never out of the notes' own width.
+    const least = narrowest.slice(first, last + 1).reduce((a, b) => a + b, 0);
+    const slack = usable - fixed - least;
+    const share = slack >= 0 ? (usable - fixed) / least : 1;
+    const trim = slack >= 0 ? 0 : -slack / (last - first + 1);
     layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + rowHeight[rowHeight.length - 1] - 46 });
     list.forEach((row, k) => {
       if (!row.label) return;
@@ -607,7 +614,7 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
     let x = gutter;
     for (let m = first; m <= last; m++) {
       const bar = map.measures[m];
-      const w = narrowest[m] * share + room(m);
+      const w = narrowest[m] * share - trim + room(m);
       const staves = list.map((row, k) => {
         const spec = row.spec;
         let stave: Stave;
