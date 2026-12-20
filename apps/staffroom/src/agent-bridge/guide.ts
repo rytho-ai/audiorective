@@ -17,6 +17,7 @@ Write
 - Repeats: score.setRepeat. Key: score.setKey. Meter: score.setTimeSignature. Title: score.setTitle { title }. Number of measures: score.setMeasureCount { count } (one undo step). Each operation lists its fields in read_project under operations.
 - Tempo: score.setTempo { bpm } sets the starting tempo; { bpm, measure, beat? } sets a tempo from a place on; { changes: [{ measure, beat?, bpm }] } replaces every change. score.read lists them.
 - Spelling: a note is written as C#, Db and so on by the key. score.setSpelling { spellings: { "<noteId>": "Cb" } } writes a note as C flat (names such as Cb, B#, Fb, E#, F##; "sharp" or "flat" for a black key; null clears). In score.writeRange and propose_measures a note may give "name" (such as "Cb6") instead of "pitch": it sets the pitch and how it is written.
+- Voices: a staff holds two voices, 1 (stems up) and 2 (stems down). A note held while others move over or under it (a bass note under a running line) is ONE long note in voice 2, not a chain of tied pieces; the score already gives it voice 2 by itself when it is lower than the moving notes, and score.read then prints two lines for that measure ("piano-left m9 v1: ..." and "piano-left m9 v2: ..."). To choose: score.setVoice { voices: { "<noteId>": 2 } } (1, 2, or null for automatic), or "voice": 1 or 2 on a note in score.writeRange and propose_measures. Notes that start together and last the same time are a chord and stay in one voice.
 - Pitches are MIDI numbers in write calls (60 = C4) and sounding pitch, so a transposing part's written note differs from what you send.
 - Every edit is one undo step under the author "agent". undo takes back only your newest edit; the person's own edits stay. If the person changed what your edit touched, undo answers conflict and does nothing.
 
@@ -34,6 +35,13 @@ propose_measures arguments: part (0-based index in read order, or the clip ID), 
 Example 1, live: bar 3 of the flute is C5 quarter, D5 quarter, E5 half in 4/4.
   run_operation { name: "score.writeRange", args: { clipId: "<flute clip>", from: 8, to: 12, notes: [
     { pitch: 72, start: 8, duration: 1 }, { pitch: 74, start: 9, duration: 1 }, { pitch: 76, start: 10, duration: 2 } ] } }
+
+Example 3, a held bass under moving notes: bar 9 of a piano is a low C held for the whole bar (beats 32 to 36) while the right hand walks E4 F4 G4 A4 in quarters.
+  run_operation { name: "score.writeRange", args: { clipId: "<piano clip>", from: 32, to: 36, notes: [
+    { pitch: 36, start: 32, duration: 4, voice: 2 },
+    { pitch: 64, start: 32, duration: 1, voice: 1 }, { pitch: 65, start: 33, duration: 1, voice: 1 },
+    { pitch: 67, start: 34, duration: 1, voice: 1 }, { pitch: 69, start: 35, duration: 1, voice: 1 } ] } }
+  The bass is written once as a whole note, never as four tied quarters. Leave "voice" out and the score picks the same voices.
 
 Example 2, propose: the same bar, as a suggestion.
   propose_measures { part: 0, reason: "Stepwise rise into the cadence.", measures: [ { measure: 3, notes: [

@@ -9,7 +9,7 @@ import { proposals } from "../app/agent-session";
 import { $ } from "../app/dom";
 import { parts, project } from "../app/model";
 import { state } from "../app/state";
-import { deleteSelected, enterDrumPiece, insertAt, respell, setAccidental } from "../edit/commands";
+import { deleteSelected, enterDrumPiece, insertAt, respell, setAccidental, setVoiceOfSelection } from "../edit/commands";
 import { makeTriplet, setDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
 import {
@@ -62,7 +62,7 @@ export function bindToolbar() {
     }
     if (!btn) return;
     const d = btn.dataset;
-    if (btn.closest("#markMenu")) closePops();
+    if (btn.closest("#markMenu") || btn.closest("#voiceMenu")) closePops();
     if (d.analysis !== undefined) openAnalysis();
     else if (btn.id === "analysisCancel") closeAnalysis();
     else if (btn.id === "analysisAccept") acceptAnalysis();
@@ -98,6 +98,8 @@ export function bindToolbar() {
     } else if (btn.id === "chordBtn") openChordEditor();
     else if (btn.id === "lyricBtn") startLyric();
     else if (btn.id === "tempoBtn") editTempo();
+    else if (d.voice) setVoiceOfSelection(d.voice === "auto" ? null : (Number(d.voice) as 1 | 2));
+    else if (btn.id === "voiceBtn") togglePop("voiceBtn", "voiceMenu");
     else if (btn.id === "markBtn") togglePop("markBtn", "markMenu");
     else if (btn.id === "kitBtn") togglePop("kitBtn", "kitMenu");
     else if (btn.id === "dynBtn") togglePop("dynBtn", "dynMenu");

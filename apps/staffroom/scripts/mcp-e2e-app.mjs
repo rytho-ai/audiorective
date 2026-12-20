@@ -292,6 +292,35 @@ try {
     },
   );
 
+  await step("MCP: a held bass written with voice 2 reads back as two voices, is drawn in two, and score.setVoice clears it", async () => {
+    // beats 24-28 are bar 7: a low C held for the bar under four moving notes (cello range, one staff)
+    const w = await op("score.writeRange", {
+      clipId: cello.clipId,
+      from: 24,
+      to: 28,
+      notes: [
+        { pitch: 36, start: 24, duration: 4, voice: 2 },
+        ...[52, 53, 55, 57].map((pitch, i) => ({ pitch, start: 24 + i, duration: 1, voice: 1 })),
+      ],
+    });
+    expect(!w.isError, w.text);
+    const read = (await op("score.read")).text;
+    expect(
+      / m7 v1: E3 q @\S+ \| F3 q @\S+ \| G3 q @\S+ \| A3 q @/.test(read) && / m7 v2: C2 w @/.test(read),
+      read
+        .split("\n")
+        .filter((l) => / m7/.test(l))
+        .join(" // "),
+    );
+    await until(() => window.__score.layout.hits.some((x) => x.voice === 2 && !x.rest));
+    const bass = /m7 v2: C2 w @(note-\d+)/.exec(read)[1];
+    const cleared = await op("score.setVoice", { voices: { [bass]: null } });
+    expect(!cleared.isError && cleared.text.includes('"auto"'), cleared.text);
+    expect(/ m7 v2: C2 w @/.test((await op("score.read")).text), "the automatic rule should still give the held bass voice 2");
+    const bad = await op("score.setVoice", { voices: { [bass]: 3 } });
+    expect(bad.isError && bad.text.includes("must be 1, 2 or null"), bad.text);
+  });
+
   await step("the switch off: status 未連線, and a further MCP call fails cleanly", async () => {
     await page.click("#extToggle");
     await until(() => document.querySelector("#extStatusLabel").textContent === "未連線");

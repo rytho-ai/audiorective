@@ -43,7 +43,7 @@ const DESCRIPTIONS: Record<string, string> = {
   select:
     'Move your own pointer and selection (author "agent"); the person sees it as the agent cursor. It never changes the song or their selection. Give any of: trackId, clipIds, openClipId, noteIds, notes [{ clipId, noteId }], range { startBeat, endBeat }, pointer { beat, trackId? } (null clears). Example: { "noteIds": ["note-3"], "pointer": { "beat": 8 } }. Works in both modes.',
   run_operation:
-    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } } }. Start with score.read (the score as text with clip IDs). Others: writeRange, writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
+    'Run an app operation: { name, args, expectedVersion? }. Example: { "name": "score.setMark", "args": { "mark": "hairpin", "range": { "from": "note-3", "to": "note-9" }, "data": { "direction": "crescendo" } } }. Start with score.read (the score as text with clip IDs). Others: writeRange, writeDrumPattern, setKey, setTimeSignature, setTempo, setMeasureCount, setSpelling, setVoice, setTitle, setRepeat (fields: read_project). `clipId` may be a part index. Propose mode runs only read-only ones.',
   export_midi:
     'Save the written score\'s MIDI tracks as a Standard MIDI File through the page\'s save handler: { name, ppq?, expectedVersion? }, for example { "name": "piece.mid" }. Tempo and time signatures, notes, controllers and pitch bend are in it; audio, volume, pan and devices are not. Works in both modes.',
 };
@@ -128,7 +128,7 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
       const at = `${where}.notes[${j}] (measure ${number})`;
       if (!isRecord(note))
         return `${at}: a note is { pitch, start, duration, velocity? } or { name, start, duration }; example: { "pitch": 60, "start": 0, "duration": 1 }.`;
-      const { start, duration, velocity, name } = note;
+      const { start, duration, velocity, name, voice } = note;
       let pitch = note.pitch;
       if (name !== undefined) {
         const written = typeof name === "string" ? pitchOfName(name) : undefined;
@@ -144,6 +144,8 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
         return `${at}: "start" (beats from the measure's start) and "duration" (beats, above 0) must be numbers.`;
       if (velocity !== undefined && (typeof velocity !== "number" || !(velocity >= 0 && velocity <= 1)))
         return `${at}: "velocity" must be from 0 to 1.`;
+      if (voice !== undefined && voice !== 1 && voice !== 2)
+        return `${at}: "voice" must be 1 (stems up) or 2 (stems down, such as a held bass under moving notes); leave it out for the automatic voice.`;
       if (start < -EPS || start >= measure.beats - EPS)
         return `${at}: start ${start} is outside the measure. Measure ${number} is ${measure.numerator}/${measure.denominator}, ${measure.beats} beats long, so start is from 0 up to (not including) ${measure.beats}. "start" counts from the measure's own start, not from the piece.`;
       if (start + duration > measure.beats + EPS)
@@ -154,6 +156,7 @@ function checkProposal(project: Project, args: Record<string, unknown>): { reaso
         duration,
         velocity: velocity === undefined ? 0.8 : (velocity as number),
         ...(typeof name === "string" ? { name } : {}),
+        ...(voice === 1 || voice === 2 ? { voice } : {}),
       });
     }
     items.push({ clipId: part.clipId, measureIndex: number - 1, notes });
@@ -261,7 +264,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     name: "propose_measures",
     category: "edit",
     description:
-      'Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI) or name (written, such as "Cb5", sets pitch and spelling), start (beats from the measure\'s own start), duration (beats), velocity? 0 to 1 }] }] (empty notes = rests), reason (one sentence). A note must start and end inside its measure. Afterwards call score_status to see the mode and what the person did.',
+      'Suggest the notes of whole measures of one part; nothing changes until the person accepts. Propose mode only (in live mode write with run_operation score.writeRange). Arguments: part (index from 0, or clip ID), measures [{ measure (from 1), notes [{ pitch (MIDI) or name (written, such as "Cb5", sets pitch and spelling), start (beats from the measure\'s own start), duration (beats), velocity? 0 to 1, voice? 1 or 2 }] }] (empty = rests), reason (one sentence). A held bass is one long note with voice 2 (see score_guide). A note stays inside its measure. Then call score_status.',
     inputSchema: {
       type: "object",
       properties: {
@@ -286,6 +289,12 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
                     start: { type: "number", minimum: 0, description: "Beats from the start of this measure." },
                     duration: { type: "number", exclusiveMinimum: 0, description: "Length in beats." },
                     velocity: { type: "number", minimum: 0, maximum: 1 },
+                    voice: {
+                      type: "integer",
+                      enum: [1, 2],
+                      description:
+                        "Which voice of the staff: 1 stems up, 2 stems down (a held bass under moving notes). Omit for the automatic voice, which already splits a held note from the notes moving over it.",
+                    },
                   },
                   required: ["start", "duration"],
                 },

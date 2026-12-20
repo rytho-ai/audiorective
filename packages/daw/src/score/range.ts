@@ -10,9 +10,10 @@ import {
   resolveSpelling,
   spellingFits,
   type Spelling,
+  type Voice,
   type WantedNote,
 } from "@audiorective/score";
-import { layersExt, marksExt, spellingExt } from "./extensions";
+import { layersExt, marksExt, spellingExt, voicesExt } from "./extensions";
 import { midiClip, readParts, type MidiProjectClip } from "./parts";
 import { syncScore, vibratoOf, type ScoreEnv } from "./sync";
 import type { ScoreOperationOptions } from "./options";
@@ -23,6 +24,8 @@ export type WrittenNote = Omit<WantedNote, "pitch"> & {
   pitch?: number;
   /** The note as written on its staff, such as `"Cb6"`, `"F#4"` or `"Bb3"`; for a transposing part the written pitch, so the sounding pitch is the name minus the transposition. */
   name?: string;
+  /** The voice of its staff the note is written in: 1 (stems up), 2 (stems down, such as a held bass under moving notes) or null to go back to the automatic voice. Absent leaves a note that stays as it is. */
+  voice?: Voice | null;
 };
 
 /** What `score.writeRange` answers. */
@@ -58,6 +61,21 @@ function settleSpelling(
     project.extension(spellingExt).set(next);
 }
 
+/** Store the voices the caller gave (null clears one); a note whose caller said nothing keeps what it has. */
+function settleVoices(project: Project, clip: MidiProjectClip, wanted: readonly WantedNote[], choices: ReadonlyMap<WantedNote, Voice | null>) {
+  if (!choices.size) return;
+  const next = { ...project.extension(voicesExt).value };
+  for (const w of wanted) {
+    if (!choices.has(w)) continue;
+    const n = clip.midi.notes.value.find((x) => x.pitch === w.pitch && Math.abs(x.start - w.start) < 1e-3);
+    if (!n) continue;
+    const choice = choices.get(w);
+    if (choice) next[n.id] = choice;
+    else delete next[n.id];
+  }
+  project.extension(voicesExt).set(next);
+}
+
 /**
  * Call inside `project.edit` or an operation. Notes that stay are changed where they are; only notes that are
  * really gone leave, and their marks and curve records go in the same sweep. Curves are layered again afterwards.
@@ -72,7 +90,18 @@ export function writeRange(
 ): WriteRangeResult {
   const shift = INSTRUMENTS[readParts(project).find((p) => p.clipId === clip.id)?.instrument ?? "piano"].transpose;
   const choices = new Map<WantedNote, Spelling | undefined>();
+  const voiceChoices = new Map<WantedNote, Voice | null>();
   const wanted = asked.map((a): WantedNote => {
+    if (a.voice !== undefined && a.voice !== null && a.voice !== 1 && a.voice !== 2)
+      throw new RangeError(
+        `A note's voice must be 1, 2 or null, not ${JSON.stringify(a.voice)}; example: { "pitch": 36, "start": 0, "duration": 4, "voice": 2 }.`,
+      );
+    const { voice, ...plain } = a;
+    const note = wantedOf(plain);
+    if (voice !== undefined) voiceChoices.set(note, voice);
+    return note;
+  });
+  function wantedOf(a: Omit<WrittenNote, "voice">): WantedNote {
     if (a.name === undefined) {
       if (a.pitch === undefined)
         throw new RangeError('A note needs "pitch" (MIDI number) or "name" (such as "Cb6"); example: { "name": "Cb6", "start": 0, "duration": 1 }.');
@@ -91,9 +120,11 @@ export function writeRange(
     const note: WantedNote = { pitch, start: a.start, duration: a.duration, ...(a.velocity !== undefined ? { velocity: a.velocity } : {}) };
     choices.set(note, resolveSpelling(written, a.name));
     return note;
-  });
+  }
   // A note whose velocity score scaled is compared by the velocity its author gave (the base), so an agent that
   // writes the same velocity again does not count as changing it; a different one does and wins.
+  if (voiceChoices.size && INSTRUMENTS[readParts(project).find((p) => p.clipId === clip.id)?.instrument ?? "piano"].kit)
+    throw new RangeError('A drum part has voices of its own (hands up, feet down); leave out "voice".');
   const layers = project.extension(layersExt).value;
   const scaled = new Map<string, { base: number; current: number }>();
   for (const n of clip.midi.notes.value) {
@@ -147,6 +178,7 @@ export function writeRange(
   if (changes.size && layering.layers !== project.extension(layersExt).value) project.extension(layersExt).set({ ...layering.layers });
   syncScore(project, env, [clip]);
   settleSpelling(project, clip, wanted, choices, shift);
+  settleVoices(project, clip, wanted, voiceChoices);
   const added = clip.midi.notes.value.filter((n) => !before.has(n.id)).map((n) => n.id);
   return { kept: plan.keep.length, added: plan.add.length, removed: plan.remove.length, touched: [...changes.keys(), ...added] };
 }
@@ -187,6 +219,11 @@ export function writeRangeOperation(env: () => ScoreEnv, options: ScoreOperation
               start: { type: "number", minimum: 0 },
               duration: { type: "number", minimum: 0, description: "Length in beats, above 0." },
               velocity: { type: "number", minimum: 0, maximum: 1 },
+              voice: {
+                enum: [1, 2, null],
+                description:
+                  "The voice of the staff the note is written in: 1 stems up, 2 stems down (a held bass under moving notes is voice 2, written at its full length). Omit to keep it (new notes get the automatic voice); null clears it.",
+              },
             },
             required: ["start", "duration"],
           },

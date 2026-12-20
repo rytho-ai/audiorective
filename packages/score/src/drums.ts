@@ -183,7 +183,7 @@ export type DrumKey = Readonly<{
   articulation?: "open";
 }>;
 
-export type DrumEvent = Readonly<Omit<WrittenEvent, "keys"> & { voice: DrumVoice; keys: readonly DrumKey[] }>;
+export type DrumEvent = Readonly<Omit<WrittenEvent, "keys" | "voice"> & { voice: DrumVoice; keys: readonly DrumKey[] }>;
 export type DrumMeasure = Readonly<{ up: readonly DrumEvent[]; down: readonly DrumEvent[] }>;
 export type DrumProblem = Readonly<{ kind: "unknown-key"; noteId: string; key: number }>;
 export type DrumLayout = Readonly<{ measures: readonly DrumMeasure[]; problems: readonly DrumProblem[] }>;
@@ -246,7 +246,7 @@ export function layoutDrumStaff(
       const next = onsets.find((o) => o > s + 0.5) ?? Infinity;
       return { ...n, duration: Math.max(0, Math.min(cap, next) - s) / TICKS_PER_BEAT };
     });
-    laid[voice] = layoutStaff(written, map, {});
+    laid[voice] = layoutStaff(written, map, {}, 0, 0, false);
   }
 
   const empty = (events: readonly WrittenEvent[]) => events.every((e) => e.rest);

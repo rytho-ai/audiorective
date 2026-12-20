@@ -6,7 +6,7 @@
 
 import { proposals } from "../app/agent-session";
 import { scoreHost, wrap } from "../app/dom";
-import { fretsCell, keyCell, map, marksCell, parts, project, registry, repeatsCell, spellingCell } from "../app/model";
+import { fretsCell, keyCell, map, marksCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
 import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
 import { placeLyricField } from "../edit/lyrics";
@@ -26,13 +26,24 @@ function renderParts(): RenderPart[] {
   const proposal = state.showOriginal ? undefined : proposals;
   return parts().map((p) => {
     const clip = midiClip(project, p.clipId);
-    let notes: SourceNote[] = clip ? clip.midi.notes.value.map((n) => ({ id: n.id, pitch: n.pitch, start: n.start, duration: n.duration })) : [];
+    const voices = voicesCell.value;
+    let notes: SourceNote[] = clip
+      ? clip.midi.notes.value.map((n) => ({
+          id: n.id,
+          pitch: n.pitch,
+          start: n.start,
+          duration: n.duration,
+          ...(voices[n.id] ? { voice: voices[n.id] } : {}),
+        }))
+      : [];
     const proposed = proposal?.byClip.get(p.clipId);
     if (proposed) {
       for (const [m, add] of proposed) {
         const [from, to] = measureSpan(map(), m);
         notes = notes.filter((n) => n.start < from - 1e-9 || n.start >= to - 1e-9);
-        add.notes.forEach((n, i) => notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration }));
+        add.notes.forEach((n, i) =>
+          notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration, ...(n.voice ? { voice: n.voice } : {}) }),
+        );
       }
     }
     return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes };

@@ -35,7 +35,14 @@ export function writeMeasure(project: Project, [from, to]: readonly [number, num
       clipId,
       from,
       to,
-      notes: notes.map((x) => ({ pitch: x.pitch, start: x.start, duration: x.duration, velocity: x.velocity, ...(x.name ? { name: x.name } : {}) })),
+      notes: notes.map((x) => ({
+        pitch: x.pitch,
+        start: x.start,
+        duration: x.duration,
+        velocity: x.velocity,
+        ...(x.name ? { name: x.name } : {}),
+        ...(x.voice ? { voice: x.voice } : {}),
+      })),
     },
     { author: AGENT },
   ) as WriteRangeResult;
@@ -98,7 +105,14 @@ export class ProposalStore {
   add(clipId: string, measure: number, notes: readonly NoteInit[], meta: { by: ProposalSource; reason: string; label: string }): void {
     const m = this.byClip.get(clipId) ?? new Map<number, ProposedMeasure>();
     m.set(measure, {
-      notes: notes.map((n) => ({ pitch: n.pitch, velocity: n.velocity, start: n.start, duration: n.duration, ...(n.name ? { name: n.name } : {}) })),
+      notes: notes.map((n) => ({
+        pitch: n.pitch,
+        velocity: n.velocity,
+        start: n.start,
+        duration: n.duration,
+        ...(n.name ? { name: n.name } : {}),
+        ...(n.voice ? { voice: n.voice } : {}),
+      })),
       ...meta,
     });
     this.byClip.set(clipId, m);

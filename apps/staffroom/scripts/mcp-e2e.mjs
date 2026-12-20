@@ -138,6 +138,8 @@ try {
     expect(!count.isError && count.text.includes('"measures": 10'), count.text);
     const read = await op("score.read");
     expect(read.text.includes("Score: 10 measures") && read.text.includes("Tempo: 90 bpm. Changes: 70 at m3"), read.text.slice(0, 300));
+    const badVoice = await op("score.setVoice", { voices: { nope: 2 } });
+    expect(badVoice.isError && badVoice.text.includes("example:"), badVoice.text);
     const undo = await op("score.setMeasureCount", { count: 8 });
     expect(!undo.isError, undo.text);
   });
@@ -188,6 +190,12 @@ try {
   await step("propose_measures reaches the sink; a note outside its measure is rejected", async () => {
     const bad = await call("propose_measures", { part: 0, reason: "r", measures: [{ measure: 4, notes: [{ pitch: 60, start: 3, duration: 2 }] }] });
     expect(bad.isError && bad.text.includes("across the barline"), bad.text);
+    const badVoice = await call("propose_measures", {
+      part: 0,
+      reason: "r",
+      measures: [{ measure: 4, notes: [{ pitch: 60, start: 0, duration: 1, voice: 3 }] }],
+    });
+    expect(badVoice.isError && badVoice.text.includes('"voice" must be 1'), badVoice.text);
     const ok = await call("propose_measures", {
       part: 0,
       reason: "Stepwise rise into the cadence.",
@@ -195,7 +203,7 @@ try {
         {
           measure: 4,
           notes: [
-            { pitch: 74, start: 0, duration: 2 },
+            { pitch: 74, start: 0, duration: 2, voice: 2 },
             { pitch: 76, start: 2, duration: 2 },
           ],
         },
@@ -203,7 +211,15 @@ try {
     });
     expect(!ok.isError && ok.text.includes('"proposed"') && ok.text.includes("score_status"), ok.text);
     const sent = await h(() => window.harness.proposals());
-    expect(sent.length === 1 && sent[0].clipId === flute && sent[0].measureIndex === 3 && sent[0].notes[1].start === 14, JSON.stringify(sent));
+    expect(
+      sent.length === 1 &&
+        sent[0].clipId === flute &&
+        sent[0].measureIndex === 3 &&
+        sent[0].notes[1].start === 14 &&
+        sent[0].notes[0].voice === 2 &&
+        sent[0].notes[1].voice === undefined,
+      JSON.stringify(sent),
+    );
     expect((await h(() => window.harness.version())) === versionBefore, "the proposal changed the score");
   });
 

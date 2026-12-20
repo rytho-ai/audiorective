@@ -3,8 +3,9 @@
  *
  * Notes are written the way the app writes them: the layout (`layoutStaff`) decides rests, dotted values, ties,
  * chords and accidentals per measure, and the instrument decides the staves (a piano splits at middle C, a guitar
- * gets a tab staff). One thing is added on top: where notes of one staff overlap in time, the layout would cut the
- * earlier one, so the overlapping notes go to a further voice of the same staff and keep their length.
+ * gets a tab staff). The two voices of a staff are the app's (`assignVoices`), written as `<voice>` with a `<backup>` between them;
+ * where notes of one voice still overlap in time (legato, three lines at once), the layout would cut the earlier one, so
+ * the overlapping notes go to a further voice of the same staff and keep their length.
  *
  * Time: the score's own tick is 1/48 of a quarter note. `<divisions>` of a part is the coarsest fraction of it that
  * keeps every written start and value whole: 12 for a part of sixteenths and triplets, 24 or 48 when a 32nd or 64th note is
@@ -261,7 +262,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
     // streams: voices of every plain staff, then the tab staves copying the first plain staff
     const streams: Stream[] = [];
     const voiceNumber = (staffIdx: number, k: number) => (k < 4 ? staffIdx * 4 + k + 1 : 100 + staffIdx * 10 + k);
-    const laid = layoutVoices(part, map, doc.spelling, layout, key, transpose);
+    const laid = layoutVoices(part, map, doc.spelling, layout, key, transpose, doc.voices);
     for (const v of laid) streams.push({ staff: v.staff + 1, voice: voiceNumber(v.staff, v.voice), tab: false, events: v.events });
     // Notes the layout wrote at another start or length than they have: said, never silent.
     for (const a of approximations(part, laid, map)) {

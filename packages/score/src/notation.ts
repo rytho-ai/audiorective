@@ -5,6 +5,7 @@
  */
 import { LETTERS, LETTER_PC, keyAlter } from "./key";
 import { GRID, TICKS_PER_BEAT, measureAtTick, type Measure, type MeasureMap } from "./meter";
+import { assignVoices, type Voice } from "./voices";
 import { GROUP_VALUES, findGroups, groupAt, groupId, insideGroup, snapTick, type Tuplet, type TupletGroup } from "./tuplets";
 
 export type { Tuplet, TupletGroup } from "./tuplets";
@@ -20,7 +21,14 @@ export type SpelledName = `${"A" | "B" | "C" | "D" | "E" | "F" | "G"}${"" | "#" 
  */
 export type Spelling = "sharp" | "flat" | SpelledName;
 /** A note as the layout reads it: `pitch` is a MIDI note number, `start` and `duration` are in beats. */
-export type SourceNote = Readonly<{ id: string; pitch: number; start: number; duration: number }>;
+export type SourceNote = Readonly<{
+  id: string;
+  pitch: number;
+  start: number;
+  duration: number;
+  /** The voice the note is written in on its staff, when chosen; without it `assignVoices` decides (see `voices.ts`). */
+  voice?: Voice;
+}>;
 
 export type WrittenKey = Readonly<{
   noteId: string;
@@ -53,6 +61,11 @@ export type WrittenEvent = Readonly<{
    * thirds of the written value. `id` is the same for the events of one group and unique within the staff layout.
    */
   tuplet?: Tuplet;
+  /**
+   * The voice of this event, set on every event (notes and rests) of a measure that is written in two voices: 1 stems up,
+   * 2 stems down. Absent in a measure of one voice. The events of a two-voice measure are listed voice 1 first, then voice 2, each in time order.
+   */
+  voice?: Voice;
 }>;
 
 // Default spelling of a black key in C major (no key signature): sharps for C#, F#, G#; flats for Eb, Bb.
@@ -257,8 +270,8 @@ function allowed(measure: Measure, offset: number, v: { length: number; dots: nu
   return !crosses || (legacy ? offset === 0 : fills);
 }
 
-/** Split a span inside one measure into the written values `allowed` lets sit there, longest first. */
-function splitValues(measure: Measure, start: number, length: number, rest = false) {
+/** Split a span inside one measure greedily: the longest value `allowed` lets sit at each place, longest first. */
+function splitGreedy(measure: Measure, start: number, length: number, rest: boolean) {
   const out: { start: number; length: number; code: string; dots: number }[] = [];
   let pos = start;
   let left = length;
@@ -273,6 +286,20 @@ function splitValues(measure: Measure, start: number, length: number, rest = fal
     left -= value.length;
   }
   return out;
+}
+
+/**
+ * Split a span inside one measure into the written values `allowed` lets sit there, longest first. A span that starts off the
+ * beat and runs past it (an eighth-note syncopation of a dotted quarter) is also tried as "up to the next beat, then the rest",
+ * and that is used when it needs fewer pieces: an eighth tied to a quarter, not a dotted eighth, a sixteenth and an eighth.
+ */
+function splitValues(measure: Measure, start: number, length: number, rest = false) {
+  const greedy = splitGreedy(measure, start, length, rest);
+  const offset = start - measure.startTick;
+  const next = measure.startTick + (Math.floor(offset / measure.beatTicks) + 1) * measure.beatTicks;
+  if (offset % measure.beatTicks === 0 || start + length <= next || greedy.length < 3) return greedy;
+  const viaBeat = [...splitGreedy(measure, start, next - start, rest), ...splitGreedy(measure, next, start + length - next, rest)];
+  return viaBeat.length < greedy.length ? viaBeat : greedy;
 }
 
 const q = (beats: number) => Math.round((beats * TICKS_PER_BEAT) / GRID) * GRID;
@@ -292,19 +319,8 @@ function groupValues(group: TupletGroup, start: number, length: number) {
   return out;
 }
 
-/**
- * Lay out one staff. Notes are quantized to 64th notes, or to a triplet grid where a beat calls for one (see
- * `findGroups`: eighth triplets in a beat, quarter triplets in a half note, sixteenth triplets in an eighth, 32nd triplets in a sixteenth); notes
- * sharing a start form a chord with the shortest of their lengths; a note is cut at the next onset and at the edges of a
- * triplet group, and split at bar lines with ties.
- */
-export function layoutStaff(
-  notes: readonly SourceNote[],
-  map: MeasureMap,
-  spelling: Readonly<Record<string, Spelling>>,
-  key = 0,
-  transpose = 0,
-): WrittenEvent[][] {
+/** Lay out the notes of one voice: events whose keys are not yet spelled. */
+function layoutLane(notes: readonly SourceNote[], map: MeasureMap, transpose: number): WrittenEvent[][] {
   const end = map.totalTicks;
   // The time points that decide where triplets are written: every start, and every end that is not cut by a later onset.
   const rawStarts = notes.map((n) => n.start * TICKS_PER_BEAT);
@@ -415,12 +431,58 @@ export function layoutStaff(
     cursor = p.start + p.length;
   }
   if (cursor < end) emitRest(cursor, end);
+  return result;
+}
+
+/**
+ * Lay out one staff. Notes are quantized to 64th notes, or to a triplet grid where a beat calls for one (see
+ * `findGroups`: eighth triplets in a beat, quarter triplets in a half note, sixteenth triplets in an eighth, 32nd triplets in a sixteenth); notes
+ * sharing a start form a chord with the shortest of their lengths; a note is cut at the next onset and at the edges of a
+ * triplet group, and split at bar lines with ties.
+ *
+ * A staff holds up to two voices (see `assignVoices`): notes that sound together without starting and ending together are
+ * written in two voices, each laid out on its own with its own rests, so a held note keeps its length. A measure in which only
+ * voice 1 has notes is written exactly as a one-voice staff is; a measure with notes in voice 2 marks every event with its `voice`.
+ * `voices: false` writes everything in one voice (drum staves, which have voices of their own).
+ */
+export function layoutStaff(
+  notes: readonly SourceNote[],
+  map: MeasureMap,
+  spelling: Readonly<Record<string, Spelling>>,
+  key = 0,
+  transpose = 0,
+  voices = true,
+): WrittenEvent[][] {
+  const voiceOf = voices ? assignVoices(notes) : undefined;
+  const lower = voiceOf ? notes.filter((n) => voiceOf.get(n.id) === 2) : [];
+  const upper = lower.length ? notes.filter((n) => voiceOf!.get(n.id) !== 2) : notes;
+  let result = layoutLane(upper, map, transpose);
+  if (lower.length) {
+    const two = layoutLane(lower, map, transpose);
+    const mark = (list: readonly WrittenEvent[], voice: Voice): WrittenEvent[] =>
+      list.map((e) => ({
+        ...e,
+        voice,
+        ...(voice === 2 ? { id: `v2${e.id}`, ...(e.tuplet ? { tuplet: { ...e.tuplet, id: `v2${e.tuplet.id}` } } : {}) } : {}),
+      }));
+    const explicit = new Set(lower.filter((n) => n.voice === 2).map((n) => n.id));
+    result = result.map((events, m) => {
+      const low = two[m].filter((e) => !e.rest);
+      if (!low.length) return events;
+      // Voice 2 alone in a measure (the tail of a tied note, say) is written as a plain one-voice measure, unless a note asked for voice 2.
+      if (!events.some((e) => !e.rest) && !low.some((e) => e.keys.some((k) => explicit.has(k.noteId)))) return two[m];
+      return [...mark(events, 1), ...mark(two[m], 2)];
+    });
+  }
 
   // Spell keys and decide which accidentals print: an alteration lasts to the bar line.
   for (const measure of result) {
     const state = new Map<string, number>();
-    measure.forEach((ev, i) => {
-      if (ev.rest) return;
+    // An alteration holds for both voices, so the events are spelled in time order, voice 1 before voice 2 at the same time.
+    const order = measure.map((_, i) => i).sort((a, b) => measure[a].start - measure[b].start || (measure[a].voice ?? 1) - (measure[b].voice ?? 1));
+    for (const i of order) {
+      const ev = measure[i];
+      if (ev.rest) continue;
       const keys = ev.keys.map((k) => {
         const s = spell(k.pitch, spelling[k.noteId], key);
         const name = LETTERS[s.letter];
@@ -432,7 +494,7 @@ export function layoutStaff(
         return { ...k, key: `${name}${alterText(s.alter)}/${s.octave}`, ...(accidental ? { accidental } : {}) };
       });
       measure[i] = { ...ev, keys };
-    });
+    }
   }
   return result;
 }

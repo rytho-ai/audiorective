@@ -122,6 +122,28 @@ try {
     expect(tm.length === 2 && tm[1] === 80, `the change after the field's stretch was disturbed: ${tm}`);
   });
 
+  await step(
+    "Ctrl Alt 2 writes the selected note in voice 2 (badge, status line, two voices drawn), the 聲部 menu sets it back to automatic, Ctrl Z undoes",
+    async () => {
+      await selectFirstNote();
+      await page.keyboard.press("Control+Alt+2");
+      await page.waitForFunction(
+        () => document.getElementById("voiceBadge").textContent === "2" && !document.getElementById("voiceBadge").classList.contains("auto"),
+      );
+      expect((await h(() => document.getElementById("selinfo").textContent)).includes("聲部 2"), "the status line does not name voice 2");
+      expect(await h(() => window.__score.layout.hits.some((x) => x.voice === 2 && !x.rest)), "no note is drawn in voice 2");
+      await page.click("#voiceBtn");
+      await page.click('#voiceMenu [data-voice="auto"]');
+      await page.waitForFunction(() => document.getElementById("voiceBadge").classList.contains("auto"));
+      expect(!(await h(() => window.__score.layout.hits.some((x) => x.voice === 2))), "automatic voice still draws voice 2");
+      // Ctrl Z takes back the menu choice (voice 2 again), the second one takes back the shortcut
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction(() => window.__score.layout.hits.some((x) => x.voice === 2 && !x.rest));
+      await page.keyboard.press("Control+z");
+      await page.waitForFunction(() => !window.__score.layout.hits.some((x) => x.voice === 2));
+    },
+  );
+
   await step("Ctrl L: keys typed in the same tick, before any frame, land in the lyric field", async () => {
     await selectFirstNote();
     const result = await h(async () => {
