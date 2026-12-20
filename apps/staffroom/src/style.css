@@ -906,6 +906,14 @@ h3 {
 .newbtn svg {
   color: var(--muted);
 }
+.langmenu {
+  left: auto;
+  right: 0;
+  min-width: 150px;
+}
+.langwrap .newbtn {
+  padding: 6px 9px;
+}
 .tplmenu {
   min-width: 300px;
   left: 0;
@@ -1263,7 +1271,7 @@ h3 {
   font-weight: 500;
 }
 
-/* MusicXML: the file items of the 新樂譜 menu, the drop target and the import dialog */
+/* MusicXML: the file items of the template menu, the drop target and the import dialog */
 .menusep {
   margin: 6px 6px 4px;
   border-top: 1px solid var(--line);
@@ -1325,7 +1333,7 @@ h3 {
   line-height: 1.5;
 }
 
-/* palette groups: the 記號 menu, and the score settings in the parts card */
+/* palette groups: the marks menu, and the score settings in the parts card */
 .menu button.techgroup[hidden],
 .menuhead.techgroup[hidden] {
   display: none;
@@ -1635,7 +1643,7 @@ h3 {
   }
 }
 
-/* the voice of the selection, on the 聲部 button: a small number chip; muted when the score chose it by itself */
+/* the voice of the selection, on the voice button: a small number chip; muted when the score chose it by itself */
 .voicebadge {
   display: inline-block;
   min-width: 16px;
@@ -1683,4 +1691,27 @@ h3 {
 .palette > .tool:not([data-dur]),
 .palette > .pick > .tool {
   min-width: 30px;
+}
+
+/* English labels are longer than the Chinese ones: tighten the palette so the row still holds undo and redo at 1440 px */
+html:lang(en) .palette .sep {
+  margin: 0 2px;
+}
+html:lang(en) .palette > .pick > .tool.wide {
+  padding: 0 4px;
+  gap: 3px;
+}
+html:lang(en) .palette > .tool:not([data-dur]),
+html:lang(en) .palette > .pick > .tool {
+  min-width: 28px;
+}
+
+/* English instrument names are longer than the gutter: let them wrap onto a second line instead of running into the staff, and keep clear of the brace */
+html:lang(en) .plabel {
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  font-size: 10.5px;
+  line-height: 1.25;
+  padding-right: 6px;
 }

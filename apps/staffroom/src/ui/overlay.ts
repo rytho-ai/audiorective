@@ -9,6 +9,7 @@ import { overlay } from "../app/dom";
 import { map, others, parts, tabOf } from "../app/model";
 import { type RestSel, state } from "../app/state";
 import { AGENT } from "../authors";
+import { t } from "../i18n";
 import { xAt } from "../render";
 import { measureAtBeat, measureAtTick } from "@audiorective/score";
 
@@ -64,7 +65,7 @@ export function renderOverlay() {
     for (const [m, b] of byMeasure) {
       html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`);
       html.push(
-        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="接受這一小節">✓</button><button data-drop="${m}" title="拒絕這一小節">✕</button></div>`,
+        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="${t("proposal.acceptMeasure")}">✓</button><button data-drop="${m}" title="${t("proposal.dropMeasure")}">✕</button></div>`,
       );
     }
   }

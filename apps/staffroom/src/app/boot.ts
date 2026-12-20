@@ -9,6 +9,7 @@ import { roomExt } from "../room";
 import { measuresPerSystem } from "../render";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";
+import { t } from "../i18n";
 import { renderHistory } from "../ui/history";
 import { renderSound } from "../ui/parts";
 import { renderKitMenu, renderTemplateMenu } from "../ui/menus";
@@ -55,7 +56,7 @@ export function startApp() {
     void project.cells.historyEntries.value;
     renderHistory();
   });
-  // The 空間感 slider and the 自然抖音 switch show what the song holds, through an undo too.
+  // The room slider and the natural-vibrato switch show what the song holds, through an undo too.
   effect(() => {
     void marksCell.value;
     void project.extension(roomExt).value;
@@ -103,7 +104,7 @@ export function startApp() {
         ps.map(async (p) => {
           const z = await loadZones(context, p.instrument);
           done++;
-          status.textContent = `載入音色 ${done}/${ps.length}`;
+          status.textContent = t("top.loadingProgress", { done, total: ps.length });
           return z;
         }),
       );
@@ -122,13 +123,13 @@ export function startApp() {
             void playing
               .sync()
               .then(syncLoop)
-              .catch((error: Error) => toast(`播放設定失敗：${error.message}`));
+              .catch((error: Error) => toast(t("app.playbackFailed", { why: error.message })));
           });
       });
       status.textContent = "";
       status.hidden = true;
     } catch (error) {
-      status.textContent = `音色載入失敗：${(error as Error).message}`;
+      status.textContent = t("app.soundsFailed", { why: (error as Error).message });
     }
     refreshPanel();
   })();

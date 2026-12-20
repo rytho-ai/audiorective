@@ -34,6 +34,7 @@ import {
   writeRangeOperation,
 } from "@audiorective/daw/score";
 import { YOU } from "../authors";
+import { t } from "../i18n";
 import { instrumentName } from "../names";
 import { INSTRUMENTS, isTab } from "@audiorective/score";
 import { createScore } from "../templates";
@@ -57,21 +58,30 @@ export function syncSound(part: number) {
   const clip = p ? midiClip(project, p.clipId) : undefined;
   syncScore(project, scoreEnv(), clip ? [clip] : []);
 }
-// The operations come from the daw score entry; their Undo labels are Staffroom's own words.
-project.operations.register(setMarkOperation(midiClipsOf, scoreEnv, { label: "記號" }));
-project.operations.register(setRepeatOperation({ label: "反覆記號" }));
-project.operations.register(setTempoOperation(scoreEnv, { label: "速度" }));
-project.operations.register(readOperation(scoreEnv));
-project.operations.register(writeRangeOperation(scoreEnv, { label: "改寫小節" }));
-project.operations.register(writeDrumPatternOperation(scoreEnv, { label: "寫入鼓型" }));
-project.operations.register(setTimeSignatureOperation({ label: "拍號" }));
-project.operations.register(setKeyOperation({ label: "調號" }));
-project.operations.register(setTitleOperation({ label: "標題" }));
-project.operations.register(setMeasureCountOperation({ label: "小節數" }));
-project.operations.register(setSpellingOperation({ label: "寫法" }));
-project.operations.register(setVoiceOperation({ label: "聲部" }));
-project.operations.register(proposeKeyAndMeterOperation());
-project.operations.register(exportMusicXmlOperation());
+// The operations come from the daw score entry; their Undo labels are Staffroom's own words, in the language in use. They are registered
+// again when the language changes, so an edit made after the switch is labelled in the new language.
+let unregisterOperations: (() => void)[] = [];
+export function registerOperations() {
+  unregisterOperations.forEach((off) => off());
+  const add = (op: Parameters<typeof project.operations.register>[0]) => project.operations.register(op);
+  unregisterOperations = [
+    add(setMarkOperation(midiClipsOf, scoreEnv, { label: t("op.mark") })),
+    add(setRepeatOperation({ label: t("op.repeat") })),
+    add(setTempoOperation(scoreEnv, { label: t("op.tempo") })),
+    add(readOperation(scoreEnv)),
+    add(writeRangeOperation(scoreEnv, { label: t("op.writeRange") })),
+    add(writeDrumPatternOperation(scoreEnv, { label: t("op.drumPattern") })),
+    add(setTimeSignatureOperation({ label: t("op.meter") })),
+    add(setKeyOperation({ label: t("op.key") })),
+    add(setTitleOperation({ label: t("op.title") })),
+    add(setMeasureCountOperation({ label: t("op.measures") })),
+    add(setSpellingOperation({ label: t("op.spelling") })),
+    add(setVoiceOperation({ label: t("op.voice") })),
+    add(proposeKeyAndMeterOperation()),
+    add(exportMusicXmlOperation()),
+  ];
+}
+registerOperations();
 export const partsCell = project.extension(partsExt);
 export const mine = selectionFor(project, YOU);
 export const others = selectionsOf(project);

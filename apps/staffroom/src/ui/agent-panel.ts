@@ -10,6 +10,7 @@ import { proposals } from "../app/agent-session";
 import { reconnectExternal, setExternalOn, setExternalPort } from "../app/external-session";
 import { $ } from "../app/dom";
 import { state } from "../app/state";
+import { locale, t } from "../i18n";
 import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
 import { renderHistory } from "./history";
 import { renderMixer } from "./parts";
@@ -19,14 +20,13 @@ export function renderPanel() {
   document
     .querySelectorAll<HTMLButtonElement>("#modeSeg button")
     .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
-  $("#modeHint").textContent =
-    state.mode === "live" ? "Agent 的改動直接落到譜上，每一步都能撤回。" : "Agent 只能提議：紫色草稿由你接受或拒絕，它動不到譜。";
+  $("#modeHint").textContent = state.mode === "live" ? t("agent.hint.live") : t("agent.hint.propose");
   renderConnection();
   const prop = $("#propCard");
   prop.classList.toggle("on", proposals.open);
   if (proposals.open) {
     const sum = proposals.summary();
-    $("#propText").textContent = `${sum.measures} 個小節`;
+    $("#propText").textContent = t("agent.proposalMeasures", { n: sum.measures });
     $("#propReason").textContent = sum.reasons.join(" ");
   }
   renderHistory();
@@ -44,7 +44,7 @@ function renderConnection() {
   const st = $("#extStatus");
   st.dataset.state = ext.on ? ext.status.state : "off";
   $("#extStatusLabel").textContent = status.label;
-  $("#extStatusDetail").textContent = ext.on ? status.detail : "還沒有 Agent 連上。";
+  $("#extStatusDetail").textContent = ext.on ? status.detail : t("agent.noneConnected");
   $("#extReconnect").hidden = !(ext.on && ext.status.state === "failed");
   const connected = ext.on && ext.status.state === "connected";
   $("#extHowBtn").hidden = !connected;
@@ -56,7 +56,7 @@ function renderConnection() {
 }
 
 const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const clock = (at: number) => new Date(at).toLocaleTimeString("zh-TW", { hour12: false });
+const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour12: false });
 
 /** The agent's calls, oldest first. */
 export function renderChat() {
@@ -71,7 +71,7 @@ export function renderChat() {
             `<div class="actout" title="${esc(e.outcome)}">${esc(e.outcome)}${e.where ? ` · ${esc(e.where)}` : ""}</div></div>`,
         )
         .join("")
-    : `<p class="actempty">Agent 呼叫的每個工具會記在這裡。</p>`;
+    : `<p class="actempty">${t("agent.logEmpty")}</p>`;
   chat.scrollTop = chat.scrollHeight;
 }
 
@@ -105,7 +105,7 @@ export function bindAgentPanel() {
     const n = Number(port.value.trim());
     const ok = validPort(n) && setExternalPort(n);
     port.setAttribute("aria-invalid", String(!ok));
-    $("#extPortHint").textContent = ok ? "" : `port 要是 1024 到 65535 的整數（預設 ${DEFAULT_PORT}）`;
+    $("#extPortHint").textContent = ok ? "" : t("agent.portHint", { port: DEFAULT_PORT });
     if (ok) port.value = String(n);
   };
   port.addEventListener("change", applyPort);
@@ -117,11 +117,11 @@ export function bindAgentPanel() {
       const text = $(b.dataset.copy!).textContent ?? "";
       try {
         await navigator.clipboard.writeText(text);
-        b.textContent = "已複製";
+        b.textContent = t("agent.copied");
       } catch {
-        b.textContent = "請手動選取";
+        b.textContent = t("agent.copyFailed");
       }
-      setTimeout(() => (b.textContent = "複製"), 1600);
+      setTimeout(() => (b.textContent = t("agent.copy")), 1600);
     }),
   );
 }

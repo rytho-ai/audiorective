@@ -12,6 +12,7 @@ import { toast } from "../ui/toast";
 import { proposals } from "./agent-session";
 import { parts, project } from "./model";
 import { state } from "./state";
+import { t } from "../i18n";
 import { instrumentName } from "../names";
 
 /** Measures the last `propose_measures` call sent, by part, so its log line can say where. */
@@ -19,7 +20,7 @@ let sent: { clipId: string; measures: number[] }[] = [];
 
 const partName = (clipId: string) => {
   const part = parts().find((p) => p.clipId === clipId);
-  return part ? instrumentName(part.instrument) : "（已不存在的聲部）";
+  return part ? instrumentName(part.instrument) : t("agent.partGone");
 };
 
 /** `export_midi`: the browser saves the file, as it does for MusicXML. */
@@ -32,7 +33,7 @@ function saveFile(bytes: Uint8Array<ArrayBuffer>, name: string) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
-  toast(`Agent 匯出了 ${name}`);
+  toast(t("agent.exported", { name }));
 }
 
 const tools = agentTools({
@@ -41,7 +42,7 @@ const tools = agentTools({
   mode: () => state.mode,
   proposals: {
     propose(clipId, measureIndex, notes, reason) {
-      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: "Agent 的提議" });
+      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: t("agent.proposal") });
       const entry = sent.find((s) => s.clipId === clipId);
       if (entry) entry.measures.push(measureIndex + 1);
       else sent.push({ clipId, measures: [measureIndex + 1] });

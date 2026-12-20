@@ -13,6 +13,7 @@ import type { Layout } from "../render";
 import { DURATIONS, measureAtTick, TICKS_PER_BEAT, toBeats, toTicks } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
 import { renderStatus } from "../ui/status";
+import { t } from "../i18n";
 import { toast } from "../ui/toast";
 import { afterHumanEdit, audition, changeDuration, kitPart } from "./commands";
 
@@ -51,11 +52,11 @@ const TRIPLET_UNIT: Readonly<Record<number, { unit: number; code: string }>> = {
  * person had comes back.
  */
 export function makeTriplet() {
-  if (state.tripletRun) return toast("三連音輸入中：再輸入幾個音就會回到原本的音值");
+  if (state.tripletRun) return toast(t("triplet.running"));
   let where: { part: number; staff: number; pos: number };
   let span: number;
   const notes = selectedNotes();
-  if (!state.input && notes && kitPart(notes.sel.part)) return toast("鼓組的三連音：先按 N 進入輸入模式，再按 Ctrl 3，然後依序輸入三個鼓點");
+  if (!state.input && notes && kitPart(notes.sel.part)) return toast(t("triplet.drums"));
   if (state.input) {
     where = state.input;
     span = toTicks(DURATIONS[state.duration] * (state.dotted ? 1.5 : 1));
@@ -65,20 +66,19 @@ export function makeTriplet() {
   } else if (state.selection?.kind === "rest") {
     where = { part: state.selection.part, staff: state.selection.staff, pos: state.selection.start };
     span = toTicks(DURATIONS[state.duration] * (state.dotted ? 1.5 : 1));
-  } else return toast("先選一個音或休止符，或按 N 進入輸入模式，再按 Ctrl 3 或 Alt 3");
+  } else return toast(t("triplet.needTarget"));
   const triplet = TRIPLET_UNIT[span];
-  if (!triplet) return toast(span === 6 || span === 3 ? "三十二分音符沒有更短的三連音可以寫" : "三連音從十六分、八分、四分或二分音符開始，不附點");
+  if (!triplet) return toast(span === 6 || span === 3 ? t("triplet.tooShort") : t("triplet.values"));
   const bar = measureAtTick(map(), where.pos);
-  if (!bar || bar.compound) return toast("複合拍子（6/8、9/8、12/8）的八分音符本來就是一拍的三分之一，不需要三連音");
-  if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks)
-    return toast("三連音要從拍點開始，而且整組要放得進這一小節");
+  if (!bar || bar.compound) return toast(t("triplet.compound"));
+  if ((where.pos - bar.startTick) % span !== 0 || where.pos + span > bar.startTick + bar.ticks) return toast(t("triplet.placement"));
   const restore = { duration: state.duration, dotted: state.dotted };
   const first = where.pos + (notes && !state.input ? triplet.unit : 0);
   if (notes && !state.input) {
     const { clip } = partClip(notes.sel.part);
     const ids = notes.notes.map((n) => n.id);
     project.edit(
-      "三連音",
+      t("palette.triplet"),
       () => {
         editNotes(project, clip, scoreEnv(), (draft) => {
           for (const n of draft) if (ids.includes(n.id!)) n.duration = triplet.unit / TICKS_PER_BEAT;
@@ -125,7 +125,7 @@ export function selectHit(h: Layout["hits"][number], keyIndex?: number) {
   } else {
     const ids = keyIndex === undefined ? h.noteIds.filter((id) => !id.startsWith("p:")) : [h.noteIds[keyIndex]].filter((id) => !id.startsWith("p:"));
     if (!ids.length) {
-      toast("這是 Agent 的提議，還不在譜上：按小節右上角的 ✓ 接受或 ✕ 拒絕，或按 N 直接在這裡輸入蓋過它");
+      toast(t("proposal.notYet"));
       return;
     }
     state.selection = { kind: "notes", part: h.part, staff: h.staff, ids, anchor: ids[0] };

@@ -8,6 +8,7 @@
 import type { Project } from "@audiorective/daw/project";
 import { type WriteRangeResult } from "@audiorective/daw/score";
 import { AGENT } from "./authors";
+import { t } from "./i18n";
 import type { NoteInit } from "./templates";
 
 /** Who proposed. Only an agent connected over MCP proposes; the field stays so `pendingBy` and `takeAnswered` name whose proposals they mean. */
@@ -133,7 +134,7 @@ export class ProposalStore {
     try {
       // One agent edit for everything accepted together; a measure that cannot be written undoes the lot.
       touched = this.host.project.edit(
-        labels.length === 1 ? labels[0] : "Agent 的提議",
+        labels.length === 1 ? labels[0] : t("agent.proposal"),
         () => writes.flatMap((w) => writeMeasure(this.host.project, this.host.span(w.measure), w.clipId, w.notes).touched),
         {
           author: AGENT,

@@ -1,11 +1,12 @@
 /**
  * Playback: play, pause, stop, the loop, the playback Project's refresh after an edit, the position readout and the playhead,
- * and the 節拍器 and 預備拍 switches (the ticks themselves are in metronome.ts).
+ * and the metronome and count-in switches (the ticks themselves are in metronome.ts).
  *
  * Reads: `state.workspace`, `state.playback`, `state.layout`.
  */
 
 import { $ } from "../app/dom";
+import { t } from "../i18n";
 import { context, map } from "../app/model";
 import { state } from "../app/state";
 import { Metronome } from "../metronome";
@@ -23,11 +24,11 @@ export function metronome(): Metronome | undefined {
   return state.metronome;
 }
 
-/** True from the moment play is pressed with 預備拍 on until the transport has started or the count-in was cancelled. */
+/** True from the moment play is pressed with count-in on until the transport has started or the count-in was cancelled. */
 let starting = false;
 
 export async function togglePlay() {
-  if (!state.workspace) return toast("音色還在載入");
+  if (!state.workspace) return toast(t("transport.soundsLoading"));
   const click = metronome();
   if (click?.counting) return click.cancelCountIn(); // pressing play again during the count-in cancels it
   if (starting) return;
@@ -88,7 +89,7 @@ export function frame() {
     renderTempoValue();
     const running = state.workspace.transport.state.value === "playing";
     const playing = running || !!state.metronome?.counting; // the button shows "pause" during a count-in; the playhead waits
-    $("#playBtn").setAttribute("aria-label", playing ? "暫停" : "播放");
+    $("#playBtn").setAttribute("aria-label", playing ? t("top.pause") : t("top.play"));
     $("#playIcon").innerHTML = playing
       ? '<rect x="2.5" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/><rect x="8.1" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/>'
       : '<path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/>';
@@ -120,7 +121,7 @@ const write = (key: string, on: boolean) => {
   }
 };
 
-/** Wire the 節拍器 and 預備拍 switches: restore them from localStorage and keep them there. */
+/** Wire the metronome and count-in switches: restore them from localStorage and keep them there. */
 export function bindTransport() {
   state.metronomeOn = read(KEYS.metronome);
   state.countInOn = read(KEYS.countIn);

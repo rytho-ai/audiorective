@@ -5,6 +5,7 @@
  */
 
 import { $ } from "../app/dom";
+import { t, type MsgId } from "../i18n";
 import { keyCell, keyOf, map, marksCell, parts, project, shiftOf, spellingCell, tabOf, voicesCell } from "../app/model";
 import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
@@ -15,37 +16,34 @@ import { renderDynMenu, renderKeyMenu, renderMeterMenu, renderRepeatMenu } from 
 import { renderTempo } from "./tempo";
 import { drumNameOfKey, instrumentName } from "../names";
 
-const DUR_NAME: Record<string, string> = {
-  "64": "六十四分音符",
-  "32": "三十二分音符",
-  "16": "十六分音符",
-  "8": "八分音符",
-  q: "四分音符",
-  h: "二分音符",
-  w: "全音符",
-};
+/** The name of a palette value (`state.duration`): "quarter note". */
+const durName = (duration: string) => t(`dur.${duration}` as MsgId);
 /** "Flute · bar 3 beat 2" for a tick position; beats count in the meter's own unit (dotted quarters in 6/8). */
 export function where(part: number, ticks: number) {
   const bar = measureAtTick(map(), ticks) ?? map().measures[0];
   const beat = (ticks - bar.startTick) / bar.beatTicks + 1;
-  return `${instrumentName(parts()[part].instrument)} · 第 ${bar.index + 1} 小節第 ${Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, "")} 拍`;
+  return t("status.where", {
+    name: instrumentName(parts()[part].instrument),
+    measure: bar.index + 1,
+    beat: Number.isInteger(beat) ? beat : beat.toFixed(2).replace(/0$/, ""),
+  });
 }
 
-/** " · 聲部 2" when the note is written in two voices; "（自動）" says the score chose it. */
+/** " · voice 2" when the note is written in two voices; "(auto)" says the score chose it. */
 function voiceWords(id: string, part: number): string {
   const hit = state.layout?.hits.find((h) => h.part === part && !h.rest && h.noteIds.includes(id));
-  if (!hit?.voice) return voicesCell.value[id] ? ` · 聲部 ${voicesCell.value[id]}` : "";
-  return ` · 聲部 ${hit.voice}${voicesCell.value[id] ? "" : "（自動）"}`;
+  if (!hit?.voice) return voicesCell.value[id] ? t("status.voice", { n: voicesCell.value[id] }) : "";
+  return voicesCell.value[id] ? t("status.voice", { n: hit.voice }) : t("status.voiceAuto", { n: hit.voice });
 }
 
 function noteName(part: number, pitch: number, id: string) {
-  if (isKit(parts()[part].instrument)) return `${drumNameOfKey(pitch) ?? "不在鼓組對應表裡"}（MIDI ${pitch}）`;
+  if (isKit(parts()[part].instrument)) return t("status.drumKey", { name: drumNameOfKey(pitch) ?? t("status.notInKit"), pitch });
   const shift = shiftOf(part);
   const written = pitchName(pitch + shift, spellingCell.value[id], keyOf(part));
   const f = state.layout?.fingering.get(id);
-  return `${written}${shift % 12 !== 0 ? `（實際 ${pitchName(pitch, spellingCell.value[id], keyCell.value.fifths)}）` : ""}${f ? ` · 第 ${f.string} 弦 ${f.fret} 格` : ""}`;
+  return `${written}${shift % 12 !== 0 ? t("status.concert", { name: pitchName(pitch, spellingCell.value[id], keyCell.value.fifths) }) : ""}${f ? t("status.fret", { string: f.string, fret: f.fret }) : ""}`;
 }
-/** The voice of the selection: the badge on the 聲部 button (the voice they are drawn in) and which menu item is the choice made (none: 自動). */
+/** The voice of the selection: the badge on the voice button (the voice they are drawn in) and which menu item is the choice made (none: auto). */
 function renderVoiceControl(chosen: ReturnType<typeof selectedNotes>) {
   const button = $("#voiceBtn") as HTMLButtonElement;
   const badge = $("#voiceBadge");
@@ -57,7 +55,7 @@ function renderVoiceControl(chosen: ReturnType<typeof selectedNotes>) {
   const explicit = new Set<number | "auto">(chosen?.notes.map((n) => voicesCell.value[n.id] ?? "auto"));
   badge.hidden = !chosen || drum || !drawn.size;
   badge.textContent = [...drawn].sort().join("+");
-  badge.title = explicit.size === 1 && explicit.has("auto") ? "自動判斷的聲部" : "指定的聲部";
+  badge.title = explicit.size === 1 && explicit.has("auto") ? t("status.voiceBadge.auto") : t("status.voiceBadge.set");
   badge.classList.toggle("auto", explicit.size === 1 && explicit.has("auto"));
   document.querySelectorAll<HTMLButtonElement>("[data-voice]").forEach((b) => {
     const want = b.dataset.voice === "auto" ? "auto" : Number(b.dataset.voice);
@@ -67,23 +65,23 @@ function renderVoiceControl(chosen: ReturnType<typeof selectedNotes>) {
 
 export function renderStatus() {
   const el = $("#selinfo");
-  const valueName = `${state.dotted ? "附點" : ""}${DUR_NAME[state.duration]}${state.tripletRun ? "三連音" : ""}`;
+  const valueName = `${state.dotted ? t("status.dotted") : ""}${durName(state.duration)}${state.tripletRun ? t("status.triplet") : ""}`;
   if (state.lyricEntry)
-    el.textContent = `歌詞輸入 · ${instrumentName(parts()[state.lyricEntry.part].instrument)} · 第 ${state.lyricEntry.verse + 1} 段 · 空白鍵＝下一個音，連字號＝這個字還沒完，Enter／↓＝下一段，↑＝上一段，Esc＝結束`;
+    el.textContent = t("status.lyric", { name: instrumentName(parts()[state.lyricEntry.part].instrument), verse: state.lyricEntry.verse + 1 });
   else if (state.input && tabOf(state.input.part, state.input.staff))
-    el.textContent = `輸入模式 · ${where(state.input.part, state.input.pos)} · 第 ${state.input.string} 弦 · ${valueName} · 數字鍵輸入格數，↑↓ 換弦，+ 變短、− 變長`;
+    el.textContent = t("status.inputTab", { where: where(state.input.part, state.input.pos), string: state.input.string, value: valueName });
   else if (state.input && isKit(parts()[state.input.part].instrument))
-    el.textContent = `輸入模式 · ${where(state.input.part, state.input.pos)} · ${valueName} · 按鼓件的字母輸入：A 大鼓、B 小鼓、C 閉合腳踏鈸、D 開放腳踏鈸、E 碎音鈸、F 叮叮鈸（同一拍再按另一個字母就是和弦；選一個音按 Delete 刪掉）`;
-  else if (state.input) el.textContent = `輸入模式 · ${where(state.input.part, state.input.pos)} · ${valueName} · 按 A–G 輸入`;
+    el.textContent = t("status.inputKit", { where: where(state.input.part, state.input.pos), value: valueName });
+  else if (state.input) el.textContent = t("status.input", { where: where(state.input.part, state.input.pos), value: valueName });
   else if (state.selection?.kind === "notes") {
     const sel = state.selection;
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
     el.textContent = notes.length
-      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? `選了 ${notes.length} 個音` : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join("、")} · ${notes[0].duration} 拍${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join("、")}` : ""}${voiceWords(notes[0].id, sel.part)}`
-      : "點一顆音符開始編輯";
-  } else if (state.selection?.kind === "rest") el.textContent = `${where(state.selection.part, state.selection.start)} · 休止符 · 按 A–G 填入音符`;
-  else el.textContent = "點一顆音符或休止符開始編輯，按 N 進入輸入模式";
+      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? t("status.notesSelected", { n: notes.length }) : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join(t("list.sep"))} · ${t("status.beats", { n: notes[0].duration })}${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join(t("list.sep"))}` : ""}${voiceWords(notes[0].id, sel.part)}`
+      : t("status.clickNote");
+  } else if (state.selection?.kind === "rest") el.textContent = t("status.rest", { where: where(state.selection.part, state.selection.start) });
+  else el.textContent = t("status.idle");
   document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === state.duration)));
   $("#dotBtn").setAttribute("aria-pressed", String(state.dotted));
   $("#tripletBtn").setAttribute("aria-pressed", String(!!state.tripletRun));
@@ -95,7 +93,7 @@ export function renderStatus() {
     b.disabled = !guitarSelected;
     if (kind === "bend") {
       const semitones = marks?.["guitar.bend"]?.semitones;
-      b.querySelector("span")!.textContent = semitones === 1 ? "推弦 ½" : semitones === 2 ? "推弦 全" : "推弦";
+      b.querySelector("span")!.textContent = semitones === 1 ? t("tech.bend.half") : semitones === 2 ? t("tech.bend.whole") : t("tech.bend");
     }
   });
   const chosen = selectedNotes();

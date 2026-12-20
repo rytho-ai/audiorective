@@ -13,6 +13,7 @@ import { YOU } from "../authors";
 import { LYRIC_LINE } from "../render";
 import { lineOf, type LyricKey, lyricStep, lyricTargets } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
+import { t } from "../i18n";
 import { toast } from "../ui/toast";
 import { kitPart } from "./commands";
 import { closeChordEditor } from "./marks";
@@ -34,8 +35,8 @@ function lyricPlan(part: number) {
 
 export function startLyric() {
   const s = selectedNotes();
-  if (!s) return toast("先選一顆音符，再按 Ctrl L 輸入歌詞");
-  if (kitPart(s.sel.part)) return toast("鼓組不寫歌詞");
+  if (!s) return toast(t("lyric.needNote"));
+  if (kitPart(s.sel.part)) return toast(t("lyric.noDrums"));
   state.input = null;
   endTriplet();
   closeChordEditor();
@@ -57,7 +58,7 @@ function makeLyricField(e: NonNullable<typeof state.lyricEntry>) {
   field.type = "text";
   field.className = "lyricedit";
   field.maxLength = 40;
-  field.setAttribute("aria-label", "歌詞");
+  field.setAttribute("aria-label", t("mark.lyric"));
   field.autocomplete = "off";
   field.spellcheck = false;
   field.style.opacity = "0";
@@ -120,7 +121,7 @@ function lyricKeydown(ev: KeyboardEvent) {
     ev.preventDefault();
     ev.stopPropagation();
     const r = project.undo({ author: YOU });
-    if (r.status !== "applied") toast("你沒有可以撤回的步驟");
+    if (r.status !== "applied") toast(t("history.nothingToUndo"));
     fillLyricField();
     scheduleRender();
     return;
@@ -141,9 +142,13 @@ function applyLyric(key: LyricKey) {
   const step = lyricStep(lyricPlan(e.part).order, (id) => lyricOf(project, id), { noteId: e.noteId, verse: e.verse }, e.field?.value ?? "", key);
   if (step.write) {
     const { noteId, verse, line } = step.write;
-    project.edit(line ? `歌詞「${line.text}」` : "清除歌詞", () => setLyric(project, midiClipsOf(project), scoreEnv(), { noteId, verse, line }), {
-      author: YOU,
-    });
+    project.edit(
+      line ? t("lyric.edit", { text: line.text }) : t("lyric.clear"),
+      () => setLyric(project, midiClipsOf(project), scoreEnv(), { noteId, verse, line }),
+      {
+        author: YOU,
+      },
+    );
   }
   if (!step.next) return endLyric();
   const moved = step.next.noteId !== e.noteId;

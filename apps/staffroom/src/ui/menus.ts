@@ -11,6 +11,7 @@ import { selectedMeasure, selectedNotes } from "../app/selection";
 import { endTriplet, state } from "../app/state";
 import { setKey, setRepeat, setTimeSignature, trimRepeatMarks } from "@audiorective/daw/score";
 import { YOU } from "../authors";
+import { t, type MsgId } from "../i18n";
 import { problemText } from "../repeat-text";
 import {
   describeMeter,
@@ -34,7 +35,7 @@ import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
 import { drumPieceName, keyLabel } from "../names";
 
-const MODE_NAMES: Record<string, string> = { default: "預設", velocity: "力度值", gain: "音量曲線", both: "兩者並用" };
+const MODE_IDS = ["default", "velocity", "gain", "both"] as const;
 
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
@@ -88,15 +89,15 @@ function headSvg(piece: DrumPiece): string {
   return `<svg width="22" height="18" viewBox="0 0 18 18" aria-hidden="true">${head}${open}</svg>`;
 }
 
-/** The 鼓件 menu: every piece of the kit, the highest on the staff first as on the page, with its notehead and its letter. */
+/** The drum-piece menu: every piece of the kit, the highest on the staff first as on the page, with its notehead and its letter. */
 export function renderKitMenu() {
   $("#kitMenu").innerHTML =
-    `<p class="menuhead"><b>鼓件</b><span>放在游標處或換掉選取的音</span></p>` +
+    `<p class="menuhead"><b>${t("kit.button")}</b><span>${t("kit.head")}</span></p>` +
     [...GM_DRUMS]
       .reverse()
       .map(
         (p) =>
-          `<button class="tool row" role="menuitem" data-kit="${p.keys[0]}" title="${p.name}（${p.shortcut}）">${headSvg(p)}${drumPieceName(p)}<kbd>${p.shortcut}</kbd></button>`,
+          `<button class="tool row" role="menuitem" data-kit="${p.keys[0]}" title="${t("kit.pieceTip", { name: drumPieceName(p), key: p.shortcut })}">${headSvg(p)}${drumPieceName(p)}<kbd>${p.shortcut}</kbd></button>`,
       )
       .join("");
 }
@@ -107,18 +108,18 @@ export function renderDynMenu() {
     return first ? String(marksCell.value.notes[first.id]?.dynamic?.level ?? "") : "";
   })();
   $("#dynMenu").innerHTML =
-    `<p class="menuhead">力度記號 <span>從選取的音開始</span></p>` +
+    `<p class="menuhead">${t("dyn.head")} <span>${t("dyn.from")}</span></p>` +
     LEVELS.map((l) => `<button role="menuitem" data-dyn="${l}" aria-checked="${l === here}"><i class="dyn">${l}</i></button>`).join("") +
-    `<button role="menuitem" data-dyn="">清除力度</button>` +
-    `<p class="menuhead">發聲方式 <span>整首歌一起</span></p>` +
-    Object.entries(MODE_NAMES)
-      .map(([id, name]) => `<button role="menuitemradio" data-dynmode="${id}" aria-checked="${id === current}">${name}</button>`)
-      .join("") +
-    `<p class="menunote">預設：跨音符的力度走力度值，單一長音上的漸強走音量曲線。</p>`;
+    `<button role="menuitem" data-dyn="">${t("dyn.clear")}</button>` +
+    `<p class="menuhead">${t("dyn.sound")} <span>${t("dyn.soundScope")}</span></p>` +
+    MODE_IDS.map(
+      (id) => `<button role="menuitemradio" data-dynmode="${id}" aria-checked="${id === current}">${t(`dyn.mode.${id}` as MsgId)}</button>`,
+    ).join("") +
+    `<p class="menunote">${t("dyn.note")}</p>`;
 }
 
 // ---------------------------------------------------------------- time signature
-const ANALYSIS_ITEM = `<button class="analysisitem" role="menuitem" data-analysis>從分析結果提議…</button>`;
+const analysisItem = () => `<button class="analysisitem" role="menuitem" data-analysis>${t("analysis.item")}</button>`;
 const METERS: readonly [number, number][] = [
   [2, 4],
   [3, 4],
@@ -127,12 +128,16 @@ const METERS: readonly [number, number][] = [
   [12, 8],
 ];
 
-/** The piece's meter in words: "4/4" or "4/4，第 5 小節起 6/8". */
+/** The piece's meter in words: "4/4" or "4/4, 6/8 from measure 5". */
 export function meterWords(): string {
   const { initial, changes } = describeMeter(map());
   return [signatureName(initial[0], initial[1])]
-    .concat(changes.map((c) => `第 ${(measureAtBeat(map(), c.beat)?.index ?? 0) + 1} 小節起 ${signatureName(c.numerator, c.denominator)}`))
-    .join("，");
+    .concat(
+      changes.map((c) =>
+        t("meter.from", { measure: (measureAtBeat(map(), c.beat)?.index ?? 0) + 1, signature: signatureName(c.numerator, c.denominator) }),
+      ),
+    )
+    .join(t("meter.sep"));
 }
 
 export function renderMeterMenu() {
@@ -144,24 +149,24 @@ export function renderMeterMenu() {
   const inForce = (n: number, d: number) =>
     state.meterScope === "from" && here !== undefined ? bar.numerator === n && bar.denominator === d : isThroughout(map(), n, d);
   $("#meterMenu").innerHTML =
-    ANALYSIS_ITEM +
-    `<p class="menuhead">套用範圍</p>` +
-    `<button role="menuitemradio" data-meter-scope="all" aria-checked="${state.meterScope === "all"}">整首</button>` +
-    `<button role="menuitemradio" data-meter-scope="from" aria-checked="${state.meterScope === "from"}"${here === undefined ? " disabled" : ""}>從選取的小節開始<span class="where">${here === undefined ? "先選一個小節" : `第 ${here + 1} 小節`}</span></button>` +
-    `<p class="menuhead">拍號 <span>${meterWords()}</span></p>` +
+    analysisItem() +
+    `<p class="menuhead">${t("meter.scope")}</p>` +
+    `<button role="menuitemradio" data-meter-scope="all" aria-checked="${state.meterScope === "all"}">${t("meter.scope.all")}</button>` +
+    `<button role="menuitemradio" data-meter-scope="from" aria-checked="${state.meterScope === "from"}"${here === undefined ? " disabled" : ""}>${t("meter.scope.from")}<span class="where">${here === undefined ? t("menu.selectMeasure") : t("menu.measure", { n: here + 1 })}</span></button>` +
+    `<p class="menuhead">${t("meter.button")} <span>${meterWords()}</span></p>` +
     METERS.map(
       ([n, d]) =>
-        `<button class="sigitem" role="menuitemradio" data-meter="${n}/${d}" aria-checked="${inForce(n, d)}"><span class="sig">${n}/${d}</span><em>${d === 8 ? "每拍三個八分音符" : "每拍一個四分音符"}</em></button>`,
+        `<button class="sigitem" role="menuitemradio" data-meter="${n}/${d}" aria-checked="${inForce(n, d)}"><span class="sig">${n}/${d}</span><em>${d === 8 ? t("meter.beat8") : t("meter.beat4")}</em></button>`,
     ).join("");
 }
 
 export function changeMeter(numerator: number, denominator: number) {
-  if (proposals.open) return toast("先處理 Agent 的提議，再改拍號");
+  if (proposals.open) return toast(t("meter.blocked"));
   const here = selectedMeasure();
   const fromMeasure = state.meterScope === "from" && here !== undefined ? here + 1 : undefined;
   try {
     project.edit(
-      `拍號 ${signatureName(numerator, denominator)}`,
+      t("meter.edit", { signature: signatureName(numerator, denominator) }),
       () => {
         setTimeSignature(project, { numerator, denominator, ...(fromMeasure ? { fromMeasure } : {}) });
         trimRepeatMarks(project);
@@ -173,7 +178,9 @@ export function changeMeter(numerator: number, denominator: number) {
   }
   afterMeterChange();
   toast(
-    fromMeasure ? `從第 ${fromMeasure} 小節起改成 ${signatureName(numerator, denominator)}` : `整首改成 ${signatureName(numerator, denominator)}`,
+    fromMeasure
+      ? t("meter.changedFrom", { measure: fromMeasure, signature: signatureName(numerator, denominator) })
+      : t("meter.changedAll", { signature: signatureName(numerator, denominator) }),
   );
 }
 
@@ -190,7 +197,7 @@ export function afterMeterChange() {
 }
 
 // ---------------------------------------------------------------- repeats and jumps
-/** The measures the 反覆 menu acts on: those the selected notes start in, or the one the cursor or selected rest is in. */
+/** The measures the repeats menu acts on: those the selected notes start in, or the one the cursor or selected rest is in. */
 function repeatTarget(): { from: number; to: number } | undefined {
   const chosen = selectedNotes();
   if (chosen) {
@@ -205,7 +212,8 @@ function repeatTarget(): { from: number; to: number } | undefined {
 const repeatPlan = () => playbackOrder(measures(), repeatsCell.value);
 
 const JUMPS: readonly JumpKind[] = ["dc", "dcAlFine", "dcAlCoda", "ds", "dsAlFine", "dsAlCoda"];
-const barsText = (r: { from: number; to: number }) => (r.from === r.to ? `第 ${r.from + 1} 小節` : `第 ${r.from + 1}–${r.to + 1} 小節`);
+const barsText = (r: { from: number; to: number }) =>
+  r.from === r.to ? t("menu.measure", { n: r.from + 1 }) : t("menu.measures", { from: r.from + 1, to: r.to + 1 });
 
 export function renderRepeatMenu() {
   const target = repeatTarget();
@@ -218,34 +226,32 @@ export function renderRepeatMenu() {
   const times = last.endRepeat ? (last.endRepeat.times ?? 2) : 0;
   const endingOf = (n: number) => !!first.volta && first.volta.passes.length === 1 && first.volta.passes[0] === n;
   $("#repMenu").innerHTML =
-    `<p class="menuhead">反覆 <span>${target ? barsText(target) : "先選一個小節"}</span></p>` +
-    (problems.length ? `<p class="repwarn">${problems.length} 個問題，看譜上方的提示</p>` : "") +
-    item("start", "開始反覆", !!first.startRepeat, "|:") +
-    [2, 3, 4].map((n) => item(`end:${n}`, `結束反覆，共 ${n} 次`, times === n, ":|")).join("") +
-    `<p class="menuhead">結尾括號 <span>蓋住所選的小節</span></p>` +
-    item("volta:1", "第 1 結尾", endingOf(1), "1.") +
-    item("volta:2", "第 2 結尾", endingOf(2), "2.") +
-    item("volta:0", "清除結尾括號", false) +
-    `<p class="menuhead">記號</p>` +
-    item("segno", "Segno", !!first.segno, "所選第一小節") +
-    item("coda", "Coda", !!first.coda, "所選第一小節") +
-    item("fine", "Fine", !!last.fine, "所選最後小節") +
-    item("toCoda", "To Coda", !!last.toCoda, "所選最後小節") +
-    `<p class="menuhead">跳回 <span>在所選最後小節的結尾</span></p>` +
+    `<p class="menuhead">${t("repeat.button")} <span>${target ? barsText(target) : t("menu.selectMeasure")}</span></p>` +
+    (problems.length ? `<p class="repwarn">${t("repeat.problems", { n: problems.length })}</p>` : "") +
+    item("start", t("repeat.start"), !!first.startRepeat, "|:") +
+    [2, 3, 4].map((n) => item(`end:${n}`, t("repeat.end", { n }), times === n, ":|")).join("") +
+    `<p class="menuhead">${t("repeat.endings")} <span>${t("repeat.endingsCover")}</span></p>` +
+    item("volta:1", t("repeat.ending1"), endingOf(1), "1.") +
+    item("volta:2", t("repeat.ending2"), endingOf(2), "2.") +
+    item("volta:0", t("repeat.clearEnding"), false) +
+    `<p class="menuhead">${t("repeat.marks")}</p>` +
+    item("segno", "Segno", !!first.segno, t("repeat.atFirst")) +
+    item("coda", "Coda", !!first.coda, t("repeat.atFirst")) +
+    item("fine", "Fine", !!last.fine, t("repeat.atLast")) +
+    item("toCoda", "To Coda", !!last.toCoda, t("repeat.atLast")) +
+    `<p class="menuhead">${t("repeat.jumps")} <span>${t("repeat.jumpsAt")}</span></p>` +
     JUMPS.map((kind) => item(`jump:${kind}`, jumpText(kind), last.jump === kind)).join("") +
-    `<p class="menuhead">清除</p>` +
-    `<button class="repitem" role="menuitem" data-rep="clear"${off}><span>清除所選小節的反覆記號</span></button>`;
+    `<p class="menuhead">${t("repeat.clearHead")}</p>` +
+    `<button class="repitem" role="menuitem" data-rep="clear"${off}><span>${t("repeat.clear")}</span></button>`;
   const banner = $("#repBanner");
   banner.hidden = !problems.length;
-  banner.innerHTML = problems.length
-    ? `<b>反覆記號有問題，播放先照譜面順序、忽略有問題的部分</b><ul>${problems.map((p) => `<li>${problemText(p)}</li>`).join("")}</ul>`
-    : "";
+  banner.innerHTML = problems.length ? `<b>${t("repeat.banner")}</b><ul>${problems.map((p) => `<li>${problemText(p)}</li>`).join("")}</ul>` : "";
 }
 
-/** One 反覆 menu choice, written as one undo step by the person. See the menu for what each action means. */
+/** One repeats-menu choice, written as one undo step by the person. See the menu for what each action means. */
 export function changeRepeat(action: string) {
   const range = repeatTarget();
-  if (!range) return toast("先選一個小節：點一顆音或休止符");
+  if (!range) return toast(t("repeat.needMeasure"));
   const { from, to } = range;
   const marks = repeatsCell.value;
   const next = new Map<number, MeasureMarks>();
@@ -257,13 +263,13 @@ export function changeRepeat(action: string) {
     return copy;
   };
   const [kind, arg] = action.split(":");
-  let label = "反覆記號";
+  let label = t("op.repeat");
   const flag = (key: "startRepeat" | "segno" | "coda" | "fine" | "toCoda", at: number, name: string) => {
     const on = !!marksAt(marks, at)[key];
-    label = on ? `取消${name}` : name;
+    label = on ? t("edit.remove", { name }) : name;
     put(at, (cur) => (on ? without(cur, key) : { ...cur, [key]: true }));
   };
-  if (kind === "start") flag("startRepeat", from, "開始反覆");
+  if (kind === "start") flag("startRepeat", from, t("repeat.start"));
   else if (kind === "segno") flag("segno", from, "Segno");
   else if (kind === "coda") flag("coda", from, "Coda");
   else if (kind === "fine") flag("fine", to, "Fine");
@@ -271,7 +277,7 @@ export function changeRepeat(action: string) {
   else if (kind === "end") {
     const times = Number(arg);
     const same = marksAt(marks, to).endRepeat?.times === times;
-    label = same ? "取消結束反覆" : `結束反覆 ${times} 次`;
+    label = same ? t("repeat.removeEnd") : t("repeat.end", { n: times });
     put(to, (cur) => (same ? without(cur, "endRepeat") : { ...cur, endRepeat: { times } }));
   } else if (kind === "volta") {
     // Any ending that touches the chosen measures goes first; then the new one covers exactly them.
@@ -286,13 +292,13 @@ export function changeRepeat(action: string) {
       // A first ending closes with the repeat bar, so give it one unless the last measure already has it.
       if (pass === 1 && !marksAt(marks, to).endRepeat) put(to, (cur) => ({ ...cur, endRepeat: { times: 2 } }));
     }
-    label = pass === 0 || same ? "清除結尾括號" : `第 ${pass} 結尾`;
+    label = pass === 0 || same ? t("repeat.clearEnding") : t(pass === 1 ? "repeat.ending1" : "repeat.ending2");
   } else if (kind === "jump") {
     const same = marksAt(marks, to).jump === arg;
-    label = same ? "取消跳回" : jumpText(arg as JumpKind);
+    label = same ? t("repeat.removeJump") : jumpText(arg as JumpKind);
     put(to, (cur) => (same ? without(cur, "jump") : { ...cur, jump: arg as JumpKind }));
   } else if (kind === "clear") {
-    label = "清除反覆記號";
+    label = t("repeat.clear");
     for (let m = from; m <= to; m++) next.set(m, {});
   }
   project.edit(
@@ -310,20 +316,20 @@ export function renderKeyMenu() {
   const key = keyCell.value;
   $("#keyLabel").textContent = tonicName(key.fifths, key.mode) + (key.mode === "minor" ? "m" : "");
   $("#keyMenu").innerHTML =
-    ANALYSIS_ITEM +
-    `<p class="menuhead">調號 <span>整首，${keyLabel(key)}</span></p>` +
+    analysisItem() +
+    `<p class="menuhead">${t("key.button")} <span>${t("key.head", { key: keyLabel(key) })}</span></p>` +
     MAJOR_KEYS.map(
       (f) =>
         `<button class="sigitem" role="menuitemradio" data-key="${f}" aria-checked="${f === key.fifths && key.mode !== "minor"}"><span class="sig">${tonicName(f)}</span><em>${signatureText(f)}</em></button>`,
     ).join("") +
-    `<p class="menunote">移調樂器（單簧管、小號）會畫出自己的調號。</p>`;
+    `<p class="menunote">${t("key.note")}</p>`;
 }
 
 export function changeKey(fifths: number) {
   const key = keyCell.value;
   if (key.fifths === fifths && key.mode !== "minor") return;
-  project.edit(`調號 ${tonicName(fifths)}`, () => void setKey(project, { fifths, mode: "major" }), { author: YOU });
-  toast(`調號改成 ${keyLabel({ fifths, mode: "major" })}`);
+  project.edit(t("key.edit", { key: tonicName(fifths) }), () => void setKey(project, { fifths, mode: "major" }), { author: YOU });
+  toast(t("key.changed", { key: keyLabel({ fifths, mode: "major" }) }));
   scheduleRender();
 }
 
@@ -336,12 +342,13 @@ export function closeTplMenu() {
 export function renderTemplateMenu() {
   $("#tplMenu").innerHTML =
     TEMPLATES.map(
-      (t) => `<button role="menuitem" data-tpl="${t.id}" aria-checked="${t.id === template.id}"><b>${t.name}</b><span>${t.hint}</span></button>`,
+      (tpl) =>
+        `<button role="menuitem" data-tpl="${tpl.id}" aria-checked="${tpl.id === template.id}"><b>${tpl.name}</b><span>${tpl.hint}</span></button>`,
     ).join("") +
-    `<p class="menunote">換範本會開一份新的樂譜，目前的改動不會保留。</p>
+    `<p class="menunote">${t("tpl.note")}</p>
   <div class="menusep"></div>
-  <button role="menuitem" class="fileitem" data-file="import"><b>匯入 MusicXML…</b><span>.musicxml、.xml 或 .mxl；也可以把檔案拖到譜上。Ctrl Z 可以撤回</span></button>
-  <button role="menuitem" class="fileitem" data-file="export"><b>匯出 MusicXML</b><span>下載成「標題.musicxml」，可以用其他記譜軟體開啟</span></button>`;
+  <button role="menuitem" class="fileitem" data-file="import"><b>${t("file.import")}</b><span>${t("file.import.hint")}</span></button>
+  <button role="menuitem" class="fileitem" data-file="export"><b>${t("file.export")}</b><span>${t("file.export.hint")}</span></button>`;
 }
 
 /** Keep open menus inside the window as it resizes or scrolls. */

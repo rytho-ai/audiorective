@@ -13,7 +13,7 @@ import { deleteSelected, enterDrumPiece, insertAt, respell, setAccidental, setVo
 import { makeTriplet, setDuration, toggleDot, toggleInput } from "../edit/entry";
 import { startLyric } from "../edit/lyrics";
 import {
-  HAIRPIN_NAMES,
+  hairpinName,
   type TechKey,
   closeChordEditor,
   openChordEditor,
@@ -94,7 +94,7 @@ export function bindToolbar() {
     else if (d.mark) toggleNoteMark(d.mark);
     else if (d.range) {
       if (d.range === "slur" || d.range === "pedal" || d.range === "rit" || d.range === "accel") toggleRangeMark(d.range);
-      else toggleRangeMark("hairpin", { direction: d.range }, HAIRPIN_NAMES[d.range as keyof typeof HAIRPIN_NAMES]);
+      else toggleRangeMark("hairpin", { direction: d.range }, hairpinName(d.range));
     } else if (btn.id === "chordBtn") openChordEditor();
     else if (btn.id === "lyricBtn") startLyric();
     else if (btn.id === "tempoBtn") editTempo();

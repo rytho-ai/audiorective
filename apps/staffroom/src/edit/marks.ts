@@ -12,6 +12,7 @@ import { state } from "../app/state";
 import { midiClipsOf, setDynamicsMode, setMark, setNaturalVibrato } from "@audiorective/daw/score";
 import { YOU } from "../authors";
 import { commandApplies, type DynamicsMode, INSTRUMENTS, isTab, withNoteMark } from "@audiorective/score";
+import { t, type MsgId } from "../i18n";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
@@ -22,13 +23,15 @@ export function markWords(id: string): string[] {
   const out = Object.entries(marksCell.value.notes[id] ?? {}).map(([mark, data]) => {
     if (mark === "dynamic") return String(data.level);
     if (mark === CHORD_MARK) return String(data.symbol);
-    if (mark.startsWith("guitar.")) return TECH_NAMES[mark.slice(7) as TechKey] ?? mark;
-    return MARK_NAMES[mark] ?? registry.get(mark)?.describe(data) ?? mark;
+    if (mark.startsWith("guitar.")) return techName(mark.slice(7) as TechKey) ?? mark;
+    return markName(mark) ?? registry.get(mark)?.describe(data) ?? mark;
   });
   for (const r of marksCell.value.ranges)
     if (r.from === id || r.to === id)
       out.push(
-        `${r.mark === "hairpin" ? HAIRPIN_NAMES[r.data.direction as keyof typeof HAIRPIN_NAMES] : (MARK_NAMES[r.mark] ?? r.mark)}${r.from === id ? "（起）" : "（止）"}`,
+        t(r.from === id ? "marks.rangeStart" : "marks.rangeEnd", {
+          name: r.mark === "hairpin" ? hairpinName(r.data.direction as string) : (markName(r.mark) ?? r.mark),
+        }),
       );
   return out;
 }
@@ -42,17 +45,17 @@ export const TECH_MARK: Record<TechKey, string> = {
   pm: "guitar.pm",
   vibrato: "guitar.vibrato",
 };
-const TECH_NAMES: Record<TechKey, string> = { bend: "推弦", slide: "滑音", legato: "搥勾弦", pm: "悶音", vibrato: "顫音" };
+const techName = (kind: TechKey): string | undefined => (kind in TECH_MARK ? t(`marks.tech.${kind}` as MsgId) : undefined);
 
 /** Toggle a technique on the selected guitar notes; bend cycles ½ → full → off. One undo step by "you". */
 export function toggleTechnique(kind: TechKey) {
-  if (state.selection?.kind !== "notes") return toast("先選一顆吉他或貝斯的音");
+  if (state.selection?.kind !== "notes") return toast(t("marks.needGuitar"));
   const sel = state.selection;
-  if (!INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)) return toast("技巧記號目前只給吉他和貝斯");
+  if (!INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)) return toast(t("marks.guitarOnly"));
   const current = marksCell.value.notes[sel.ids[0]] ?? {};
   const mark = TECH_MARK[kind];
   project.edit(
-    `${TECH_NAMES[kind]}`,
+    techName(kind)!,
     () => {
       let next = marksCell.value;
       if (kind === "bend") {
@@ -73,33 +76,37 @@ export function toggleTechnique(kind: TechKey) {
   scheduleRender();
 }
 
-const MARK_NAMES: Record<string, string> = {
-  staccato: "斷奏",
-  tenuto: "保持音",
-  accent: "重音",
-  slur: "圓滑線",
-  hairpin: "漸強漸弱",
-  dynamic: "力度",
-  pedal: "延音踏板",
-  fermata: "延長記號",
-  rit: "漸慢",
-  accel: "漸快",
-  atempo: "回原速",
-  [CHORD_MARK]: "和弦記號",
+/** Mark id to message id, for the marks the app names itself; the others are described by their registry entry. */
+const MARK_MESSAGES: Record<string, MsgId> = {
+  staccato: "marks.staccato",
+  tenuto: "marks.tenuto",
+  accent: "marks.accent",
+  slur: "marks.slur",
+  hairpin: "marks.hairpin",
+  dynamic: "marks.dynamic",
+  pedal: "marks.pedal",
+  fermata: "marks.fermata",
+  rit: "marks.rit",
+  accel: "marks.accel",
+  atempo: "marks.atempo",
+  [CHORD_MARK]: "marks.chord",
 };
-export const HAIRPIN_NAMES = { crescendo: "漸強", diminuendo: "漸弱" } as const;
+/** What a mark is called, in the language in use. */
+export const markName = (mark: string): string | undefined => (MARK_MESSAGES[mark] ? t(MARK_MESSAGES[mark]) : undefined);
+/** "Crescendo" or "Diminuendo" for a hairpin's direction. */
+export const hairpinName = (direction: string): string => t(direction === "crescendo" ? "marks.crescendo" : "marks.diminuendo");
 
 const sameData = (a: Record<string, unknown> | undefined, b: Record<string, unknown>) => !!a && JSON.stringify(a) === JSON.stringify(b);
 
 /** Toggle a note mark on the selected notes (one Undo step by "you"): set it when any note lacks it, clear it when all have it. */
-export function toggleNoteMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
+export function toggleNoteMark(mark: string, data: Record<string, unknown> = {}, label = markName(mark) ?? mark) {
   const s = selectedNotes();
-  if (!s) return toast("先選一顆音符");
+  if (!s) return toast(t("marks.needNote"));
   if ((mark === "staccato" || mark === "tenuto") && !commandApplies(parts()[s.sel.part].instrument, mark))
-    return toast(`${MARK_NAMES[mark] ?? mark}不適用鼓組：鼓敲下去就會自己響，只有重音和力度會改變聲音`);
+    return toast(t("marks.notForDrums", { name: markName(mark) ?? mark }));
   const all = s.notes.every((n) => sameData(marksCell.value.notes[n.id]?.[mark], data));
   project.edit(
-    all ? `取消${label}` : label,
+    all ? t("edit.remove", { name: label }) : label,
     () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, noteIds: s.notes.map((n) => n.id), data, clear: all }),
     { author: YOU },
   );
@@ -107,25 +114,29 @@ export function toggleNoteMark(mark: string, data: Record<string, unknown> = {},
 }
 
 /** Toggle a range mark (slur, hairpin) over the selected notes; it needs a Shift+click selection of two or more notes. */
-export function toggleRangeMark(mark: string, data: Record<string, unknown> = {}, label = MARK_NAMES[mark] ?? mark) {
+export function toggleRangeMark(mark: string, data: Record<string, unknown> = {}, label = markName(mark) ?? mark) {
   const range = selectedRange();
-  if (!range) return toast("先選一顆音，再按住 Shift 點最後一顆音，選出一段");
-  if (mark === "slur" && kitPart(state.selection?.kind === "notes" ? state.selection.part : -1)) return toast("圓滑線不適用鼓組");
+  if (!range) return toast(t("marks.needRange"));
+  if (mark === "slur" && kitPart(state.selection?.kind === "notes" ? state.selection.part : -1)) return toast(t("marks.slurNotForDrums"));
   const existing = marksCell.value.ranges.find((r) => r.mark === mark && r.from === range.from && r.to === range.to);
   const all = sameData(existing?.data, data);
-  project.edit(all ? `取消${label}` : label, () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, range, data, clear: all }), {
-    author: YOU,
-  });
+  project.edit(
+    all ? t("edit.remove", { name: label }) : label,
+    () => void setMark(project, midiClipsOf(project), scoreEnv(), { mark, range, data, clear: all }),
+    {
+      author: YOU,
+    },
+  );
   scheduleRender();
 }
 
 /** A dynamic on the first selected note: "from this note on, in this part". `null` clears it. */
 export function setDynamic(level: string | null) {
   const s = selectedNotes();
-  if (!s) return toast("先選一顆音符");
+  if (!s) return toast(t("marks.needNote"));
   const first = s.notes[0];
   project.edit(
-    level ? `力度 ${level}` : "取消力度",
+    level ? t("marks.dynamicEdit", { level }) : t("marks.dynamicRemove"),
     () =>
       void setMark(project, midiClipsOf(project), scoreEnv(), { mark: "dynamic", noteIds: [first.id], data: level ? { level } : {}, clear: !level }),
     { author: YOU },
@@ -134,15 +145,15 @@ export function setDynamic(level: string | null) {
 }
 
 /** How dynamics sound in this song: velocity, gain curve, both, or the default (velocity for steps, gain for a swell on one note). */
-/** The song-wide 自然抖音 switch: on gives long notes of instruments that have a vibrato a gentle delayed one. */
+/** The song-wide natural-vibrato switch: on gives long notes of instruments that have a vibrato a gentle delayed one. */
 export function setNaturalVibratoSwitch(on: boolean) {
   if ((marksCell.value.settings.naturalVibrato !== false) === on) return;
-  project.edit("自然抖音", () => setNaturalVibrato(project, scoreEnv(), on), { author: YOU });
+  project.edit(t("parts.vib"), () => setNaturalVibrato(project, scoreEnv(), on), { author: YOU });
 }
 
 export function setDynamicsSound(mode: DynamicsMode | undefined) {
   if (marksCell.value.settings.dynamicsMode === mode) return;
-  project.edit("力度的發聲方式", () => setDynamicsMode(project, scoreEnv(), mode), { author: YOU });
+  project.edit(t("marks.dynamicsSound"), () => setDynamicsMode(project, scoreEnv(), mode), { author: YOU });
   scheduleRender();
 }
 
@@ -154,7 +165,7 @@ export function closeChordEditor() {
 }
 export function openChordEditor() {
   const s = selectedNotes();
-  if (!s || !state.layout) return toast("先選一顆音符，再按 Ctrl K 打和弦");
+  if (!s || !state.layout) return toast(t("marks.needNoteChord"));
   closeChordEditor();
   const first = s.notes[0];
   const hit = state.layout.hits.find((h) => h.part === s.sel.part && h.noteIds.includes(first.id));
@@ -162,7 +173,7 @@ export function openChordEditor() {
   if (!hit || !box) return;
   const el = document.createElement("div");
   el.className = "chordedit";
-  el.innerHTML = `<input type="text" maxlength="12" placeholder="和弦，例如 Am7" aria-label="和弦記號" title="Enter 確定 · Esc 取消 · 留空清除" />`;
+  el.innerHTML = `<input type="text" maxlength="12" placeholder="${t("marks.chordPlaceholder")}" aria-label="${t("marks.chord")}" title="${t("marks.chordKeys")}" />`;
   const field = el.querySelector("input")!;
   field.value = String(marksCell.value.notes[first.id]?.[CHORD_MARK]?.symbol ?? "");
   field.addEventListener("keydown", (ev) => {
@@ -173,7 +184,7 @@ export function openChordEditor() {
       ev.preventDefault();
       const symbol = field.value.trim();
       project.edit(
-        symbol ? `和弦 ${symbol}` : "取消和弦記號",
+        symbol ? t("marks.chordEdit", { symbol }) : t("marks.chordRemove"),
         () =>
           void setMark(project, midiClipsOf(project), scoreEnv(), {
             mark: CHORD_MARK,
@@ -197,7 +208,7 @@ export function openChordEditor() {
   field.focus({ preventScroll: true });
   field.select();
   el.scrollIntoView({ block: "nearest", inline: "nearest" });
-  toast("和弦：Enter 確定 · Esc 取消 · 留空清除");
+  toast(t("marks.chordToast"));
 }
 
 /**

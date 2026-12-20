@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -16,22 +16,25 @@
     <header class="top">
       <div class="tplwrap">
         <button class="newbtn" id="newBtn" aria-expanded="false">
-          新樂譜<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+          <span data-i18n="top.new"></span
+          ><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
         </button>
         <div class="menu tplmenu" id="tplMenu" role="menu"></div>
       </div>
       <div class="brand">
-        <div class="title">小練習曲</div>
-        <div class="sub">Staffroom · 人和 agent 一起寫譜</div>
+        <div class="title"></div>
+        <div class="sub" data-i18n="top.subtitle"></div>
       </div>
       <div class="grow"></div>
-      <span class="chip"><span class="dot you"></span>你</span>
-      <span class="chip" id="agentChip"><span class="dot agent"></span>Agent <span class="st" id="agentSt">未連線</span></span>
-      <span class="loadst" id="loadSt">載入音色…</span>
-      <button class="toggle" id="concertBtn" aria-pressed="false" title="移調樂器改用實際音高顯示" hidden><span class="sw"></span>實際音高</button>
+      <span class="chip"><span class="dot you"></span><span data-i18n="top.you"></span></span>
+      <span class="chip" id="agentChip"><span class="dot agent"></span>Agent <span class="st" id="agentSt"></span></span>
+      <span class="loadst" id="loadSt" data-i18n="top.loading" data-i18n-once></span>
+      <button class="toggle" id="concertBtn" aria-pressed="false" data-i18n-title="top.concert.tip" hidden>
+        <span class="sw"></span><span data-i18n="top.concert"></span>
+      </button>
       <div class="transport">
         <span class="mono pos" id="pos">1.1</span>
-        <button class="mono tempo" id="tempoBtn" title="速度：點一下可以改（30–240，每分鐘幾拍）" aria-label="速度">
+        <button class="mono tempo" id="tempoBtn" data-i18n-title="tempo.tip" data-i18n-aria="tempo.label">
           ♩ = <span id="tempoVal">88</span><span class="tempomore" id="tempoMore" hidden></span>
         </button>
         <input
@@ -41,36 +44,37 @@
           inputmode="decimal"
           maxlength="5"
           autocomplete="off"
-          aria-label="速度，每分鐘幾拍，30 到 240"
+          data-i18n-aria="tempo.editLabel"
           hidden
         />
-        <button class="toggle" id="loopBtn" aria-pressed="true"><span class="sw"></span>循環</button>
+        <button class="toggle" id="loopBtn" aria-pressed="true"><span class="sw"></span><span data-i18n="top.loop"></span></button>
         <!-- metronome switches (transport.ts) -->
-        <button
-          class="toggle"
-          id="metroBtn"
-          aria-pressed="false"
-          title="播放時跟著拍號打拍子，每小節第一拍音較高、較大聲。6/8、9/8、12/8 打附點四分音符，其餘的八分音符用較輕的聲音。節拍聲不會進入匯出。"
-        >
-          <span class="sw"></span>節拍器
+        <button class="toggle" id="metroBtn" aria-pressed="false" data-i18n-title="top.metro.tip">
+          <span class="sw"></span><span data-i18n="top.metro"></span>
         </button>
-        <button
-          class="toggle"
-          id="countInBtn"
-          aria-pressed="false"
-          title="按播放後先打一小節（用開始位置的拍號），再從下一個強拍開始播。預備拍中再按播放或停止可取消。"
-        >
-          <span class="sw"></span>預備拍
+        <button class="toggle" id="countInBtn" aria-pressed="false" data-i18n-title="top.countIn.tip">
+          <span class="sw"></span><span data-i18n="top.countIn"></span>
         </button>
         <!-- /metronome switches -->
-        <button class="iconbtn" id="stopBtn" aria-label="回到開頭">
+        <button class="iconbtn" id="stopBtn" data-i18n-aria="top.stop">
           <svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>
         </button>
-        <button class="play" id="playBtn" aria-label="播放">
+        <button class="play" id="playBtn" data-i18n-aria="top.play">
           <svg width="14" height="14" viewBox="0 0 14 14" id="playIcon"><path d="M3 1.5v11l9.5-5.5z" fill="currentColor" /></svg>
         </button>
       </div>
-      <button class="iconbtn" id="themeBtn" aria-label="切換深淺色">
+      <div class="tplwrap langwrap">
+        <button class="newbtn" id="langBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-aria="lang.label" data-i18n-title="lang.label">
+          <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <path d="M1.8 8h12.4M8 1.7c-2.2 2-2.2 10.6 0 12.6M8 1.7c2.2 2 2.2 10.6 0 12.6" fill="none" stroke="currentColor" stroke-width="1.2" />
+          </svg>
+          <span id="langName"></span
+          ><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+        </button>
+        <div class="menu langmenu" id="langMenu" role="menu"></div>
+      </div>
+      <button class="iconbtn" id="themeBtn" data-i18n-aria="top.theme" data-i18n-title="top.theme">
         <svg width="16" height="16" viewBox="0 0 16 16">
           <path d="M8 1.5a6.5 6.5 0 1 0 0 13z" fill="currentColor" />
           <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" />
@@ -80,44 +84,39 @@
 
     <main class="layout">
       <aside class="card parts">
-        <h3>聲部</h3>
+        <h3 data-i18n="parts.title"></h3>
         <div id="mixer"></div>
         <div class="bars">
-          <span id="barCount">8 小節</span>
-          <button class="small" id="removeBar" aria-label="刪最後一小節">−</button>
-          <button class="small" id="addBar" aria-label="加一小節">＋</button>
+          <span id="barCount"></span>
+          <button class="small" id="removeBar" data-i18n-aria="parts.removeBar" data-i18n-title="parts.removeBar">−</button>
+          <button class="small" id="addBar" data-i18n-aria="parts.addBar" data-i18n-title="parts.addBar">&#xFF0B;</button>
         </div>
-        <div class="soundset" role="group" aria-label="音色設定">
-          <label class="roomrow" for="roomSlider">空間感<output id="roomVal">25%</output></label>
-          <input class="vol" id="roomSlider" type="range" min="0" max="100" step="1" value="25" title="所有聲部共用的一個房間；0% 完全乾聲" />
-          <button class="toggle" id="vibBtn" aria-pressed="true" title="長音依樂器自然加上稍晚才出現的輕微抖音；音符自己有抖音記號或音高曲線時不加">
-            <span class="sw"></span>自然抖音
+        <div class="soundset" role="group" data-i18n-aria="parts.sound">
+          <label class="roomrow" for="roomSlider"><span data-i18n="parts.room"></span><output id="roomVal">25%</output></label>
+          <input class="vol" id="roomSlider" type="range" min="0" max="100" step="1" value="25" data-i18n-title="parts.room.tip" />
+          <button class="toggle" id="vibBtn" aria-pressed="true" data-i18n-title="parts.vib.tip">
+            <span class="sw"></span><span data-i18n="parts.vib"></span>
           </button>
         </div>
-        <div class="scoreset" role="group" aria-label="樂譜設定">
+        <div class="scoreset" role="group" data-i18n-aria="parts.score">
           <div class="pick dynpick">
-            <button class="tool wide" id="meterBtn" aria-expanded="false" aria-haspopup="menu" title="拍號：整首或從選取的小節開始">
-              拍號 <b class="sig" id="meterLabel">4/4</b
+            <button class="tool wide" id="meterBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="meter.tip">
+              <span data-i18n="meter.button"></span> <b class="sig" id="meterLabel">4/4</b
               ><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
             </button>
             <div class="menu dynmenu metermenu" id="meterMenu" role="menu"></div>
           </div>
           <div class="pick dynpick">
-            <button class="tool wide" id="keyBtn" aria-expanded="false" aria-haspopup="menu" title="調號：整首">
-              調號 <b class="sig" id="keyLabel">C</b
+            <button class="tool wide" id="keyBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="key.tip">
+              <span data-i18n="key.button"></span> <b class="sig" id="keyLabel">C</b
               ><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
             </button>
             <div class="menu dynmenu keymenu" id="keyMenu" role="menu"></div>
           </div>
           <div class="pick dynpick">
-            <button
-              class="tool wide"
-              id="repBtn"
-              aria-expanded="false"
-              aria-haspopup="menu"
-              title="反覆記號：反覆小節線、結尾括號、Segno、Coda、D.C. 和 D.S.（作用在選取的小節）"
-            >
-              反覆<svg width="10" height="10" viewBox="0 0 10 10">
+            <button class="tool wide" id="repBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="repeat.tip">
+              <span data-i18n="repeat.button"></span
+              ><svg width="10" height="10" viewBox="0 0 10 10">
                 <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
               </svg>
             </button>
@@ -127,176 +126,150 @@
       </aside>
 
       <section class="card sheet">
-        <div class="palette" role="toolbar" aria-label="記譜工具">
-          <button class="tool wide" id="inputBtn" aria-pressed="false" title="輸入模式（N）">
-            <span class="smufl">&#xE1D5;</span>輸入 <kbd>N</kbd>
+        <div class="palette" role="toolbar" data-i18n-aria="palette.label">
+          <button class="tool wide" id="inputBtn" aria-pressed="false" data-i18n-title="palette.input.tip">
+            <span class="smufl">&#xE1D5;</span><span data-i18n="palette.input"></span> <kbd>N</kbd>
           </button>
           <span class="sep"></span>
-          <button class="tool" data-dur="64" title="六十四分音符（1）"><span class="smufl">&#xE1DD;</span></button>
-          <button class="tool" data-dur="32" title="三十二分音符（2）"><span class="smufl">&#xE1DB;</span></button>
-          <button class="tool" data-dur="16" title="十六分音符（3）"><span class="smufl">&#xE1D9;</span></button>
-          <button class="tool" data-dur="8" title="八分音符（4）"><span class="smufl">&#xE1D7;</span></button>
-          <button class="tool" data-dur="q" title="四分音符（5）" aria-pressed="true"><span class="smufl">&#xE1D5;</span></button>
-          <button class="tool" data-dur="h" title="二分音符（6）"><span class="smufl">&#xE1D3;</span></button>
-          <button class="tool" data-dur="w" title="全音符（7）"><span class="smufl">&#xE1D2;</span></button>
-          <button class="tool" id="dotBtn" title="附點（.）"><span class="smufl dotglyph">&#xE1E7;</span></button>
-          <button
-            class="tool"
-            id="tripletBtn"
-            aria-pressed="false"
-            title="三連音（Ctrl 3 或 Alt 3）：把選取的音值換成下一個較短的三連音"
-            aria-label="三連音"
-          >
+          <button class="tool" data-dur="64" data-i18n-title="palette.d64.tip"><span class="smufl">&#xE1DD;</span></button>
+          <button class="tool" data-dur="32" data-i18n-title="palette.d32.tip"><span class="smufl">&#xE1DB;</span></button>
+          <button class="tool" data-dur="16" data-i18n-title="palette.d16.tip"><span class="smufl">&#xE1D9;</span></button>
+          <button class="tool" data-dur="8" data-i18n-title="palette.d8.tip"><span class="smufl">&#xE1D7;</span></button>
+          <button class="tool" data-dur="q" data-i18n-title="palette.dq.tip" aria-pressed="true"><span class="smufl">&#xE1D5;</span></button>
+          <button class="tool" data-dur="h" data-i18n-title="palette.dh.tip"><span class="smufl">&#xE1D3;</span></button>
+          <button class="tool" data-dur="w" data-i18n-title="palette.dw.tip"><span class="smufl">&#xE1D2;</span></button>
+          <button class="tool" id="dotBtn" data-i18n-title="palette.dot.tip"><span class="smufl dotglyph">&#xE1E7;</span></button>
+          <button class="tool" id="tripletBtn" aria-pressed="false" data-i18n-title="palette.triplet.tip" data-i18n-aria="palette.triplet">
             <svg width="22" height="16" viewBox="0 0 22 16">
               <path d="M2 13V7h6M20 13V7h-6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               <text x="11" y="11" text-anchor="middle" font-size="10" font-style="italic" font-family="Georgia, serif" fill="currentColor">3</text>
             </svg>
           </button>
-          <button class="tool" id="restBtn" title="休止符（0）／刪除"><span class="smufl">&#xE4E5;</span></button>
+          <button class="tool" id="restBtn" data-i18n-title="palette.rest.tip"><span class="smufl">&#xE4E5;</span></button>
           <span class="sep"></span>
-          <button class="tool" data-acc="1" title="升記號（↑）"><span class="smufl">&#xE262;</span></button>
-          <button class="tool" data-acc="-1" title="降記號（↓）"><span class="smufl">&#xE260;</span></button>
-          <button class="tool" data-acc="0" title="還原記號"><span class="smufl">&#xE261;</span></button>
-          <button
-            class="tool"
-            id="respellBtn"
-            title="換寫法（J）：在這個音的幾種寫法之間輪流換（升記號、降記號，也包括 C♭、B♯ 這類）"
-            aria-label="換寫法"
-          >
-            ♯⇄♭
-          </button>
+          <button class="tool" data-acc="1" data-i18n-title="palette.sharp.tip"><span class="smufl">&#xE262;</span></button>
+          <button class="tool" data-acc="-1" data-i18n-title="palette.flat.tip"><span class="smufl">&#xE260;</span></button>
+          <button class="tool" data-acc="0" data-i18n-title="palette.natural.tip"><span class="smufl">&#xE261;</span></button>
+          <button class="tool" id="respellBtn" data-i18n-title="palette.respell.tip" data-i18n-aria="palette.respell">♯⇄♭</button>
           <span class="sep"></span>
           <div class="pick dynpick">
-            <button
-              class="tool wide"
-              id="voiceBtn"
-              aria-expanded="false"
-              aria-haspopup="menu"
-              title="聲部：同一行譜上可以寫兩個聲部。上聲部符尾向上，下聲部符尾向下（例如長音的低音墊在流動的音底下）。選了音再選聲部；「自動」讓譜自己判斷"
-            >
-              聲部<i class="voicebadge" id="voiceBadge" hidden></i
+            <button class="tool wide" id="voiceBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="voice.tip">
+              <span data-i18n="voice.button"></span><i class="voicebadge" id="voiceBadge" hidden></i
               ><svg width="10" height="10" viewBox="0 0 10 10">
                 <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
               </svg>
             </button>
             <div class="menu dynmenu voicemenu" id="voiceMenu" role="menu">
-              <button class="tool row" role="menuitem" data-voice="1" title="上聲部，符尾向上（Ctrl Alt 1）">
-                聲部 1　符尾向上<kbd>Ctrl Alt 1</kbd>
+              <button class="tool row" role="menuitem" data-voice="1" data-i18n-title="voice.1.tip">
+                <span data-i18n="voice.1"></span><kbd>Ctrl Alt 1</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-voice="2" title="下聲部，符尾向下（Ctrl Alt 2）">
-                聲部 2　符尾向下<kbd>Ctrl Alt 2</kbd>
+              <button class="tool row" role="menuitem" data-voice="2" data-i18n-title="voice.2.tip">
+                <span data-i18n="voice.2"></span><kbd>Ctrl Alt 2</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-voice="auto" title="讓譜自動判斷聲部（Ctrl Alt 0）">自動<kbd>Ctrl Alt 0</kbd></button>
+              <button class="tool row" role="menuitem" data-voice="auto" data-i18n-title="voice.auto.tip">
+                <span data-i18n="voice.auto"></span><kbd>Ctrl Alt 0</kbd>
+              </button>
             </div>
           </div>
           <div class="pick dynpick">
-            <button
-              class="tool wide"
-              id="markBtn"
-              aria-expanded="false"
-              aria-haspopup="menu"
-              title="記號：演奏法、圓滑線、漸強漸弱、和弦、歌詞，和吉他技巧"
-            >
-              記號<svg width="10" height="10" viewBox="0 0 10 10">
+            <button class="tool wide" id="markBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="mark.tip">
+              <span data-i18n="mark.button"></span
+              ><svg width="10" height="10" viewBox="0 0 10 10">
                 <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
               </svg>
             </button>
             <div class="menu dynmenu markmenu" id="markMenu" role="menu">
-              <p class="menuhead">演奏法</p>
-              <button class="tool row" role="menuitem" data-mark="staccato" title="斷奏（Shift S）">
-                <span class="smufl">&#xE4A2;</span>斷奏<kbd>Shift S</kbd>
+              <p class="menuhead" data-i18n="mark.group.art"></p>
+              <button class="tool row" role="menuitem" data-mark="staccato" data-i18n-title="mark.staccato.tip">
+                <span class="smufl">&#xE4A2;</span><span data-i18n="mark.staccato"></span><kbd>Shift S</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-mark="tenuto" title="保持音（Shift N）">
-                <span class="smufl">&#xE4A4;</span>保持音<kbd>Shift N</kbd>
+              <button class="tool row" role="menuitem" data-mark="tenuto" data-i18n-title="mark.tenuto.tip">
+                <span class="smufl">&#xE4A4;</span><span data-i18n="mark.tenuto"></span><kbd>Shift N</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-mark="accent" title="重音（Shift V）">
-                <span class="smufl">&#xE4A0;</span>重音<kbd>Shift V</kbd>
+              <button class="tool row" role="menuitem" data-mark="accent" data-i18n-title="mark.accent.tip">
+                <span class="smufl">&#xE4A0;</span><span data-i18n="mark.accent"></span><kbd>Shift V</kbd>
               </button>
-              <p class="menuhead">連線與漸強弱</p>
-              <button class="tool row" role="menuitem" data-range="slur" title="圓滑線：先選一顆音，按住 Shift 點最後一顆，再按 S">
+              <p class="menuhead" data-i18n="mark.group.lines"></p>
+              <button class="tool row" role="menuitem" data-range="slur" data-i18n-title="mark.slur.tip">
                 <svg width="20" height="14" viewBox="0 0 20 14">
                   <path d="M2 11C5 2 15 2 18 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg
-                >圓滑線<kbd>S</kbd>
+                ><span data-i18n="mark.slur"></span><kbd>S</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-range="crescendo" title="漸強：選一段後按 <">
+              <button class="tool row" role="menuitem" data-range="crescendo" data-i18n-title="mark.cresc.tip">
                 <svg width="20" height="14" viewBox="0 0 20 14">
                   <path d="M3 7l14-4.5M3 7l14 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg
-                >漸強<kbd>&lt;</kbd>
+                ><span data-i18n="mark.cresc"></span><kbd>&lt;</kbd>
               </button>
-              <button class="tool row" role="menuitem" data-range="diminuendo" title="漸弱：選一段後按 >">
+              <button class="tool row" role="menuitem" data-range="diminuendo" data-i18n-title="mark.dim.tip">
                 <svg width="20" height="14" viewBox="0 0 20 14">
                   <path d="M17 7L3 2.5M17 7L3 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg
-                >漸弱<kbd>&gt;</kbd>
+                ><span data-i18n="mark.dim"></span><kbd>&gt;</kbd>
               </button>
-              <p class="menuhead">踏板與速度</p>
-              <button class="tool row" role="menuitem" data-range="pedal" title="延音踏板：選一段後按（踩下的音會延續到放開）">延音踏板</button>
-              <button class="tool row" role="menuitem" data-mark="fermata" title="延長記號：這個音（和同時響的音）拉長約 1.8 倍，寫的速度不變">
-                延長記號
+              <p class="menuhead" data-i18n="mark.group.pedal"></p>
+              <button class="tool row" role="menuitem" data-range="pedal" data-i18n-title="mark.pedal.tip">
+                <span data-i18n="mark.pedal"></span>
               </button>
-              <button class="tool row" role="menuitem" data-range="rit" title="漸慢 rit.：選一段後按，播放時速度漸漸變慢到 80%">漸慢 rit.</button>
-              <button class="tool row" role="menuitem" data-range="accel" title="漸快 accel.：選一段後按，播放時速度漸漸變快到 125%">
-                漸快 accel.
+              <button class="tool row" role="menuitem" data-mark="fermata" data-i18n-title="mark.fermata.tip">
+                <span data-i18n="mark.fermata"></span>
               </button>
-              <button class="tool row" role="menuitem" data-mark="atempo" title="回原速 a tempo：從這個音起回到寫的速度">回原速 a tempo</button>
-              <p class="menuhead">文字</p>
-              <button class="tool row" role="menuitem" id="chordBtn" title="和弦記號（Ctrl K）">和弦記號<kbd>Ctrl K</kbd></button>
-              <button
-                class="tool row"
-                role="menuitem"
-                id="lyricBtn"
-                aria-pressed="false"
-                title="歌詞：選一顆音後按 Ctrl L，打完一個字按空白鍵跳到下一個音"
-              >
-                歌詞<kbd>Ctrl L</kbd>
+              <button class="tool row" role="menuitem" data-range="rit" data-i18n-title="mark.rit.tip"><span data-i18n="mark.rit"></span></button>
+              <button class="tool row" role="menuitem" data-range="accel" data-i18n-title="mark.accel.tip">
+                <span data-i18n="mark.accel"></span>
               </button>
-              <p class="menuhead techgroup">吉他技巧</p>
-              <button class="tool row tech techgroup" role="menuitem" data-tech="bend" title="推弦：按一次半音、再按全音、再按取消（Shift B）">
-                <span>推弦</span><kbd>Shift B</kbd>
+              <button class="tool row" role="menuitem" data-mark="atempo" data-i18n-title="mark.atempo.tip">
+                <span data-i18n="mark.atempo"></span>
               </button>
-              <button class="tool row tech techgroup" role="menuitem" data-tech="slide" title="滑音到下一個音（Shift L）">
-                <span>滑音</span><kbd>Shift L</kbd>
+              <p class="menuhead" data-i18n="mark.group.text"></p>
+              <button class="tool row" role="menuitem" id="chordBtn" data-i18n-title="mark.chord.tip">
+                <span data-i18n="mark.chord"></span><kbd>Ctrl K</kbd>
               </button>
-              <button class="tool row tech techgroup" role="menuitem" data-tech="legato" title="搥弦或勾弦到下一個音（Shift H）">
-                <span>搥勾</span><kbd>Shift H</kbd>
+              <button class="tool row" role="menuitem" id="lyricBtn" aria-pressed="false" data-i18n-title="mark.lyric.tip">
+                <span data-i18n="mark.lyric"></span><kbd>Ctrl L</kbd>
               </button>
-              <button class="tool row tech techgroup" role="menuitem" data-tech="pm" title="悶音 P.M.（Shift P）">
-                <span>悶音</span><kbd>Shift P</kbd>
+              <p class="menuhead techgroup" data-i18n="mark.group.tech"></p>
+              <button class="tool row tech techgroup" role="menuitem" data-tech="bend" data-i18n-title="tech.bend.tip">
+                <span data-i18n="tech.bend"></span><kbd>Shift B</kbd>
               </button>
-              <button class="tool row tech techgroup" role="menuitem" data-tech="vibrato" title="顫音（Shift W）">
-                <span>顫音</span><kbd>Shift W</kbd>
+              <button class="tool row tech techgroup" role="menuitem" data-tech="slide" data-i18n-title="tech.slide.tip">
+                <span data-i18n="tech.slide"></span><kbd>Shift L</kbd>
+              </button>
+              <button class="tool row tech techgroup" role="menuitem" data-tech="legato" data-i18n-title="tech.legato.tip">
+                <span data-i18n="tech.legato"></span><kbd>Shift H</kbd>
+              </button>
+              <button class="tool row tech techgroup" role="menuitem" data-tech="pm" data-i18n-title="tech.pm.tip">
+                <span data-i18n="tech.pm"></span><kbd>Shift P</kbd>
+              </button>
+              <button class="tool row tech techgroup" role="menuitem" data-tech="vibrato" data-i18n-title="tech.vibrato.tip">
+                <span data-i18n="tech.vibrato"></span><kbd>Shift W</kbd>
               </button>
             </div>
           </div>
           <div class="pick dynpick" id="kitPick" hidden>
-            <button
-              class="tool wide"
-              id="kitBtn"
-              aria-expanded="false"
-              aria-haspopup="menu"
-              title="鼓件：在鼓組的譜上放哪一件鼓。輸入模式放在游標處，選了音就換成那一件（也可以直接按字母）"
-            >
-              鼓件<svg width="10" height="10" viewBox="0 0 10 10">
+            <button class="tool wide" id="kitBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="kit.tip">
+              <span data-i18n="kit.button"></span
+              ><svg width="10" height="10" viewBox="0 0 10 10">
                 <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
               </svg>
             </button>
             <div class="menu dynmenu kitmenu" id="kitMenu" role="menu"></div>
           </div>
           <div class="pick dynpick">
-            <button class="tool wide" id="dynBtn" aria-expanded="false" aria-haspopup="menu" title="力度記號：從選取的音開始">
-              <i class="dyn">mf</i>力度<svg width="10" height="10" viewBox="0 0 10 10">
+            <button class="tool wide" id="dynBtn" aria-expanded="false" aria-haspopup="menu" data-i18n-title="dyn.tip">
+              <i class="dyn">mf</i><span data-i18n="dyn.button"></span
+              ><svg width="10" height="10" viewBox="0 0 10 10">
                 <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
               </svg>
             </button>
             <div class="menu dynmenu" id="dynMenu" role="menu"></div>
           </div>
           <span class="sep"></span>
-          <button class="tool" id="undoMineTool" title="撤回我的上一步（Ctrl Z）">
+          <button class="tool" id="undoMineTool" data-i18n-title="palette.undo.tip">
             <svg width="15" height="15" viewBox="0 0 16 16">
               <path d="M5.5 3.5L2.5 6.5l3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               <path d="M3 6.5h6.5a4 4 0 010 8H7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
             </svg>
           </button>
-          <button class="tool" id="redoMineTool" title="重做（Ctrl Shift Z）">
+          <button class="tool" id="redoMineTool" data-i18n-title="palette.redo.tip">
             <svg width="15" height="15" viewBox="0 0 16 16">
               <path d="M10.5 3.5l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
               <path d="M13 6.5H6.5a4 4 0 000 8H9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
@@ -310,11 +283,7 @@
         </div>
         <div class="status">
           <span id="selinfo"></span>
-          <span class="keys"
-            ><kbd>A</kbd>–<kbd>G</kbd> 音名 · <kbd>3</kbd>–<kbd>7</kbd> 時值 · <kbd>.</kbd> 附點 · <kbd>0</kbd> 休止 · <kbd>↑</kbd><kbd>↓</kbd> 半音 ·
-            <kbd>Ctrl ↑↓</kbd> 八度 · <kbd>Shift</kbd> 點選一段 · <kbd>S</kbd> 圓滑線 · <kbd>&lt;</kbd><kbd>&gt;</kbd> 漸強弱 ·
-            <kbd>Shift S</kbd> 斷奏 · <kbd>Space</kbd> 播放</span
-          >
+          <span class="keys" data-i18n-html="status.keys"></span>
         </div>
       </section>
 
@@ -322,86 +291,86 @@
         <div class="card agentcard">
           <div class="agenthead">
             <h3>Agent</h3>
-            <div class="seg" id="modeSeg" role="group" aria-label="Agent 的工作方式">
-              <button data-mode="propose" aria-pressed="true">先提議</button>
-              <button data-mode="live" aria-pressed="false">直接寫入</button>
+            <div class="seg" id="modeSeg" role="group" data-i18n-aria="agent.modeLabel">
+              <button data-mode="propose" aria-pressed="true"><span data-i18n="agent.mode.propose"></span></button>
+              <button data-mode="live" aria-pressed="false"><span data-i18n="agent.mode.live"></span></button>
             </div>
             <p class="hint" id="modeHint"></p>
             <div class="extbox" id="extBox">
               <div class="extrow">
-                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span>連到 Agent</button>
+                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span><span data-i18n="agent.connect"></span></button>
                 <label class="portfield"
-                  >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" aria-label="relay port"
+                  >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" data-i18n-aria="agent.portLabel"
                 /></label>
               </div>
               <p class="hint porthint" id="extPortHint"></p>
               <div class="extstatus" id="extStatus" data-state="off">
                 <span class="statusdot"></span>
-                <b id="extStatusLabel">未連線</b>
-                <button class="ghostbtn" id="extReconnect" hidden>重新連線</button>
+                <b id="extStatusLabel"></b>
+                <button class="ghostbtn" id="extReconnect" hidden data-i18n="agent.reconnect"></button>
                 <p class="hint" id="extStatusDetail"></p>
               </div>
-              <button class="ghostbtn howbtn" id="extHowBtn" aria-pressed="false" hidden>連線指令</button>
+              <button class="ghostbtn howbtn" id="extHowBtn" aria-pressed="false" hidden data-i18n="agent.how"></button>
               <div class="exthow" id="extHow">
-                <p class="hint">Agent（例如 Claude Code）透過 relay 這個本機小程式讀譜、改譜。relay 要從原始碼 build，套件還沒發佈到 npm。</p>
+                <p class="hint" data-i18n="agent.how.intro"></p>
                 <ol class="howsteps">
                   <li>
-                    在 audiorective 資料夾 build 一次：
-                    <div class="cmd"><code id="cmdBuild"></code><button class="ghostbtn" data-copy="#cmdBuild">複製</button></div>
+                    <span data-i18n="agent.how.build"></span>
+                    <div class="cmd"><code id="cmdBuild"></code><button class="ghostbtn" data-copy="#cmdBuild" data-i18n="agent.copy"></button></div>
                   </li>
                   <li>
-                    登錄給 Claude Code（把 <code>&lt;repo 路徑&gt;</code> 換成那個資料夾；其他支援 MCP 的 Agent 用同一個 node 指令）：
-                    <div class="cmd"><code id="cmdRegister"></code><button class="ghostbtn" data-copy="#cmdRegister">複製</button></div>
+                    <span data-i18n-html="agent.how.register"></span>
+                    <div class="cmd">
+                      <code id="cmdRegister"></code><button class="ghostbtn" data-copy="#cmdRegister" data-i18n="agent.copy"></button>
+                    </div>
                   </li>
-                  <li>新開一個 Claude Code，打開上面的「連到 Agent」，連上後請它呼叫 <code>score_status</code>，再讀譜。</li>
+                  <li data-i18n-html="agent.how.use"></li>
                 </ol>
               </div>
             </div>
           </div>
           <div class="chat" id="chat"></div>
           <div class="propcard" id="propCard">
-            <p>Agent 的提議 <b id="propText"></b></p>
+            <p><span data-i18n="agent.proposal"></span> <b id="propText"></b></p>
             <p class="propreason" id="propReason"></p>
             <div class="row">
-              <button class="prim" id="acceptAll">全部接受</button>
-              <button class="ghostbtn" id="dropAll">全部拒絕</button>
-              <button class="ghostbtn" id="peekBtn">按住看原本</button>
+              <button class="prim" id="acceptAll" data-i18n="agent.acceptAll"></button>
+              <button class="ghostbtn" id="dropAll" data-i18n="agent.dropAll"></button>
+              <button class="ghostbtn" id="peekBtn" data-i18n="agent.peek"></button>
             </div>
           </div>
         </div>
         <div class="card hist">
-          <h3>改動紀錄</h3>
+          <h3 data-i18n="history.title"></h3>
           <ul id="history"></ul>
           <div class="undo">
-            <button class="ghostbtn" id="undoYou"><span class="dot you"></span>撤回我的上一步</button>
-            <button class="ghostbtn" id="undoAgent"><span class="dot agent"></span>撤回 Agent 上一批</button>
+            <button class="ghostbtn" id="undoYou"><span class="dot you"></span><span data-i18n="history.undoYou"></span></button>
+            <button class="ghostbtn" id="undoAgent"><span class="dot agent"></span><span data-i18n="history.undoAgent"></span></button>
           </div>
         </div>
       </aside>
     </main>
     <div class="modal" id="analysisModal" hidden>
       <div class="modalcard" role="dialog" aria-modal="true" aria-labelledby="analysisTitle">
-        <h3 id="analysisTitle">從分析結果提議調號與拍號</h3>
-        <p class="modalhint">
-          貼上或把檔案拖進來：調性（key）和節拍（beats）的分析結果 JSON。這裡不會執行任何分析；按「接受」之前，樂譜不會有任何改動。
-        </p>
+        <h3 id="analysisTitle" data-i18n="analysis.title"></h3>
+        <p class="modalhint" data-i18n="analysis.hint"></p>
         <textarea
           id="analysisText"
           spellcheck="false"
-          aria-label="分析結果 JSON"
+          data-i18n-aria="analysis.field"
           placeholder='{ "key": { "tonic": "D", "mode": "major", "confidence": 0.8 }, "beats": { "beats": [0, 0.5, 1, …], "downbeats": [0, 1.5, …] } }'
         ></textarea>
         <div class="proposal" id="analysisResult" aria-live="polite"></div>
         <div class="modalbtns">
-          <button class="ghostbtn" id="analysisCancel">取消</button>
-          <button class="prim" id="analysisAccept" disabled>接受</button>
+          <button class="ghostbtn" id="analysisCancel" data-i18n="analysis.cancel"></button>
+          <button class="prim" id="analysisAccept" disabled data-i18n="analysis.accept"></button>
         </div>
       </div>
     </div>
     <div class="modal" id="importModal" hidden>
       <div class="modalcard" role="dialog" aria-modal="true" aria-labelledby="importTitle">
         <div id="importBody"></div>
-        <div class="modalbtns"><button class="prim" id="importOk">好</button></div>
+        <div class="modalbtns"><button class="prim" id="importOk" data-i18n="import.ok"></button></div>
       </div>
     </div>
     <input type="file" id="xmlFile" accept=".musicxml,.xml,.mxl" hidden />
