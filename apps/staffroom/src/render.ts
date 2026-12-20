@@ -831,6 +831,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   /** y of the bottom line and of the top of the box of each row of each system, by system and row. */
   const bottomLines = new Map<string, number>();
   const rowStarts = new Map<string, number>();
+  /** Only the slurs and ties (a part of `inkStore`): a staff with nothing under it keeps its dynamics off these, not off its stems. */
+  const curveStore = new Map<string, Ink[]>();
   const inkOf = (system: number, row: number, from: number, to: number) =>
     (inkStore.get(`${system}:${row}`) ?? []).filter((b) => b.right >= from && b.left <= to);
   const pushInk = (system: number, row: number, box: Ink) => {
@@ -860,7 +862,11 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const b = group.getBBox();
     group.remove();
     if (b.width || b.height)
-      for (const r of [row, ...alsoRows]) pushInk(system, r, { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
+      for (const r of [row, ...alsoRows]) {
+        const box = { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height };
+        pushInk(system, r, box);
+        curveStore.set(`${system}:${r}`, [...(curveStore.get(`${system}:${r}`) ?? []), box]);
+      }
   };
   /** Hairpin lines are settled once every note, tie and slur is drawn, so they clear all of it. */
   type HairpinJob = { above: boolean; jp: boolean; ends: string[]; line: number; own(): void; settle(): void };
@@ -1496,7 +1502,12 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
               const dx = row.jp === "only" ? (jpHit?.x ?? nx) : nx;
               /** Where the letters' baseline stands, against everything drawn on the staff in its span (slurs and ties included, once they exist). */
               const place = (): number => {
-                const clearOf = Math.max(staffBottom, ...inkIn(k, span).map((b) => b.bottom));
+                const clearOf = Math.max(
+                  staffBottom,
+                  ...(below ? inkIn(k, span) : (curveStore.get(`${system}:${k}`) ?? []).filter((b) => b.right >= span.from && b.left <= span.to)).map(
+                    (b) => b.bottom,
+                  ),
+                );
                 // A staff with nothing under it still keeps the letters off a slur or tie that bows below its notes.
                 const standsAt = below
                   ? Math.max(staffBottom + 34, clearOf + DYNAMIC_PAD + DYNAMIC_ASCENT)
