@@ -4,7 +4,7 @@
  */
 import { untracked } from "@audiorective/core";
 import { agentTools, installAgentBridge, type AgentCall, type AgentMode, type ProposalResult, type ProposedNote } from "../../src/agent-bridge";
-import { readParts } from "@audiorective/daw/score";
+import { partsExt, readParts } from "@audiorective/daw/score";
 import { YOU } from "../../src/authors";
 import { scoreApp } from "./score-app";
 
@@ -62,6 +62,19 @@ const notesOf = (clipId: string) =>
     const clipId = readParts(project)[0].clipId;
     settled.add(`${clipId}:${measure}`);
     answered.push({ clipId, measure, result });
+  },
+  /** A person turns the second part into the drum kit (the instrument menu's change, without the sampler): the clip to write drums into. */
+  personMakesDrums: () => {
+    const second = readParts(project)[1];
+    project.edit(
+      "person drums",
+      () =>
+        project.extension(partsExt).update((d) => {
+          d[second.trackId] = "drums";
+        }),
+      { author: YOU },
+    );
+    return second.clipId;
   },
   /** A person's edit, as author "you". */
   personSetsTempo: (bpm: number) => project.edit("person tempo", () => project.setTempoChanges([{ beat: 0, bpm }]), { author: YOU }),

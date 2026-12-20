@@ -380,14 +380,33 @@ describe("pedal, fermata and tempo words", () => {
     expect(kinds("accel")).toEqual([{}]);
     expect(Object.values(back.notes).filter((m) => m.fermata).length).toBe(1);
     expect(Object.values(back.notes).filter((m) => m.atempo).length).toBe(1);
+  });
+  it("keeps a custom fermata hold and a rit./accel. target through the file, and reports nothing skipped", () => {
     const custom = doc({
       measureCount: 1,
-      parts: [part("P1", "Piano", "piano", [note("a", 60, 0, 1), note("b", 62, 1, 1)])],
-      marks: { notes: { a: { fermata: { hold: 2.5 } } }, ranges: [{ mark: "rit", from: "a", to: "b", data: { target: 0.5 } }], settings: {} },
+      parts: [part("P1", "Piano", "piano", [note("a", 60, 0, 1), note("b", 62, 1, 1), note("c", 64, 2, 1), note("d", 65, 3, 1)])],
+      marks: {
+        notes: { a: { fermata: { hold: 2.5 } }, b: { fermata: {} } },
+        ranges: [
+          { mark: "rit", from: "a", to: "b", data: { target: 0.5 } },
+          { mark: "accel", from: "c", to: "d", data: { target: 1.5 } },
+        ],
+        settings: {},
+      },
     });
-    expect(exportMusicXmlReport(custom).skipped.map((s) => s.what)).toEqual([
-      "fermata hold length (the file keeps the sign only)",
-      "rit. target tempo (the file keeps the word only)",
+    const out = exportMusicXmlReport(custom);
+    expect(out.skipped).toEqual([]);
+    expect(out.xml).toContain('<other-notation type="single">audiorective:hold=2.5</other-notation>');
+    expect(out.xml).toContain("<other-direction>audiorective:target=0.5</other-direction>");
+    const back = importMusicXml(out.xml);
+    expect(back.dropped).toEqual([]);
+    const holds = Object.values(back.doc.marks.notes)
+      .filter((m) => m.fermata)
+      .map((m) => m.fermata);
+    expect(holds).toEqual([{ hold: 2.5 }, {}]);
+    expect(back.doc.marks.ranges.map((r) => [r.mark, r.data])).toEqual([
+      ["rit", { target: 0.5 }],
+      ["accel", { target: 1.5 }],
     ]);
   });
 });

@@ -83,3 +83,8 @@ export class MusicXmlError extends Error {
     this.name = "MusicXmlError";
   }
 }
+
+/** The prefix of the `<other-notation>` text that carries a fermata's hold factor (MusicXML has no field for one). */
+export const HOLD_TAG = "audiorective:hold=";
+/** The prefix of the `<other-direction>` text that carries a rit./accel. target (MusicXML has no tempo ramp). */
+export const TARGET_TAG = "audiorective:target=";

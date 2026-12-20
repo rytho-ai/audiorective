@@ -22,7 +22,7 @@ import { TICKS_PER_BEAT, type Measure } from "../meter";
 import { layoutStaff, type WrittenKey } from "../notation";
 import type { MeasureMarks, RepeatMarks } from "../repeats";
 import { approximations, beatIn, layoutVoices, measureMapOf, plainStaves, whereIs, type Event, type Layout } from "./audit";
-import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
+import { HOLD_TAG, TARGET_TAG, type Dropped, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
 import { MXML_INSTRUMENT } from "./instrument";
 
 export { splitVoices } from "./audit";
@@ -429,7 +429,8 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           if (next) of(next).technical.push(el(tag, "", { type: "stop", number: chordIndex }));
         } else if (markId === "fermata") {
           n.notations.push(el("fermata", "", { type: "upright" }));
-          if (data.hold !== undefined) skip("fermata hold length (the file keeps the sign only)", where);
+          // MusicXML has no hold factor for a fermata; ours rides in an <other-notation> that a reader which does not know it ignores.
+          if (typeof data.hold === "number") n.notations.push(el("other-notation", `${HOLD_TAG}${num(data.hold)}`, { type: "single" }));
         } else if (markId === "atempo") {
           addPre(p.stream, p.m, p.ev.start, orderStart, direction([el("words", "a tempo")], { placement: "above", staff: staffOfStream(p.stream) }));
         } else if (markId === "app.chord") {
@@ -559,16 +560,23 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
           skip(`${r.mark === "rit" ? "rit." : "accel."} (more than 16 at once)`, where);
           continue;
         }
-        if (r.data.target !== undefined) skip(`${r.mark === "rit" ? "rit." : "accel."} target tempo (the file keeps the word only)`, where);
         addPre(
           from.stream,
           from.m,
           from.ev.start,
           orderStart,
-          direction([el("words", r.mark === "rit" ? "rit." : "accel."), el("dashes", "", { type: "start", number })], {
-            placement: "above",
-            staff: staffOfStream(from.stream),
-          }),
+          direction(
+            [
+              el("words", r.mark === "rit" ? "rit." : "accel."),
+              el("dashes", "", { type: "start", number }),
+              // MusicXML has no tempo ramp (<sound tempo> is a step that would also rewrite the written tempo): the target rides in an <other-direction>.
+              ...(typeof r.data.target === "number" ? [el("other-direction", `${TARGET_TAG}${num(r.data.target)}`)] : []),
+            ],
+            {
+              placement: "above",
+              staff: staffOfStream(from.stream),
+            },
+          ),
         );
         addAt(end.stream, end.m, end.tick, orderStop, direction([el("dashes", "", { type: "stop", number })], { placement: "above" }));
       } else skip(`range mark ${r.mark}`, where);

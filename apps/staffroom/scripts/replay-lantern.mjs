@@ -5,7 +5,7 @@
  * as author "agent", then writes the C-flat spellings, a pedal over bars 1 and 2 and a fermata on the last chord, takes full-page
  * screenshots at 1440 px, exports MusicXML, reads it back into the page and compares what the score says before and after.
  *
- *   node scripts/replay-lantern.mjs <lantern.json> [outDir]
+ *   node scripts/replay-lantern.mjs [lantern.json] [outDir]     (default fixture: scripts/fixtures/lantern.json; `pnpm test:replay`)
  *
  * Needs the dev server (`pnpm --filter @audiorective/staffroom dev`, port 5431) and Chrome (PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, default
  * /usr/bin/google-chrome). STAFFROOM_URL overrides the page address. Writes `before.png`, `after-import.png`, `tempo.png`, `piece.musicxml`
@@ -14,14 +14,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const [listPath, outArg] = process.argv.slice(2);
-if (!listPath) {
-  console.error("usage: node scripts/replay-lantern.mjs <lantern.json> [outDir]");
-  process.exit(2);
-}
-const out = outArg ?? join(tmpdir(), "staffroom-replay");
+const [listArg, outArg] = process.argv.slice(2);
+const listPath = listArg ?? fileURLToPath(new URL("./fixtures/lantern.json", import.meta.url));
+const out = outArg ?? process.env.SHOT_DIR ?? join(tmpdir(), "staffroom-replay");
 mkdirSync(out, { recursive: true });
 const recorded = JSON.parse(readFileSync(listPath, "utf8"));
 const pageUrl = process.env.STAFFROOM_URL ?? "http://127.0.0.1:5431/?t=piano";
@@ -134,11 +132,7 @@ try {
     systems: window.__score.layout.systems.length,
     perSystem: window.__score.layout.systems.map((x) => x.last - x.first + 1),
   }));
-  check(
-    "most lines hold two or more measures at 1440 px (a line has one only when two cannot fit)",
-    layout.systems <= 14 && layout.perSystem.filter((n) => n === 1).length <= 3,
-    layout,
-  );
+  check("no line holds a single measure at 1440 px", layout.systems <= 14 && layout.perSystem.every((n) => n >= 2), layout);
   // the tempo field: select a measure inside a changed stretch and show it
   await page.evaluate(() => window.scrollTo(0, 0));
   const tempoShown = await page.evaluate(() => ({
