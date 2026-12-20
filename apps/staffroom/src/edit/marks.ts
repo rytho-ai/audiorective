@@ -18,9 +18,11 @@ import { scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { kitPart } from "./commands";
 
-/** What is written on a note, in the words a player uses. */
-export function markWords(id: string): string[] {
-  const out = Object.entries(marksCell.value.notes[id] ?? {}).map(([mark, data]) => {
+/** What is written on a note, in the words a player uses. Guitar techniques kept on a part that has no tab staff are left out, as they are not drawn or played. */
+export function markWords(id: string, part?: number): string[] {
+  const guitar = part === undefined || acceptsGuitarMarks(parts()[part].instrument);
+  const entries = Object.entries(marksCell.value.notes[id] ?? {}).filter(([mark]) => guitar || !mark.startsWith("guitar."));
+  const out = entries.map(([mark, data]) => {
     if (mark === "dynamic") return String(data.level);
     if (mark === CHORD_MARK) return String(data.symbol);
     if (mark.startsWith("guitar.")) return techName(mark.slice(7) as TechKey) ?? mark;

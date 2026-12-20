@@ -78,7 +78,7 @@ export function renderStatus() {
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
     el.textContent = notes.length
-      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? t("status.notesSelected", { n: notes.length }) : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join(t("list.sep"))} · ${t("status.beats", { n: notes[0].duration })}${markWords(notes[0].id).length ? ` · ${markWords(notes[0].id).join(t("list.sep"))}` : ""}${voiceWords(notes[0].id, sel.part)}`
+      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? t("status.notesSelected", { n: notes.length }) : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join(t("list.sep"))} · ${t("status.beats", { n: notes[0].duration })}${markWords(notes[0].id, sel.part).length ? ` · ${markWords(notes[0].id, sel.part).join(t("list.sep"))}` : ""}${voiceWords(notes[0].id, sel.part)}`
       : t("status.clickNote");
   } else if (state.selection?.kind === "rest") el.textContent = t("status.rest", { where: where(state.selection.part, state.selection.start) });
   else el.textContent = t("status.idle");
