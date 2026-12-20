@@ -773,6 +773,23 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       });
   const rangesByPart = parts.map((_, i) => rangesOf(i));
   /**
+   * A slur of a piano from a note of one hand to a note of the other crosses between the staves: it is drawn from its first note to its
+   * last, whichever staves they are on (see `crossSlurs`), not on the staff of its first note.
+   */
+  const staffOfNote = (part: number, id: string): number | undefined => {
+    const p = parts[part];
+    const n = p.notes.find((q) => q.id === id);
+    return n && INSTRUMENTS[p.instrument].split ? (onStaff(p.instrument, 0, n.pitch) ? 0 : 1) : undefined;
+  };
+  const isCrossSlur = (part: number, r: { mark: string; from: string; to: string }) => {
+    if (r.mark !== "slur") return false;
+    const a = staffOfNote(part, r.from);
+    const b = staffOfNote(part, r.to);
+    return a !== undefined && b !== undefined && a !== b;
+  };
+  type CrossEnd = { note: StaveNote; system: number; row: number };
+  const crossSlurs = new Map<string, { from?: CrossEnd; to?: CrossEnd }>();
+  /**
    * The staves of a piano that write the same dynamic at the same time: only the upper one prints it (between the staves, as is
    * written), so the two hands do not print it twice on top of each other.
    */
@@ -826,7 +843,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    */
   const wantsCurveInk = input.marks.ranges.some((r) => r.mark === "hairpin") || Object.values(input.marks.notes).some((marks) => marks.dynamic);
   let scratch: { host: HTMLElement; ctx: ReturnType<Renderer["getContext"]> } | undefined;
-  const curveInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }, system: number, row: number) => {
+  const curveInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }, system: number, row: number, alsoRows: readonly number[] = []) => {
     if (!wantsCurveInk || list[row].jp === "only") return;
     if (!scratch) {
       const hidden = document.createElement("div");
@@ -842,7 +859,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     scratch.ctx.closeGroup();
     const b = group.getBBox();
     group.remove();
-    if (b.width || b.height) pushInk(system, row, { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
+    if (b.width || b.height)
+      for (const r of [row, ...alsoRows]) pushInk(system, r, { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
   };
   /** Hairpin lines are settled once every note, tie and slur is drawn, so they clear all of it. */
   type HairpinJob = { above: boolean; jp: boolean; ends: string[]; line: number; own(): void; settle(): void };
@@ -1520,6 +1538,14 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
             rangesByPart[part].forEach((range, ri) => {
               if (ev.start < range.s0 || ev.start > range.s1) return;
               if (range.mark === "slur" && row.jp === "only") return; // drawn as a numbered arc
+              if (isCrossSlur(part, range)) {
+                // Only its two end notes matter: they are collected here and joined once the whole system is drawn.
+                const ends = crossSlurs.get(`${part}:${ri}`) ?? crossSlurs.set(`${part}:${ri}`, {}).get(`${part}:${ri}`)!;
+                const hereEnd = { note: note as StaveNote, system, row: k };
+                if (ev.keys.some((key) => key.noteId === range.from)) ends.from = hereEnd;
+                if (ev.keys.some((key) => key.noteId === range.to)) ends.to = hereEnd;
+                return;
+              }
               const home = rangeStaff.get(`${part}:${ri}`);
               if (home === undefined) {
                 if (!ev.keys.some((key) => key.noteId === range.from || key.noteId === range.to)) return;
@@ -1668,6 +1694,24 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   drawJianpuLinks(svg, placedRows, numberedSlurs, paint.ink);
   for (const key of [...pmRuns.keys()]) flushPm(key);
   for (const span of spans.values()) finishSpan(span);
+  for (const { from, to } of crossSlurs.values()) {
+    if (!from || !to) continue;
+    if (from.system === to.system) {
+      // between the two staves: the curve is ink for the staff it leaves and for the staff it reaches
+      const curve = new Curve(from.note, to.note, {});
+      extras.push(curve);
+      curveInk(curve, from.system, from.row, from.row === to.row ? [] : [to.row]);
+    } else {
+      // across a system break each half runs to the edge of its own staff
+      for (const [half, end] of [
+        [new Curve(from.note, undefined, {}), from],
+        [new Curve(undefined, to.note, {}), to],
+      ] as const) {
+        extras.push(half);
+        curveInk(half, end.system, end.row);
+      }
+    }
+  }
   settleLines();
   if (scratch) scratch.host.remove();
   // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
