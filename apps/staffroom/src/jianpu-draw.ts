@@ -455,65 +455,104 @@ export function drawJianpuLinks(
   const g = el("g", { class: "jp-links" }, svg);
   rows.forEach((list, row) => {
     const ordered = [...list].sort((p, q) => p.system - q.system || p.el.start - q.el.start || p.voice - q.voice);
-    // Guitar marks that join notes: a legato or slide to the next note of the voice, and palm muting over a run.
-    ordered.forEach((p, i) => {
-      if (p.el.rest || p.el.tiedFrom || !p.marks) return;
-      const next = ordered.slice(i + 1).find((q) => q.voice === p.voice && !q.el.rest && !q.el.tiedFrom);
-      if (!next || next.system !== p.system) return;
-      if (p.marks.legato) arc(g, p.x, next.x, Math.min(p.top, next.top) - 3, 7, ink, "slur", { class: "jp-legato" });
-      if (p.marks.slide)
-        el(
-          "line",
-          {
-            class: "jp-slide",
-            x1: p.x + 7,
-            y1: p.ys[0] + (next.ys[0] >= p.ys[0] ? 2 : -2),
-            x2: next.x - 7,
-            y2: next.ys[0] + (next.ys[0] >= p.ys[0] ? -2 : 2),
-            stroke: ink,
-            "stroke-width": 1.2,
-          },
-          g,
-        );
-    });
-    let run: Placed[] = [];
-    const flushRun = () => {
-      if (!run.length) return;
-      const y = Math.min(...run.map((q) => q.top)) + TEXT_H - 2.5;
-      const first = run[0];
-      const label = el(
-        "text",
-        { class: "jp-pm", x: first.x - 4, y, fill: ink, "font-family": FONT, "font-size": 10, "font-weight": 600, "text-anchor": "start" },
-        g,
-      );
-      label.textContent = "P.M.";
-      const last = run[run.length - 1];
-      if (last.x - first.x > 30)
+    // Guitar marks that join notes: a legato or slide to the next note, and palm muting over a run. A note's mark leads to the next note of
+    // its own voice; a voice with no note left leads to the next note of any voice (the sound does the same: the next note to start).
+    // The mark stays with the voice of its first note, and one that crosses a system break is drawn in two pieces, as a tie is.
+    const sounding = ordered.filter((q) => !q.el.rest && !q.el.tiedFrom);
+    const nextOf = (p: Placed): Placed | undefined => {
+      const after = sounding.slice(sounding.indexOf(p) + 1);
+      return after.find((q) => q.voice === p.voice) ?? after.find((q) => q.system > p.system || q.el.start > p.el.start);
+    };
+    for (const p of sounding) {
+      if (!p.marks || (!p.marks.legato && !p.marks.slide)) continue;
+      const next = nextOf(p);
+      if (!next) continue;
+      const split = next.system !== p.system;
+      if (p.marks.legato) {
+        // The arc stands over the first note's voice, and over the second note too when it is in the same voice.
+        const y = (q: Placed) => (next.voice === p.voice ? Math.min(p.top, next.top) : q === p ? p.top : next.top) - 3;
+        if (!split) arc(g, p.x, next.x, y(p), 7, ink, "slur", { class: "jp-legato" });
+        else {
+          arc(g, p.x, p.right - 4, y(p), 6, ink, "slur", { class: "jp-legato", "data-system": p.system });
+          arc(g, next.left + 4, next.x, y(next), 6, ink, "slur", { class: "jp-legato", "data-system": next.system });
+        }
+      }
+      if (p.marks.slide) {
+        const pitchOf = (q: Placed) => q.el.pitches[0]?.pitch ?? 0;
+        const down = split ? pitchOf(next) < pitchOf(p) : next.ys[0] >= p.ys[0];
+        const sign = down ? 1 : -1;
+        const slide = (x1: number, y1: number, x2: number, y2: number, system: number) =>
+          el("line", { class: "jp-slide", x1, y1, x2, y2, stroke: ink, "stroke-width": 1.2, "data-system": system }, g);
+        if (!split) slide(p.x + 7, p.ys[0] + sign * 2, next.x - 7, next.ys[0] - sign * 2, p.system);
+        else {
+          // Each piece keeps the slope of a short slide: it leaves the digit toward the line's end, and arrives from the line's start.
+          const rise = (from: number, to: number) => Math.min(6, Math.max(0, to - from) * 0.4);
+          const r1 = rise(p.x + 7, p.right - 4);
+          if (r1 >= 1) slide(p.x + 7, p.ys[0] + sign * 2, p.right - 4, p.ys[0] + sign * (2 + r1), p.system);
+          const r2 = rise(next.left + 4, next.x - 7);
+          if (r2 >= 1) slide(next.left + 4, next.ys[0] - sign * (2 + r2), next.x - 7, next.ys[0] - sign * 2, next.system);
+        }
+      }
+    }
+    // Palm muting: a run is the notes with the mark, each leading to the next note; it is written in the voice of its first note. A run
+    // that crosses a system break goes on in the next system as a dashed line with no label, and the last piece ends in a hook.
+    const inRun = new Set<Placed>();
+    for (const first of sounding) {
+      if (!first.marks?.pm || inRun.has(first)) continue;
+      const run = [first];
+      inRun.add(first);
+      for (let q = nextOf(first); q?.marks?.pm && !inRun.has(q); q = nextOf(q)) (run.push(q), inRun.add(q));
+      const systems = [...new Set(run.map((q) => q.system))];
+      systems.forEach((system, i) => {
+        const piece = run.filter((q) => q.system === system);
+        const head = piece[0];
+        const tail = piece[piece.length - 1];
+        const continued = i > 0;
+        const continues = i < systems.length - 1;
+        // The label and line stand over the digits of the first note's voice, as high as the marks on them need.
+        const own = piece.filter((q) => q.voice === first.voice);
+        const y = Math.min(...(own.length ? own : piece).map((q) => q.top)) + TEXT_H - 2.5;
+        if (!continued) {
+          const label = el(
+            "text",
+            {
+              class: "jp-pm",
+              x: head.x - 4,
+              y,
+              fill: ink,
+              "font-family": FONT,
+              "font-size": 10,
+              "font-weight": 600,
+              "text-anchor": "start",
+              "data-system": system,
+            },
+            g,
+          );
+          label.textContent = "P.M.";
+        }
+        const x1 = continued ? head.left + 4 : head.x + 24;
+        const x2 = continues ? head.right - 4 : tail.x + 4;
+        if (x2 - x1 < 6 || (!continued && !continues && tail.x - head.x <= 30)) return;
         el(
           "line",
           {
             class: "jp-pm-line",
-            x1: first.x + 24,
-            x2: last.x + 4,
+            x1,
+            x2,
             y1: y - 3.5,
             y2: y - 3.5,
             stroke: ink,
             "stroke-width": 1,
             "stroke-dasharray": "3 2.5",
+            "data-system": system,
           },
           g,
         );
-      run = [];
-    };
-    ordered.forEach((p) => {
-      if (p.el.rest || p.el.tiedFrom) return;
-      if (p.marks?.pm && (!run.length || (run[0].system === p.system && run[0].voice === p.voice))) run.push(p);
-      else {
-        flushRun();
-        if (p.marks?.pm) run.push(p);
-      }
-    });
-    flushRun();
+        // The end of the run: a short stroke down toward the notes.
+        if (!continues)
+          el("line", { class: "jp-pm-hook", x1: x2, x2, y1: y - 3.5, y2: y + 1.5, stroke: ink, "stroke-width": 1, "data-system": system }, g);
+      });
+    }
     ordered.forEach((p, i) => {
       if (!p.el.tieNext) return;
       const ids = new Set(p.ids);
