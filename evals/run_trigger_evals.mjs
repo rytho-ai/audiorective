@@ -138,7 +138,7 @@ export async function main(args = process.argv.slice(2), { codexCall = callCodex
     return new Promise((done) => {
       const child = spawn(
         "claude",
-        ["-p", query, "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--setting-sources", settingSources],
+        ["-p", query, ...(model ? ["--model", model] : []), "--output-format", "stream-json", "--verbose", "--max-turns", "1", "--setting-sources", settingSources],
         {
           cwd: project,
           env,

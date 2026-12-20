@@ -198,3 +198,38 @@ test("trigger refuses cross-backend output replacement including historical unla
     assert.equal(readFileSync(out, "utf8"), original);
   }
 });
+test("default Claude trigger passes --model to the CLI, so a pinned model is the one measured", (t) => {
+  const dir = temp(t),
+    bin = join(dir, "bin");
+  mkdirSync(bin);
+  const fake = join(bin, "claude");
+  // The fake answers only when it was asked for the pinned model; any other model (or none) is a broken run.
+  writeFileSync(
+    fake,
+    `#!/usr/bin/env node
+const a=process.argv.slice(2);const i=a.indexOf('--model');if(i<0||a[i+1]!=='pinned-model')process.exit(23);
+console.log(JSON.stringify({type:'assistant',message:{content:[{type:'tool_use',name:'Skill',input:{skill:'audiorective'}}]}}));
+console.log(JSON.stringify({type:'result',subtype:'success',result:'answer'}));
+`,
+  );
+  chmodSync(fake, 0o755);
+  const out = join(dir, "model.json");
+  const result = spawnSync(
+    process.execPath,
+    [
+      new URL("./run_trigger_evals.mjs", import.meta.url).pathname,
+      "audiorective",
+      "--ids",
+      `${positive}`,
+      "--runs",
+      "1",
+      "--model",
+      "pinned-model",
+      "--json",
+      out,
+    ],
+    { encoding: "utf8", env: { ...process.env, PATH: bin + ":" + process.env.PATH } },
+  );
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  assert.ok(JSON.parse(readFileSync(out, "utf8")).results.every((r) => r.pass));
+});
