@@ -44,7 +44,7 @@ await run("mcp", async ({ newStudio, errors }) => {
   assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
   assert.match(
     await page.locator('[data-role="mcp-cmd-claude"]').innerText(),
-    /^claude mcp add audiorective -- npx -y @audiorective\/mcp --port 7777$/,
+    /^claude mcp add audiorective -- node <repo>\/packages\/mcp\/dist\/cli\.js --port 7777$/,
   );
   const port_ = page.locator('[data-setting="mcp-port"]');
   await port_.fill(String(port));
@@ -57,7 +57,7 @@ await run("mcp", async ({ newStudio, errors }) => {
     .catch(() => undefined);
   await page.locator('[data-role="mcp-copy-claude"]').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
-  if (copied !== null) assert.match(copied, /^claude mcp add audiorective -- npx/, "the copy button copies the exact command");
+  if (copied !== null) assert.match(copied, /^claude mcp add audiorective -- node /, "the copy button copies the exact command");
   assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false, "no chip while off");
 
   // ---- on, with no relay yet: connecting, then a failure that says why
