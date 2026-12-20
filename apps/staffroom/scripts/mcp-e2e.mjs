@@ -240,6 +240,33 @@ try {
     expect(!notes.some((n) => n.pitch === 72 && n.duration === 4), `agent's note still there: ${JSON.stringify(notes)}`);
     expect((await h(() => window.harness.bpm())) === 100, "the person's tempo edit was undone");
   });
+
+  await step("score.writeDrumPattern writes a drum part through the relay, reads back as kit pieces, and undo takes it back", async () => {
+    expect(!(await call("score_guide")).isError, "score_guide failed");
+    const notDrums = await op("score.writeDrumPattern", { clipId: flute, fromMeasure: 1, pattern: "hh: xxxxxxxx" });
+    expect(notDrums.isError && notDrums.text.includes("not a drum part"), `a pitched part should be refused: ${notDrums.text.slice(0, 200)}`);
+    const drums = await h(() => window.harness.personMakesDrums());
+    const count = () => h((id) => window.harness.notesIn(id, 0, 64).length, drums);
+    expect((await count()) === 0, "the drum part should start empty");
+    const fluteBefore = await h((id) => window.harness.notesIn(id, 0, 64).length, flute);
+    const r = await op("score.writeDrumPattern", {
+      clipId: drums,
+      fromMeasure: 1,
+      pattern: "hh: xxxxxxxx | sd: ..x...x. | bd: x...x...",
+      repeat: 2,
+    });
+    expect(!r.isError && r.text.includes('"applied"') && r.text.includes('"to": 2'), r.text);
+    expect((await count()) === 24, `expected 24 hits, got ${await count()}`);
+    const plain = (await op("score.read", { clipId: drums })).text.replace(/ @[\w,-]+/g, "");
+    expect(plain.includes("m1 up: hh e | hh e | hh+sd e | hh e | hh e | hh e | hh+sd e | hh e"), `the read-back does not name the pieces:\n${plain}`);
+    expect(plain.includes("m2 down: bd q | r q | bd q | r q"), "second bar missing");
+    const tooLong = await op("score.writeDrumPattern", { clipId: drums, fromMeasure: 8, pattern: "hh: xxxxxxxx | sd: ..x...x.", repeat: 2 });
+    expect(tooLong.isError && tooLong.text.includes("score ends"), tooLong.text.slice(0, 200));
+    const u = await call("undo");
+    expect(!u.isError && u.text.includes('"applied"'), u.text);
+    expect((await count()) === 0, "undo did not take the drum pattern back");
+    expect((await h((id) => window.harness.notesIn(id, 0, 64).length, flute)) === fluteBefore, "the flute changed");
+  });
 } finally {
   await browser.close().catch(() => {});
   await client.close().catch(() => {});
