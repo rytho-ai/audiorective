@@ -6,6 +6,7 @@
 import type { InstrumentId, Fret } from "../instruments";
 import type { MarksData } from "../marks";
 import type { Spelling } from "../notation";
+import type { Voice } from "../voices";
 import type { RepeatMarks } from "../repeats";
 
 /** The data of the `lyric` note mark: one entry per verse (index 0 = verse 1), `null` where the note has no syllable. */
@@ -59,6 +60,11 @@ export type ScoreDoc = {
   marks: MarksData;
   /** Enharmonic choices by note key, only where the written note differs from the default spelling. */
   spelling: Record<string, Spelling>;
+  /**
+   * The voice (1 stems up, 2 stems down) of notes on a staff the file writes in two voices, by note key; notes of other staves are
+   * left to the automatic rule. Optional: a doc without it has no explicit voices.
+   */
+  voices?: Record<string, Voice>;
   /** String and fret by note key, from tablature staves. */
   frets: Record<string, Fret>;
   /** Repeat marks by 0-based measure index. */

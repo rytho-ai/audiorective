@@ -17,6 +17,7 @@ import { alterText, layoutStaff, spell, type SourceNote, type Spelling } from ".
 import { onStaff } from "./staff";
 import { GM_DRUMS, layoutDrumStaff, readDrumStaff } from "./drums";
 
+/** A part as `readScore` takes it: `notes` may carry a `voice` (see `SourceNote`). */
 export type ReadPart = Readonly<{ clipId: string; instrument: InstrumentId; notes: readonly SourceNote[] }>;
 
 const LETTERS = "CDEFGAB";
@@ -71,7 +72,7 @@ export function readScore(input: {
       : `Natural vibrato is on: a note sounding over ${NATURAL_MIN_SECONDS} s gets a gentle vibrato after a short delay${vibratoParts.length ? ` (here: ${vibratoParts.join(", ")}; clarinet, piano, guitars and bass guitar have none)` : ""}, unless the note has its own vibrato, bend or slide mark or a pitch curve of its own, which replaces it.`,
   );
   lines.push(
-    'Tokens: pitch and value (w h q e s 32 64: whole, half, quarter, eighth, sixteenth, 32nd, 64th; "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat; "32t" a 32nd triplet worth a twelfth of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark.',
+    'Tokens: pitch and value (w h q e s 32 64: whole, half, quarter, eighth, sixteenth, 32nd, 64th; "." dotted), "r" a rest, "+" a chord, "t" after the value a triplet member (three in the space of two: "e" is an eighth, "et" an eighth triplet worth a third of a beat; "qt" a quarter triplet worth two thirds of a beat; "32t" a 32nd triplet worth a twelfth of a beat), "~" a tie into the next piece, {marks}, @note IDs for score.setMark. A measure with notes in two voices on one staff is two lines, "m9 v1:" (stems up) and "m9 v2:" (stems down); a held note under moving notes is one note in v2 at its full length. Set a note\'s voice with score.setVoice or "voice" in score.writeRange.',
   );
   if (input.repeats) lines.push(...describeRepeats(input.repeats, input.map.measures.length));
   for (const p of parts)
@@ -103,7 +104,7 @@ export function readScore(input: {
         key.fifths,
       );
       measures.forEach((events, m) => {
-        const tokens = events.map((ev) => {
+        const token = (ev: (typeof events)[number]) => {
           const value = `${VALUE[ev.duration] ?? ev.duration}${".".repeat(ev.dots)}${ev.tuplet ? "t" : ""}`;
           if (ev.rest) return `r ${value}`;
           const names = ev.keys.map((k) => asciiName(k.pitch, input.spelling[k.noteId], key.fifths)).join("+");
@@ -112,8 +113,17 @@ export function readScore(input: {
             ? []
             : [...new Set(instances.flatMap((inst) => ids.filter((id) => id === inst.note || id === inst.to).map((id) => textOf(inst, id))))];
           return `${names} ${value}${ev.tieNext ? "~" : ""}${marks.length ? ` {${marks.join(", ")}}` : ""}${ev.tiedFrom ? "" : ` @${ids.join(",")}`}`;
-        });
-        lines.push(`${label} m${m + 1}: ${tokens.join(" | ")}`);
+        };
+        // A measure written in two voices is two lines, `m9 v1:` and `m9 v2:`; a measure of one voice is one line as always.
+        if (events.some((ev) => ev.voice))
+          for (const voice of [1, 2])
+            lines.push(
+              `${label} m${m + 1} v${voice}: ${events
+                .filter((ev) => ev.voice === voice)
+                .map(token)
+                .join(" | ")}`,
+            );
+        else lines.push(`${label} m${m + 1}: ${events.map(token).join(" | ")}`);
       });
     }
   }

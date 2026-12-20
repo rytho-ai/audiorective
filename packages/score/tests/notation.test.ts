@@ -60,7 +60,8 @@ describe("layoutStaff: rhythm", () => {
   });
 
   it("cuts a note at the next onset and groups simultaneous notes into a chord at the shortest length", () => {
-    expect(show([note(60, 0, 4), note(64, 0, 2), note(67, 2, 2)], 1)).toEqual(["c/4+e/4:h g/4:h"]);
+    // a legato overlap shorter than a sixteenth is cut, not a second voice; chord members within a sixteenth share the shortest length
+    expect(show([note(60, 0, 2.1), note(64, 0, 2), note(67, 2, 2)], 1)).toEqual(["c/4+e/4:h g/4:h"]);
   });
 
   it("ignores notes outside the piece", () => {

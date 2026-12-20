@@ -12,6 +12,7 @@ import { writtenKey } from "../instruments";
 import { emptyMarks, type MarksData, type RangeMark } from "../marks";
 import { spell, spellingOf, type Spelling } from "../notation";
 import type { MeasureMarks, JumpKind, RepeatMarks } from "../repeats";
+import type { Voice } from "../voices";
 import { approximatedNotes } from "./audit";
 import { MusicXmlError, type Dropped, type ImportResult, type ScoreDoc, type ScoreNote, type ScorePart } from "./doc";
 import { chooseInstrument } from "./instrument";
@@ -632,6 +633,7 @@ export function importMusicXml(text: string): ImportResult {
   // ---- parts to notes and marks
   const outParts: ScorePart[] = [];
   const spelling: Record<string, Spelling> = {};
+  const voices: Record<string, Voice> = {};
   const frets: ScoreDoc["frets"] = {};
   const noteMarks: Record<string, Record<string, Rec>> = {};
   const ranges: RangeMark[] = [];
@@ -691,6 +693,34 @@ export function importMusicXml(text: string): ImportResult {
       while (x.alias) x = x.alias;
       return x;
     };
+
+    // Voices: a staff the file writes in two or more voices keeps them. Voices are ranked by their number within the staff; the third and
+    // later ones are folded into whichever of the first two lies nearer in pitch (their mean), since a staff holds two.
+    if (!percussion) {
+      const byStaff = new Map<number, Map<string, Raw[]>>();
+      for (const r of notes) {
+        const staff = byStaff.get(r.staff) ?? byStaff.set(r.staff, new Map()).get(r.staff)!;
+        (staff.get(r.voice) ?? staff.set(r.voice, []).get(r.voice)!).push(r);
+      }
+      for (const voicesOfStaff of byStaff.values()) {
+        if (voicesOfStaff.size < 2) continue;
+        const ranked = [...voicesOfStaff.keys()].sort((a, b) => (Number(a) || 0) - (Number(b) || 0) || a.localeCompare(b));
+        const mean = (list: Raw[]) => list.reduce((x, r) => x + r.pitch, 0) / list.length;
+        const [first, second] = ranked;
+        ranked.forEach((id, rank) => {
+          const list = voicesOfStaff.get(id)!;
+          const voice: Voice =
+            rank === 0
+              ? 1
+              : rank === 1
+                ? 2
+                : Math.abs(mean(list) - mean(voicesOfStaff.get(second)!)) < Math.abs(mean(list) - mean(voicesOfStaff.get(first)!))
+                  ? 2
+                  : 1;
+          for (const r of list) voices[keys.get(r)!] = voice;
+        });
+      }
+    }
 
     const wkey = writtenKey(concertFifths, p.transpose);
     for (const r of notes) {
@@ -861,6 +891,7 @@ export function importMusicXml(text: string): ImportResult {
     parts: outParts,
     marks,
     spelling,
+    ...(Object.keys(voices).length ? { voices } : {}),
     frets,
     repeats: repeatMarks,
   };

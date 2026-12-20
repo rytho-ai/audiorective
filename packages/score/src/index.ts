@@ -92,6 +92,8 @@ export {
   spellingsOf,
 } from "./notation";
 export type { SourceNote, Spelled, SpelledName, Spelling, WrittenEvent } from "./notation";
+export { OVERLAP, assignVoices } from "./voices";
+export type { Voice, VoiceNote } from "./voices";
 export { planRange } from "./range";
 export type { RangeNote, RangePlan, WantedNote } from "./range";
 export { asciiName, readScore } from "./read";

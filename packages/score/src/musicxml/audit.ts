@@ -8,6 +8,7 @@ import { INSTRUMENTS, isKit, isTab, type StaffSpec } from "../instruments";
 import { buildMeasureMapFor, TICKS_PER_BEAT, beatsOf, type MeasureMap, type SignatureChange } from "../meter";
 import { layoutStaff, type SourceNote, type Spelling, type WrittenEvent } from "../notation";
 import { onStaff } from "../staff";
+import { assignVoices, type Voice } from "../voices";
 import type { Dropped, ScoreDoc, ScoreNote, ScorePart } from "./doc";
 
 const EPS = 1e-6;
@@ -21,6 +22,8 @@ export type Layout = (
   spelling: Readonly<Record<string, Spelling>>,
   key?: number,
   transpose?: number,
+  /** False writes every note in one voice; the exporter lays out voices one by one. */
+  voices?: boolean,
 ) => readonly (readonly Event[])[];
 
 /** The measure map a doc's time signatures and notes make: its measures, and as many more as the last note needs. */
@@ -57,7 +60,12 @@ export function plainStaves(part: ScorePart): { specs: readonly StaffSpec[]; pla
   return { specs, plain: specs.flatMap((s, i) => (isTab(s) ? [] : [i])) };
 }
 
-/** Lay out every voice of every plain staff of a part, the way the exporter writes them. */
+/**
+ * Lay out every voice of every plain staff of a part, the way the exporter writes them. The two voices of a staff are the
+ * ones the app writes (`assignVoices`: a note's own voice from `voices`, else the automatic rule); a voice that still has
+ * overlapping notes (legato, or three lines at once) is split further, so no note is cut. Voice 0 is the first voice (stems up) and
+ * voice 1 the second (stems down), when the staff has one; further voices follow.
+ */
 export function layoutVoices(
   part: ScorePart,
   map: MeasureMap,
@@ -65,15 +73,20 @@ export function layoutVoices(
   layout: Layout,
   key = 0,
   transpose = 0,
+  voices: Readonly<Record<string, Voice>> = {},
 ): LaidVoice[] {
   const { plain } = plainStaves(part);
   const sourceOf = (n: ScoreNote): SourceNote => ({ id: n.key, pitch: n.pitch, start: n.start, duration: n.duration });
   return plain.flatMap((si) => {
     const notes = part.notes.filter((n) => (plain.length > 1 ? onStaff(part.instrument, si, n.pitch) : true));
-    return splitVoices(notes).map((voiceNotes, k) => ({
+    const assigned = assignVoices(notes.map((n) => ({ ...sourceOf(n), ...(voices[n.key] ? { voice: voices[n.key] } : {}) })));
+    const lanes = [1, 2].map((v) => splitVoices(notes.filter((n) => (assigned.get(n.key) ?? 1) === v)));
+    const second = lanes[1].flat().length > 0;
+    const ordered = [lanes[0][0], ...(second ? [lanes[1][0]] : []), ...lanes[0].slice(1), ...(second ? lanes[1].slice(1) : [])];
+    return ordered.map((voiceNotes, k) => ({
       staff: si,
       voice: k,
-      events: layout(voiceNotes.map(sourceOf), map, spelling, key, transpose),
+      events: layout(voiceNotes.map(sourceOf), map, spelling, key, transpose, false),
     }));
   });
 }
@@ -200,7 +213,7 @@ export function approximatedNotes(doc: ScoreDoc): Dropped[] {
       }
       return;
     }
-    for (const a of approximations(part, layoutVoices(part, map, doc.spelling, layoutStaff as Layout), map)) {
+    for (const a of approximations(part, layoutVoices(part, map, doc.spelling, layoutStaff as Layout, 0, 0, doc.voices), map)) {
       out.push({
         what: `approximated note: ${causeOf(a, map)}`,
         where: `part ${id}, ${whereIs(a, map)}: starts ${r4(a.start)}, length ${r4(a.duration)} beat, written ${r4(a.writtenStart)} and ${r4(a.writtenDuration)}`,
