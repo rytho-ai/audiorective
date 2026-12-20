@@ -1423,7 +1423,7 @@ h3 {
 }
 /* seven note values (64th to whole) still fit the row */
 .palette > .tool[data-dur] {
-  min-width: 26px;
+  min-width: 28px;
   padding: 0 2px;
 }
 
@@ -1699,7 +1699,7 @@ h3 {
   padding: 8px 6px;
 }
 .palette > .tool[data-dur] {
-  min-width: 22px;
+  min-width: 28px;
 }
 .palette > .tool:not([data-dur]),
 .palette > .pick > .tool {
@@ -1735,4 +1735,52 @@ html:lang(en) .plabel {
     left: 0;
     right: auto;
   }
+}
+
+/*
+ * The palette is one row at every width. At 1440 px every template in both languages fits (the rarely used controls are in the
+ * "More" menu); below that the row scrolls sideways, with a soft fade at the right edge to say there is more. Its drop-downs are
+ * fixed in the window (see fitMenus), so the scrolling never clips them.
+ */
+.palette {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line2) transparent;
+}
+.palette > * {
+  flex: none;
+}
+.palette .menu {
+  position: fixed;
+}
+.palette > .tool,
+.palette > .pick > .tool {
+  min-width: 28px;
+}
+.moremenu {
+  min-width: 210px;
+}
+.respellglyph {
+  display: inline-block;
+  min-width: 34px;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 13px;
+}
+/* A soft shade on the edge that has more row behind it: the "local" covers hide it once the row is scrolled to that edge. */
+.palette {
+  background:
+    linear-gradient(to right, var(--panel), var(--panel)) 0 0 / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--panel), var(--panel)) 100% 0 / 24px 100% no-repeat local,
+    linear-gradient(to right, rgba(0, 0, 0, 0.16), transparent) 0 0 / 14px 100% no-repeat scroll,
+    linear-gradient(to left, rgba(0, 0, 0, 0.16), transparent) 100% 0 / 14px 100% no-repeat scroll,
+    var(--panel);
+}
+.moremenu .smufl {
+  width: 20px;
+  font-size: 22px;
+  top: 4px;
+  text-align: center;
 }

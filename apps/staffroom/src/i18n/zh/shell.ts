@@ -54,6 +54,12 @@ export const shell = {
   "palette.natural.tip": "還原記號",
   "palette.respell.tip": "換寫法（J）：在這個音的幾種寫法之間輪流換（升記號、降記號，也包括 C♭、B♯ 這類）",
   "palette.respell": "換寫法",
+  "palette.d64": "六十四分音符",
+  "palette.d32": "三十二分音符",
+  "more.button": "更多",
+  "more.tip": "更多：最短的音符時值和換寫法",
+  "more.group.values": "較短的音符",
+  "more.group.spelling": "寫法",
   "voice.tip":
     "聲部：同一行譜上可以寫兩個聲部。上聲部符尾向上，下聲部符尾向下（例如長音的低音墊在流動的音底下）。選了音再選聲部；「自動」讓譜自己判斷",
   "voice.1.tip": "上聲部，符尾向上（Ctrl Alt 1）",

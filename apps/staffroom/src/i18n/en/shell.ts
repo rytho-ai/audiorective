@@ -59,6 +59,12 @@ export const shell: Messages<typeof zh> = {
   "palette.natural.tip": "Natural",
   "palette.respell.tip": "Respell (J): cycles through the ways this note can be written (sharp, flat, and spellings such as C♭ or B♯)",
   "palette.respell": "Respell",
+  "palette.d64": "64th note",
+  "palette.d32": "32nd note",
+  "more.button": "More",
+  "more.tip": "More: the shortest note values and respelling",
+  "more.group.values": "Short note values",
+  "more.group.spelling": "Spelling",
   "voice.tip":
     'Voice: one staff can hold two voices. The upper voice has stems up, the lower stems down (for example a held bass note under a moving line). Select notes, then pick a voice; "Auto" lets the score decide',
   "voice.1.tip": "Upper voice, stems up (Ctrl Alt 1)",

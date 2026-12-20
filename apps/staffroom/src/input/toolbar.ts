@@ -35,6 +35,7 @@ import {
   closeDynMenu,
   closePops,
   closeTplMenu,
+  bindPaletteMenus,
   fitMenus,
   renderDynMenu,
   renderMeterMenu,
@@ -48,6 +49,7 @@ import { stopPlay, togglePlay } from "../ui/transport";
 
 /** One click handler for the toolbar, menus, panels and dialogs buttons. */
 export function bindToolbar() {
+  bindPaletteMenus();
   document.addEventListener("click", (ev) => {
     requestAnimationFrame(fitMenus);
     const t = ev.target as HTMLElement;
@@ -63,7 +65,7 @@ export function bindToolbar() {
     }
     if (!btn) return;
     const d = btn.dataset;
-    if (btn.closest("#markMenu") || btn.closest("#voiceMenu")) closePops();
+    if (btn.closest("#markMenu") || btn.closest("#voiceMenu") || btn.closest("#moreMenu")) closePops();
     if (d.analysis !== undefined) openAnalysis();
     else if (btn.id === "analysisCancel") closeAnalysis();
     else if (btn.id === "analysisAccept") acceptAnalysis();
@@ -100,6 +102,7 @@ export function bindToolbar() {
     else if (btn.id === "lyricBtn") startLyric();
     else if (btn.id === "tempoBtn") editTempo();
     else if (d.voice) setVoiceOfSelection(d.voice === "auto" ? null : (Number(d.voice) as 1 | 2));
+    else if (btn.id === "moreBtn") togglePop("moreBtn", "moreMenu");
     else if (btn.id === "voiceBtn") togglePop("voiceBtn", "voiceMenu");
     else if (btn.id === "markBtn") togglePop("markBtn", "markMenu");
     else if (btn.id === "kitBtn") togglePop("kitBtn", "kitMenu");

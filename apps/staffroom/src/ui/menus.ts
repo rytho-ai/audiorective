@@ -39,6 +39,7 @@ const MODE_IDS = ["default", "velocity", "gain", "both"] as const;
 
 /** The toolbar's drop-down menus: button id, menu id. At most one is open. */
 const POPS = [
+  ["moreBtn", "moreMenu"],
   ["voiceBtn", "voiceMenu"],
   ["markBtn", "markMenu"],
   ["kitBtn", "kitMenu"],
@@ -55,11 +56,66 @@ export function fitMenus() {
   document.querySelectorAll<HTMLElement>(".menu.on").forEach((el) => {
     el.style.maxHeight = "";
     el.style.left = "";
+    el.style.top = "";
+    // A menu of the tool palette stands fixed in the window under its button, so the palette scrolling sideways never clips it.
+    const home = el.closest(".palette") ? el.parentElement : null;
+    const anchor = home?.getBoundingClientRect();
+    if (anchor) {
+      el.style.top = `${Math.round(anchor.bottom + 6)}px`;
+      el.style.left = `${Math.round(anchor.left)}px`;
+    }
     const r = el.getBoundingClientRect();
     el.style.maxHeight = `${Math.max(140, Math.floor(innerHeight - r.top - 12))}px`;
     const over = r.right - (innerWidth - 8);
-    if (over > 0) el.style.left = `${-Math.min(Math.ceil(over), Math.max(0, r.left - 8))}px`;
+    if (over > 0)
+      el.style.left = anchor ? `${Math.max(8, Math.round(anchor.left - over))}px` : `${-Math.min(Math.ceil(over), Math.max(0, r.left - 8))}px`;
   });
+}
+
+/**
+ * Keyboard use of the palette's drop-downs: Arrow Up/Down, Home and End move between the items of an open one, Escape closes it
+ * and returns to its button, and a menu opened from the keyboard puts the focus on its first item.
+ */
+export function bindPaletteMenus() {
+  const items = (menu: Element) => [...menu.querySelectorAll<HTMLButtonElement>("button:not([disabled])")].filter((b) => b.offsetParent);
+  document.addEventListener(
+    "keydown",
+    (ev) => {
+      const from = ev.target as HTMLElement;
+      const menu =
+        from.closest<HTMLElement>(".palette .menu.on") ?? from.closest<HTMLElement>(".palette .pick")?.querySelector<HTMLElement>(".menu.on");
+      if (!menu) return;
+      const list = items(menu);
+      const at = list.indexOf(document.activeElement as HTMLButtonElement);
+      const go = (i: number) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        list[(i + list.length) % list.length]?.focus();
+      };
+      if (ev.key === "ArrowDown") go(at + 1);
+      else if (ev.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
+      else if (ev.key === "Home") go(0);
+      else if (ev.key === "End") go(-1);
+      else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const button = menu.parentElement?.querySelector<HTMLElement>(":scope > button");
+        closePops();
+        button?.focus();
+      }
+    },
+    true,
+  );
+  document.addEventListener("click", (ev) => {
+    if (ev.detail !== 0) return; // a keyboard activation, not a pointer click
+    const button = (ev.target as HTMLElement).closest<HTMLElement>(".palette .pick > button[aria-haspopup]");
+    if (!button) return;
+    // the toolbar's own click handler opens the menu; look once it has
+    requestAnimationFrame(() => {
+      if (button.getAttribute("aria-expanded") === "true") items(button.parentElement!.querySelector(".menu")!)[0]?.focus();
+    });
+  });
+  document.querySelector(".palette")?.addEventListener("scroll", fitMenus, { passive: true });
 }
 
 export function closePops(except?: string) {
