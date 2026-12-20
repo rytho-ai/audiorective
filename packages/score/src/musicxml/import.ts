@@ -230,7 +230,14 @@ export function importMusicXml(text: string): ImportResult {
   if (child(root, "defaults")) drop("page layout, scaling and fonts", "score");
   const credits = childrenNamed(root, "credit").length;
   if (credits) drop("credit text", "score", credits);
-  if (child(root, "identification")) drop("identification (composer, encoding)", "score");
+  const identification = child(root, "identification");
+  // Miscellaneous fields are app metadata, handed back in `doc.metadata`; the rest of the identification is not kept.
+  if (identification?.children.some((c) => c.name !== "miscellaneous")) drop("identification (composer, encoding)", "score");
+  const metadata: Record<string, string> = {};
+  for (const field of childrenNamed(child(identification, "miscellaneous"), "miscellaneous-field")) {
+    const name = field.attrs.name?.trim();
+    if (name) metadata[name] = (field.text ?? "").trim();
+  }
   const partList = child(root, "part-list");
   const groups = partList?.children.filter((c) => c.name === "part-group" && c.attrs.type === "start").length ?? 0;
   if (groups) drop("part group (brackets)", "score", groups);
@@ -896,6 +903,7 @@ export function importMusicXml(text: string): ImportResult {
     ...(Object.keys(voices).length ? { voices } : {}),
     frets,
     repeats: repeatMarks,
+    ...(Object.keys(metadata).length ? { metadata } : {}),
   };
   // Notes keep their true start and length in the doc; the notation cannot write some of them exactly (a quintuplet,
   // a 128th note), and the dialog says how many.

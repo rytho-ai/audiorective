@@ -885,6 +885,7 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
       "score-partwise",
       "\n" +
         (doc.title ? el("work", el("work-title", esc(doc.title))) + "\n" : "") +
+        identificationXml() +
         el("part-list", partXml.map((p) => p.header).join("\n")) +
         "\n" +
         partXml.map((p) => p.body).join("\n") +
@@ -895,6 +896,12 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
   return { xml, skipped: [...skipped.values()].sort((a, b) => a.what.localeCompare(b.what) || a.where.localeCompare(b.where)) };
 
   // ---- helpers that need `doc`
+  /** App metadata as miscellaneous fields (the last child of `<identification>`); nothing when there is none. */
+  function identificationXml(): string {
+    const fields = Object.entries(doc.metadata ?? {});
+    if (!fields.length) return "";
+    return el("identification", el("miscellaneous", fields.map(([name, value]) => el("miscellaneous-field", esc(value), { name })).join(""))) + "\n";
+  }
   function attributesXml(part: ScorePart, specs: readonly StaffSpec[], key: number, bar: Measure, divisions: number): string {
     return el(
       "attributes",

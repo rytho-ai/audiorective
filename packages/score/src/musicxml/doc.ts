@@ -69,6 +69,12 @@ export type ScoreDoc = {
   frets: Record<string, Fret>;
   /** Repeat marks by 0-based measure index. */
   repeats: RepeatMarks;
+  /**
+   * App metadata as name/value text pairs, carried in the file as `<identification><miscellaneous><miscellaneous-field name="...">`
+   * (MusicXML 4.0's place for metadata the format has no element for; readers that do not know a name ignore it). The names belong to
+   * whoever writes them: this module only carries them, so keep a prefix of your own ("myapp:thing").
+   */
+  metadata?: Record<string, string>;
 };
 
 /** Something the model cannot hold, counted so that nothing is lost silently. */
