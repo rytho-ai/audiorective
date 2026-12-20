@@ -85,7 +85,7 @@ describe("the click never reaches the score, the playback Project or an export",
 
     const h = clockOn(mirror.project);
     h.metronome.setEnabled(true);
-    await h.metronome.countIn(0, 120, async () => h.clock.start(h.now() + 0.04));
+    await h.metronome.countIn(0, 120, async (at) => h.clock.start(at));
     h.run(2);
 
     const after = snapshot();
