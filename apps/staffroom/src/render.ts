@@ -79,8 +79,8 @@ export type RenderPart = Readonly<{
   trackId: string;
   instrument: InstrumentId;
   notes: readonly SourceNote[];
-  /** How the part is written; absent is the five-line staff. A drum part is always the staff. */
-  notation?: Notation;
+  /** How the part is written; absent is the five-line staff. One value is every staff of the part; a list is one per staff (upper first). A drum part is always the staff. */
+  notation?: Notation | readonly Notation[];
 }>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
 export type RenderInput = Readonly<{
@@ -301,10 +301,11 @@ function rows(parts: readonly RenderPart[]): Row[] {
     const nth = (seen.get(p.instrument) ?? 0) + 1;
     seen.set(p.instrument, nth);
     const suffix = (total.get(p.instrument) ?? 1) > 1 ? ` ${ROMAN[nth - 1] ?? nth}` : "";
-    const notation = isKit(p.instrument) ? "staff" : (p.notation ?? "staff");
+    const notationOfStaff = (staff: number): Notation =>
+      isKit(p.instrument) ? "staff" : typeof p.notation === "string" ? p.notation : (p.notation?.[staff] ?? "staff");
     // A numbered part keeps its own line: it never shares a staff, and no other part joins it.
     if (
-      notation === "staff" &&
+      notationOfStaff(0) === "staff" &&
       inst.sharesStaff &&
       out.length &&
       !isTab(out[out.length - 1].spec) &&
@@ -319,7 +320,7 @@ function rows(parts: readonly RenderPart[]): Row[] {
     }
     inst.staves.forEach((spec, staff) =>
       out.push({
-        jp: notation === "staff" || isTab(spec) || isDrumSpec(spec) ? "no" : notation === "numbered" ? "only" : "under",
+        jp: notationOfStaff(staff) === "staff" || isTab(spec) || isDrumSpec(spec) ? "no" : notationOfStaff(staff) === "numbered" ? "only" : "under",
         jpUp: 0,
         jpTwo: 0,
         jpY0: 0,
@@ -752,9 +753,9 @@ export function renderScore(host: HTMLElement, input: RenderInput): Layout {
         const bar = map.measures[m];
         const meter = signatureName(bar.numerator, bar.denominator);
         const base = rowTop[k] + row.jpY0;
-        // A piano's two lines are one part: the header stands on the upper one.
+        // A piano's two lines are one part: the header stands on the upper numbered one.
         if (m === first && system === 0) {
-          if (row.voices[0].staff === 0)
+          if (!list.slice(0, k).some((r) => r.group === row.group && r.jp !== "no"))
             drawJianpuText(svg, jianpuHeader({ fifths: keyOf(row.voices[0].part) }, meter).text, x + 11, base, paint.ink);
         } else if (row.jp === "only" && showsTime(m)) drawJianpuText(svg, meter, x + 6, base, paint.ink, "jp-meter");
       });
