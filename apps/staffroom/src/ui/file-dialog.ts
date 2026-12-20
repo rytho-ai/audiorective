@@ -17,6 +17,7 @@ import { closeChordEditor } from "../edit/marks";
 import { exportFileName, isApproximated, summarizeDropped } from "../import-report";
 import { readMusicXmlFile } from "../mxl";
 import { loadZones } from "../samples";
+import { notationMetadata, readNotationMetadata } from "../notation";
 import { importMusicXml, type ImportResult } from "@audiorective/score/musicxml";
 import { afterMeterChange, closeTplMenu } from "./menus";
 import { toast } from "./toast";
@@ -28,7 +29,7 @@ export const xmlFile = $("#xmlFile") as HTMLInputElement;
 /** Download the score as `<title>.musicxml`. */
 export function exportXml() {
   closeTplMenu();
-  const { xml, skipped } = exportScore(project);
+  const { xml, skipped } = exportScore(project, { metadata: notationMetadata });
   const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" }));
   const link = document.createElement("a");
   link.href = url;
@@ -103,7 +104,7 @@ async function importFile(file: File) {
       applyScoreDoc(
         project,
         { ...result.doc, title: result.doc.title.trim() || file.name.replace(/\.(musicxml|xml|mxl)$/i, "") },
-        { env: scoreEnv(), zones, label: t("import.label"), restore: syncRoom, author: YOU },
+        { env: scoreEnv(), zones, label: t("import.label"), restore: syncRoom, readMetadata: readNotationMetadata, author: YOU },
       );
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });

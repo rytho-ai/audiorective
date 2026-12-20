@@ -38,7 +38,7 @@ import { t } from "../i18n";
 import { instrumentName } from "../names";
 import { INSTRUMENTS, isTab } from "@audiorective/score";
 import { createScore } from "../templates";
-import { notationExt, offersNumbered, setNotationOperation } from "../notation";
+import { notationExt, notationMetadata, offersNumbered, setNotationOperation } from "../notation";
 import { state } from "./state";
 import { selectionFor, selectionsOf } from "@audiorective/daw/selection";
 
@@ -81,7 +81,7 @@ export function registerOperations() {
     add(setVoiceOperation({ label: t("op.voice") })),
     add(setNotationOperation({ label: t("op.notation") })),
     add(proposeKeyAndMeterOperation()),
-    add(exportMusicXmlOperation()),
+    add(exportMusicXmlOperation({ metadata: notationMetadata })),
   ];
 }
 registerOperations();

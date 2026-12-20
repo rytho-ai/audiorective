@@ -35,6 +35,7 @@ import {
   syncSound,
   voicesCell,
 } from "./model";
+import { notationMetadata, readNotationMetadata } from "../notation";
 import { state } from "./state";
 import { effect, untracked } from "@audiorective/core";
 import { Workspace } from "@audiorective/daw/runtime";
@@ -168,8 +169,8 @@ export function exposeDebugHandle() {
       },
       measuresPerSystem,
       /** MusicXML of the piece, and a file's text read back into it (as the person's open-file does); the import returns what the file could not hold. */
-      exportXml: () => exportScore(project).xml,
-      importXml: (text: string) => importScore(project, text, { env: scoreEnv() }),
+      exportXml: () => exportScore(project, { metadata: notationMetadata }).xml,
+      importXml: (text: string) => importScore(project, text, { env: scoreEnv(), readMetadata: readNotationMetadata }),
       /** The metronome: its switches, the clicks it scheduled (`log`), and how the last count-in met the transport start. */
       get metronome() {
         const m = state.metronome;
