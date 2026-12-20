@@ -185,6 +185,12 @@ function assertUniqueGenerators(generators: readonly GeneratorDefinition[] | und
 }
 const isOfflineContext = (context: BaseAudioContext): boolean => typeof OfflineAudioContext !== "undefined" && context instanceof OfflineAudioContext;
 
+/** Options of `Workspace.play()`. */
+export type WorkspacePlayOptions = Readonly<{
+  /** AudioContext time in seconds at which the transport starts: the song position sounds exactly then. Earlier than the soonest possible start (now plus the lead) starts at that instead. Default: as soon as possible. */
+  at?: number;
+}>;
+
 /** A borrowed transport view that can be passed directly to a player widget. */
 export type WorkspacePlayer = Readonly<{
   /** Observable playback flag shared with the Workspace transport. */
@@ -2298,8 +2304,16 @@ export class Workspace {
     if (replaced) this.sessionClipEdits.value++;
   }
 
-  /** Start or resume playback from `position` (starts the audio context if needed) and resolve once it is running; does nothing if already playing. */
-  async play(): Promise<void> {
+  /**
+   * Start or resume playback from `position` (starts the audio context if needed) and resolve once it is running; does nothing if already playing.
+   * With `options.at` (AudioContext seconds) the transport starts there to the sample: `position` sounds at exactly that time and nothing sounds before it, so a count-in of clicks
+   * placed with `countInClicks(bars, startBeat, { when: at, bpm })` ends one beat before the first note. An `at` sooner than the earliest start the workspace can make (now plus the lead that
+   * preparing the media and stretch nodes takes) starts at that earliest time instead, like `AudioScheduledSourceNode.start`; `takeAnchor()` maps audio time to project time either way.
+   * `isPlaying` and `clock.state` read `playing` from the call on, while the position holds until `at`.
+   */
+  async play(options: WorkspacePlayOptions = {}): Promise<void> {
+    if (options.at !== undefined && !Number.isFinite(options.at))
+      throw new RangeError(`Workspace play needs a finite start time in seconds, got ${options.at}.`);
     if (this.disposed) throw new Error("Workspace is disposed.");
     if (untracked(() => this.clock.state.value === "playing")) return this.seekResume;
     const request = ++this.playRequest;
@@ -2316,7 +2330,7 @@ export class Workspace {
     if (request !== this.playRequest) return;
     this.resumingSeek = false;
     if (fresh) this.levelMeters.resetLoudness();
-    await this.startArrangement(position);
+    await this.startArrangement(position, options.at);
   }
 
   /** Forget the master's integrated loudness and true peak in `cells.levels.value.loudness`, so a new measurement starts now. `play()` from a stop does this itself; a resume after `pause()` does not. */
@@ -2324,7 +2338,7 @@ export class Workspace {
     this.levelMeters.resetLoudness();
   }
 
-  private startArrangement(position: number): Promise<void> {
+  private startArrangement(position: number, at?: number): Promise<void> {
     this.activeTempoMap = untracked(() => this.project.tempoMap);
     const beat = this.activeTempoMap.secondsToBeat(position);
     const now = this.context.currentTime;
@@ -2334,7 +2348,9 @@ export class Workspace {
       : this.scheduler.startLead(this.tracks.values(), position, this.activeTempoMap);
     // A Session launch that waits for the start and plays through a stretch node needs that lead as well.
     const lead = isOfflineContext(this.context) ? arrangementLead : Math.max(arrangementLead, this.sessionStretchLead());
-    const when = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
+    const soonest = isOfflineContext(this.context) ? now : Math.ceil((now + lead) * this.context.sampleRate) / this.context.sampleRate;
+    // A requested start later than the soonest one is kept exactly; an earlier one is clamped to what the workspace can make.
+    const when = at !== undefined && at > soonest ? at : soonest;
     this.rebaseTempo(beat, when);
     this.scheduler.armSeekFade(when);
     this.clock.start(when, beat);

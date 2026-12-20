@@ -43,6 +43,8 @@ const reopened = await openWorkspace(context, bytes, {
 // Inspect reopened.cells.warnings.value and reopened.project before playing.
 ```
 
+To start on an exact audio time, such as the downbeat after a count-in, pass it: `await workspace.play({ at })` with `at` in `AudioContext` seconds. The song position sounds at exactly `at` and nothing sounds before it, whatever moment the call is made, so a metronome count-in placed with `countInClicks(workspace.clock.bars, startBeat, { when: at, bpm })` ends one beat before the first note. An `at` that is earlier than the soonest start the workspace can make (now plus the lead it needs to prepare media) starts at that soonest time. From the call on, `workspace.player.isPlaying` reads `true` while the position holds until `at`; call the method a little before `at` (a few tenths of a second) so the preparation fits.
+
 For a song built from remote recordings, [play while recordings download](./daw.md#play-while-recordings-download). Create the Workspace from the Project and let ready tracks play. If the first beat needs a particular recording, await its `media.loaded` before calling `workspace.play()`.
 
 A file from another application may hold compressed audio. `openWorkspace` and `workspace.open` decode it before the song starts (see `openWorkspace` in the Reference). With `openDawProject` alone (Node, no decoder), such clips have `clip.media.pending` set to `true`. You can move, trim and save them but not play them, and `Workspace.create` cannot play them either, so open the file with `openWorkspace`.
@@ -178,6 +180,7 @@ type SamplerZoneInput = Readonly<{
   loopEnd?: number;
   lowVelocity?: number;
   highVelocity?: number;
+  tune?: number;
 }>;
 ```
 
@@ -196,6 +199,7 @@ type SamplerZoneInput = Readonly<{
 | `loopEnd`      | Sustain loop end in seconds into the sample, with `loopStart`; see `SamplerZone.loopStart`.                                                                                                                                               |
 | `lowVelocity`  | Lowest velocity the zone answers to, 0 to 1, default 0; see `SamplerZone.lowVelocity`.                                                                                                                                                    |
 | `highVelocity` | Highest velocity the zone answers to, 0 to 1, at least `lowVelocity`, default 1; see `SamplerZone.lowVelocity`.                                                                                                                           |
+| `tune`         | Fine tuning in cents, -100 to 100, default 0; see `SamplerZone.tune`.                                                                                                                                                                     |
 
 What `setTrackSampler` takes: 1 to 128 zones.
 

@@ -82,6 +82,11 @@ export type TransportAttachment = Readonly<{
     /** The beat `bars` whole bars after `beat`, keeping its place in the bar. */
     advanceBars(beat: number, bars: number): number;
   }>;
+  /** Optional bar arithmetic of the transport (a clock's `meterMap`): replaced whenever a signature changes. A launcher watches it so a waiting bar-quantized launch follows the edit. */
+  meterMap?: Readonly<{
+    /** The current bar arithmetic; a new object whenever the signature changes. */
+    readonly value: unknown;
+  }>;
   /** Retracts and refills this scheduler's pending events after an edit. */
   refresh(): void;
   /** Revokes events scheduled at or after audio-context `time` (seconds). */

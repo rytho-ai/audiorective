@@ -126,3 +126,43 @@ describe("bar-based launches follow the clock's signature changes", () => {
     launcher.dispose();
   });
 });
+
+describe("a queued launch follows a meter edit", () => {
+  const queuedThenEdit = async (editAtBeat: number, edit: readonly MeterChange[], seconds: number) => {
+    const { ctx, ticks, clock } = rig(seconds);
+    const launcher = new ClipLauncher({ a: [{ buffer: tone(ctx, 200) }] }, { context: ctx });
+    clock.attach(launcher);
+    const log = record(launcher, ["started", "queued"]);
+    await driveOffline(
+      ctx,
+      ticks,
+      [
+        // beat 9.2 is inside the 3/4 bar 8-11: the launch waits for the line at 11
+        { at: timeOf(9.2), run: () => launcher.tracks.a!.clips[0]!.launch({ quantize: "1m" }) },
+        { at: timeOf(editAtBeat), run: () => (clock.meterChanges.value = edit) },
+      ],
+      start(clock),
+    );
+    launcher.dispose();
+    return log;
+  };
+
+  test("a later bar line takes the waiting launch with it", async () => {
+    // 4/4 throughout: the bar lines are 4, 8, 12; from beat 9.2 the next one is 12
+    const log = await queuedThenEdit(9.6, [], 7);
+    expect(log.filter((e) => e.type === "queued").map((e) => r3(e.when))).toEqual([r3(timeOf(11)), r3(timeOf(12))]);
+    expect(log.filter((e) => e.type === "started").map((e) => r3(e.when))).toEqual([r3(timeOf(12))]);
+  });
+
+  test("a bar line already behind the playhead moves to the next one after now", async () => {
+    // 2/4 from beat 8: lines 8, 10, 12. The line after 9.2 is 10, but the edit comes at beat 10.4: the launch fires at 12
+    const log = await queuedThenEdit(10.4, [{ beat: 8, numerator: 2, denominator: 4 }], 7);
+    expect(log.filter((e) => e.type === "started").map((e) => r3(e.when))).toEqual([r3(timeOf(12))]);
+  });
+
+  test("an unrelated edit leaves the boundary alone", async () => {
+    const log = await queuedThenEdit(9.6, [...SONG, { beat: 30, numerator: 4, denominator: 4 }], 7);
+    expect(log.filter((e) => e.type === "started").map((e) => r3(e.when))).toEqual([r3(timeOf(11))]);
+    expect(log.filter((e) => e.type === "queued")).toHaveLength(1);
+  });
+});

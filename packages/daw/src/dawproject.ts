@@ -196,6 +196,8 @@ type StoredSamplerZone = {
   /** Absent unless set: the velocity range the zone answers to (0 to 1). Absent in files saved before velocity layers. */
   lowVelocity?: number;
   highVelocity?: number;
+  /** Absent unless set: fine tuning in cents, -100 to 100. Absent in files saved before zone tuning. */
+  tune?: number;
   /** The WAV entry holding the zone's sample, `audiorective/sampler/<track ID>/<zone ID>.wav`. */
   path: string;
 };
@@ -1039,6 +1041,7 @@ function prepareDawProject(
             ...(zone.loopStart === undefined ? {} : { loopStart: zone.loopStart, loopEnd: zone.loopEnd }),
             ...(zone.lowVelocity === undefined ? {} : { lowVelocity: zone.lowVelocity }),
             ...(zone.highVelocity === undefined ? {} : { highVelocity: zone.highVelocity }),
+            ...(zone.tune === undefined ? {} : { tune: zone.tune }),
             path,
           };
         }),
@@ -2486,8 +2489,23 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             warnings.push(`A sampler sample of ${track.name} (zone ${String(zone?.id)}) could not be read and was skipped.`);
             continue;
           }
-          const { id, name, rootNote, lowNote, highNote, release, volume, chokeGroup, loopStart, loopEnd, lowVelocity, highVelocity } = zone;
-          zones.push({ id, name, audio, rootNote, lowNote, highNote, release, volume, chokeGroup, loopStart, loopEnd, lowVelocity, highVelocity });
+          const { id, name, rootNote, lowNote, highNote, release, volume, chokeGroup, loopStart, loopEnd, lowVelocity, highVelocity, tune } = zone;
+          zones.push({
+            id,
+            name,
+            audio,
+            rootNote,
+            lowNote,
+            highNote,
+            release,
+            volume,
+            chokeGroup,
+            loopStart,
+            loopEnd,
+            lowVelocity,
+            highVelocity,
+            tune,
+          });
         }
         if (zones.length) {
           try {

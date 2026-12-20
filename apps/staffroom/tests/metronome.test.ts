@@ -194,8 +194,8 @@ describe("the click scheduler", () => {
 describe("the count-in", () => {
   const startAt =
     (h: ReturnType<typeof harness>, beat = 0) =>
-    async () =>
-      h.clock.start(h.ctx.currentTime + 0.04, beat);
+    async (at: number) =>
+      h.clock.start(at, beat);
 
   test("one bar of 4/4 clicks, then the transport starts exactly one bar later", async () => {
     const h = harness();
@@ -210,7 +210,9 @@ describe("the count-in", () => {
     // the last count-in click is one pulse before the downbeat the transport starts on, and the clicks are a pulse apart
     expect(round(report.end - count.at(-1)!.when)).toBe(0.5);
     expect(round(count[1].when - count[0].when)).toBe(0.5);
-    expect(Math.abs(report.error)).toBeLessThan(0.0011);
+    // the start is handed the count-in's end, so it lands there exactly, not within a timer's error
+    expect(report.started).toBe(report.end);
+    expect(report.error).toBe(0);
     // the transport's own first click is the accent on that downbeat
     h.advance(0.3);
     const first = h.heard().find((t) => t.when >= report.started - 1e-6)!;

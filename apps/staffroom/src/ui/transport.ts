@@ -42,7 +42,7 @@ export async function togglePlay() {
       const beat = tempo.secondsToBeat(workspace.position);
       starting = true;
       try {
-        await click.countIn(beat, tempo.bpmAtBeat(beat), () => workspace.play());
+        await click.countIn(beat, tempo.bpmAtBeat(beat), (at) => workspace.play({ at }));
       } finally {
         starting = false;
       }

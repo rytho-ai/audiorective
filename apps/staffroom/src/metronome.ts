@@ -36,6 +36,8 @@ const LENGTH = 0.045;
 const STALE = 0.03;
 /** How far ahead of now a count-in starts its first click, in seconds. */
 const COUNT_IN_LEAD = 0.1;
+/** How long before a count-in's end `start(end)` is called: time for the workspace to flush, resume and load media. The start itself lands on `end` whatever the exact moment of the call. */
+const START_MARGIN = 0.3;
 
 /** A scheduled tick that can still be retracted. */
 export type TickHandle = { cancel(time?: number): void };
@@ -118,8 +120,6 @@ export class Metronome {
   private readonly wait: (ms: number) => Promise<void>;
   private readonly transport: MetronomeOptions["transport"];
   private readonly detach: () => void;
-  /** How long before a count-in's end `start()` has to be called: what the last start took (`play()` places the transport a short lead ahead). */
-  private callLead = 0.04;
   private lastStart: TransportChange | undefined;
 
   constructor(options: MetronomeOptions) {
@@ -178,11 +178,12 @@ export class Metronome {
   }
 
   /**
-   * Sound one bar of clicks in the meter of `startBeat`, at `bpm`, and call `start` so that the transport sounds `startBeat` as the bar ends.
-   * `start` must start the transport (`play()` places it a short lead ahead; the call is made that early, learning the lead from the last start).
+   * Sound one bar of clicks in the meter of `startBeat`, at `bpm`, and start the transport so that it sounds `startBeat` exactly as the bar ends.
+   * `start(at)` is called a short margin before that moment and must start the transport at the audio time `at` (`workspace.play({ at })`; or `clock.start(at, beat)`): the start is placed at `at`
+   * to the sample, not by when the call happens, so the first note lands one beat after the last click.
    * Resolves `"started"` once `start` was called, or `"cancelled"` when `cancelCountIn` ran first (then no click is left sounding and `start` is not called).
    */
-  async countIn(startBeat: number, bpm: number, start: () => Promise<void>): Promise<"started" | "cancelled"> {
+  async countIn(startBeat: number, bpm: number, start: (at: number) => Promise<void>): Promise<"started" | "cancelled"> {
     this.cancelCountIn();
     const state = { cancelled: false, ticks: [] as TickHandle[] };
     this.pending = state;
@@ -190,11 +191,11 @@ export class Metronome {
     const barSeconds = (((bars.numerator * 4) / bars.denominator) * 60) / bpm;
     const end = this.now() + COUNT_IN_LEAD + barSeconds;
     for (const click of countInClicks(this.transport.bars, startBeat, { when: end, bpm, pulse: "beat" })) state.ticks.push(this.tick(click, true));
-    // Wait until the call to start() lands the transport on `end`: coarse sleeps first, then short ones.
+    // Wait until it is time to hand `end` to the transport: coarse sleeps first, then short ones.
     for (;;) {
       if (state.cancelled) return "cancelled";
-      const remaining = end - this.callLead - this.now();
-      if (remaining <= 0) break;
+      const remaining = end - START_MARGIN - this.now();
+      if (remaining <= 1e-6) break;
       await this.wait(remaining * 1000);
     }
     if (state.cancelled) return "cancelled";
@@ -202,15 +203,10 @@ export class Metronome {
     this.lastStart = undefined;
     const called = this.now();
     try {
-      await start();
+      await start(end);
     } finally {
       const began = this.lastStart as TransportChange | undefined;
-      if (began) {
-        // Next time call a little earlier or later by how far this start landed from `end`, so the error shrinks.
-        const error = began.when - end;
-        this.lastCountIn = { end, started: began.when, error, callLead: began.when - called };
-        this.callLead = Math.min(0.2, Math.max(0.005, this.callLead + error));
-      }
+      if (began) this.lastCountIn = { end, started: began.when, error: began.when - end, callLead: end - called };
     }
     return "started";
   }
