@@ -92,6 +92,18 @@ export {
   spellingsOf,
 } from "./notation";
 export type { SourceNote, Spelled, SpelledName, Spelling, WrittenEvent } from "./notation";
+export { jianpuHeader, layoutJianpu } from "./jianpu";
+export type {
+  Jianpu,
+  JianpuAccidental,
+  JianpuElement,
+  JianpuHeader,
+  JianpuMeasure,
+  JianpuOptions,
+  JianpuPitch,
+  JianpuTuplet,
+  JianpuVoice,
+} from "./jianpu";
 export { OVERLAP, assignVoices } from "./voices";
 export type { Voice, VoiceNote } from "./voices";
 export { planRange } from "./range";
