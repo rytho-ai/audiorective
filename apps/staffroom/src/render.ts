@@ -716,6 +716,36 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   const rowStarts = new Map<string, number>();
   const inkOf = (system: number, row: number, from: number, to: number) =>
     (inkStore.get(`${system}:${row}`) ?? []).filter((b) => b.right >= from && b.left <= to);
+  const pushInk = (system: number, row: number, box: Ink) => {
+    const key = `${system}:${row}`;
+    inkStore.set(key, [...(inkStore.get(key) ?? []), box]);
+  };
+  /**
+   * Slurs and ties are drawn last and VexFlow reports no box for them, so each is drawn once into a hidden copy of the page and the box of
+   * what it drew is kept as ink: a hairpin or a dynamic is placed clear of it, above or below the staff.
+   */
+  const wantsCurveInk = input.marks.ranges.some((r) => r.mark === "hairpin") || Object.values(input.marks.notes).some((marks) => marks.dynamic);
+  let scratch: { host: HTMLElement; ctx: ReturnType<Renderer["getContext"]> } | undefined;
+  const curveInk = (curve: { setContext(c: typeof ctx): unknown; draw(): void }, system: number, row: number) => {
+    if (!wantsCurveInk || list[row].jp === "only") return;
+    if (!scratch) {
+      const hidden = document.createElement("div");
+      hidden.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden";
+      document.body.append(hidden);
+      const r = new Renderer(hidden as HTMLDivElement, Renderer.Backends.SVG);
+      r.resize(width, height);
+      scratch = { host: hidden, ctx: r.getContext() };
+    }
+    const group = scratch.ctx.openGroup() as SVGGElement;
+    curve.setContext(scratch.ctx as unknown as typeof ctx);
+    curve.draw();
+    scratch.ctx.closeGroup();
+    const b = group.getBBox();
+    group.remove();
+    if (b.width || b.height) pushInk(system, row, { left: b.x, right: b.x + b.width, top: b.y, bottom: b.y + b.height });
+  };
+  /** Hairpin lines are settled once every note, tie and slur is drawn, so they clear all of it. */
+  const placements: (() => void)[] = [];
   /**
    * Make room above a staff for something whose top edge is at `edge` over x `from` to `to`: under the staff above it (the space between
    * the two staves grows), or above the first staff of the system. The staff above is clear down to its lowest glyph in that span when
@@ -751,7 +781,9 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       const to = continues ? undefined : last;
       if (from === undefined && to === undefined) return;
       if (from === to) return; // a slur on one note
-      extras.push(new Curve(from, to, {}));
+      const curve = new Curve(from, to, {});
+      extras.push(curve);
+      curveInk(curve, span.system, span.row);
       return;
     }
     if (range.mark === "pedal" || range.mark === "rit" || range.mark === "accel") {
@@ -777,37 +809,38 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     // A hairpin runs on one straight line outside the staff, clear of the glyphs of that staff in its span (stems, beams, heads, ledger
     // lines, tuplets, marks): under the lowest of them below the staff, over the highest of them above it (the upper part of a shared
     // staff). It shares the line of a dynamic written at either end. When the staff next to it is in the way, the gap grows.
-    // Slurs are not measured: VexFlow draws them after everything else and reports no box for them, so a slur over the same notes can
-    // still cross a hairpin above; the same goes for a slur under a hairpin below the staff.
+    // Slurs and ties count as ink too (see `curveInk`), and a line is settled once all of them are drawn (`placements`).
     let line = span.above ? home.getYForLine(0) - HAIRPIN_GAP : home.getYForLine(home.getNumLines() - 1) + HAIRPIN_GAP;
-    if (list[span.row].jp !== "only") {
-      const xs = [first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)];
-      const from = Math.min(...xs) - 2;
-      const to = Math.max(...xs) + 2;
-      const edges = [
-        [range.s0, !span.continued],
-        [range.s1, !continues],
-      ] as const;
-      if (span.above) {
-        const highest = Math.min(home.getYForLine(0), ...inkOf(span.system, span.row, from, to).map((b) => b.top));
-        line = Math.min(line, highest - HAIRPIN_PAD - HAIRPIN_OPEN / 2);
-        for (const [at, edge] of edges) if (edge) line = Math.min(line, dynamicMiddles.get(`${span.system}:${span.row}:${at}`) ?? Infinity);
-        roomAbove(span.system, span.row, line - HAIRPIN_OPEN / 2, from, to);
-      } else if (list[span.row].jp === "no") {
-        const bottom = home.getYForLine(home.getNumLines() - 1);
-        const lowest = Math.max(bottom, ...inkOf(span.system, span.row, from, to).map((b) => b.bottom));
-        line = Math.max(line, lowest + HAIRPIN_PAD + HAIRPIN_OPEN / 2);
-        for (const [at, edge] of edges) if (edge) line = Math.max(line, dynamicMiddles.get(`${span.system}:${span.row}:${at}`) ?? 0);
-        const next = list[span.row + 1];
-        const lowerTop = topLines.get(`${span.system}:${span.row + 1}`);
-        if (next && next.jp === "no" && lowerTop !== undefined) {
-          const top = Math.min(lowerTop, ...inkOf(span.system, span.row + 1, from, to).map((b) => b.top));
-          const short = line + HAIRPIN_OPEN / 2 + HAIRPIN_PAD - top;
-          const key = `${span.system}:${span.row}`;
-          if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
+    placements.push(() => {
+      if (list[span.row].jp !== "only") {
+        const xs = [first.getModifierStartXY(position, 0).x + left, last.getModifierStartXY(position, 0).x + Math.max(6, right)];
+        const from = Math.min(...xs) - 2;
+        const to = Math.max(...xs) + 2;
+        const edges = [
+          [range.s0, !span.continued],
+          [range.s1, !continues],
+        ] as const;
+        if (span.above) {
+          const highest = Math.min(home.getYForLine(0), ...inkOf(span.system, span.row, from, to).map((b) => b.top));
+          line = Math.min(line, highest - HAIRPIN_PAD - HAIRPIN_OPEN / 2);
+          for (const [at, edge] of edges) if (edge) line = Math.min(line, dynamicMiddles.get(`${span.system}:${span.row}:${at}`) ?? Infinity);
+          roomAbove(span.system, span.row, line - HAIRPIN_OPEN / 2, from, to);
+        } else if (list[span.row].jp === "no") {
+          const bottom = home.getYForLine(home.getNumLines() - 1);
+          const lowest = Math.max(bottom, ...inkOf(span.system, span.row, from, to).map((b) => b.bottom));
+          line = Math.max(line, lowest + HAIRPIN_PAD + HAIRPIN_OPEN / 2);
+          for (const [at, edge] of edges) if (edge) line = Math.max(line, dynamicMiddles.get(`${span.system}:${span.row}:${at}`) ?? 0);
+          const next = list[span.row + 1];
+          const lowerTop = topLines.get(`${span.system}:${span.row + 1}`);
+          if (next && next.jp === "no" && lowerTop !== undefined) {
+            const top = Math.min(lowerTop, ...inkOf(span.system, span.row + 1, from, to).map((b) => b.top));
+            const short = line + HAIRPIN_OPEN / 2 + HAIRPIN_PAD - top;
+            const key = `${span.system}:${span.row}`;
+            if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
+          }
         }
       }
-    }
+    });
     const baseline = () => line;
     // The opening is the same for every length (see hairpin.ts); a piece cut by a system break ends part open.
     extras.push(
@@ -1416,12 +1449,12 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
           if (ev.tiedFrom && pending) {
             const indexes = ev.keys.map((_, j) => j).filter((j) => pending.pitches.includes(ev.keys[j].pitch));
             const from = indexes.map((j) => pending.pitches.indexOf(ev.keys[j].pitch));
-            if (pending.system === system)
-              ties.push(new StaveTie({ firstNote: pending.note, lastNote: note, firstIndexes: from, lastIndexes: indexes }));
-            else {
-              ties.push(new StaveTie({ firstNote: pending.note, firstIndexes: from }));
-              ties.push(new StaveTie({ lastNote: note, lastIndexes: indexes }));
-            }
+            const added =
+              pending.system === system
+                ? [new StaveTie({ firstNote: pending.note, lastNote: note, firstIndexes: from, lastIndexes: indexes })]
+                : [new StaveTie({ firstNote: pending.note, firstIndexes: from }), new StaveTie({ lastNote: note, lastIndexes: indexes })];
+            added.forEach((t, i) => curveInk(t, pending.system === system || i === 1 ? system : pending.system, k));
+            ties.push(...added);
           }
           if (ev.tieNext) pendingTies.set(tieKey, { note, system, pitches: ev.keys.map((key) => key.pitch) });
           else pendingTies.delete(tieKey);
@@ -1461,6 +1494,8 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   drawJianpuLinks(svg, placedRows, numberedSlurs, paint.ink);
   for (const key of [...pmRuns.keys()]) flushPm(key);
   for (const span of spans.values()) finishSpan(span);
+  placements.forEach((place) => place());
+  if (scratch) scratch.host.remove();
   // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
   for (const open of jpSpans.values()) jpRanges.push({ ...open, continues: false });
   for (const r of jpRanges) {

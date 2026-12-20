@@ -67,7 +67,7 @@ test("a hairpin over the upper part of a shared staff runs over every stem in it
 
 test("a hairpin above the second staff stays under the staff above it, and the staves are pushed apart for it", () => {
   const notes = high();
-  const parts = [part("violin", [note(60, 0, 8)]), part("soprano", notes), part("alto", low())];
+  const parts = [part("violin", [note(57, 0, 8)]), part("soprano", notes), part("alto", low())];
   const range: MarksData["ranges"] = [{ mark: "hairpin", from: notes[0].id, to: notes[7].id, data: { direction: "diminuendo" } }];
   const base = draw(parts, []);
   const marked = draw(parts, range);
@@ -77,6 +77,18 @@ test("a hairpin above the second staff stays under the staff above it, and the s
   expect(hairpin.y + hairpin.height).toBeLessThanOrEqual(Math.min(...stems.map((b) => b.y)));
   const upper = marked.layout.staves.find((s) => s.measure === 0 && s.staff === 0)!;
   expect(hairpin.y).toBeGreaterThanOrEqual(upper.bottom);
+  // ... and under every glyph of that staff in its span: the ledger lines of the violin's low A are the lowest ink there
+  const ledgers = [...marked.host.querySelectorAll("g.vf-stavenote > path")]
+    .map((p) => (p as unknown as SVGGraphicsElement).getBBox())
+    .filter((b) => b.height < 3 && b.y > upper.bottom - 1 && b.y < upper.bottom + 40);
+  expect(ledgers.length).toBeGreaterThan(0);
+  expect(hairpin.y).toBeGreaterThanOrEqual(Math.max(...ledgers.map((b) => b.y + b.height)) + 4);
+  // the whole note is tied across the bar line: the tie hangs under the staff, and the hairpin stays under it
+  const ties = [...marked.host.querySelectorAll("path")]
+    .map((p) => (p as unknown as SVGGraphicsElement).getBBox())
+    .filter((b) => b.width > 200 && b.height > 1 && b.height < 12 && b.y > upper.bottom + 3 && b.y < hairpin.y - 1);
+  expect(ties.length).toBe(1);
+  expect(hairpin.y).toBeGreaterThanOrEqual(ties[0].y + ties[0].height + 3);
   base.host.remove();
   marked.host.remove();
 });

@@ -70,3 +70,22 @@ test("a dynamic at the start of the hairpin shares its line", () => {
   expect(middle).toBeLessThan(box.y + box.height);
   withDyn.host.remove();
 });
+
+test("a hairpin under a staff runs under the slur drawn under the same notes, which VexFlow reports no box for", () => {
+  const notes = [60, 62, 64, 65, 67, 65, 64, 62].map((p, i) => note(p, i));
+  const slurOver = [{ mark: "slur", from: notes[0].id, to: notes[7].id, data: {} }];
+  const hairpin = { mark: "hairpin", from: notes[1].id, to: notes[6].id, data: { direction: "crescendo" } };
+  const marked = draw([...notes, note(40, 0, 8)], [...slurOver, hairpin]);
+  const paths = [...marked.host.querySelectorAll("path")].map((p) => ({
+    d: p.getAttribute("d") ?? "",
+    box: (p as unknown as SVGGraphicsElement).getBBox(),
+  }));
+  const wide = paths.filter(({ box }) => box.width > 150 && box.height > 2 && box.height < 30);
+  const strokes = wide.filter(({ d }) => d.split("M").length === 3); // the hairpin: two strokes
+  const slur = wide.filter(({ d }) => d.includes("C") && d.split("M").length === 2);
+  expect(strokes).toHaveLength(1);
+  expect(slur.length).toBeGreaterThan(0);
+  const bottom = Math.max(...slur.map(({ box }) => box.y + box.height));
+  expect(strokes[0].box.y).toBeGreaterThanOrEqual(bottom + 2);
+  marked.host.remove();
+});
