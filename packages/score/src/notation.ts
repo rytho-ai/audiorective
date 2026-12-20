@@ -261,10 +261,13 @@ function allowed(measure: Measure, offset: number, v: { length: number; dots: nu
     const base = v.dots ? (v.length / 3) * 2 : v.length;
     return local % (rest ? base : Math.min(base, beat / 3)) === 0 && local + v.length <= beat;
   }
+  const legacy = measure.numerator === 4 && measure.denominator === 4;
+  // A note (not a rest) that starts on a beat may last whole beats or a beat and a half, as engravers write it: a half note
+  // on beat 1 or 2 of 3/4, a dotted quarter on a beat of 2/4 or 3/4. Rests keep showing every beat; 4/4 keeps its half-bar rule.
+  if (!legacy && !rest && offset % beat === 0 && (v.length % beat === 0 || (v.dots === 1 && v.length * 2 === beat * 3))) return true;
   const base = v.dots ? (v.length / 3) * 2 : v.length;
   if (offset % base !== 0) return false;
   if (v.dots && v.length < 36 && (offset % beat) + v.length > beat) return false;
-  const legacy = measure.numerator === 4 && measure.denominator === 4;
   const limit = legacy ? measure.ticks / 2 : beat;
   const crosses = Math.floor(offset / limit) !== Math.floor((offset + v.length - 1) / limit);
   return !crosses || (legacy ? offset === 0 : fills);

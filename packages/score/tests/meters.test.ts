@@ -26,20 +26,24 @@ describe("layout rules by meter", () => {
       expect(show([], sig, 2)).toEqual(["r:w", "r:w"]);
   });
 
-  describe("3/4: no value hides beat 2 or 3 unless it starts the bar and fills it", () => {
+  describe("3/4: rests show every beat; a note on a beat may last whole beats or a beat and a half", () => {
     it("splits rests into quarter rests", () => {
       expect(show([note(A, 0, 1)], [3, 4])).toEqual(["a/4:q r:q r:q"]);
       expect(show([note(A, 2, 1)], [3, 4])).toEqual(["r:q r:q a/4:q"]);
     });
-    it("writes two beats as two tied quarters, wherever they start", () => {
-      expect(show([note(A, 0, 2)], [3, 4])).toEqual(["a/4:q~ a/4:q r:q"]);
-      expect(show([note(A, 1, 2)], [3, 4])).toEqual(["r:q a/4:q~ a/4:q"]);
+    it("writes two beats on a beat as a half note, on beat 1 or beat 2", () => {
+      expect(show([note(A, 0, 2)], [3, 4])).toEqual(["a/4:h r:q"]);
+      expect(show([note(A, 1, 2)], [3, 4])).toEqual(["r:q a/4:h"]);
     });
     it("keeps a dotted half on beat 1, the one value allowed to fill the bar", () => {
       expect(show([note(A, 0, 3)], [3, 4])).toEqual(["a/4:h."]);
     });
-    it("does not let a dotted quarter cross beat 2", () => {
-      expect(show([note(A, 0, 1.5), note(A, 1.5, 0.5)], [3, 4])).toEqual(["a/4:q~ a/4:8 a/4:8 r:q"]);
+    it("writes a dotted quarter on a beat as one dotted quarter", () => {
+      expect(show([note(A, 0, 1.5), note(A, 1.5, 0.5)], [3, 4])).toEqual(["a/4:q. a/4:8 r:q"]);
+      expect(show([note(A, 1, 1.5), note(A, 2.5, 0.5)], [3, 4])).toEqual(["r:q a/4:q. a/4:8"]);
+    });
+    it("ties a note that starts off the beat to the beat, then writes the rest from there", () => {
+      expect(show([note(A, 0.5, 2)], [3, 4])).toEqual(["r:8 a/4:8~ a/4:q. r:8"]);
     });
     it("splits a note at the bar line and ties it", () => {
       const [m1, m2] = layoutStaff([note(A, 2, 2)], uniformMap([3, 4], 2), {});
@@ -52,17 +56,17 @@ describe("layout rules by meter", () => {
   });
 
   describe("2/4 and 2/2", () => {
-    it("2/4: the half note is the whole bar; otherwise quarters", () => {
+    it("2/4: the half note is the whole bar; a dotted quarter sits on a beat", () => {
       expect(show([note(A, 0, 2)], [2, 4])).toEqual(["a/4:h"]);
       expect(show([note(A, 0, 1)], [2, 4])).toEqual(["a/4:q r:q"]);
-      expect(show([note(A, 0, 1.5)], [2, 4])).toEqual(["a/4:q~ a/4:8 r:8"]);
+      expect(show([note(A, 0, 1.5)], [2, 4])).toEqual(["a/4:q. r:8"]);
     });
     it("2/2: halves sit on the beats, only the whole note starts the bar", () => {
       expect(show([note(A, 0, 4)], [2, 2])).toEqual(["a/4:w"]);
       expect(show([note(A, 0, 2)], [2, 2])).toEqual(["a/4:h r:h"]);
       expect(show([note(A, 2, 2)], [2, 2])).toEqual(["r:h a/4:h"]);
       expect(show([note(A, 1, 2)], [2, 2])).toEqual(["r:q a/4:q~ a/4:q r:q"]);
-      expect(show([note(A, 0, 3)], [2, 2])).toEqual(["a/4:h~ a/4:q r:q"]);
+      expect(show([note(A, 0, 3)], [2, 2])).toEqual(["a/4:h. r:q"]);
     });
   });
 
