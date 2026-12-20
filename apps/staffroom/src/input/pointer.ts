@@ -42,7 +42,8 @@ export function bindPointer() {
     // A staff can carry two parts (SATB); every voice drawn on the clicked staff is a candidate.
     const rowTop = box.top;
     const sameRow = (h: Layout["hits"][number]) => h.measure === box.measure && staffBox(h.part, h.staff, h.measure)?.top === rowTop;
-    const hits = state.layout.hits.filter(sameRow);
+    // A part written in numbers under its staff has two sets of targets for the same notes; either may be clicked.
+    const hits = [...state.layout.hits, ...state.layout.numbered].filter(sameRow);
     const rowParts = state.layout.staves.filter((s) => s.top === rowTop && s.measure === box.measure);
     let best: (typeof hits)[number] | undefined;
     let bestKey = 0;

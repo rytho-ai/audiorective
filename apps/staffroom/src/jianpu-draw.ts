@@ -1,0 +1,354 @@
+/**
+ * Drawing numbered notation (jianpu): turns what `layoutJianpu` computed into SVG, in the same page VexFlow draws the staff in.
+ * VexFlow cannot draw it, so this file does: digits, octave dots, underlines, dashes, augmentation dots, accidentals, tuplet brackets,
+ * ties and slurs. It never lays anything out itself: the caller says where each element's column is (the x VexFlow gave the same note), so
+ * the numbers stand exactly where the staff's notes would, and the playhead, selection and system breaks keep working.
+ *
+ * Reads: nothing but its arguments. Every mark it makes carries a `jp-*` class and `data-*` fields, which the browser tests read.
+ */
+import type { JianpuElement, JianpuMeasure, JianpuPitch } from "@audiorective/score";
+
+const NS = "http://www.w3.org/2000/svg";
+export const DIGIT_SIZE = 17;
+/** Height of a digit above its baseline and the width one takes, in pixels (Inter numerals at DIGIT_SIZE). */
+const CAP = 12.2;
+export const DIGIT_W = 10;
+/** One line of numbers under another: voice 2 sits this far below voice 1. */
+export const VOICE_GAP = 36;
+const UL_FIRST = 3.2;
+const UL_STEP = 3.6;
+const DOT_R = 1.45;
+const DOT_STEP = 4.6;
+const FONT = "Inter, 'Noto Sans TC', 'Helvetica Neue', Arial, sans-serif";
+
+const el = <K extends keyof SVGElementTagNameMap>(name: K, attrs: Record<string, string | number>, parent: Element): SVGElementTagNameMap[K] => {
+  const node = document.createElementNS(NS, name);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  parent.appendChild(node);
+  return node;
+};
+
+const dotsAbove = (p: JianpuPitch) => Math.max(0, p.octave);
+const dotsBelow = (p: JianpuPitch) => Math.max(0, -p.octave);
+/** The gap from the digit above to the digit under it in a chord: room for the upper one's low dots and this one's high dots. */
+const chordStep = (upper: JianpuPitch, lower: JianpuPitch) => 16 + DOT_STEP * (dotsBelow(upper) + dotsAbove(lower));
+
+/** How far the numbers of one element rise above its baseline (a chord's upper digits and their dots; the top digit's own dots count). */
+export function elementReach(e: JianpuElement): number {
+  let up = 0;
+  for (let i = 0; i < e.pitches.length - 1; i++) up += chordStep(e.pitches[i], e.pitches[i + 1]);
+  return up;
+}
+
+/** The room a numbered line of these measures needs above its baseline (chord stacks) and below the first voice (a second voice). */
+export function jianpuReach(measures: readonly JianpuMeasure[]): { up: number; two: boolean } {
+  let up = 0;
+  let two = false;
+  for (const m of measures) {
+    if (m.voices.length > 1) two = true;
+    for (const v of m.voices) for (const e of v.elements) up = Math.max(up, elementReach(e));
+  }
+  return { up, two };
+}
+
+/** One drawn element, kept for the ties and slurs that are drawn once every system exists. */
+export type Placed = {
+  el: JianpuElement;
+  /** The note IDs of the element's pitches, in the order its digits are drawn (highest first); empty for a rest. */
+  ids: string[];
+  /** Where each digit is (its vertical middle), same order as `ids`; a rest has one. */
+  ys: number[];
+  x: number;
+  y0: number;
+  /** The highest ink of the element: where an arc or bracket above it must clear. */
+  top: number;
+  voice: number;
+  system: number;
+  /** The left and right end of the staff it is drawn on, for an arc that goes on past a system break. */
+  left: number;
+  right: number;
+};
+
+export type MeasureArgs = {
+  svg: SVGElement;
+  measure: JianpuMeasure;
+  system: number;
+  /** Column x of each element, by `JianpuElement.id`. */
+  xs: ReadonlyMap<string, number>;
+  /** Where the bar starts and ends in ticks, and the x of its two ends (for dashes and a rest of a bar). */
+  bar: { start: number; ticks: number; left: number; right: number };
+  /** The staff's own left and right ends on the page (for arcs that continue). */
+  staff: { left: number; right: number };
+  /** Baseline of voice 1; voice 2 is `VOICE_GAP` lower. */
+  y0: number;
+  ink: string;
+  colorOf: (ids: readonly string[], rest: boolean) => string;
+  part: number;
+  row: number;
+};
+
+/** Where a position in ticks falls on a line, by the columns of the voice's own elements (and the bar's two ends). */
+function interpolate(points: readonly { t: number; x: number }[], t: number): number {
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (t >= a.t && t <= b.t) return a.x + ((t - a.t) / (b.t - a.t || 1)) * (b.x - a.x);
+  }
+  return points[points.length - 1].x;
+}
+
+const TICKS_PER_QUARTER = 48;
+
+/** Draw one measure of a numbered line (voice 1, and voice 2 under it) and return what was placed. */
+export function drawJianpuMeasure(a: MeasureArgs): Placed[] {
+  const placed: Placed[] = [];
+  const g = el("g", { class: "jp-measure", "data-part": a.part, "data-measure": a.measure.index, "data-row": a.row }, a.svg);
+  for (const voice of a.measure.voices) {
+    const y0 = a.y0 + (voice.voice === 2 ? VOICE_GAP : 0);
+    const els = voice.elements.filter((e) => a.xs.has(e.id));
+    const barRest = (e: JianpuElement) => e.rest && e.length === a.bar.ticks;
+    const xOf = (e: JianpuElement) => (barRest(e) ? a.bar.left : a.xs.get(e.id)!);
+    const points = [...els.map((e) => ({ t: e.start, x: xOf(e) })), { t: a.bar.start + a.bar.ticks, x: a.bar.right }].sort((p, q) => p.t - q.t);
+
+    // Digits, accidentals, octave dots, dashes and augmentation dots, element by element.
+    for (const e of els) {
+      const x = xOf(e);
+      const ids = e.pitches.map((p) => p.noteId).filter((id): id is string => !!id);
+      const color = a.colorOf(ids, e.rest);
+      const group = el(
+        "g",
+        {
+          class: "jp-el",
+          "data-id": e.id,
+          "data-start": e.start,
+          "data-voice": voice.voice,
+          "data-x": x.toFixed(1),
+          ...(e.rest ? { "data-rest": 1 } : {}),
+        },
+        g,
+      );
+      const ys: number[] = [];
+      let base = y0;
+      let top = y0 - CAP;
+      const lowest = e.pitches.length - 1;
+      // The lowest digit sits on the baseline; each one above it is a chord step higher.
+      for (let i = lowest; i >= 0; i--) {
+        const p = e.pitches[i];
+        if (i < lowest) base -= chordStep(p, e.pitches[i + 1]);
+        ys.unshift(base - CAP / 2);
+        const t = el(
+          "text",
+          {
+            class: "jp-digit",
+            x,
+            y: base,
+            "text-anchor": "middle",
+            fill: color,
+            "font-family": FONT,
+            "font-size": DIGIT_SIZE,
+            "font-weight": 500,
+            "data-degree": p.degree,
+            "data-octave": p.octave,
+          },
+          group,
+        );
+        t.textContent = String(p.degree);
+        if (p.accidental) {
+          const mark =
+            p.accidental === "sharp"
+              ? "♯"
+              : p.accidental === "flat"
+                ? "♭"
+                : p.accidental === "natural"
+                  ? "♮"
+                  : p.accidental === "double-sharp"
+                    ? "𝄪"
+                    : "𝄫";
+          const acc = el(
+            "text",
+            {
+              class: "jp-acc",
+              x: x - DIGIT_W / 2 - 1.5,
+              y: base - 3.5,
+              "text-anchor": "end",
+              fill: color,
+              "font-family": FONT,
+              "font-size": 11.5,
+              "data-accidental": p.accidental,
+            },
+            group,
+          );
+          acc.textContent = mark;
+        }
+        // Octave dots: above the digit, or below its underlines (the lowest digit) or just under it (the others).
+        const above = dotsAbove(p);
+        for (let d = 0; d < above; d++)
+          el("circle", { class: "jp-oct", cx: x, cy: base - CAP - 3.6 - d * DOT_STEP, r: DOT_R, fill: color, "data-dir": "up" }, group);
+        const below = dotsBelow(p);
+        const underDepth = i === lowest && e.underlines ? UL_FIRST + (e.underlines - 1) * UL_STEP + 3.4 : 0;
+        for (let d = 0; d < below; d++)
+          el("circle", { class: "jp-oct", cx: x, cy: base + 3.4 + underDepth + d * DOT_STEP, r: DOT_R, fill: color, "data-dir": "down" }, group);
+        if (i === 0) top = base - CAP - (above ? 3.6 + (above - 1) * DOT_STEP + DOT_R : 0);
+      }
+      // Dashes sit where the next beats fall; an augmentation dot follows the number (or the last dash).
+      let end = x + DIGIT_W / 2;
+      for (let k = 1; k <= e.dashes; k++) {
+        const dx = interpolate(points, e.start + k * TICKS_PER_QUARTER);
+        end = dx + 4.5;
+        el(
+          "line",
+          { class: "jp-dash", x1: dx - 4.5, x2: dx + 4.5, y1: y0 - CAP / 2 + 0.5, y2: y0 - CAP / 2 + 0.5, stroke: color, "stroke-width": 1.5 },
+          group,
+        );
+      }
+      for (let d = 0; d < e.dots; d++) el("circle", { class: "jp-aug", cx: end + 3.5 + d * 5, cy: y0 - 3.5, r: DOT_R + 0.1, fill: color }, group);
+      placed.push({ el: e, ids, ys, x, y0, top, voice: voice.voice, system: a.system, left: a.staff.left, right: a.staff.right });
+    }
+
+    // Underlines: the first runs under a whole group (a beat), the second under the stretch of it that has two, and so on.
+    for (let level = 1; level <= 4; level++) {
+      let from: JianpuElement | undefined;
+      let last: JianpuElement | undefined;
+      const flush = () => {
+        if (!from || !last) return;
+        const startX = xOf(from) - DIGIT_W / 2 - 0.6;
+        const endX = xOf(last) + DIGIT_W / 2 + 0.6 + (last.dots && !last.dashes ? 5 : 0);
+        el(
+          "line",
+          {
+            class: "jp-ul",
+            "data-level": level,
+            "data-group": from.group ?? "",
+            x1: startX,
+            x2: endX,
+            y1: y0 + UL_FIRST + (level - 1) * UL_STEP,
+            y2: y0 + UL_FIRST + (level - 1) * UL_STEP,
+            stroke: a.ink,
+            "stroke-width": 1.2,
+          },
+          g,
+        );
+        from = last = undefined;
+      };
+      for (const e of els) {
+        if (e.underlines >= level && e.group && from && last && from.group === e.group && last.start + last.length === e.start) last = e;
+        else {
+          flush();
+          if (e.underlines >= level && e.group) from = last = e;
+        }
+      }
+      flush();
+    }
+
+    // Tuplet brackets over the digits, with the number in a gap in the middle.
+    for (const tuplet of voice.tuplets) {
+      const members = voice.elements.slice(tuplet.from, tuplet.to + 1).filter((e) => a.xs.has(e.id));
+      if (!members.length) continue;
+      const mine = placed.filter((p) => members.includes(p.el));
+      const x1 = Math.min(...mine.map((p) => p.x)) - DIGIT_W / 2;
+      const x2 = Math.max(...mine.map((p) => p.x)) + DIGIT_W / 2;
+      const y = Math.min(...mine.map((p) => p.top)) - 6;
+      const mid = (x1 + x2) / 2;
+      const label = String(tuplet.actual);
+      const ink = a.ink;
+      const gapHalf = 5;
+      const d = `M${x1},${y + 4} V${y} H${mid - gapHalf} M${mid + gapHalf},${y} H${x2} V${y + 4}`;
+      el("path", { class: "jp-tuplet", d, fill: "none", stroke: ink, "stroke-width": 1, "data-id": tuplet.id }, g);
+      const text = el(
+        "text",
+        {
+          class: "jp-tuplet-n",
+          x: mid,
+          y: y + 3.5,
+          "text-anchor": "middle",
+          fill: ink,
+          "font-family": FONT,
+          "font-size": 10.5,
+          "font-style": "italic",
+        },
+        g,
+      );
+      text.textContent = label;
+      // Whatever sits above the numbers (an arc) must clear the bracket.
+      for (const p of mine) p.top = Math.min(p.top, y - 1);
+    }
+  }
+  return placed;
+}
+
+/** A curved line from one place to another, bowing up by `lift`. */
+function arc(
+  svg: SVGElement,
+  x1: number,
+  x2: number,
+  y: number,
+  lift: number,
+  color: string,
+  kind: "tie" | "slur",
+  extra: Record<string, string | number> = {},
+) {
+  const w = x2 - x1;
+  const k = Math.min(lift, Math.max(3, w * 0.28));
+  el(
+    "path",
+    {
+      class: `jp-${kind}`,
+      d: `M${x1},${y} C${x1 + w * 0.2},${y - k * 1.35} ${x2 - w * 0.2},${y - k * 1.35} ${x2},${y}`,
+      fill: "none",
+      stroke: color,
+      "stroke-width": 1.1,
+      ...extra,
+    },
+    svg,
+  );
+}
+
+/**
+ * Draw the ties and slurs of the numbered lines, once every system is placed. A tie runs from an element to the next one that continues
+ * it; a slur from the element holding its first note to the one holding its last. One that crosses a system break is drawn as two pieces.
+ */
+export function drawJianpuLinks(
+  svg: SVGElement,
+  rows: readonly (readonly Placed[])[],
+  slurs: readonly { part: number; row: number; from: string; to: string }[],
+  ink: string,
+): void {
+  const g = el("g", { class: "jp-links" }, svg);
+  rows.forEach((list, row) => {
+    const ordered = [...list].sort((p, q) => p.system - q.system || p.el.start - q.el.start || p.voice - q.voice);
+    ordered.forEach((p, i) => {
+      if (!p.el.tieNext) return;
+      const ids = new Set(p.ids);
+      const next = ordered.slice(i + 1).find((q) => q.el.tiedFrom && q.ids.some((id) => ids.has(id)));
+      if (!next) return;
+      const y = Math.min(p.top, next.top) - 3;
+      if (next.system === p.system) arc(g, p.x + 2, next.x - 2, y, 7, ink, "tie");
+      else {
+        arc(g, p.x + 2, p.right - 4, y, 6, ink, "tie");
+        arc(g, next.left + 4, next.x - 2, Math.min(next.top - 3, y), 6, ink, "tie");
+      }
+    });
+    for (const s of slurs.filter((q) => q.row === row)) {
+      const a = ordered.findIndex((p) => p.ids.includes(s.from));
+      const b = ordered.findIndex((p) => p.ids.includes(s.to));
+      if (a < 0 || b < 0) continue;
+      const [lo, hi] = a <= b ? [a, b] : [b, a];
+      const span = ordered.slice(lo, hi + 1).filter((p) => p.voice === ordered[lo].voice);
+      const bySystem = new Map<number, Placed[]>();
+      for (const p of span) bySystem.set(p.system, [...(bySystem.get(p.system) ?? []), p]);
+      [...bySystem.entries()].forEach(([system, members], i, all) => {
+        const x1 = i === 0 ? members[0].x : members[0].left + 4;
+        const x2 = i === all.length - 1 ? members[members.length - 1].x : members[0].right - 4;
+        if (x2 - x1 < 4) return;
+        const y = Math.min(...members.map((p) => p.top)) - 8;
+        arc(g, x1, x2, y, 8, ink, "slur", { "data-system": system });
+      });
+    }
+  });
+}
+
+/** A line of text: the "1=E♭ 3/4" header and a meter change. */
+export function drawJianpuText(svg: SVGElement, text: string, x: number, y: number, ink: string, className = "jp-header"): void {
+  const t = el("text", { class: className, x, y, fill: ink, "font-family": FONT, "font-size": 13, "font-weight": 600 }, svg);
+  t.textContent = text;
+}

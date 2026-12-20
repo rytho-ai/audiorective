@@ -6,7 +6,7 @@
 
 import { proposals } from "../app/agent-session";
 import { scoreHost, wrap } from "../app/dom";
-import { fretsCell, keyCell, map, marksCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
+import { fretsCell, keyCell, map, marksCell, notationCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
 import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
 import { placeLyricField } from "../edit/lyrics";
@@ -46,7 +46,8 @@ function renderParts(): RenderPart[] {
         );
       }
     }
-    return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes };
+    const notation = notationCell.value[p.trackId];
+    return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes, ...(notation ? { notation } : {}) };
   });
 }
 
