@@ -67,7 +67,7 @@ const call = async (name, args = {}) => {
 const op = (name, args) => call("run_operation", { name, ...(args ? { args } : {}) });
 
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: "zh-TW" });
   page.on("pageerror", (e) => console.log(`      page error: ${e.message}`));
   await page.goto(pageUrl);
   await page.waitForFunction(() => window.harness?.status().state === "connected", null, { timeout: 15000 });

@@ -78,7 +78,7 @@ const call = async (name, args = {}) => {
 const op = (name, args) => call("run_operation", { name, ...(args ? { args } : {}) });
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-TW" });
   // The guided first play starts on a first visit; these scripts drive the page without it (scripts/first-play-e2e.mjs covers the guide).
   await context.addInitScript(() => localStorage.setItem("first-play:staffroom", "seen"));
   const page = await context.newPage();
