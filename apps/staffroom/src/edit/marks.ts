@@ -11,7 +11,7 @@ import { selectedNotes, selectedRange } from "../app/selection";
 import { state } from "../app/state";
 import { midiClipsOf, setDynamicsMode, setMark, setNaturalVibrato } from "@audiorective/daw/score";
 import { YOU } from "../authors";
-import { commandApplies, type DynamicsMode, INSTRUMENTS, isTab, withNoteMark } from "@audiorective/score";
+import { acceptsGuitarMarks, commandApplies, type DynamicsMode, withNoteMark } from "@audiorective/score";
 import { t, type MsgId } from "../i18n";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
@@ -51,7 +51,7 @@ const techName = (kind: TechKey): string | undefined => (kind in TECH_MARK ? t(`
 export function toggleTechnique(kind: TechKey) {
   if (state.selection?.kind !== "notes") return toast(t("marks.needGuitar"));
   const sel = state.selection;
-  if (!INSTRUMENTS[parts()[sel.part].instrument].staves.find(isTab)) return toast(t("marks.guitarOnly"));
+  if (!acceptsGuitarMarks(parts()[sel.part].instrument)) return toast(t("marks.guitarOnly"));
   const current = marksCell.value.notes[sel.ids[0]] ?? {};
   const mark = TECH_MARK[kind];
   project.edit(

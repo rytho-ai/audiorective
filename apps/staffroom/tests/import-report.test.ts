@@ -20,6 +20,7 @@ describe("the import report", () => {
   it("labels the kinds with a pattern and keeps a kind it does not know as it is", () => {
     expect(droppedLabel("dynamic sf (kept as f)")).toBe("力度 sf（改用 f）");
     expect(droppedLabel("ornament turn")).toBe("裝飾音記號（turn）");
+    expect(droppedLabel("guitar technique slide on a part without a tab staff")).toBe("沒有六線譜的聲部上的吉他技巧（slide）");
     expect(droppedLabel("something new")).toBe("something new");
   });
   it("names the export after the title and keeps it a safe file name", () => {

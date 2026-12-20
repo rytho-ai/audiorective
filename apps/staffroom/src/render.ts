@@ -64,6 +64,7 @@ import {
   verseCount,
   type WrittenEvent,
   writtenKey,
+  withoutStrayGuitarMarks,
 } from "@audiorective/score";
 import {
   drawJianpuLinks,
@@ -394,7 +395,11 @@ const restKey = (spec: StaffSpec, voice: number, voices: number) => {
   return voices === 1 ? base[0] : voice === 0 ? base[1] : base[2];
 };
 
-export function renderScore(host: HTMLElement, input: RenderInput): Layout {
+export function renderScore(host: HTMLElement, given: RenderInput): Layout {
+  // Guitar techniques only mean something on a part with a tab staff: any a song still holds on another part (saved before that rule, or
+  // left by switching the part from a guitar) are neither drawn nor linked.
+  const marks = withoutStrayGuitarMarks(given.marks, given.parts);
+  const input = marks === given.marks ? given : { ...given, marks };
   // A dynamic written between two staves must clear what both staves hold, and the staves only know that once they are drawn.
   // The first pass measures it; if a system needs more room between two rows, it is drawn again with that room added.
   let gaps = new Map<string, number>();

@@ -40,6 +40,7 @@ export const files = {
   "drop.dynamic": "力度 {name}",
   "drop.sound": "播放設定（{name}）",
   "drop.articulation": "演奏法（{name}）",
+  "drop.guitarOffTab": "沒有六線譜的聲部上的吉他技巧（{name}）",
   "drop.technical": "技巧記號（{name}）",
   "drop.unknown": "不認得的元素 <{name}>",
   "export.left": "{n} 項記號檔案放不下，沒有寫進去",

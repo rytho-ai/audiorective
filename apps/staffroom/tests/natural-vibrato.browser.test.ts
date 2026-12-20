@@ -19,7 +19,7 @@ async function render(
   return { channel: await renderProject(project, seconds) };
 }
 
-test("natural vibrato starts after its delay, and a note with its own curve, a bend mark, a short length or the switch off has none", async () => {
+test("natural vibrato starts after its delay, and a note with its own curve, a held bend curve, a short length or the switch off has none", async () => {
   const notes = [
     { start: 0, duration: 8 }, // A: 4 s, nothing written: the default
     {
@@ -33,7 +33,17 @@ test("natural vibrato starts after its delay, and a note with its own curve, a b
       },
     }, // B: its own (flat) curve
     { start: 20, duration: 1 }, // C: half a second: too short
-    { start: 24, duration: 8 }, // D: a bend mark of its own
+    {
+      start: 24,
+      duration: 8,
+      expression: {
+        pitch: [
+          { time: 0, value: 0 },
+          { time: 0.25, value: 100 },
+          { time: 8, value: 100 },
+        ],
+      },
+    }, // D: a bend curve of its own (what a bend mark writes; a flute takes no guitar mark)
   ];
   const wobble = (channel: Float32Array, from: number, to: number) => {
     const track: number[] = [];
@@ -41,12 +51,7 @@ test("natural vibrato starts after its delay, and a note with its own curve, a b
     return track;
   };
   const span = (track: number[]) => (Math.max(...track) - Math.min(...track)) / 2;
-  const on = await render(
-    "flute",
-    notes,
-    { sampler: "sine", setup: ({ mark, ids }) => mark({ mark: "guitar.bend", noteIds: [ids[3]!], data: { semitones: 1 } }) },
-    28.2,
-  );
+  const on = await render("flute", notes, { sampler: "sine" }, 28.2);
   const off = await render("flute", notes.slice(0, 1), { sampler: "sine", setup: ({ settings }) => settings({ naturalVibrato: false }) }, 4.2);
   const flute = INSTRUMENTS.flute.vibrato!;
   const result = {

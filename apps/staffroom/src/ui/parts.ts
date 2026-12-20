@@ -14,7 +14,7 @@ import { roomAmount, setRoom } from "../room";
 import { YOU } from "../authors";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
-import { drumForKey, type InstrumentId, INSTRUMENTS, isKit, toTicks } from "@audiorective/score";
+import { acceptsGuitarMarks, drumForKey, type InstrumentId, INSTRUMENTS, isGuitarMark, isKit, toTicks } from "@audiorective/score";
 import { meterWords } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
@@ -113,6 +113,11 @@ export async function changeInstrument(part: number, id: InstrumentId) {
   if (p.instrument === id) return renderMixer(); // the menu was closed in state: draw it closed
   toast(t("parts.loadingSound", { name: instrumentName(id) }));
   const zones = await loadZones(context, id);
+  // Guitar techniques stay in the song when a guitar becomes another instrument (neither drawn nor played; switching back restores them).
+  const keptTechniques =
+    acceptsGuitarMarks(p.instrument) && !acceptsGuitarMarks(id)
+      ? (midiClip(project, p.clipId)?.midi.notes.value ?? []).filter((n) => Object.keys(marksCell.value.notes[n.id] ?? {}).some(isGuitarMark)).length
+      : 0;
   project.edit(
     t("parts.changeTo", { name: instrumentName(id) }),
     () => {
@@ -132,7 +137,13 @@ export async function changeInstrument(part: number, id: InstrumentId) {
     state.input = null;
     endTriplet();
   }
-  toast(t("parts.changed", { part: part + 1, name: instrumentName(id), note: keptAsKeysNote(p.clipId, p.instrument, id) }));
+  toast(
+    t("parts.changed", {
+      part: part + 1,
+      name: instrumentName(id),
+      note: keptAsKeysNote(p.clipId, p.instrument, id) + (keptTechniques ? t("parts.guitarMarksKept", { n: keptTechniques }) : ""),
+    }),
+  );
   scheduleRender();
   refreshPanel();
 }
