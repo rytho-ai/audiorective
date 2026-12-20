@@ -1715,3 +1715,11 @@ html:lang(en) .plabel {
   line-height: 1.25;
   padding-right: 6px;
 }
+
+/* on a narrow window the top bar wraps and the switch can sit at the left edge: open its menu to the right instead */
+@media (max-width: 880px) {
+  .langmenu {
+    left: 0;
+    right: auto;
+  }
+}
