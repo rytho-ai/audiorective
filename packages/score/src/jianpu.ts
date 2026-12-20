@@ -10,6 +10,9 @@
  * - The octave is a count of dots: positive above, negative below. The unmarked register is the octave that begins on the tonic
  *   nearest `reference` (MIDI 60, middle C, by default; the lower tonic wins a tie), so in C major middle C is a bare 1 and in E flat
  *   major E flat above middle C is. A note below that tonic gets dots below its number.
+ * - A rest is a 0 and never takes a dash (a dash only extends a sounding note): a rest longer than one beat is written as one 0 per
+ *   beat ("0 0 0 0" for a 4/4 bar, "0 0" for a half rest, "0. 0." in 6/8 where the beat is a dotted quarter), cut at the beats of the
+ *   meter; a rest shorter than a beat keeps its underlines and augmentation dot.
  * - A quarter is the bare number. Each halving adds an underline; each doubling adds a dash (half: one, dotted half: two, whole: three).
  *   A dot after the number is an augmentation dot (dotted quarter, dotted eighth).
  * - A minor key is written in its relative major's numbering (A minor is "1=C" and its tonic is the 6), the usual practice.
@@ -68,7 +71,7 @@ export type JianpuElement = Readonly<{
   pitches: readonly JianpuPitch[];
   /** Lines under the number: 0 for a quarter or longer, 1 for an eighth, 2 for a sixteenth, 3 for a 32nd, 4 for a 64th. */
   underlines: number;
-  /** Dashes after the number: 1 for a half, 2 for a dotted half, 3 for a whole; a rest of a bar gets as many as the bar has quarters, less one. */
+  /** Dashes after the number: 1 for a half, 2 for a dotted half, 3 for a whole. Always 0 for a rest. */
   dashes: number;
   /** Augmentation dots after the number (and after any dashes). */
   dots: number;
@@ -82,6 +85,8 @@ export type JianpuElement = Readonly<{
    * elements that have that many underlines. Absent when `underlines` is 0.
    */
   group?: string;
+  /** Set on the pieces of a rest that is written as one 0 per beat; `of` is the ID of the written event, `index` counts from 0 (the first piece keeps the event's ID). */
+  piece?: Readonly<{ of: string; index: number }>;
   /** Set on every member of a tuplet; the voice's `tuplets` list gives the span. */
   tuplet?: Readonly<{ id: string; actual: number; normal: number }>;
 }>;
@@ -172,6 +177,22 @@ function accidentalFor(alter: number): JianpuAccidental | undefined {
   return undefined;
 }
 
+/** How a rest of this many ticks (a beat or less) is written: its underlines and augmentation dot. */
+function restValue(length: number): { underlines: number; dots: number } | undefined {
+  if (length === 48 || length === 96 || length === 192) return { underlines: 0, dots: 0 };
+  if (length === 72) return { underlines: 0, dots: 1 };
+  for (const [base, underlines] of [
+    [24, 1],
+    [12, 2],
+    [6, 3],
+    [3, 4],
+  ] as const) {
+    if (length === base) return { underlines, dots: 0 };
+    if (length === base * 1.5) return { underlines, dots: 1 };
+  }
+  return undefined;
+}
+
 /** Dashes and dots after a number that is a half note or longer, from its sounding length (a bar rest counts the bar). */
 function longValue(e: WrittenEvent): { dashes: number; dots: number } {
   if (e.tuplet) return { dashes: e.duration.startsWith("w") ? 3 : 1, dots: e.dots };
@@ -198,7 +219,7 @@ export function layoutJianpu(notes: readonly SourceNote[], map: MeasureMap, key:
     // Accidentals last to the bar line, across both voices, so the events are read in time order, voice 1 first.
     const order = events.map((_, i) => i).sort((a, b) => events[a].start - events[b].start || (events[a].voice ?? 1) - (events[b].voice ?? 1));
     const lastAlter = new Map<string, number>();
-    const made = new Map<number, JianpuElement>();
+    const made = new Map<number, JianpuElement[]>();
     for (const i of order) {
       const e = events[i];
       const pitches: JianpuPitch[] = e.rest
@@ -217,8 +238,8 @@ export function layoutJianpu(notes: readonly SourceNote[], map: MeasureMap, key:
             })
             .sort((a, b) => b.pitch! - a.pitch!);
       const long = e.duration.startsWith("h") || e.duration.startsWith("w");
-      const { dashes, dots } = long ? longValue(e) : { dashes: 0, dots: e.dots };
-      made.set(i, {
+      const { dashes, dots } = long && !e.rest ? longValue(e) : { dashes: 0, dots: e.dots };
+      const base = {
         id: e.id,
         start: e.start,
         length: e.length,
@@ -230,13 +251,44 @@ export function layoutJianpu(notes: readonly SourceNote[], map: MeasureMap, key:
         tieNext: e.tieNext,
         tiedFrom: e.tiedFrom,
         ...(e.tuplet ? { tuplet: { id: e.tuplet.id, actual: e.tuplet.actual, normal: e.tuplet.normal } } : {}),
-      });
+      } satisfies JianpuElement;
+      if (!e.rest || e.tuplet) {
+        made.set(i, [base]);
+        continue;
+      }
+      // A rest never takes a dash: one 0 per beat, cut where the meter's beats fall; shorter pieces keep underlines and a dot.
+      const cuts = [e.start];
+      for (
+        let t = bar.startTick + (Math.floor((e.start - bar.startTick) / bar.beatTicks) + 1) * bar.beatTicks;
+        t < e.start + e.length;
+        t += bar.beatTicks
+      )
+        cuts.push(t);
+      cuts.push(e.start + e.length);
+      made.set(
+        i,
+        cuts.slice(0, -1).map((from, index): JianpuElement => {
+          const length = cuts[index + 1] - from;
+          const value = restValue(length);
+          return {
+            ...base,
+            id: index ? `${e.id}~${index}` : e.id,
+            start: from,
+            length,
+            underlines: value?.underlines ?? base.underlines,
+            dots: value?.dots ?? base.dots,
+            tieNext: false,
+            tiedFrom: false,
+            ...(cuts.length > 2 ? { piece: { of: e.id, index } } : {}),
+          };
+        }),
+      );
     }
 
     const lanes = new Map<Voice, JianpuElement[]>();
     events.forEach((e, i) => {
       const lane = lanes.get(e.voice ?? 1) ?? [];
-      lane.push(made.get(i)!);
+      lane.push(...made.get(i)!);
       lanes.set(e.voice ?? 1, lane);
     });
     const voices = [...lanes.entries()]

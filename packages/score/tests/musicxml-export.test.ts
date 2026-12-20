@@ -410,3 +410,39 @@ describe("pedal, fermata and tempo words", () => {
     ]);
   });
 });
+
+describe("app metadata (miscellaneous fields)", () => {
+  const base = () => doc({ title: "M", measureCount: 1, parts: [part("P1", "Violin", "violin", [note("a", 67, 0, 1)])] });
+  it("is written under identification/miscellaneous, between the work and the part list, and escaped", () => {
+    const xml = exportMusicXml({ ...base(), metadata: { "app:one.P1.1": "a & b", "app:two": "<x>" } });
+    const tree = parseXml(xml);
+    expect(tree.children.map((c) => c.name)).toEqual(["work", "identification", "part-list", "part"]);
+    const fields = tree.children[1].children[0].children;
+    expect(tree.children[1].children[0].name).toBe("miscellaneous");
+    expect(fields.map((f) => [f.name, f.attrs.name, f.text])).toEqual([
+      ["miscellaneous-field", "app:one.P1.1", "a & b"],
+      ["miscellaneous-field", "app:two", "<x>"],
+    ]);
+    expect(xml).toContain("&lt;x&gt;");
+  });
+  it("is written nowhere when the doc has none", () => {
+    expect(exportMusicXml(base())).not.toContain("identification");
+    expect(exportMusicXml({ ...base(), metadata: {} })).not.toContain("identification");
+  });
+  it("comes back as `doc.metadata` and is not reported as dropped", () => {
+    const metadata = { "app:one.P1.1": "numbered", "app:two": "x y" };
+    const back = roundTrip({ ...base(), metadata });
+    expect(back.doc.metadata).toEqual(metadata);
+    expect(back.dropped.some((d) => d.what.startsWith("identification"))).toBe(false);
+  });
+  it("leaves `metadata` out of a file that has none, and still reports a composer it does not keep", () => {
+    expect(roundTrip(base()).doc.metadata).toBeUndefined();
+    const xml = exportMusicXml({ ...base(), metadata: { "app:k": "v" } }).replace(
+      "<identification>",
+      '<identification><creator type="composer">N</creator>',
+    );
+    const back = importMusicXml(xml);
+    expect(back.doc.metadata).toEqual({ "app:k": "v" });
+    expect(back.dropped).toContainEqual({ what: "identification (composer, encoding)", where: "score", count: 1 });
+  });
+});

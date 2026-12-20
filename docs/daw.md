@@ -186,10 +186,10 @@ values: MAX_MEASURES, applyScoreDoc, createPlayback, editNotes, exportMusicXmlOp
   setTitleOperation, setVoice, setVoiceOperation, spellingExt, syncScore, trimRepeatMarks, voicesExt,
   writeDrumPatternOperation, writeRange, writeRangeOperation
 types: ApplyScoreOptions, MidiProjectClip, Part, PlaybackMirror, PlaybackOptions, ProposeKeyAndMeterArgs, ScoreEnv,
-  ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs, SetMeasureCountResult, SetRepeatArgs,
-  SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs, SetTempoResult, SetTimeSignatureArgs,
-  SetTimeSignatureResult, SetTitleArgs, SetVoiceArgs, SetVoiceResult, TempoChangeArg, WriteDrumPatternResult,
-  WriteRangeResult, WrittenNote
+  ScoreFileMetadata, ScoreMetadataWriter, ScoreOperationOptions, SetKeyArgs, SetMarkArgs, SetMeasureCountArgs,
+  SetMeasureCountResult, SetRepeatArgs, SetRepeatResult, SetSpellingArgs, SetSpellingResult, SetTempoArgs,
+  SetTempoResult, SetTimeSignatureArgs, SetTimeSignatureResult, SetTitleArgs, SetVoiceArgs, SetVoiceResult,
+  TempoChangeArg, WriteDrumPatternResult, WriteRangeResult, WrittenNote
 ```
 
 ## Common errors

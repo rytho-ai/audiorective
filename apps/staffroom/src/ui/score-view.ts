@@ -6,6 +6,7 @@
 
 import { proposals } from "../app/agent-session";
 import { scoreHost, wrap } from "../app/dom";
+import { staffNotations } from "../notation";
 import { fretsCell, keyCell, map, marksCell, notationCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
 import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
@@ -46,8 +47,8 @@ function renderParts(): RenderPart[] {
         );
       }
     }
-    const notation = notationCell.value[p.trackId];
-    return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes, ...(notation ? { notation } : {}) };
+    const notation = staffNotations(notationCell.value, p.trackId, p.instrument);
+    return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes, ...(notation.some((n) => n !== "staff") ? { notation } : {}) };
   });
 }
 

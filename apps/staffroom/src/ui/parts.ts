@@ -7,7 +7,7 @@
 import { $ } from "../app/dom";
 import { t } from "../i18n";
 import { context, map, marksCell, measures, notationCell, parts, partsCell, project, syncMine, syncSound } from "../app/model";
-import { NOTATIONS, type Notation, offersNumbered } from "../notation";
+import { NOTATIONS, type Notation, numberableStaves, offersNumbered, staffNotations } from "../notation";
 import { endTriplet, state } from "../app/state";
 import { midiClip, setMeasureCount } from "@audiorective/daw/score";
 import { roomAmount, setRoom } from "../room";
@@ -33,7 +33,7 @@ export function renderMixer() {
           <div class="menu ${state.openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
         <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="${t("parts.mute")}">M</button>
         <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="${t("parts.solo")}">S</button>
-        ${notationControl(i, p.instrument, notationCell.value[p.trackId] ?? "staff")}
+        ${notationControl(i, p.instrument, p.trackId)}
         <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${t("parts.volume", { name: instrumentName(p.instrument) })}" style="--v:${(track.volume / 1.4) * 100}%">
       </div>`;
     })
@@ -42,21 +42,43 @@ export function renderMixer() {
   renderSound();
 }
 
-/** How a part is written: staff, numbered, or both. A drum part has no such choice. */
-function notationControl(part: number, instrument: InstrumentId, now: Notation): string {
+/**
+ * How a part is written: staff, numbered, or both. A drum part has no such choice. A part with two staves that can be numbered (a
+ * piano) gets one choice per hand, each a small labelled row; any other part gets one choice.
+ */
+function notationControl(part: number, instrument: InstrumentId, trackId: string): string {
   if (!offersNumbered(instrument)) return "";
-  const buttons = NOTATIONS.map(
-    (n) =>
-      `<button data-notation="${part}:${n}" aria-pressed="${n === now}" title="${t(`parts.notation.${n}.tip` as const)}">${t(`parts.notation.${n}` as const)}</button>`,
-  ).join("");
-  return `<div class="seg notation" role="group" aria-label="${t("parts.notation", { name: instrumentName(instrument) })}">${buttons}</div>`;
+  const each = staffNotations(notationCell.value, trackId, instrument);
+  const name = instrumentName(instrument);
+  const buttons = (staff: number | undefined, now: Notation, hand?: string) =>
+    NOTATIONS.map(
+      (n) =>
+        `<button data-notation="${part}:${n}${staff === undefined ? "" : `:${staff}`}" aria-pressed="${n === now}" title="${
+          hand ? t(`parts.notation.${n}.tip.hand` as const, { hand }) : t(`parts.notation.${n}.tip` as const)
+        }">${t(`parts.notation.${n}` as const)}</button>`,
+    ).join("");
+  const staves = numberableStaves(instrument);
+  if (staves.length < 2)
+    return `<div class="seg notation" role="group" aria-label="${t("parts.notation", { name })}">${buttons(undefined, each[staves[0]])}</div>`;
+  return `<div class="notation-hands">${staves
+    .map((staff) => {
+      const hand = t(staff === 0 ? "parts.notation.hand.0" : "parts.notation.hand.1");
+      return `<span class="hand">${hand}</span><div class="seg notation" role="group" aria-label="${t("parts.notation.hand", { name, hand })}">${buttons(staff, each[staff], hand)}</div>`;
+    })
+    .join("")}</div>`;
 }
 
-/** Write a part in the chosen notation, as one undo step of the person's. */
-export function changeNotation(part: number, notation: Notation) {
+/** Write a part, or one staff of it (0 = the upper, the right hand), in the chosen notation, as one undo step of the person's. */
+export function changeNotation(part: number, notation: Notation, staff?: number) {
   const p = parts()[part];
-  if (!p || (notationCell.value[p.trackId] ?? "staff") === notation) return;
-  project.edit(t("op.notation"), () => void project.operations.call("score.setNotation", { clipId: p.clipId, notation }), { author: YOU });
+  if (!p) return;
+  const each = staffNotations(notationCell.value, p.trackId, p.instrument);
+  if ((staff === undefined ? numberableStaves(p.instrument) : [staff]).every((i) => each[i] === notation)) return;
+  project.edit(
+    t("op.notation"),
+    () => void project.operations.call("score.setNotation", { clipId: p.clipId, notation, ...(staff === undefined ? {} : { staff }) }),
+    { author: YOU },
+  );
   if (state.input?.part === part || state.selection?.part === part) scheduleRender();
 }
 

@@ -13,7 +13,7 @@ export type { SetMeasureCountArgs, SetMeasureCountResult } from "./measures";
 export { readMeter, setTimeSignature, setTimeSignatureOperation } from "./meter";
 export type { SetTimeSignatureArgs, SetTimeSignatureResult } from "./meter";
 export { applyScoreDoc, exportMusicXmlOperation, exportScore, importScore, instrumentsOf, readScoreDoc } from "./musicxml";
-export type { ApplyScoreOptions } from "./musicxml";
+export type { ApplyScoreOptions, ScoreFileMetadata, ScoreMetadataWriter } from "./musicxml";
 export type { ScoreOperationOptions } from "./options";
 export { measureCount, measureMapOf, midiClip, readParts } from "./parts";
 export type { MidiProjectClip, Part } from "./parts";

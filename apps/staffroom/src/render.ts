@@ -65,7 +65,17 @@ import {
   type WrittenEvent,
   writtenKey,
 } from "@audiorective/score";
-import { drawJianpuLinks, drawJianpuMeasure, drawJianpuText, jianpuReach, VOICE_GAP, type Placed } from "./jianpu-draw";
+import {
+  drawJianpuLinks,
+  drawJianpuMeasure,
+  drawJianpuRange,
+  drawJianpuText,
+  jianpuReach,
+  VOICE_GAP,
+  type JpMarks,
+  type JpRange,
+  type Placed,
+} from "./jianpu-draw";
 import { Hairpin, HAIRPIN_OPEN } from "./hairpin";
 import { instrumentName } from "./names";
 import type { Notation } from "./notation";
@@ -79,8 +89,8 @@ export type RenderPart = Readonly<{
   trackId: string;
   instrument: InstrumentId;
   notes: readonly SourceNote[];
-  /** How the part is written; absent is the five-line staff. A drum part is always the staff. */
-  notation?: Notation;
+  /** How the part is written; absent is the five-line staff. One value is every staff of the part; a list is one per staff (upper first). A drum part is always the staff. */
+  notation?: Notation | readonly Notation[];
 }>;
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
 export type RenderInput = Readonly<{
@@ -212,9 +222,8 @@ const JP_BELOW = 28;
 /** A numbered line under a staff: how far below the staff's bottom line its baseline is, and the room taken from there down. */
 const JP_UNDER = 62;
 const JP_UNDER_BELOW = 28;
-/** Space from the baseline down to the first verse of lyrics, and to a dynamic, on a numbered line. */
+/** Space from the baseline down to the first verse of lyrics on a numbered line (dynamics and range marks sit in bands under the lyrics). */
 const JP_LYRIC = 36;
-const JP_DYNAMIC = 32;
 const SYSTEM_PAD = 30;
 const CLEF_ROOM = 34;
 const KEY_ROOM = 8;
@@ -294,6 +303,13 @@ type Row = {
   jpUp: number;
   jpTwo: number;
   jpY0: number;
+  /** For a numbered-only row: how far the ink reaches under the lowest baseline (underlines, dots below), and which bands under the digits it needs. */
+  jpDown: number;
+  jpNeedA: boolean;
+  jpNeedB: boolean;
+  /** Where the two bands under the digits (A: dynamics and hairpins, B: pedal, rit. and accel.) centre, from the row's baseline; set once the lyrics are counted. */
+  jpBandA: number;
+  jpBandB: number;
 };
 
 const ROMAN = ["I", "II", "III", "IV"];
@@ -307,10 +323,11 @@ function rows(parts: readonly RenderPart[]): Row[] {
     const nth = (seen.get(p.instrument) ?? 0) + 1;
     seen.set(p.instrument, nth);
     const suffix = (total.get(p.instrument) ?? 1) > 1 ? ` ${ROMAN[nth - 1] ?? nth}` : "";
-    const notation = isKit(p.instrument) ? "staff" : (p.notation ?? "staff");
+    const notationOfStaff = (staff: number): Notation =>
+      isKit(p.instrument) ? "staff" : typeof p.notation === "string" ? p.notation : (p.notation?.[staff] ?? "staff");
     // A numbered part keeps its own line: it never shares a staff, and no other part joins it.
     if (
-      notation === "staff" &&
+      notationOfStaff(0) === "staff" &&
       inst.sharesStaff &&
       out.length &&
       !isTab(out[out.length - 1].spec) &&
@@ -325,10 +342,15 @@ function rows(parts: readonly RenderPart[]): Row[] {
     }
     inst.staves.forEach((spec, staff) =>
       out.push({
-        jp: notation === "staff" || isTab(spec) || isDrumSpec(spec) ? "no" : notation === "numbered" ? "only" : "under",
+        jp: notationOfStaff(staff) === "staff" || isTab(spec) || isDrumSpec(spec) ? "no" : notationOfStaff(staff) === "numbered" ? "only" : "under",
         jpUp: 0,
         jpTwo: 0,
         jpY0: 0,
+        jpDown: 0,
+        jpNeedA: false,
+        jpNeedB: false,
+        jpBandA: 0,
+        jpBandB: 0,
         spec,
         voices: [{ part, staff }],
         // The upper staff of a piano leaves room under it for the hairpins and dynamics written between the staves.
@@ -433,15 +455,57 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const notes = p.notes.filter((n) => onStaff(p.instrument, staff, n.pitch));
     return layoutJianpu(notes, map, { fifths: keyOf(part) }, { spelling: input.spelling, transpose: shift[part], instrument: p.instrument });
   });
+  /** The marks of a numbered element that its digit carries: what the staff draws on the same note, from the song's marks. */
+  const jpMarksOf = (ids: readonly string[], rest: boolean, tiedFrom: boolean): JpMarks | undefined => {
+    if (rest || tiedFrom || !ids.length) return undefined;
+    const m: JpMarks = {};
+    const text: string[] = [];
+    for (const id of ids) {
+      const marks = input.marks.notes[id] ?? {};
+      for (const mark of Object.keys(ARTICULATION_CODE)) if (marks[mark]) m[mark as "staccato" | "tenuto" | "accent" | "fermata"] = true;
+      if (marks["guitar.bend"]) m.bend = marks["guitar.bend"].semitones as 1 | 2;
+      if (marks["guitar.vibrato"]) m.vibrato = true;
+      if (marks["guitar.slide"]) m.slide = true;
+      if (marks["guitar.legato"]) m.legato = true;
+      if (marks["guitar.pm"]) m.pm = true;
+      for (const [mark, data] of Object.entries(marks)) if (!DRAWN.has(mark)) text.push(input.registry.get(mark)?.describe(data) ?? mark);
+      for (const r of input.marks.ranges) if (r.from === id && !DRAWN.has(r.mark)) text.push(input.registry.get(r.mark)?.describe(r.data) ?? r.mark);
+    }
+    if (text.length) m.text = [...new Set(text)].join(" · ");
+    return Object.keys(m).length ? m : undefined;
+  };
+  const jpMarksOfElement = (e: { rest: boolean; tiedFrom: boolean; pitches: readonly { noteId?: string }[] }) =>
+    jpMarksOf(
+      e.pitches.flatMap((q) => (q.noteId ? [q.noteId] : [])),
+      e.rest,
+      e.tiedFrom,
+    );
   list.forEach((row, k) => {
     const jp = jianpu[k];
     if (!jp) {
       row.jp = "no";
       return;
     }
-    const { up, two } = jianpuReach(jp.measures);
+    const { up, two, down } = jianpuReach(jp.measures, jpMarksOfElement);
     row.jpUp = up;
+    row.jpDown = down;
     row.jpTwo = two ? VOICE_GAP : 0;
+    if (row.jp === "only") {
+      // The bands under the digits that this row's dynamics and range marks need (a mark belongs to the staff of its first note).
+      const { part, staff } = row.voices[0];
+      const here = new Map(
+        parts[part].notes.filter((n) => onStaff(parts[part].instrument, staff, n.pitch)).map((n) => [n.id, toTicks(n.start)] as const),
+      );
+      const startOf = new Map(parts[part].notes.map((n) => [n.id, toTicks(n.start)] as const));
+      row.jpNeedA = [...here.keys()].some((id) => typeof input.marks.notes[id]?.dynamic?.level === "string");
+      for (const r of input.marks.ranges) {
+        if (!RANGE_DRAWN.has(r.mark) || r.mark === "slur" || !startOf.has(r.from) || !startOf.has(r.to)) continue;
+        const first = startOf.get(r.from)! <= startOf.get(r.to)! ? r.from : r.to;
+        if (!here.has(first)) continue;
+        if (r.mark === "hairpin") row.jpNeedA = true;
+        else row.jpNeedB = true;
+      }
+    }
     if (row.jp === "only") {
       row.jpY0 = JP_BASELINE + up;
       row.height = row.jpY0 + JP_BELOW + row.jpTwo;
@@ -489,6 +553,15 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   const versesBelow = (k: number, v: number) => verses[k].slice(0, v).reduce((a, b) => a + b, 0);
   const rowHeight = list.map((row, k) => {
     const total = verses[k].reduce((a, b) => a + b, 0);
+    if (row.jp === "only") {
+      // Under the digits, top to bottom: their underlines and dots, the lyrics, then band A (dynamics, hairpins) and band B (pedal, rit., accel.).
+      let edge = row.jpTwo + (total ? JP_LYRIC + total * LYRIC_LINE - 2 : row.jpDown + 6);
+      if (row.jpNeedA) row.jpBandA = edge += 14;
+      if (row.jpNeedA) edge += 10;
+      if (row.jpNeedB) row.jpBandB = edge += 12;
+      if (row.jpNeedB) edge += 10;
+      return row.jpY0 + Math.max(row.jpTwo + JP_BELOW, edge + (total ? 10 : 0));
+    }
     return row.height + (total && !isTab(row.spec) ? total * LYRIC_LINE + 16 + (row.voices.length > 1 ? 14 : 0) : 0);
   });
   // Endings and the Segno, Coda, Fine and jump texts sit above the top staff: every system gets room for them.
@@ -514,6 +587,30 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   const ctx = renderer.getContext();
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
+
+  // Room at the start of the piece for a numbered line's "1=E♭ 4/4": the text itself, its left margin, and a gap before the first digit
+  // (or its accidental) that does not shrink on a narrow page.
+  ctx.save();
+  ctx.setFont("Inter, sans-serif", 13, "600");
+  const firstBar = map.measures[0];
+  const jpHeaderRoom = Math.max(
+    84,
+    11 +
+      30 +
+      Math.ceil(
+        Math.max(
+          0,
+          ...list
+            .filter((r) => r.jp !== "no")
+            .map(
+              (r) =>
+                ctx.measureText(jianpuHeader({ fifths: keyOf(r.voices[0].part) }, signatureName(firstBar.numerator, firstBar.denominator)).text)
+                  .width,
+            ),
+        ),
+      ),
+  );
+  ctx.restore();
 
   const layout: Layout = {
     height,
@@ -707,6 +804,21 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   // Syllables are collected as the notes are drawn, then written once every system exists, so a hyphen can reach a syllable on the same line.
   type Syllable = { x: number; y: number; system: number; line: NonNullable<LyricLine> };
   const syllables = new Map<string, Syllable[]>();
+  /** Dynamics written under a numbered line (a hairpin on the same band keeps clear of them) and the range marks of a numbered line, drawn last. */
+  const jpDynamics: { k: number; system: number; x: number; half: number }[] = [];
+  type JpSpan = {
+    range: JpRange["mark"];
+    direction?: "crescendo" | "diminuendo";
+    k: number;
+    system: number;
+    x1: number;
+    x2: number;
+    right: number;
+    y: number;
+    continued: boolean;
+  };
+  const jpSpans = new Map<string, JpSpan>();
+  const jpRanges: (JpSpan & { continues: boolean })[] = [];
   const colorFor = (ids: readonly string[], rest: boolean) =>
     ids.some((id) => input.selected.has(id)) ? paint.you : ids.some((id) => input.agentNotes.has(id)) ? paint.agent : rest ? paint.muted : paint.ink;
 
@@ -798,7 +910,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
         return stave;
       });
       // A numbered line has no clef or time signature, but keeps room for its "1=E♭ 3/4" header and for a changed meter.
-      const reserve = list.some((r) => r.jp === "only") ? (m === first ? (system === 0 ? 84 : 10) : showsTime(m) ? 26 : 0) : 0;
+      const reserve = list.some((r) => r.jp === "only") ? (m === first ? (system === 0 ? jpHeaderRoom : 10) : showsTime(m) ? 26 : 0) : 0;
       const startX = Math.max(...staves.map((s) => s.getNoteStartX()), x + reserve);
       staves.forEach((s) => s.setNoteStartX(startX + (m === first ? 8 : 4)));
       staves.forEach((s) => s.setStyle(inkStyle).draw());
@@ -815,9 +927,9 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
         const bar = map.measures[m];
         const meter = signatureName(bar.numerator, bar.denominator);
         const base = rowTop[k] + row.jpY0;
-        // A piano's two lines are one part: the header stands on the upper one.
+        // A piano's two lines are one part: the header stands on the upper numbered one.
         if (m === first && system === 0) {
-          if (row.voices[0].staff === 0)
+          if (!list.slice(0, k).some((r) => r.group === row.group && r.jp !== "no"))
             drawJianpuText(svg, jianpuHeader({ fifths: keyOf(row.voices[0].part) }, meter).text, x + 11, base, paint.ink);
         } else if (row.jp === "only" && showsTime(m)) drawJianpuText(svg, meter, x + 6, base, paint.ink, "jp-meter");
       });
@@ -981,6 +1093,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
           y0: rowTop[k] + row.jpY0,
           ink: paint.ink,
           colorOf: colorFor,
+          marksOf: (e, ids) => jpMarksOf(ids, e.rest, e.tiedFrom),
           part: row.voices[0].part,
           row: k,
         });
@@ -1124,19 +1237,17 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
               const standsAt = below
                 ? Math.max(staffBottom + 34, clearOf + DYNAMIC_PAD + DYNAMIC_ASCENT)
                 : Math.max(staffBottom + 34, (lowest.get(`${k}:${ev.start}`) ?? 0) + 24);
+              // On a numbered line the dynamics stand in their own band under the digits (and the lyrics), above the pedal's.
               const y =
-                row.jp === "only"
-                  ? rowTop[k] + row.jpY0 + row.jpTwo + JP_DYNAMIC + (underPedal ? 22 : 0)
-                  : above
-                    ? stave.getYForLine(0) - 22
-                    : standsAt + (underPedal ? 22 : 0);
+                row.jp === "only" ? rowTop[k] + row.jpY0 + row.jpBandA + 5.5 : above ? stave.getYForLine(0) - 22 : standsAt + (underPedal ? 22 : 0);
               if (below && !above) {
                 const lowerTop = Math.min(below.getYForLine(0), ...inkIn(k + 1, span).map((b) => b.top));
                 const short = y + DYNAMIC_DESCENT + DYNAMIC_PAD - lowerTop;
                 if (short > 0.5) need.set(`${system}:${k}`, Math.max(need.get(`${system}:${k}`) ?? 0, Math.ceil(short)));
               }
+              if (row.jp === "only") jpDynamics.push({ k, system, x: jpHit?.x ?? nx, half });
               dynamicMiddles.set(`${system}:${k}:${ev.start}`, y - DYNAMIC_ASCENT / 2 + 1);
-              ctx.fillText(level, nx - half, y);
+              ctx.fillText(level, (row.jp === "only" ? (jpHit?.x ?? nx) : nx) - half, y);
               ctx.restore();
             }
             rangesByPart[part].forEach((range, ri) => {
@@ -1152,6 +1263,43 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
               if (no) {
                 const follows = rangeVoice.get(`${part}:${ri}`) ?? (rangeVoice.set(`${part}:${ri}`, 1), 1);
                 if (follows !== no) return;
+              }
+              if (row.jp === "only") {
+                // A numbered line has no staff to hang the mark on: it is drawn under the digits, in the band for its kind.
+                const jkey = `${k}:${range.mark}:${range.from}:${range.to}:${ri}`;
+                const x = jpHit?.x ?? nx;
+                const right = staves[k].getX() + staves[k].getWidth() - 8;
+                let open = jpSpans.get(jkey);
+                let reopened = false;
+                if (open && open.system !== system) {
+                  jpRanges.push({ ...open, continues: true });
+                  open = undefined;
+                  reopened = true;
+                }
+                if (!open)
+                  jpSpans.set(
+                    jkey,
+                    (open = {
+                      range: range.mark as JpRange["mark"],
+                      ...(range.mark === "hairpin"
+                        ? { direction: range.data.direction === "diminuendo" ? ("diminuendo" as const) : ("crescendo" as const) }
+                        : {}),
+                      k,
+                      system,
+                      x1: reopened ? staves[k].getNoteStartX() + 2 : x,
+                      x2: x,
+                      right,
+                      y: rowTop[k] + row.jpY0 + (range.mark === "hairpin" ? row.jpBandA : row.jpBandB),
+                      continued: reopened,
+                    }),
+                  );
+                open.x2 = x;
+                open.right = right;
+                if (ev.start === range.s1) {
+                  jpRanges.push({ ...open, continues: false });
+                  jpSpans.delete(jkey);
+                }
+                return;
               }
               const key = `${k}:${v}:${range.mark}:${range.from}:${range.to}:${ri}`;
               let span = spans.get(key);
@@ -1262,6 +1410,29 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   drawJianpuLinks(svg, placedRows, numberedSlurs, paint.ink);
   for (const key of [...pmRuns.keys()]) flushPm(key);
   for (const span of spans.values()) finishSpan(span);
+  // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
+  for (const open of jpSpans.values()) jpRanges.push({ ...open, continues: false });
+  for (const r of jpRanges) {
+    let { x1, x2 } = r;
+    if (r.range === "hairpin") {
+      const near = jpDynamics.filter((d) => d.k === r.k && d.system === r.system);
+      const at = near.find((d) => x1 >= d.x - d.half - 3 && x1 <= d.x + d.half + 3);
+      if (at) x1 = at.x + at.half + 3;
+      x2 = Math.max(x2 + 5, x1 + 30);
+      const stop = near.find((d) => d.x > x1 + 8 && x2 >= d.x - d.half - 3 && x2 <= d.x + d.half + 3 + 5);
+      if (stop) x2 = stop.x - stop.half - 3;
+    } else x2 += 4;
+    drawJianpuRange(svg, {
+      mark: r.range,
+      ...(r.direction ? { direction: r.direction } : {}),
+      x1,
+      x2: r.continues ? Math.max(x2, r.right) : x2,
+      y: r.y,
+      continued: r.continued,
+      continues: r.continues,
+      ink: paint.ink,
+    });
+  }
   ctx.setFillStyle(paint.ink);
   ctx.setStrokeStyle(paint.ink);
   extras.forEach((e) => e.setContext(ctx).draw());

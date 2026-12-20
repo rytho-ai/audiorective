@@ -134,7 +134,7 @@ test("two voices stack: voice 2 is drawn one line under voice 1, and a chord sta
   const notes = [n(36 + 27, 0, 3, 2), n(70, 0, 1, 1), n(72, 1, 1, 1), n(74, 2, 1, 1), n(63, 3, 1), n(67, 3, 1), n(70, 3, 1)];
   const { host, done } = draw(notes, "numbered");
   const ds = digits(host);
-  const first = ds.filter((d) => d.getAttribute("data-degree") === "5" && +d.getAttribute("x")! < 200);
+  const first = ds.filter((d) => d.getAttribute("data-degree") === "5" && +d.getAttribute("x")! < 260);
   expect(first.length).toBeGreaterThan(0);
   const v1y = Math.min(...ds.map((d) => +d.getAttribute("y")!));
   const v2 = host.querySelector<SVGGElement>('g.jp-el[data-voice="2"] text')!;

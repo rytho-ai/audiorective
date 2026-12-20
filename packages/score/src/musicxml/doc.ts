@@ -29,11 +29,13 @@ export type ScorePart = {
   /** The id in the source file (`P1`). */
   id: string;
   name: string;
+  /** The instrument the importer chose (or the app gave). */
   instrument: InstrumentId;
   /** Number of staves in the source file, tablature staves included. */
   staves: number;
   /** Written pitch minus sounding pitch, as the source file says (B♭ clarinet 2). */
   transpose: number;
+  /** The part's notes in time order. */
   notes: ScoreNote[];
 };
 
@@ -69,6 +71,12 @@ export type ScoreDoc = {
   frets: Record<string, Fret>;
   /** Repeat marks by 0-based measure index. */
   repeats: RepeatMarks;
+  /**
+   * App metadata as name/value text pairs, carried in the file as `<identification><miscellaneous><miscellaneous-field name="...">`
+   * (MusicXML 4.0's place for metadata the format has no element for; readers that do not know a name ignore it). The names belong to
+   * whoever writes them: this module only carries them, so keep a prefix of your own ("myapp:thing").
+   */
+  metadata?: Record<string, string>;
 };
 
 /** Something the model cannot hold, counted so that nothing is lost silently. */
