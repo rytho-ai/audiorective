@@ -70,24 +70,15 @@ function run(args, label, outDir) {
   });
 }
 
-async function main() {
-  const argv = process.argv.slice(2);
-  const smoke = argv.includes("--smoke");
-  const outIdx = argv.indexOf("--out");
-  const outDir = outIdx >= 0 ? resolve(argv[outIdx + 1]) : mkdtempSync(join(tmpdir(), "release-evals-"));
-  mkdirSync(outDir, { recursive: true });
-  const set = JSON.parse(readFileSync(join(here, "release-set.json"), "utf8"));
-  const runs = smoke ? 1 : set.runs;
-  const ids = smoke ? [set.functional.ids[3]] : set.functional.ids; // smoke: eval 114, the cheapest and the routing check
-  console.error(
-    `${smoke ? "SMOKE " : ""}release evals for ${set.skill}: ${ids.length} functional evals x ${runs} runs (${set.model}), trigger set x ${runs} runs. Raw JSON in ${outDir}`,
-  );
-
+/** The argument lists for the two runners. Both measure on `set.model`; a runner left on the CLI's default model would test another model than the release set names. */
+export function runnerArgs(set, { ids, runs, outDir, smoke }) {
   const triggerArgs = [
     "evals/run_trigger_evals.mjs",
     set.skill,
     "--runs",
     String(runs),
+    "--model",
+    set.model,
     "--json",
     join(outDir, "trigger.json"),
     ...(smoke ? ["--limit", "2"] : []),
@@ -104,6 +95,23 @@ async function main() {
     "--json",
     join(outDir, "functional.json"),
   ];
+  return { triggerArgs, functionalArgs };
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const smoke = argv.includes("--smoke");
+  const outIdx = argv.indexOf("--out");
+  const outDir = outIdx >= 0 ? resolve(argv[outIdx + 1]) : mkdtempSync(join(tmpdir(), "release-evals-"));
+  mkdirSync(outDir, { recursive: true });
+  const set = JSON.parse(readFileSync(join(here, "release-set.json"), "utf8"));
+  const runs = smoke ? 1 : set.runs;
+  const ids = smoke ? [set.functional.ids[3]] : set.functional.ids; // smoke: eval 114, the cheapest and the routing check
+  console.error(
+    `${smoke ? "SMOKE " : ""}release evals for ${set.skill}: ${ids.length} functional evals x ${runs} runs (${set.model}), trigger set x ${runs} runs. Raw JSON in ${outDir}`,
+  );
+
+  const { triggerArgs, functionalArgs } = runnerArgs(set, { ids, runs, outDir, smoke });
   await Promise.all([run(triggerArgs, "trigger", outDir), run(functionalArgs, "functional", outDir)]);
 
   let trigger, functional;
