@@ -329,7 +329,7 @@ h3 {
 /* layout */
 .layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 320px;
+  grid-template-columns: 212px minmax(0, 1fr) 308px;
   gap: var(--gap);
   padding: var(--s2) var(--edge) var(--s6);
   max-width: 1640px;
@@ -1778,7 +1778,7 @@ h3 {
 
 /* the palette stays one row at 1440 px even with the voice menu: separators sit closer, and the menu buttons trim their padding */
 .palette .sep {
-  margin: 0 var(--s1);
+  margin: 0 2px;
 }
 .palette > .pick > .tool.wide {
   padding: 0 5px;
@@ -1794,7 +1794,7 @@ h3 {
 
 /* English labels are longer than the Chinese ones: tighten the palette so the row still holds undo and redo at 1440 px */
 html:lang(en) .palette .sep {
-  margin: 0 var(--s1);
+  margin: 0 2px;
 }
 html:lang(en) .palette > .pick > .tool.wide {
   padding: 0 4px;

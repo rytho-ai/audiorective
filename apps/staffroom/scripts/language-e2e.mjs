@@ -306,7 +306,7 @@ try {
       small: tools
         .filter((e) => e.getBoundingClientRect().width < 28 || e.getBoundingClientRect().height < 28)
         .map((e) => e.id || e.dataset.dur || e.dataset.acc),
-      scrolls: pal.scrollWidth > pal.clientWidth + 1,
+      scrolls: pal.scrollWidth > pal.clientWidth + 1 ? `${pal.scrollWidth}>${pal.clientWidth}` : false,
     };
   };
   for (const [locale, name] of [
@@ -323,7 +323,7 @@ try {
           const r = await h(rowsOf);
           expect(r.rows === 1, `${id} at ${width}: the palette has ${r.rows} rows`);
           expect(!r.small.length, `${id} at ${width}: controls under 28 px: ${r.small.join(", ")}`);
-          if (width === 1440) expect(!r.scrolls, `${id} at 1440: the palette needs to scroll sideways`);
+          if (width === 1440) expect(!r.scrolls, `${id} at 1440: the palette needs to scroll sideways (${r.scrolls})`);
           await context.close();
         }
       }
