@@ -1971,7 +1971,8 @@ html:lang(en) .plabel {
   gap: var(--s2);
   min-width: 0;
 }
-.strip > * {
+.strip > *,
+.strip .prow {
   flex: none;
 }
 #mixer {

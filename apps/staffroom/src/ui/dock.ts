@@ -78,10 +78,12 @@ export function openDock(next: DockKind) {
       settle();
     };
     dock.addEventListener("transitionend", onEnd);
+    // transitionend does not fire if the transition is cancelled (a hidden tab, say): the clock settles it a moment after it should have ended
+    const wait = (parseFloat(getComputedStyle(dock).transitionDuration) || 0) * 1000 + 160;
     setTimeout(() => {
       dock.removeEventListener("transitionend", onEnd);
       settle();
-    }, 420);
+    }, wait);
   }
   $(`[data-dock="${next}"]`).focus({ preventScroll: true });
 }
