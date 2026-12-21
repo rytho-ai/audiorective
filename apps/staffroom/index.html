@@ -145,6 +145,20 @@
         <button class="play" id="playBtn" data-i18n-aria="top.play">
           <svg width="14" height="14" viewBox="0 0 14 14" id="playIcon"><path d="M3 1.5v11l9.5-5.5z" fill="currentColor" /></svg>
         </button>
+        <!-- opens the side panel on History: the change list and Undo (ui/dock.ts) -->
+        <button
+          class="iconbtn"
+          id="historyBtn"
+          aria-controls="dock"
+          aria-expanded="false"
+          data-i18n-aria="history.title"
+          data-i18n-title="history.title"
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
         <!-- opens the side panel on Settings: language, theme and the external agent (ui/dock.ts) -->
         <div class="popwrap settingswrap">
           <button
@@ -236,13 +250,6 @@
               </div>
             </div>
           </div>
-          <button class="chip historychip" id="historyBtn" aria-controls="dock" aria-expanded="false">
-            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
-              <path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <span data-i18n="history.title"></span>
-          </button>
         </div>
         <div class="palette" role="toolbar" data-i18n-aria="palette.label">
           <button class="tool wide" id="inputBtn" aria-pressed="false" data-i18n-title="palette.input.tip">
