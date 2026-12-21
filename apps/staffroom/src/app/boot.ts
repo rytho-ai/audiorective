@@ -45,18 +45,16 @@ let markReady: () => void = () => {};
 /** Resolves once the page is revealed: its text applied, the notation fonts loaded and the first score drawn. */
 export const appReady = new Promise<void>((resolve) => (markReady = resolve));
 
-/** The boot screen of index.html: how far along it is, and what it is waiting for. */
-function bootStep(fraction: number, text: string) {
-  const fill = document.getElementById("bootFill");
+/** The boot screen of index.html: what it is waiting for (the bar itself only sweeps, it does not measure). */
+function bootStep(text: string) {
   const step = document.getElementById("bootStep");
-  if (fill) fill.style.width = `${Math.round(fraction * 100)}%`;
   if (step) step.textContent = text;
 }
 
 /** Show the whole page at once; the boot screen fades out. */
 function revealPage() {
   const screen = document.getElementById("boot");
-  bootStep(1, t("boot.score"));
+  bootStep(t("boot.score"));
   screen?.classList.add("leaving");
   document.documentElement.classList.remove("booting");
   setTimeout(() => screen?.remove(), 220);
@@ -150,9 +148,9 @@ export function startApp() {
   (async () => {
     // The page stays behind the boot screen until the score can be drawn with its real fonts; a font that never arrives
     // (offline, blocked) must not keep it there, so after 8 s the page shows with whatever fonts it has.
-    bootStep(0.45, t("boot.font"));
+    bootStep(t("boot.font"));
     await Promise.race([Promise.all([notationFontsReady, document.fonts.ready]), new Promise((resolve) => setTimeout(resolve, 8000))]);
-    bootStep(0.85, t("boot.score"));
+    bootStep(t("boot.score"));
     scheduleRender();
     await nextFrame();
     await nextFrame();
