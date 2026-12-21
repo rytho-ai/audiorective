@@ -68,11 +68,19 @@ function clampPitch(v: number): number {
   return Number.isFinite(v) ? Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, v)) : 0;
 }
 
-/** Takes a gain to zero by `end` from wherever it is: a linear ramp would start at the previous event, which may be long ago. */
-function fadeOut(gain: AudioParam, end: number) {
+/** Fade from the current level and return the time the voice can safely stop. */
+function fadeOut(node: GainNode, end: number): number {
+  const gain = node.gain;
+  // A stalled main thread may have spent the lead time. The audio thread can already
+  // be rendering the next block, so keep the same scheduling margin as a fresh switch.
+  end = Math.max(end, node.context.currentTime + LEAD);
   gain.cancelScheduledValues(end - FADE);
   gain.setTargetAtTime(0, end - FADE, FADE / 5);
+  // If queuing the automation itself stalled, the fade may only be starting now.
+  const now = node.context.currentTime;
+  if (now > end - FADE) end = now + LEAD;
   gain.setValueAtTime(0, end);
+  return end;
 }
 
 type Mode = "bp" | "ss";
@@ -274,16 +282,15 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
   pause(): void {
     if (this._scrubbing.value) this.scrub(null);
     if (!this._playing.value) return;
-    const end = this.now + LEAD;
+    const end = this.silence(this.now + LEAD);
     const p = this.positionAt(end);
-    this.silence(end);
     this.anchorPos = p;
     this._playing.value = false;
     this._position.value = p;
     this.stopTimer();
   }
 
-  /** Moves the playhead, clamped into the buffer. A playing player jumps without a click (the new position is heard 10 ms later behind a 4 ms fade each way); a paused one just remembers the position. */
+  /** Moves the playhead, clamped into the buffer. During playback the jump normally takes 10 ms, with a 4 ms fade each way. If scheduling runs late, the jump waits for the fade-out. A paused player remembers the position. */
   seek(seconds: number): void {
     const p = Math.max(0, Math.min(seconds, Math.max(0, this.duration - 0.01)));
     if (this._scrubbing.value) {
@@ -430,10 +437,9 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
 
   /** Fades the current voice out by `end`, starts `mode` at source position `pos` (default: where the playhead will be) from `end`. */
   private transition(mode: Mode, pos: number | null) {
-    const end = this.now + LEAD;
+    const requested = this.now + LEAD;
+    const end = this.mode ? this.silence(requested, mode === "ss" && this.mode === "ss") : requested;
     const at = pos ?? this.positionAt(end);
-    const old = this.mode;
-    if (old) this.silence(end, mode === "ss" && old === "ss");
     this.anchorPos = at;
     this.anchorTime = end;
     this.busyUntil = end + FADE;
@@ -468,11 +474,11 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
     }
   }
 
-  /** Fades the sounding voice to nothing by `end` and releases it. `keepStretch`: a stretch start follows in the same call, so leave its time map alone. */
+  /** Releases the sounding voice and returns the actual fade deadline. `keepStretch`: a stretch start follows in the same call, so leave its time map alone. */
   private silence(end: number, keepStretch = false) {
     if (this.voice) {
       const { src, gain } = this.voice;
-      fadeOut(gain.gain, end);
+      end = fadeOut(gain, end);
       src.stop(end + 0.002);
       src.onended = () => {
         src.disconnect();
@@ -481,11 +487,12 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
       this.voice = null;
     }
     if (this.mode === "ss") {
-      fadeOut(this.ssGain.gain, end);
+      end = fadeOut(this.ssGain, end);
       // One future segment at a time: a second `schedule()` would drop the first.
       if (!keepStretch) void this.ss?.schedule({ output: end, active: false });
     }
     if (!keepStretch) this.mode = null;
+    return end;
   }
 
   private startTimer() {
