@@ -1,6 +1,6 @@
 # Audiorective website
 
-[Examples](https://audiorective-showroom.vercel.app/examples/) teach a single technique. [Apps](https://audiorective-showroom.vercel.app/apps/) are standalone projects. Keep existing `/showroom/<slug>/` and `/showroom/apps/<slug>/` launch URLs working for bookmarks and documentation.
+[Examples](https://audiorective.rytho.ai/examples/) teach a single technique. [Apps](https://audiorective.rytho.ai/apps/) are standalone projects. Keep existing `/showroom/<slug>/` and `/showroom/apps/<slug>/` launch URLs working for bookmarks and documentation.
 
 ## Publish an example
 
@@ -33,3 +33,9 @@ pnpm --filter @audiorective/web preview
 ```
 
 The second site build picks up the new images and clears the output directory. Bundle the apps again before previewing. Open both galleries and check the thumbnail, launch state and source link of each changed entry. For documentation changes, run `pnpm check:doc-links` and follow the links in the rendered guide.
+
+## Deploy the site
+
+Run `pnpm build:site` from the repository root to build the Astro site and bundle all standalone apps into `apps/web/dist`. Preview the result with `npx wrangler@4.176.0 dev --local`.
+
+[Deploy site](../../.github/workflows/deploy-site.yml) publishes that directory to [audiorective.rytho.ai](https://audiorective.rytho.ai/) on every push to `main`. To retry, run the workflow manually on `main`. It uses the repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (Edit Cloudflare Workers for the Rytho account and the rytho.ai zone). The custom domain is configured in [wrangler.jsonc](../../wrangler.jsonc). Keep the Vercel project available for existing bookmarks.

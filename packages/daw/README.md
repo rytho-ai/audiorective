@@ -37,8 +37,8 @@ reopened.dispose();
 
 ## Docs
 
-- [DAW guide](https://audiorective-showroom.vercel.app/docs/daw/)
-- [Score in a song](https://audiorective-showroom.vercel.app/docs/daw-score/)
-- [DAWproject support](https://audiorective-showroom.vercel.app/docs/dawproject-support/)
+- [DAW guide](https://audiorective.rytho.ai/docs/daw/)
+- [Score in a song](https://audiorective.rytho.ai/docs/daw-score/)
+- [DAWproject support](https://audiorective.rytho.ai/docs/dawproject-support/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

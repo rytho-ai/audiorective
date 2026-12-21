@@ -2,7 +2,7 @@
 
 Play a brass melody by combining breath pressure and valve fingering. Choose **Play melody** to hear the range. For manual control, hold **Space**, adjust breath with **↑ / ↓**, and press **1**, **2**, or **3** together or separately.
 
-[Open Glass Trumpet](https://audiorective-showroom.vercel.app/showroom/apps/glass-trumpet/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Glass Trumpet](https://audiorective.rytho.ai/showroom/apps/glass-trumpet/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Transparent player holding a brass trumpet](../web/public/showroom/thumbs/app-glass-trumpet.jpg)
 

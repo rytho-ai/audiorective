@@ -2,7 +2,7 @@
 
 Play a sampled piano under a pair of transparent hands. Choose **Play duet** to watch a score unfold, then switch to free play. Press **A W S E D** for five neighboring notes and hold **Space** to sustain them.
 
-[Open Glass Piano](https://audiorective-showroom.vercel.app/showroom/apps/glass-piano/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Glass Piano](https://audiorective.rytho.ai/showroom/apps/glass-piano/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Transparent hands playing a piano keyboard](../web/public/showroom/thumbs/app-glass-piano.jpg)
 

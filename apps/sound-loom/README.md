@@ -2,7 +2,7 @@
 
 Scratch a song to knit a patterned scarf. Choose **Play song** or drop in an audio file. Press **Space** to toggle playback and hold **← / →** to scratch faster. Change the yarn or needle, then open **Take & textile** to replay the result.
 
-[Open Sound Loom](https://audiorective-showroom.vercel.app/showroom/apps/sound-loom/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Sound Loom](https://audiorective.rytho.ai/showroom/apps/sound-loom/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A woven pattern beside the turntable](../web/public/showroom/thumbs/app-sound-loom.jpg)
 

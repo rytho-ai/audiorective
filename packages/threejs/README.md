@@ -46,6 +46,6 @@ scene.add(anchor);
 
 ## Docs
 
-- [three.js guide](https://audiorective-showroom.vercel.app/docs/threejs/)
+- [three.js guide](https://audiorective.rytho.ai/docs/threejs/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

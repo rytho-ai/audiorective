@@ -2,7 +2,7 @@
 
 Record audio and MIDI, arrange clips on a timeline, and mix a song in your browser. Open the demo song, press **Play**, then switch to **Session** to launch groups of clips on the beat.
 
-[Open the demo song](https://audiorective-showroom.vercel.app/showroom/apps/daw-studio/?project=demo) · [Choose a project](https://audiorective-showroom.vercel.app/showroom/apps/daw-studio/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open the demo song](https://audiorective.rytho.ai/showroom/apps/daw-studio/?project=demo) · [Choose a project](https://audiorective.rytho.ai/showroom/apps/daw-studio/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![DAW Studio showing a multitrack arrangement](../web/public/showroom/thumbs/app-daw-studio.jpg)
 

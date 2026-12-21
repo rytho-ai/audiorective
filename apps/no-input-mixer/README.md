@@ -2,7 +2,7 @@
 
 Make a mixer play its own feedback. Start with your volume low and choose **Play low note**. Tap **1–3** to excite a return, hold **Space** to boost it, and press **Esc** to cut the loop.
 
-[Open No-Input Mixer](https://audiorective-showroom.vercel.app/showroom/apps/no-input-mixer/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open No-Input Mixer](https://audiorective.rytho.ai/showroom/apps/no-input-mixer/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A three-channel feedback mixer with knobs and faders](../web/public/showroom/thumbs/app-no-input-mixer.jpg)
 

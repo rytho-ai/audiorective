@@ -39,7 +39,7 @@ rack.setParam("amp.level", 0.5);
 
 ## Docs
 
-- [Rack guide](https://audiorective-showroom.vercel.app/docs/rack/)
-- [Modules](https://audiorective-showroom.vercel.app/docs/modules/)
+- [Rack guide](https://audiorective.rytho.ai/docs/rack/)
+- [Modules](https://audiorective.rytho.ai/docs/modules/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

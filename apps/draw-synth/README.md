@@ -2,7 +2,7 @@
 
 Draw one cycle of a waveform and hear it repeat as a melody. Press **▶** in the center and reshape the gold curve. Switch to **Harmonics** and drag a spoke to bring out one frequency.
 
-[Open Draw Synth](https://audiorective-showroom.vercel.app/showroom/apps/draw-synth/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Draw Synth](https://audiorective.rytho.ai/showroom/apps/draw-synth/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Circular waveform editor with a ring of sequencer steps](../web/public/showroom/thumbs/app-draw-synth.jpg)
 

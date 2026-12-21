@@ -2,7 +2,7 @@
 
 Sculpt a piece of clay into a percussion instrument. Choose **Start wheel**, drag the clay to reshape it, and tap to hear the result. Choose **Fire clay** to keep a piece on the shelf while you make the next one.
 
-[Open Sound Clay](https://audiorective-showroom.vercel.app/showroom/apps/sound-clay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Sound Clay](https://audiorective.rytho.ai/showroom/apps/sound-clay/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A piece of marbled clay on the wheel](../web/public/showroom/thumbs/app-sound-clay.jpg)
 

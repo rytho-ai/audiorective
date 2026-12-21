@@ -38,7 +38,7 @@ function Volume() {
 
 ## Docs
 
-- [React guide](https://audiorective-showroom.vercel.app/docs/react/)
-- [Client-only boundary](https://audiorective-showroom.vercel.app/docs/client-boundary/) for server-rendered frameworks
+- [React guide](https://audiorective.rytho.ai/docs/react/)
+- [Client-only boundary](https://audiorective.rytho.ai/docs/client-boundary/) for server-rendered frameworks
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

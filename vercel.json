@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm -r build && node scripts/bundle-showroom-apps.mjs",
+  "buildCommand": "pnpm build:site",
   "outputDirectory": "apps/web/dist"
 }

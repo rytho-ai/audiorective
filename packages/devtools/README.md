@@ -29,6 +29,6 @@ console.log(level.amplitude, level.peakDbFS); // about 0.5 and -6.02
 
 ## Docs
 
-- [Devtools guide](https://audiorective-showroom.vercel.app/docs/devtools/)
+- [Devtools guide](https://audiorective.rytho.ai/docs/devtools/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

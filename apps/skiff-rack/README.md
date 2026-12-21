@@ -2,7 +2,7 @@
 
 Patch a modular synth while it plays. Choose **Start** to hear the bass line, then drag a cable from an output jack to an input. Load the **Keys** patch and press **A S D F** to play a chord.
 
-[Open Skiff Rack](https://audiorective-showroom.vercel.app/showroom/apps/skiff-rack/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Skiff Rack](https://audiorective.rytho.ai/showroom/apps/skiff-rack/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Synth modules connected by patch cables](../web/public/showroom/thumbs/app-skiff-rack.jpg)
 

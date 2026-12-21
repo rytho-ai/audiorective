@@ -2,7 +2,7 @@
 
 Mix two tracks in your browser with the ARC-2 controller. Start **Low Tide** on deck A (120 BPM). Press **Sync** on deck B, start **Neon Relay** (126 BPM), then slide the crossfader toward B to hear the transition.
 
-[Open ARC-2](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/?controller) · [Open the mixer](https://audiorective-showroom.vercel.app/showroom/apps/dj-booth/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open ARC-2](https://audiorective.rytho.ai/showroom/apps/dj-booth/?controller) · [Open the mixer](https://audiorective.rytho.ai/showroom/apps/dj-booth/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![ARC-2 with two jog wheels, stacked waveforms and a central mixer](../web/public/showroom/thumbs/app-dj-booth.jpg)
 

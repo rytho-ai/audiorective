@@ -2,7 +2,7 @@
 
 Blow a glass vessel and tune a set of water glasses. Choose **Start furnace**, hold **B** to blow, and pinch the hot glass. Switch to **Water glasses**, press **1–8** to strike a glass, then change its fill level and play it again.
 
-[Open Glassblower](https://audiorective-showroom.vercel.app/showroom/apps/glassblower/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Glassblower](https://audiorective.rytho.ai/showroom/apps/glassblower/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A glowing glass vessel on the end of a blowpipe](../web/public/showroom/thumbs/app-glassblower.jpg)
 
