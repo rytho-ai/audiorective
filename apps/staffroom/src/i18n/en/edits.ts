@@ -14,6 +14,7 @@ export const edits: Messages<typeof zh> = {
   "history.undone": "undone",
   "history.empty": "No changes yet",
   "parts.notation": "{name} notation",
+  "parts.notation.head": "Notation",
   "parts.notation.staff": "Staff",
   "parts.notation.numbered": "Numbers",
   "parts.notation.both": "Both",

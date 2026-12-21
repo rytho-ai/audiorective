@@ -440,15 +440,27 @@ h3 {
 /* parts / mixer */
 .prow {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   grid-template-rows: auto auto;
   gap: var(--s1);
   align-items: center;
   padding: var(--s2) 0;
 }
+/* Beside the card's other groups (below 1241 px) a part is one compact row: instrument, M, S and a short volume slider. */
 @media (max-width: 1240px) {
   .prow {
-    min-width: 190px;
+    grid-template-columns: auto auto auto 96px;
+    grid-template-rows: auto;
+    gap: var(--s2);
+    min-width: 0;
+  }
+  .prow .vol {
+    grid-column: auto;
+  }
+}
+@media (max-width: 880px) {
+  .prow {
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(96px, 40%);
   }
 }
 .pick {
@@ -457,6 +469,9 @@ h3 {
 .picker {
   display: inline-flex;
   align-items: center;
+  justify-self: start;
+  max-width: 100%;
+  white-space: nowrap;
   gap: var(--s2);
   border: 0;
   background: transparent;
@@ -832,42 +847,60 @@ h3 {
   color: var(--ink);
   box-shadow: 0 1px 4px rgba(70, 55, 25, 0.12);
 }
-/* The notation choice of one part in the mixer: three buttons in the same segmented style, one under the instrument row. */
-.seg.notation {
-  grid-column: 1 / -1;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  padding: 2px;
-  border-radius: 10px;
+/* The notation choice of a part, at the end of its instrument menu: three buttons in the segmented style, one control per hand for a piano.
+   The menu's own button style (full-width rows) is undone inside it. */
+.partmenu {
+  min-width: 210px;
 }
-.seg.notation button {
-  padding: var(--s1);
-  font-size: 11.5px;
-  border-radius: var(--s2);
+.partmenu > button {
+  padding-block: 5px;
 }
-/* A part with two numberable staves (a piano): one choice per hand, its label above a full-width segmented control, so a long label or
-   language never squeezes the three buttons. */
-.notation-hands {
-  grid-column: 1 / -1;
+.notation-section {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  padding: 0 var(--s2) var(--s1);
 }
-.notation-hands .seg.notation {
-  grid-column: auto;
-  min-width: 0;
-  margin-bottom: 4px;
-}
-.notation-hands .seg.notation button {
-  min-width: 0;
-  white-space: nowrap;
-}
-.notation-hands .hand {
+.notation-section .hand {
   font-size: 11px;
   line-height: 1.2;
   color: var(--muted);
   white-space: nowrap;
   padding-left: 2px;
+}
+.menu .seg.notation {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  margin-bottom: 4px;
+}
+.menu .seg.notation button {
+  display: block;
+  width: auto;
+  min-width: 0;
+  padding: var(--s1);
+  font-size: 11.5px;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: var(--s2);
+}
+.seg button[aria-checked="true"],
+.menu .seg button[aria-checked="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 1px 4px rgba(70, 55, 25, 0.12);
+}
+/* A part not written on a plain staff says so on its row: a tiny "123". */
+.nbadge {
+  font:
+    600 9.5px/1 "JetBrains Mono",
+    monospace;
+  font-style: normal;
+  padding: 2px 4px;
+  border-radius: 6px;
+  background: var(--you-soft);
+  color: var(--you-text);
 }
 .hint {
   margin: var(--s2) 0 0;
