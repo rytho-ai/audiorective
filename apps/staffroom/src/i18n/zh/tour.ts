@@ -10,6 +10,6 @@ export const tour = {
   "tour.play.hint": "按播放（或空白鍵），聽一下你寫的音。這一步結束時會自動停下來。",
   "tour.mark.title": "加一個記號",
   "tour.mark.hint": "選著那個音，打開「記號」選斷奏，或直接按 Shift S。",
-  "tour.agent.title": "接上你自己的 Agent",
-  "tour.agent.hint": "沒有 Agent 就按「略過」。有的話，照面板裡的兩行指令做，再打開「連到 Agent」。",
+  "tour.download.title": "下載你的樂譜",
+  "tour.download.hint": "按「下載」，選一種格式（PDF、MusicXML、MIDI…），把樂譜帶走。",
 } as const;

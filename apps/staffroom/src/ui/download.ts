@@ -102,6 +102,7 @@ export async function download(kind: Download) {
     else if (kind === "midi") await midi();
     else if (kind === "wav") await wav();
     else await pages(kind);
+    state.downloads++;
   } catch (error) {
     toast(t("dl.failed", { why: (error as Error).message }));
   } finally {

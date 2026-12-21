@@ -18,15 +18,15 @@ The agent always works on the **written** score (what the person edits and saves
    #   args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
    ```
 
-3. Open the Staffroom page and turn on 連到 Agent (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
+3. Open the Staffroom page and, in Settings (the gear), turn on 允許外部 Agent 連線 / "Allow an external agent to connect" (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
 4. The agent calls `score_status` (short: the mode, its proposals, the person's selection, the parts), reads `score_guide` once for the manual, then calls `run_operation` with `score.read`.
 
 ### In the page
 
-The agent panel (right side) holds the mode switch, the connection block, the activity log and the proposal card. With no agent connected it says 未連線 and shows the two commands to run.
+The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode and the "How to connect" steps with the two commands to run; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
 
 1. Build the relay and register it as in "Connect" above (the block shows both commands with the port you set and a copy button; the register command adds `--allow-origin <origin>` when the page is not served from this machine). The default port is 7777; type another in the port box and press Enter, and the command follows it. It must match the `--port` the relay was registered with.
-2. Turn on **連到 Agent**. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload.
+2. Turn on **允許外部 Agent 連線** in Settings. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload.
 3. Choose **先提議** (the default) or **直接寫入** with the mode switch. The agent reads it on every call, so it takes effect at once.
 
 What the status says:
@@ -42,7 +42,7 @@ While connected, every call is one line in the log: the tool in plain words, its
 
 Proposals from `propose_measures` go to one store: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes it wrote flash in the agent colour, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
 
-To connect Claude Code to the page you have open: build the relay, run `claude mcp add staffroom -- node <repo>/packages/mcp/dist/cli.js --port 7777`, start a new Claude Code session, turn on 連到 Agent in the page, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
+To connect Claude Code to the page you have open: build the relay, run `claude mcp add staffroom -- node <repo>/packages/mcp/dist/cli.js --port 7777`, start a new Claude Code session, turn on 允許外部 Agent 連線 in Settings in the page, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
 
 Code wiring: `src/app/external-session.ts` builds `agentTools({ project, mode, proposals, save })` and `installAgentBridge({ tools, project, url, onStatus, onCall })`. The host supplies the written Project, a `mode()` getter and a `ProposalSink` that writes to `src/proposals.ts`. The sink also answers `status()` (open proposals and what the person did with the answered ones, each reported once), which `score_status` reads. `export_midi` saves the file through the browser's download.
 
@@ -153,7 +153,7 @@ Example 2, propose: the same bar, as a suggestion.
 
 ## Check it without an agent
 
-`pnpm -C apps/staffroom test:mcp-e2e-app` does the same against the real page: it needs the dev server running on `127.0.0.1:5431`, starts the relay on a free port, turns on 連到 Agent with real clicks, and drives proposals, accept and reject in the page, a live write, 撤回 Agent 上一批 and the switch off.
+`pnpm -C apps/staffroom test:mcp-e2e-app` does the same against the real page: it needs the dev server running on `127.0.0.1:5431`, starts the relay on a free port, allows the agent in Settings with real clicks, and drives proposals, accept and reject in the page, a live write, 撤回 Agent 上一批 and the switch off.
 
 `pnpm -C apps/staffroom test:mcp-e2e` starts the relay from this checkout, opens a harness page in headless Chrome and drives the tools through the MCP SDK client: guide, read, write in live mode, refusal and proposal in propose mode, undo. It needs `pnpm --filter @audiorective/mcp build` and Chrome (`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`, default `/usr/bin/google-chrome`).
 

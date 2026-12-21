@@ -33,6 +33,10 @@ describe("settings", () => {
     // a page that saved the old "source" field still loads
     expect(loadSettings(store(JSON.stringify({ source: "scripted", on: true, port: 7790 })))).toEqual({ on: true, port: 7790 });
   });
+  it("keeps the agent off for a new visitor and on for one whose saved setting had it on", () => {
+    expect(loadSettings(store()).on).toBe(false);
+    expect(loadSettings(store(JSON.stringify({ on: true, port: 7777 }))).on).toBe(true);
+  });
   it("survives a storage that throws, and no storage", () => {
     const broken = {
       getItem: () => {

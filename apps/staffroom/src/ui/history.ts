@@ -67,5 +67,6 @@ export function renderHistory() {
         .join("")
     : `<li class="empty">${t("history.empty")}</li>`;
   ($("#undoYou") as HTMLButtonElement).disabled = !entries.some((e) => e.side === "undo" && e.author !== AGENT);
-  ($("#undoAgent") as HTMLButtonElement).disabled = !entries.some((e) => e.side === "undo" && e.author === AGENT);
+  // The agent's undo is there only while an agent is allowed to connect and has something to undo.
+  $("#undoAgent").hidden = !(state.external.on && entries.some((e) => e.side === "undo" && e.author === AGENT));
 }

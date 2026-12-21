@@ -2,7 +2,8 @@
 /**
  * End-to-end proof, with no LLM, that an external agent can work in the REAL Staffroom page over MCP:
  * the relay (packages/mcp/dist/cli.js, stdio) + the MCP SDK client + headless Chrome on the running dev server.
- * The page is driven with real clicks; the agent side is plain MCP tool calls.
+ * The page is driven with real clicks; the agent side is plain MCP tool calls. The agent is off by default: it is allowed in Settings (side
+ * panel), after which its chip and its tab appear.
  *
  * Needs: `pnpm --filter @audiorective/mcp build`, the dev server (`pnpm --filter @audiorective/staffroom dev`, port 5431) and Chrome
  * (PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, default /usr/bin/google-chrome). STAFFROOM_URL overrides the page address.
@@ -87,6 +88,8 @@ try {
   await page.waitForFunction(() => window.__score?.project && window.__score?.proposals, null, { timeout: 30000 });
   const h = (fn, arg) => page.evaluate(fn, arg);
   const until = (fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, { timeout });
+  /** Show one tab of the side panel (Settings, Agent or History); the panel is open from the first step on. */
+  const showTab = (name) => page.click(`#tab${name}`);
   /** The cello part and its notes, read from the page's Project. */
   const cello = await h(() => {
     const parts = window.__score.parts();
@@ -106,6 +109,15 @@ try {
     );
   const version = () => h(() => window.__score.project.cells.version.value);
   const logText = () => h(() => document.querySelector("#chat").innerText);
+
+  await step("with no agent allowed there is no agent chip, no You chip, no Agent tab and no agent undo", async () => {
+    expect(
+      (await page.locator("#agentChip, #youChip, #tabAgent, #undoAgent").evaluateAll((els) => els.every((el) => el.checkVisibility() === false))) ===
+        true,
+      "an agent control shows while the agent is off",
+    );
+    await page.click("#settingsBtn");
+  });
 
   await step("the panel starts not connected: how to connect opens in place with real commands, and the mode is 先提議", async () => {
     expect((await page.textContent("#extStatusLabel")) === "未連線", "status should start as 未連線");
@@ -127,6 +139,10 @@ try {
     expect((await h(() => document.querySelector("#agentSt").textContent)) === "已連線", "top chip does not say 已連線");
     const saved = await h(() => JSON.parse(localStorage.getItem("staffroom.externalAgent")));
     expect(saved.on === true && saved.port === relayPort, JSON.stringify(saved));
+    expect(await page.locator("#youChip").isVisible(), "the You chip did not appear with the agent");
+    await page.click("#agentChip");
+    expect((await page.getAttribute("#tabAgent", "aria-selected")) === "true", "the Agent chip did not open the Agent tab");
+    expect((await page.textContent("#agentStatusLabel")) === "已連線", "the Agent tab does not say 已連線");
   });
 
   await step("MCP: the agent reads the score, and the call shows in the activity log", async () => {
@@ -138,7 +154,7 @@ try {
   await step(
     "MCP: a wrong mark call names what is accepted with an example; setTitle, setTempo and setSpelling work and show in the page",
     async () => {
-      await page.click('#modeSeg button[data-mode="live"]');
+      await page.click('#modeSegAgent button[data-mode="live"]');
       const bad = await op("score.setMark", { mark: "hairpin", range: { from: "x", to: "y" }, data: {} });
       expect(bad.isError && bad.text.includes('"direction" is required') && bad.text.includes("Example:"), bad.text);
       const title = await op("score.setTitle", { title: "E2E title" });
@@ -152,14 +168,14 @@ try {
         expect(!sp.isError && sp.text.includes(`Cb${Number(white[1]) + 1}`), sp.text);
       }
       await until(() => document.querySelector("#tempoMore") && !document.querySelector("#tempoMore").hidden);
-      await page.click('#modeSeg button[data-mode="live"]');
+      await page.click('#modeSegAgent button[data-mode="live"]');
     },
   );
 
   await step(
     "先提議: propose_measures for the cello's bars 1-2 draws the purple boxes and the card with the reason; the score is unchanged",
     async () => {
-      await page.click('#modeSeg button[data-mode="propose"]');
+      await page.click('#modeSegAgent button[data-mode="propose"]');
       const celloBefore = await celloNotes(0, 16);
       const v = await version();
       const reason = "Arpeggiate the chords under the flute.";
@@ -221,7 +237,7 @@ try {
   });
 
   await step("直接寫入 (real click): run_operation score.writeRange for bar 3 lands, is logged and appears in the history as the agent", async () => {
-    await page.click('#modeSeg button[data-mode="live"]');
+    await page.click('#modeSegAgent button[data-mode="live"]');
     expect(JSON.parse((await call("score_status")).text).mode === "live", "score_status does not show the switch to live");
     const r = await op("score.writeRange", {
       clipId: cello.clipId,
@@ -248,7 +264,9 @@ try {
   });
 
   await step("撤回 Agent 上一批 takes back bar 3 and keeps bar 1", async () => {
+    await showTab("History");
     await page.click("#undoAgent");
+    await showTab("Agent");
     await until(
       ([id]) => {
         const clip = window.__score.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id);
@@ -288,7 +306,9 @@ try {
       );
       expect(plain.includes("drums m2 down: bd q | r q | bd q | r q"), "second bar missing");
       expect(await page.locator("#history li:first-child .dot.agent").count(), "newest history line is not in the agent colour");
+      await showTab("History");
       await page.click("#undoAgent");
+      await showTab("Agent");
       await until((id) => window.__score.project.tracks.flatMap((t) => t.clips).find((c) => c.id === id).midi.notes.value.length === 0, drums);
       expect((await celloNotes(0, 4)).length === 4, "bar 1 of the cello was taken back too");
     },
@@ -345,7 +365,7 @@ try {
       expect(bad.isError && bad.text.includes("[1,2]"), `voice 3 should name 1 and 2: ${bad.text}`);
 
       // propose mode: the preview keeps the bass drawn, accepting keeps it too
-      await page.click('#modeSeg button[data-mode="propose"]');
+      await page.click('#modeSegAgent button[data-mode="propose"]');
       const p = await call("propose_measures", {
         part: cello.index,
         reason: "A lower line over the same bass.",
@@ -360,7 +380,7 @@ try {
       expect((await bassId()) === bass, "accepting a voice 1 proposal removed the held bass");
 
       // live again; without voice the range replaces every voice, as the description says
-      await page.click('#modeSeg button[data-mode="live"]');
+      await page.click('#modeSegAgent button[data-mode="live"]');
       const all = await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 28, notes: [{ pitch: 60, start: 24, duration: 4 }] });
       expect(!all.isError, all.text);
       expect(!(await bassId()), "without voice the held bass should have been replaced with everything else");
@@ -384,9 +404,14 @@ try {
   });
 
   await step("the switch off: status 未連線, and a further MCP call fails cleanly", async () => {
+    await showTab("Settings");
     await page.click("#extToggle");
     await until(() => document.querySelector("#extStatusLabel").textContent === "未連線");
     expect((await h(() => document.querySelector("#agentSt").textContent)) === "未連線", "top chip");
+    expect(
+      await page.locator("#agentChip, #tabAgent").evaluateAll((els) => els.every((el) => el.checkVisibility() === false)),
+      "the Agent chip or tab stays after the switch is off",
+    );
     const saved = await h(() => JSON.parse(localStorage.getItem("staffroom.externalAgent")));
     expect(saved.on === false, "off not saved");
     const r = await op("score.read");

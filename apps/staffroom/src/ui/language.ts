@@ -1,5 +1,5 @@
 /**
- * The settings menu in the top bar (the language and the theme), and everything a language switch has to redraw.
+ * The language and theme choices of the Settings tab (ui/dock.ts), and everything a language switch has to redraw.
  *
  * index.html carries its text as `data-i18n` (text), `data-i18n-html` (text with <kbd> or <code>), `data-i18n-title`, `data-i18n-aria` and
  * `data-i18n-placeholder`; `applyStaticText` fills them from the messages. What the other modules draw as they go (menus, panels, history,
@@ -14,8 +14,9 @@ import { project, registerOperations, template } from "../app/model";
 import { templateTitle } from "../templates";
 import { LANGUAGES, language, onLanguageChange, setLanguage, t, type Language, type MsgId } from "../i18n";
 import { renderHistory } from "./history";
-import { focusFirstOnKey, navigateMenu, renderKitMenu, renderTemplateMenu } from "./menus";
+import { renderKitMenu, renderTemplateMenu } from "./menus";
 import { renderMixer, renderSound } from "./parts";
+import { toggleDock } from "./dock";
 import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 import { state } from "../app/state";
 
@@ -61,19 +62,26 @@ export function setTheme(next: Theme) {
   scheduleRender();
 }
 
-/** The settings menu: the language in use and the theme in use are the checked items. */
+/** The Settings tab's two choices: the language in use and the theme in use are the checked buttons. */
 function renderSwitch() {
-  $("#langMenu").innerHTML = LANGUAGES.map(
-    (l) => `<button role="menuitemradio" data-lang="${l.id}" lang="${l.id}" aria-checked="${l.id === language()}">${l.name}</button>`,
+  const at = document.activeElement as HTMLElement | null;
+  const was = at?.dataset.lang
+    ? `[data-lang="${at.dataset.lang}"]`
+    : at?.dataset.themeChoice
+      ? `[data-theme-choice="${at.dataset.themeChoice}"]`
+      : null;
+  const choices = (id: string) => {
+    const el = $(id);
+    el.setAttribute("role", "radiogroup");
+    return el;
+  };
+  choices("#langMenu").innerHTML = LANGUAGES.map(
+    (l) => `<button role="radio" data-lang="${l.id}" lang="${l.id}" aria-checked="${l.id === language()}">${l.name}</button>`,
   ).join("");
-  $("#themeMenu").innerHTML = THEMES.map(
-    (id) => `<button role="menuitemradio" data-theme-choice="${id}" aria-checked="${id === theme()}">${t(`theme.${id}` as const)}</button>`,
+  choices("#themeMenu").innerHTML = THEMES.map(
+    (id) => `<button role="radio" data-theme-choice="${id}" aria-checked="${id === theme()}">${t(`theme.${id}` as const)}</button>`,
   ).join("");
-}
-
-function closeSwitch() {
-  $("#settingsMenu").classList.remove("on");
-  $("#settingsBtn").setAttribute("aria-expanded", "false");
+  if (was) document.querySelector<HTMLElement>(`#langMenu ${was}, #themeMenu ${was}`)?.focus(); // a redraw keeps the keyboard where it was
 }
 
 let shown: Language = language();
@@ -83,7 +91,6 @@ function relocalize() {
   shown = language();
   applyStaticText();
   renderSwitch();
-  closeSwitch();
   // A piece that still has its template's own title is retitled; one the person named keeps its name.
   if (project.title === templateTitle(template.id, before)) project.setTitle(templateTitle(template.id, shown));
   registerOperations();
@@ -103,23 +110,12 @@ export function bindLanguage() {
   applyStaticText();
   renderSwitch();
   onLanguageChange(relocalize);
-  const menu = $("#settingsMenu");
-  $("#settingsBtn").addEventListener("click", (ev) => {
-    menu.classList.toggle("on");
-    $("#settingsBtn").setAttribute("aria-expanded", String(menu.classList.contains("on")));
-    focusFirstOnKey(ev, $("#settingsBtn"), () => menu);
-  });
-  $(".settingswrap").addEventListener("keydown", (ev) => {
-    if (menu.classList.contains("on")) navigateMenu(ev, menu, $("#settingsBtn"), closeSwitch);
-  });
+  $("#settingsBtn").addEventListener("click", () => toggleDock("settings"));
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
     const lang = target.closest<HTMLElement>("[data-lang]");
     const choice = target.closest<HTMLElement>("[data-theme-choice]");
-    const fromMenu = !!(lang || choice);
     if (choice) setTheme(choice.dataset.themeChoice as Theme);
     if (lang) setLanguage(lang.dataset.lang as Language);
-    if (fromMenu || !target.closest(".settingswrap")) closeSwitch();
-    if (fromMenu && ev.detail === 0) $("#settingsBtn").focus(); // a keyboard choice returns to the button the menu came from
   });
 }

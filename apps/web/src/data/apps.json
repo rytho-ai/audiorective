@@ -11,7 +11,7 @@
   {
     "slug": "staffroom",
     "title": "Staffroom",
-    "blurb": "Write a score on a staff, then connect your own AI agent to edit it beside you.",
+    "blurb": "Write, play and download scores in your browser. An AI agent can join through MCP on your own machine.",
     "packages": ["score", "daw", "clock", "mcp"],
     "category": "Studio",
     "featured": 2,

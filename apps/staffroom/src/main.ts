@@ -24,6 +24,7 @@ import { bindPointer } from "./input/pointer";
 import { bindToolbar } from "./input/toolbar";
 import { bindAgentPanel, renderChat, renderPanel } from "./ui/agent-panel";
 import { bindAnalysis } from "./ui/analysis-dialog";
+import { bindDock } from "./ui/dock";
 import { bindDownload } from "./ui/download";
 import { bindFileDialog } from "./ui/file-dialog";
 import { bindLanguage } from "./ui/language";
@@ -50,6 +51,7 @@ bindKeyboard();
 bindToolbar();
 bindParts();
 bindAgentPanel();
+bindDock();
 
 startApp();
 exposeDebugHandle();

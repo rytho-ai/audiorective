@@ -49,6 +49,8 @@ export const state = {
   chordEditor: null as HTMLElement | null,
   /** The mixer's open instrument menu (a part index as text). */
   openMenu: null as string | null,
+  /** The part whose volume popover is open (a part index), if any. */
+  openVolume: null as number | null,
   /** Whether the meter menu changes the whole piece or only from the selected measure on. */
   meterScope: "all" as "all" | "from",
   loopOn: true,
@@ -63,6 +65,8 @@ export const state = {
   countInOn: false,
   analysisProposal: null as KeyAndMeterProposal | null,
   importing: false,
+  /** How many files the Download menu has made so far (the guide's last cue waits for the next one). */
+  downloads: 0,
   recentAgent: new Map<string, number>(),
   lastPitch: new Map<string, number>(),
 };

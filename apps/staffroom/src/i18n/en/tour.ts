@@ -13,6 +13,6 @@ export const tour: Messages<typeof zh> = {
   "tour.play.hint": "Press Play (or Space) and listen to what you wrote. Playback stops by itself when this step ends.",
   "tour.mark.title": "Add a mark",
   "tour.mark.hint": 'With that note selected, open "Marks" and choose Staccato, or just press Shift S.',
-  "tour.agent.title": "Connect your own agent",
-  "tour.agent.hint": 'No agent? Press "Skip". If you have one, follow the two commands in the panel, then turn on "Connect an agent".',
+  "tour.download.title": "Download your score",
+  "tour.download.hint": 'Press "Download" and pick a format (PDF, MusicXML, MIDI…) to take it home.',
 };
