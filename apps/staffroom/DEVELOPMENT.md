@@ -21,6 +21,8 @@ From `apps/staffroom`:
 npx vitest run                 # node tests of the app on its templates: operations, MusicXML round trips, the import report, samples (the rules are tested in packages/score, the binding in packages/daw)
 npm run typecheck              # the app and its tests
 npm run test:browser           # tests that need Chromium
+npm run check:bundle           # builds, and fails if the first screen's JavaScript holds the playback engine, the agent bridge or the file formats
+npm run measure:startup        # time to reveal and to playback-ready in headless Chrome, cold cache, throttled network (--dist, --runs, --server, --url)
 npm run test:language-e2e      # the language switch in the running page (dev server on 5431): default, switch, reload, nothing left in the other language
 npm run test:ui-e2e-app        # real clicks and keys in the running page (dev server on 5431): instrument menu, lyric typing, metronome switches
 ```

@@ -92,11 +92,11 @@ function bytesBySource(file) {
   return { sources: map.sources, bytes };
 }
 const packageOf = (source) => {
-  const path = source.replace(/^(\.\.\/)+/, "").replace(/.*node_modules\/\.pnpm\/[^/]+\/node_modules\//, "");
-  const parts = path.split("/");
-  if (path.startsWith("packages/")) return parts.slice(0, 2).join("/");
-  if (path.startsWith("apps/")) return "staffroom/src";
-  return parts.slice(0, path.startsWith("@") ? 2 : 1).join("/");
+  const path = source.replace(/\\/g, "/");
+  const own = path.match(/(?:^|\/)(packages\/[^/]+|apps\/[^/]+)\//);
+  if (own) return own[1].startsWith("apps/") ? "staffroom/src" : own[1];
+  const parts = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length).split("/");
+  return parts.slice(0, parts[0].startsWith("@") ? 2 : 1).join("/");
 };
 
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
