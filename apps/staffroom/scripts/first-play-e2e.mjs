@@ -2,7 +2,7 @@
 /**
  * Walks the guided first play in the REAL Staffroom page (headless Chrome on the running dev server) the way a person does it:
  * a first visit shows the cue, each of the five cues is completed with real clicks and keys (enter a note, change its pitch, play,
- * add a mark, switch on 連到 Agent), the cue closes and does not come back after a reload, the "?" button and `?guide` bring it
+ * add a mark, download the score), the cue closes and does not come back after a reload, the "?" button and `?guide` bring it
  * back, and 略過 closes it for good. It runs at 1440 px and at 390 px wide.
  *
  * The test machine may have no audio device, so the page's AudioContext clock is replaced by a wall clock (no sound is made).
@@ -126,14 +126,22 @@ async function walk(width, height) {
     await page.locator('#markMenu [data-mark="staccato"]').click();
     await waitCue(5);
     await ring();
-    await shot("5-connect-your-agent");
+    await shot("5-download-your-score");
   });
 
-  await step("cue 5: switching on 連到 Agent finishes the guide; it is remembered", async () => {
-    await page.locator("#extToggle").click();
+  await step("cue 5 points at the Download button; downloading a file finishes the guide, and it is remembered", async () => {
+    const at = await ring();
+    const button = await page.locator("#downloadBtn").boundingBox();
+    expect(
+      Math.abs(at.x + at.width / 2 - (button.x + button.width / 2)) < 40 && Math.abs(at.y + at.height / 2 - (button.y + button.height / 2)) < 40,
+      `the ring is not on the Download button: ${JSON.stringify([at, button])}`,
+    );
+    await page.locator("#downloadBtn").click();
+    const saved = page.waitForEvent("download");
+    await page.locator('#downloadMenu [data-download="xml"]').click();
+    await saved;
     await page.locator(".first-play aside").waitFor({ state: "hidden" });
     expect((await h(() => localStorage.getItem("first-play:staffroom"))) === "seen", "not remembered");
-    await page.locator("#extToggle").click(); // leave the connection off again
   });
 
   await step("after a reload the guide stays closed and the ? button is there", async () => {
