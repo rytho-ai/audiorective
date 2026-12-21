@@ -98,10 +98,18 @@ describe("no Chinese is left in the source outside the Traditional Chinese table
       readFileSync(f, "utf8")
         .split("\n")
         .forEach((line, i) => {
-          if (CJK.test(line)) found.push(`${relative(ROOT, f)}:${i + 1}: ${line.trim().slice(0, 80)}`);
+          // The boot screen in index.html speaks before any module loads, so it carries its first line in both languages; it is
+          // allowed only as exactly the table's "boot.app" (and checked to stay equal to it below).
+          const rest = f.endsWith("index.html") ? line.replace(`"${zh["boot.app"]}"`, "") : line;
+          if (CJK.test(rest)) found.push(`${relative(ROOT, f)}:${i + 1}: ${line.trim().slice(0, 80)}`);
         });
     }
     expect(found).toEqual([]);
+  });
+  it("the boot screen's first line in index.html is the tables' boot.app, in both languages", () => {
+    const html = readFileSync(join(ROOT, "index.html"), "utf8");
+    expect(html).toContain(`"${zh["boot.app"]}"`);
+    expect(html).toContain(`"${en["boot.app"]}"`);
   });
 });
 

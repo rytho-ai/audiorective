@@ -13,6 +13,27 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <!-- Shown until the text, the music font and the first score are ready (app/boot.ts reveals the page), so nobody sees a half-built app. -->
+    <div class="boot" id="boot" role="status" aria-live="polite">
+      <div class="bootcard">
+        <div class="bootname">Staffroom</div>
+        <div class="bootbar"><span id="bootFill"></span></div>
+        <div class="bootstep" id="bootStep"></div>
+      </div>
+    </div>
+    <script>
+      // Runs before the app's modules: the same language rule as detectLanguage() in src/i18n/index.ts.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem("staffroom.language");
+        } catch (e) {}
+        var first = (navigator.languages && navigator.languages[0]) || navigator.language || "";
+        var zh = saved === "zh-Hant" || (saved !== "en" && /^zh\b/i.test(first));
+        document.documentElement.classList.add("booting");
+        document.getElementById("bootStep").textContent = zh ? "正在載入 Staffroom…" : "Loading Staffroom…";
+      })();
+    </script>
     <header class="top">
       <div class="tplwrap">
         <button class="newbtn" id="newBtn" aria-expanded="false">
