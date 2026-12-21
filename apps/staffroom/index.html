@@ -9,6 +9,11 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
+    <!-- The score cannot be drawn until VexFlow has its two fonts, and VexFlow only asks for them once its script has run. Asking now fetches
+         them beside the script instead of after it (tests/boot-preload.test.ts keeps these URLs the ones VexFlow uses). -->
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="https://cdn.jsdelivr.net/npm/@vexflow-fonts/bravura/bravura.woff2" />
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="https://cdn.jsdelivr.net/npm/@vexflow-fonts/academico/academico.woff2" />
     <!-- Linked here, not imported from main.ts: the page must be styled before the script graph (VexFlow, daw) has loaded. -->
     <link rel="stylesheet" href="/src/style.css" />
   </head>
