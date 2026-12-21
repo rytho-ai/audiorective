@@ -146,7 +146,7 @@
         </div>
       </aside>
 
-      <section class="card sheet">
+      <section class="sheet">
         <div class="palette" role="toolbar" data-i18n-aria="palette.label">
           <button class="tool wide" id="inputBtn" aria-pressed="false" data-i18n-title="palette.input.tip">
             <span class="smufl">&#xE1D5;</span><span data-i18n="palette.input"></span> <kbd>N</kbd>
@@ -316,14 +316,16 @@
             </svg>
           </button>
         </div>
-        <div class="repbanner" id="repBanner" role="status" hidden></div>
-        <div class="wrap" id="wrap">
-          <div id="score"></div>
-          <div id="overlay"></div>
-        </div>
-        <div class="status">
-          <span id="selinfo"></span>
-          <span class="keys" data-i18n-html="status.keys"></span>
+        <div class="card scorecard">
+          <div class="repbanner" id="repBanner" role="status" hidden></div>
+          <div class="wrap" id="wrap">
+            <div id="score"></div>
+            <div id="overlay"></div>
+          </div>
+          <div class="status">
+            <span id="selinfo"></span>
+            <span class="keys" data-i18n-html="status.keys"></span>
+          </div>
         </div>
       </section>
 
@@ -347,10 +349,10 @@
               <div class="extstatus" id="extStatus" data-state="off">
                 <span class="statusdot"></span>
                 <b id="extStatusLabel"></b>
+                <button class="howbtn" id="extHowBtn" aria-expanded="false" aria-controls="extHow" data-i18n="agent.how"></button>
                 <button class="ghostbtn" id="extReconnect" hidden data-i18n="agent.reconnect"></button>
                 <p class="hint" id="extStatusDetail"></p>
               </div>
-              <button class="ghostbtn howbtn" id="extHowBtn" aria-pressed="false" hidden data-i18n="agent.how"></button>
               <div class="exthow" id="extHow">
                 <p class="hint" data-i18n="agent.how.intro"></p>
                 <ol class="howsteps">

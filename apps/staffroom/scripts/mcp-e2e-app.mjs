@@ -107,9 +107,11 @@ try {
   const version = () => h(() => window.__score.project.cells.version.value);
   const logText = () => h(() => document.querySelector("#chat").innerText);
 
-  await step("the panel starts not connected: how to connect is shown with real commands, and the mode is 先提議", async () => {
+  await step("the panel starts not connected: how to connect opens in place with real commands, and the mode is 先提議", async () => {
     expect((await page.textContent("#extStatusLabel")) === "未連線", "status should start as 未連線");
-    expect(await page.isVisible("#extHow"), "connection steps hidden while not connected");
+    expect(!(await page.isVisible("#extHow")), "connection steps should start collapsed");
+    await page.click("#extHowBtn");
+    expect(await page.isVisible("#extHow"), "connection steps hidden after opening How to connect");
     expect((await page.locator("#srcSeg, .chips, #chatForm").count()) === 0, "the old source switch, task chips or chat box are back");
     expect((await page.getAttribute('#modeSeg button[data-mode="propose"]', "aria-pressed")) === "true", "the default mode is not 先提議");
     expect((await page.textContent("#cmdRegister")).includes("packages/mcp/dist/cli.js --port 7777"), "register command lacks the default port");

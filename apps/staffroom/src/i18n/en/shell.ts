@@ -135,7 +135,7 @@ export const shell: Messages<typeof zh> = {
   "agent.mode.live": "Write directly",
   "agent.connect": "Connect an agent",
   "agent.reconnect": "Reconnect",
-  "agent.how": "Connection commands",
+  "agent.how": "How to connect",
   "agent.how.intro":
     "The agent (for example Claude Code) reads and edits the score through the relay, a small local program. The relay has to be built from source; the package is not on npm yet.",
   "agent.how.build": "Build it once in the audiorective folder:",
