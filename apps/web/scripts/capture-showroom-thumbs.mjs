@@ -52,11 +52,16 @@ const DEMOS = {
 const APPS = {
   "daw-studio": async () => wait(5000), // opened on its demo song
   staffroom: async (page) => {
-    // The guided first play starts on a first visit and would cover the score: mark it seen, then load the chorale again.
+    // The guided first play starts on a first visit and would cover the score: mark it seen, then open the piece.
     await page.evaluate(() => localStorage.setItem("first-play:staffroom", "seen"));
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(() => document.getElementById("loadSt")?.hidden, null, { timeout: 60000 });
-    await wait(1000);
+    // A real piece instead of the starter template: the composed piano piece, opened the way a person would (the file input).
+    await page.setInputFiles("#xmlFile", join(here, "../../staffroom/tests/fixtures/late-garden.musicxml"));
+    await page.waitForSelector("#importModal:not([hidden])");
+    await page.click("#importOk");
+    await page.evaluate(() => scrollTo(0, 0));
+    await wait(1500);
   },
   "dj-booth": async () => wait(6000), // both starter tracks load
   "slab-sampler": async () => wait(4000),

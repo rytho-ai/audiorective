@@ -33,7 +33,7 @@ export function renderPanel() {
   renderMixer();
 }
 
-/** The switch, the port, the status in plain words and, until an agent is connected, how to connect one. */
+/** The switch, the port, the status in plain words and, a collapsed "How to connect" that opens the commands in place. */
 function renderConnection() {
   const ext = state.external;
   const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port);
@@ -46,10 +46,9 @@ function renderConnection() {
   $("#extStatusLabel").textContent = status.label;
   $("#extStatusDetail").textContent = ext.on ? status.detail : t("agent.noneConnected");
   $("#extReconnect").hidden = !(ext.on && ext.status.state === "failed");
-  const connected = ext.on && ext.status.state === "connected";
-  $("#extHowBtn").hidden = !connected;
-  $("#extHowBtn").setAttribute("aria-pressed", String(ext.showHow));
-  $("#extHow").hidden = connected && !ext.showHow;
+  $("#extStatusDetail").hidden = !ext.on; // "not connected" is already the status label
+  $("#extHowBtn").setAttribute("aria-expanded", String(ext.showHow));
+  $("#extHow").hidden = !ext.showHow;
   const cmd = connectCommands(ext.port);
   $("#cmdBuild").textContent = cmd.build;
   $("#cmdRegister").textContent = cmd.register;

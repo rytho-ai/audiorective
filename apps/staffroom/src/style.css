@@ -1,60 +1,95 @@
+/*
+ * Quiet studio. One continuous warm cream ground; every panel is a white card that floats on it. Groups are told apart by space,
+ * not by rules. Spacing comes from one scale: 4 / 8 / 12 / 16 / 24 / 32.
+ *
+ * Colour roles, one job each:
+ *   --you       orange  the one action colour: the primary button, the play button, a selection, a switch that is on
+ *   --you-text  the same orange, deepened for small text on white (the plain orange is only 3:1 there)
+ *   --agent     violet  the agent: its chip, its edits, its pointer
+ *   --playhead  teal    where playback is; nothing else
+ *   --danger    red     something went wrong
+ *   --muted     grey    secondary text
+ */
 :root {
-  --bg: #f6f7f9;
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  /* the page edge and the gap between cards: one value, so the left, right and top margins and every gap between cards agree */
+  --edge: var(--s5);
+  --gap: var(--s5);
+  --card-pad: var(--s4);
+  /* the sticky top bar: the brand block (title and subtitle, 42 px) between two --s4 paddings; the sticky columns stop just under it */
+  --top-h: 74px;
+  --card-radius: 16px;
+  --bg: #f5f2ea;
   --panel: #ffffff;
-  --line: #eceef1;
-  --line2: #dfe2e6;
-  --ink: #1c1e21;
-  --muted: #6b7079;
-  --rest: #3a3d42;
-  --hover: #f1f3f5;
-  --you: #2f6bff;
-  --you-soft: rgba(47, 107, 255, 0.1);
-  --agent: #7c5cff;
-  --agent-soft: rgba(124, 92, 255, 0.08);
-  --agent-line: rgba(124, 92, 255, 0.35);
-  --lime: #e2f76b;
-  --lime-ink: #1d2400;
-  --playhead: #ff4d4f;
-  --shadow: 0 1px 2px rgba(20, 24, 30, 0.04), 0 6px 20px rgba(20, 24, 30, 0.05);
-  --menu-shadow: 0 4px 18px rgba(20, 24, 30, 0.12), 0 0 0 1px var(--line2);
+  --line: #efebe1;
+  --line2: #e4dfd2;
+  --ink: #23201b;
+  --muted: #766f62;
+  --rest: #3d3931;
+  --hover: #f4f1e9;
+  --you: #e2741f;
+  --you-text: #b4530a;
+  --you-soft: rgba(226, 116, 31, 0.12);
+  --agent: #7a5fd0;
+  --agent-soft: rgba(122, 95, 208, 0.08);
+  --agent-line: rgba(122, 95, 208, 0.32);
+  --lime: var(--you);
+  --lime-ink: #ffffff;
+  --playhead: #0e7a78;
+  --danger: #b8412b;
+  --shadow: 0 0 0 1px rgba(70, 55, 25, 0.06), 0 1px 2px rgba(70, 55, 25, 0.04), 0 10px 28px rgba(70, 55, 25, 0.07);
+  --menu-shadow: 0 8px 28px rgba(70, 55, 25, 0.14), 0 0 0 1px rgba(70, 55, 25, 0.06);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1012;
-    --panel: #17181b;
-    --line: #232528;
-    --line2: #2f3237;
-    --ink: #e8eaed;
-    --muted: #8b9098;
-    --rest: #c9ccd1;
-    --hover: #1f2124;
-    --you: #5b8cff;
-    --you-soft: rgba(91, 140, 255, 0.16);
-    --agent: #a08bff;
-    --agent-soft: rgba(160, 139, 255, 0.1);
-    --agent-line: rgba(160, 139, 255, 0.4);
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
-    --menu-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--line2);
+    --bg: #16140f;
+    --panel: #211e17;
+    --line: #2b2820;
+    --line2: #3a362b;
+    --ink: #efe9dc;
+    --muted: #a0977f;
+    --rest: #d9d2c2;
+    --hover: #2b2820;
+    --you: #f08a3a;
+    --you-text: #f59a52;
+    --you-soft: rgba(240, 138, 58, 0.17);
+    --agent: #a893ec;
+    --agent-soft: rgba(168, 147, 236, 0.12);
+    --agent-line: rgba(168, 147, 236, 0.4);
+    --lime-ink: #17150f;
+    --playhead: #4fcbc0;
+    --danger: #f08a76;
+    --shadow: 0 0 0 1px rgba(255, 240, 210, 0.06), 0 10px 28px rgba(0, 0, 0, 0.4);
+    --menu-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 240, 210, 0.08);
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0f1012;
-  --panel: #17181b;
-  --line: #232528;
-  --line2: #2f3237;
-  --ink: #e8eaed;
-  --muted: #8b9098;
-  --rest: #c9ccd1;
-  --hover: #1f2124;
-  --you: #5b8cff;
-  --you-soft: rgba(91, 140, 255, 0.16);
-  --agent: #a08bff;
-  --agent-soft: rgba(160, 139, 255, 0.1);
-  --agent-line: rgba(160, 139, 255, 0.4);
-  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
-  --menu-shadow: 0 4px 18px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--line2);
+  --bg: #16140f;
+  --panel: #211e17;
+  --line: #2b2820;
+  --line2: #3a362b;
+  --ink: #efe9dc;
+  --muted: #a0977f;
+  --rest: #d9d2c2;
+  --hover: #2b2820;
+  --you: #f08a3a;
+  --you-text: #f59a52;
+  --you-soft: rgba(240, 138, 58, 0.17);
+  --agent: #a893ec;
+  --agent-soft: rgba(168, 147, 236, 0.12);
+  --agent-line: rgba(168, 147, 236, 0.4);
+  --lime-ink: #17150f;
+  --playhead: #4fcbc0;
+  --danger: #f08a76;
+  --shadow: 0 0 0 1px rgba(255, 240, 210, 0.06), 0 10px 28px rgba(0, 0, 0, 0.4);
+  --menu-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 240, 210, 0.08);
   color-scheme: dark;
 }
 
@@ -72,7 +107,7 @@ body {
   background: var(--bg);
   color: var(--ink);
   font:
-    14px/1.5 Inter,
+    13px/1.5 Inter,
     "Noto Sans TC",
     "PingFang TC",
     sans-serif;
@@ -104,13 +139,14 @@ kbd {
   border-bottom-width: 2px;
   border-radius: 4px;
   padding: 0 4px;
-  background: var(--bg);
+  background: var(--hover);
   color: var(--muted);
 }
 h3 {
-  margin: 0 0 10px;
-  font-size: 13px;
+  margin: 0 0 var(--s3);
+  font-size: 15px;
   font-weight: 600;
+  line-height: 1.3;
 }
 .dot {
   width: 8px;
@@ -130,10 +166,10 @@ h3 {
 .top {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 20px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
+  gap: var(--s3);
+  min-height: var(--top-h);
+  padding: var(--s4) var(--edge);
+  background: var(--bg);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -141,7 +177,8 @@ h3 {
 }
 .title {
   font-weight: 600;
-  font-size: 16px;
+  font-size: 20px;
+  line-height: 1.2;
 }
 .sub {
   color: var(--muted);
@@ -150,13 +187,39 @@ h3 {
 .grow {
   flex: 1;
 }
+/* One line from 1280 px up; the title block gives way first (its subtitle is cut with an ellipsis). Below that the bar wraps, so it is not
+   sticky and the sticky columns stop at the page edge instead of under a bar of unknown height. */
+.brand {
+  min-width: 0;
+}
+.brand .title,
+.brand .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1280px) {
+  .top {
+    flex-wrap: nowrap;
+  }
+  .top > :not(.brand, .grow) {
+    flex: none;
+  }
+}
+@media (max-width: 1279px) {
+  .top {
+    position: static;
+  }
+}
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px 3px 8px;
+  gap: var(--s2);
+  height: 32px;
+  padding: 0 var(--s3);
   border-radius: 999px;
-  background: var(--hover);
+  background: var(--panel);
+  box-shadow: var(--shadow);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -178,8 +241,8 @@ h3 {
 .transport {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-left: 6px;
+  gap: var(--s3);
+  padding-left: var(--s2);
 }
 .pos {
   font-size: 13px;
@@ -191,8 +254,8 @@ h3 {
   color: var(--muted);
   border: 0;
   background: transparent;
-  padding: 3px 6px;
-  border-radius: 6px;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--s2);
   cursor: text;
 }
 .tempo:hover {
@@ -229,6 +292,7 @@ h3 {
   color: var(--lime-ink);
   display: grid;
   place-items: center;
+  box-shadow: 0 4px 14px rgba(226, 116, 31, 0.35);
   transition: transform 0.12s;
 }
 .play:active {
@@ -237,8 +301,9 @@ h3 {
 .iconbtn {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
-  border: 1px solid var(--line2);
+  border-radius: 12px;
+  border: 0;
+  box-shadow: var(--shadow);
   background: var(--panel);
   display: grid;
   place-items: center;
@@ -250,10 +315,10 @@ h3 {
 .toggle {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--s2);
   border: 0;
   background: transparent;
-  padding: 2px 0;
+  padding: var(--s1) 0;
   font-size: 12px;
   color: var(--muted);
 }
@@ -288,29 +353,29 @@ h3 {
 /* layout */
 .layout {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 330px;
-  gap: 14px;
-  padding: 14px 18px 40px;
+  grid-template-columns: 212px minmax(0, 1fr) 308px;
+  gap: var(--gap);
+  padding: var(--s2) var(--edge) var(--s6);
   max-width: 1640px;
   margin: 0 auto;
   align-items: start;
 }
 .card {
   background: var(--panel);
-  border-radius: 14px;
+  border-radius: var(--card-radius);
   box-shadow: var(--shadow);
 }
 .parts {
-  padding: 14px;
+  padding: var(--card-pad);
   position: sticky;
-  top: 76px;
+  top: calc(var(--top-h) + var(--s2));
 }
 .side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--gap);
   position: sticky;
-  top: 76px;
+  top: calc(var(--top-h) + var(--s2));
 }
 @media (max-width: 1240px) {
   .layout {
@@ -322,7 +387,7 @@ h3 {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 8px 18px;
+    gap: var(--s2) var(--s5);
   }
   .parts h3 {
     margin: 0;
@@ -330,7 +395,7 @@ h3 {
   #mixer {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 18px;
+    gap: var(--s2) var(--s5);
   }
   .parts .bars {
     margin: 0;
@@ -339,16 +404,23 @@ h3 {
   }
 }
 @media (max-width: 880px) {
+  :root {
+    --edge: var(--s4);
+    --gap: var(--s4);
+  }
   .layout {
     grid-template-columns: minmax(0, 1fr);
-    padding: 12px 16px 40px;
+    padding: var(--s2) var(--edge) var(--s6);
+  }
+  .pos {
+    text-align: left;
+    min-width: 0;
   }
   .side {
     position: static;
   }
   .top {
     position: static;
-    padding: 10px 16px;
   }
   .brand {
     flex-basis: 100%;
@@ -370,17 +442,11 @@ h3 {
   display: grid;
   grid-template-columns: 1fr auto auto;
   grid-template-rows: auto auto;
-  gap: 4px 4px;
+  gap: var(--s1);
   align-items: center;
-  padding: 6px 0;
-}
-.prow + .prow {
-  border-top: 1px solid var(--line);
+  padding: var(--s2) 0;
 }
 @media (max-width: 1240px) {
-  .prow + .prow {
-    border-top: 0;
-  }
   .prow {
     min-width: 190px;
   }
@@ -391,11 +457,11 @@ h3 {
 .picker {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   border: 0;
   background: transparent;
-  border-radius: 7px;
-  padding: 3px 6px 3px 4px;
+  border-radius: var(--s2);
+  padding: var(--s1) var(--s2) var(--s1) var(--s1);
   font-weight: 500;
   transition: background 0.12s;
 }
@@ -411,11 +477,11 @@ h3 {
   overscroll-behavior: contain;
   position: absolute;
   left: 0;
-  top: calc(100% + 4px);
+  top: calc(100% + var(--s2));
   z-index: 30;
   min-width: 140px;
-  padding: 4px;
-  border-radius: 10px;
+  padding: 6px;
+  border-radius: 14px;
   background: var(--panel);
   box-shadow: var(--menu-shadow);
   display: none;
@@ -429,23 +495,23 @@ h3 {
   border: 0;
   background: transparent;
   text-align: left;
-  padding: 6px 10px;
-  border-radius: 7px;
+  padding: var(--s2) var(--s3);
+  border-radius: 9px;
   font-size: 13px;
 }
 .menu button:hover {
   background: var(--hover);
 }
 .menu button[aria-checked="true"] {
-  color: var(--you);
+  color: var(--you-text);
   font-weight: 500;
 }
 .ms {
   width: 24px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid var(--line2);
-  background: var(--panel);
+  height: 24px;
+  border-radius: var(--s2);
+  border: 0;
+  background: var(--hover);
   font:
     600 10.5px "JetBrains Mono",
     monospace;
@@ -454,7 +520,7 @@ h3 {
   transition: background 0.12s;
 }
 .ms:hover {
-  background: var(--hover);
+  background: var(--line2);
 }
 .ms[aria-pressed="true"] {
   background: var(--ink);
@@ -504,10 +570,8 @@ h3 {
 .bars {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  gap: var(--s2);
+  margin-top: var(--s4);
   font-size: 12px;
   color: var(--muted);
 }
@@ -515,54 +579,74 @@ h3 {
   flex: 1;
 }
 .small {
-  width: 26px;
-  height: 24px;
-  border-radius: 7px;
-  border: 1px solid var(--line2);
-  background: var(--panel);
+  width: 28px;
+  height: 28px;
+  border-radius: var(--s2);
+  border: 0;
+  background: var(--hover);
   padding: 0;
   font-size: 14px;
   line-height: 1;
 }
 .small:hover {
-  background: var(--hover);
+  background: var(--line2);
 }
 
 /* sheet */
+/* The sheet is only a column: the tool row and the score card are two cards in it, a --gap apart. */
 .sheet {
-  padding: 0 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
   min-width: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+.scorecard {
+  padding: var(--s5);
+}
+@media (max-width: 880px) {
+  .scorecard {
+    padding: var(--s4);
+  }
 }
 .palette {
   position: sticky;
-  top: 59px;
+  top: calc(var(--top-h) + var(--s2));
   z-index: 10;
   display: flex;
   align-items: center;
   gap: 2px;
   flex-wrap: wrap;
-  padding: 8px 10px;
-  margin-bottom: 6px;
+  padding: var(--s2);
   background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  border-radius: 14px 14px 0 0;
+  border-radius: var(--card-radius);
+  box-shadow: var(--shadow);
 }
 @media (max-width: 880px) {
   .palette {
     position: static;
   }
 }
+@media (max-width: 1279px) {
+  .parts,
+  .side,
+  .palette {
+    top: var(--s2);
+  }
+}
 .tool {
   min-width: 34px;
   height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 8px;
+  gap: var(--s2);
+  padding: 0 var(--s2);
   font-size: 13px;
   color: var(--ink);
   transition:
@@ -574,7 +658,7 @@ h3 {
 }
 .tool[aria-pressed="true"] {
   background: var(--you-soft);
-  color: var(--you);
+  color: var(--you-text);
 }
 .tool.wide kbd {
   margin-left: 2px;
@@ -589,15 +673,16 @@ h3 {
 .dotglyph {
   top: -2px;
 }
+/* groups in the tool row are told apart by a gap, not a rule */
 .sep {
   width: 1px;
   height: 20px;
-  background: var(--line2);
-  margin: 0 6px;
+  background: transparent;
+  margin: 0 var(--s2);
 }
 .wrap {
   position: relative;
-  margin: 6px 14px 0;
+  margin: 0;
   touch-action: manipulation;
   overflow-x: clip;
 }
@@ -611,14 +696,12 @@ h3 {
 }
 .status {
   display: flex;
-  gap: 8px 16px;
+  gap: var(--s2) var(--s4);
   flex-wrap: wrap;
   justify-content: space-between;
   color: var(--muted);
   font-size: 12px;
-  border-top: 1px solid var(--line);
-  margin: 8px 14px 0;
-  padding: 10px 0 2px;
+  margin: var(--s5) 0 0;
 }
 .keys {
   display: inline-flex;
@@ -648,7 +731,7 @@ h3 {
 .incursor {
   position: absolute;
   width: 18px;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--you-soft);
   box-shadow: inset 0 0 0 1.5px var(--you);
 }
@@ -712,6 +795,7 @@ h3 {
   width: 2px;
   border-radius: 1px;
   background: var(--playhead);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--panel) 70%, transparent);
   display: none;
 }
 
@@ -721,22 +805,21 @@ h3 {
   flex-direction: column;
 }
 .agenthead {
-  padding: 14px 16px 10px;
-  border-bottom: 1px solid var(--line);
+  padding: var(--card-pad) var(--card-pad) 0;
 }
 .seg {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: var(--s1);
   background: var(--hover);
-  padding: 4px;
-  border-radius: 10px;
+  padding: var(--s1);
+  border-radius: 12px;
 }
 .seg button {
   border: 0;
   background: transparent;
-  border-radius: 7px;
-  padding: 6px;
+  border-radius: 9px;
+  padding: var(--s2);
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
@@ -747,7 +830,7 @@ h3 {
 .seg button[aria-pressed="true"] {
   background: var(--panel);
   color: var(--ink);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 4px rgba(70, 55, 25, 0.12);
 }
 /* The notation choice of one part in the mixer: three buttons in the same segmented style, one under the instrument row. */
 .seg.notation {
@@ -755,12 +838,12 @@ h3 {
   grid-template-columns: repeat(3, 1fr);
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: 10px;
 }
 .seg.notation button {
-  padding: 3px 4px;
+  padding: var(--s1);
   font-size: 11.5px;
-  border-radius: 6px;
+  border-radius: var(--s2);
 }
 /* A part with two numberable staves (a piano): one choice per hand, its label above a full-width segmented control, so a long label or
    language never squeezes the three buttons. */
@@ -787,25 +870,25 @@ h3 {
   padding-left: 2px;
 }
 .hint {
-  margin: 8px 0 0;
+  margin: var(--s2) 0 0;
   color: var(--muted);
   font-size: 12px;
 }
 .chat {
   flex: none;
   overflow: auto;
-  padding: 12px 16px;
+  padding: var(--card-pad);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--s3);
   min-height: 60px;
   max-height: 340px;
 }
 .propcard {
   display: none;
-  margin: 0 12px 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  margin: 0 var(--card-pad) var(--card-pad);
+  padding: var(--s3);
+  border-radius: 12px;
   background: var(--agent-soft);
   box-shadow: inset 0 0 0 1px var(--agent-line);
 }
@@ -813,45 +896,47 @@ h3 {
   display: block;
 }
 .propcard p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
   font-size: 13px;
 }
 .row {
   display: flex;
-  gap: 6px;
+  gap: var(--s2);
   flex-wrap: wrap;
 }
 .prim {
   border: 0;
-  background: var(--ink);
-  color: var(--panel);
-  border-radius: 8px;
-  padding: 5px 12px;
+  background: var(--you);
+  color: var(--lime-ink);
+  border-radius: 10px;
+  min-height: 32px;
+  padding: 0 var(--s4);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .ghostbtn {
-  border: 1px solid var(--line2);
-  background: var(--panel);
-  border-radius: 8px;
-  padding: 5px 10px;
+  border: 0;
+  background: var(--hover);
+  border-radius: 10px;
+  min-height: 32px;
+  padding: 0 var(--s3);
   font-size: 12px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   transition: background 0.12s;
   user-select: none;
   -webkit-user-select: none;
 }
 .ghostbtn:hover:not(:disabled) {
-  background: var(--hover);
+  background: var(--line2);
 }
 .hist {
-  padding: 14px 16px;
+  padding: var(--card-pad);
 }
 #history {
   list-style: none;
-  margin: 0 0 10px;
+  margin: 0 0 var(--s3);
   padding: 0;
   font-size: 12px;
   max-height: 220px;
@@ -859,13 +944,9 @@ h3 {
 }
 #history li {
   display: flex;
-  gap: 8px;
+  gap: var(--s2);
   align-items: center;
-  padding: 4px 0;
-  border-top: 1px solid var(--line);
-}
-#history li:first-child {
-  border-top: 0;
+  padding: var(--s1) 0;
 }
 #history li.redo {
   color: var(--muted);
@@ -890,21 +971,21 @@ h3 {
 .undo {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: var(--s2);
 }
 .undo .ghostbtn {
   justify-content: center;
-  padding: 7px 6px;
+  padding: 0 var(--s2);
 }
 
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: var(--s5);
   transform: translate(-50%, 12px);
   max-width: min(560px, calc(100vw - 32px));
-  padding: 9px 14px;
-  border-radius: 10px;
+  padding: var(--s3) var(--s4);
+  border-radius: 12px;
   background: var(--ink);
   color: var(--panel);
   font-size: 13px;
@@ -927,11 +1008,13 @@ h3 {
 .newbtn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  border: 1px solid var(--line2);
+  gap: var(--s2);
+  border: 0;
+  box-shadow: var(--shadow);
   background: var(--panel);
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 12px;
+  height: 32px;
+  padding: 0 var(--s3);
   font-size: 13px;
   font-weight: 500;
   transition: background 0.12s;
@@ -948,19 +1031,15 @@ h3 {
   right: 0;
   min-width: 150px;
 }
-.langwrap .newbtn {
-  padding: 6px 9px;
-}
 .tplmenu {
   min-width: 300px;
   left: 0;
-  padding: 6px;
 }
 .tplmenu button {
   flex-direction: column;
   align-items: flex-start;
-  gap: 1px;
-  padding: 8px 10px;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
 }
 .tplmenu button b {
   font-weight: 500;
@@ -971,14 +1050,12 @@ h3 {
   color: var(--muted);
 }
 .tplmenu button[aria-checked="true"] b {
-  color: var(--you);
+  color: var(--you-text);
 }
 .menunote {
-  margin: 4px 10px 4px;
+  margin: var(--s2) var(--s3) var(--s1);
   font-size: 11px;
   color: var(--muted);
-  border-top: 1px solid var(--line);
-  padding-top: 8px;
 }
 
 /* marks: dynamics menu and chord symbol box */
@@ -1014,7 +1091,6 @@ h3 {
 }
 .dynmenu {
   min-width: 190px;
-  top: calc(100% + 6px);
 }
 .dynmenu button {
   align-items: center;
@@ -1026,7 +1102,7 @@ h3 {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin: 6px 10px 2px;
+  margin: var(--s3) var(--s3) var(--s1);
   font-size: 12px;
   font-weight: 500;
   color: var(--ink);
@@ -1037,30 +1113,30 @@ h3 {
   font-size: 11px;
 }
 .menuhead:first-child {
-  margin-top: 4px;
+  margin-top: var(--s2);
 }
 .dynmenu .menunote {
-  margin-top: 6px;
+  margin-top: var(--s2);
 }
 .chordedit {
   position: absolute;
   z-index: 20;
   display: flex;
   flex-direction: column;
-  padding: 5px;
-  border-radius: 10px;
+  padding: var(--s2);
+  border-radius: 12px;
   background: var(--panel);
   box-shadow: var(--menu-shadow);
 }
 .chordedit input {
   width: 150px;
   border: 1px solid var(--line2);
-  border-radius: 7px;
+  border-radius: var(--s2);
   background: var(--hover);
   color: var(--ink);
   font: inherit;
   font-size: 13px;
-  padding: 5px 9px;
+  padding: 6px var(--s3);
   outline: none;
 }
 .chordedit input:focus {
@@ -1148,15 +1224,15 @@ h3 {
   background: transparent;
 }
 .repwarn {
-  margin: 4px 10px 2px;
+  margin: var(--s1) var(--s3) 2px;
   font-size: 11.5px;
   color: #b4540a;
 }
-/* what is wrong with the repeat marks, right under the tool bar */
+/* what is wrong with the repeat marks, at the top of the score card */
 .repbanner {
-  margin: 10px 14px 0;
-  padding: 8px 12px;
-  border-radius: 8px;
+  margin: 0 0 var(--s4);
+  padding: var(--s3);
+  border-radius: 12px;
   background: rgba(217, 119, 6, 0.1);
   box-shadow: inset 0 0 0 1px rgba(217, 119, 6, 0.35);
   font-size: 12.5px;
@@ -1215,17 +1291,16 @@ h3 {
   width: min(580px, 100%);
   max-height: calc(100vh - 32px);
   overflow-y: auto;
-  padding: 18px 20px;
-  border-radius: 14px;
+  padding: var(--s5);
+  border-radius: var(--card-radius);
   background: var(--panel);
   box-shadow: var(--menu-shadow);
 }
 .modalcard h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
+  margin: 0 0 var(--s2);
 }
 .modalhint {
-  margin: 0 0 10px;
+  margin: 0 0 var(--s3);
   font-size: 12px;
   color: var(--muted);
   line-height: 1.5;
@@ -1236,12 +1311,12 @@ h3 {
   height: 120px;
   resize: vertical;
   border: 1px dashed var(--line2);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--hover);
   color: var(--ink);
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
-  padding: 8px 10px;
+  padding: var(--s3);
   outline: none;
 }
 .modalcard textarea:focus {
@@ -1254,22 +1329,23 @@ h3 {
   background: var(--you-soft);
 }
 .proposal {
-  margin-top: 12px;
+  margin-top: var(--s3);
   display: grid;
-  gap: 8px;
+  gap: var(--s2);
 }
 .proposal .row {
   display: grid;
   grid-template-columns: 52px 1fr;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
+  gap: var(--s3);
+  padding: var(--s3);
+  background: var(--hover);
+  border-radius: 12px;
   font-size: 13px;
 }
 .proposal .row.no {
   color: var(--muted);
-  background: var(--hover);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line2);
 }
 .proposal .row b {
   font-weight: 500;
@@ -1293,10 +1369,10 @@ h3 {
   color: var(--muted);
 }
 .modalbtns {
-  margin-top: 14px;
+  margin-top: var(--s4);
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--s2);
 }
 .modalbtns .prim:disabled {
   opacity: 0.4;
@@ -1304,17 +1380,17 @@ h3 {
 }
 .menu button.analysisitem {
   margin-bottom: 2px;
-  color: var(--you);
+  color: var(--you-text);
   font-weight: 500;
 }
 
 /* MusicXML: the file items of the template menu, the drop target and the import dialog */
 .menusep {
-  margin: 6px 6px 4px;
+  margin: var(--s2) var(--s2) var(--s1);
   border-top: 1px solid var(--line);
 }
 .tplmenu button.fileitem b {
-  color: var(--you);
+  color: var(--you-text);
 }
 .wrap.dropping {
   outline: 2px dashed var(--you);
@@ -1322,12 +1398,12 @@ h3 {
   background: var(--you-soft);
 }
 .dropnote {
-  margin: 0 0 8px;
+  margin: 0 0 var(--s2);
   font-size: 13px;
 }
 .dropnote.none {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: var(--s3);
+  border-radius: 12px;
   background: var(--hover);
   color: var(--muted);
 }
@@ -1337,14 +1413,14 @@ h3 {
   padding: 0;
   max-height: 46vh;
   overflow-y: auto;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
+  background: var(--hover);
+  border-radius: 12px;
 }
 .droplist li {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
   font-size: 13px;
 }
 .droplist li + li {
@@ -1358,12 +1434,12 @@ h3 {
 }
 .errtext {
   margin: 0;
-  padding: 8px 10px;
+  padding: var(--s3);
   max-height: 40vh;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--hover);
   font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 12px;
@@ -1378,16 +1454,13 @@ h3 {
 .markmenu {
   min-width: 230px;
 }
-.markmenu .menuhead {
-  margin: 8px 10px 2px;
-}
 .markmenu .menuhead:first-child {
-  margin-top: 4px;
+  margin-top: var(--s2);
 }
 .menu button.tool.row {
   height: 32px;
-  gap: 10px;
-  padding: 0 10px;
+  gap: var(--s3);
+  padding: 0 var(--s3);
   justify-content: flex-start;
   font-size: 13px;
 }
@@ -1401,14 +1474,12 @@ h3 {
 }
 .tool.row[aria-pressed="true"] {
   background: var(--you-soft);
-  color: var(--you);
+  color: var(--you-text);
 }
 .scoreset {
   display: grid;
   gap: 2px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: var(--s4);
 }
 .scoreset .pick {
   display: block;
@@ -1422,10 +1493,8 @@ h3 {
   .scoreset {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--s1);
     margin: 0;
-    padding: 0;
-    border: 0;
   }
   .scoreset .pick {
     display: inline-flex;
@@ -1453,40 +1522,38 @@ h3 {
 
 /* agent: connection panel, how to connect, activity log */
 .extbox {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  margin-top: var(--s4);
 }
 .extrow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: var(--s3);
 }
 .portfield {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
   font-size: 12px;
   color: var(--muted);
 }
 .portfield input {
   width: 62px;
-  border: 1px solid var(--line2);
-  border-radius: 8px;
-  background: var(--panel);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--hover);
   color: var(--ink);
   font:
     12px "JetBrains Mono",
     monospace;
-  padding: 4px 8px;
+  padding: var(--s2) var(--s3);
   outline: none;
 }
 .portfield input:focus-visible {
   box-shadow: 0 0 0 2px var(--agent-line);
 }
 .portfield input[aria-invalid="true"] {
-  border-color: var(--playhead);
+  border-color: var(--danger);
 }
 .porthint:empty {
   display: none;
@@ -1495,8 +1562,8 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-top: 8px;
+  gap: var(--s1) var(--s2);
+  margin-top: var(--s3);
   font-size: 13px;
 }
 .extstatus .hint {
@@ -1517,32 +1584,65 @@ h3 {
   background: var(--agent);
 }
 .extstatus[data-state="failed"] .statusdot {
-  background: var(--playhead);
+  background: var(--danger);
 }
+/* "How to connect": a quiet text button on the status line; it opens the commands in place, and says so with a chevron */
 .howbtn {
-  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 12px;
+  color: var(--you-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.howbtn[aria-pressed="true"] {
-  background: var(--hover);
+/* the dot between the status and the button belongs to the status, so the button's underline does not run under it */
+#extStatusLabel::after {
+  content: "\00b7";
+  margin-left: var(--s2);
+  color: var(--muted);
+  font-weight: 400;
+}
+.howbtn::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin-left: 2px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
+  transition: transform 0.15s;
+}
+.howbtn[aria-expanded="true"]::after {
+  transform: translateY(1px) rotate(-135deg);
 }
 .exthow {
-  margin-top: 8px;
+  margin-top: var(--s3);
+}
+.exthow > .hint:first-child {
+  margin-top: 0;
 }
 .cmd {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 6px;
-  align-items: start;
-  margin-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s2);
+  justify-items: start;
+  margin-top: var(--s2);
+}
+.cmd code {
+  justify-self: stretch;
 }
 .howsteps {
-  margin: 8px 0 0;
-  padding-left: 18px;
+  margin: var(--s3) 0 0;
+  padding-left: var(--s4);
   font-size: 12px;
   color: var(--muted);
 }
 .howsteps li + li {
-  margin-top: 8px;
+  margin-top: var(--s3);
 }
 .howsteps code {
   font:
@@ -1555,8 +1655,8 @@ h3 {
 }
 .cmd code {
   min-width: 0;
-  padding: 6px 8px;
-  border-radius: 8px;
+  padding: var(--s2) var(--s3);
+  border-radius: 10px;
   background: var(--hover);
   font:
     11px/1.45 "JetBrains Mono",
@@ -1573,14 +1673,14 @@ h3 {
 .act {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: var(--s1);
   font-size: 12px;
   min-width: 0;
 }
 .acthead {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
 }
 .acthead b {
   font-weight: 600;
@@ -1611,7 +1711,7 @@ h3 {
   overflow: hidden;
 }
 .act.err .actout {
-  color: var(--playhead);
+  color: var(--danger);
 }
 .actempty {
   margin: 0;
@@ -1626,7 +1726,7 @@ h3 {
 @media (max-width: 880px) {
   .transport {
     flex-wrap: wrap;
-    row-gap: 8px;
+    row-gap: var(--s3);
     padding-left: 0;
   }
 }
@@ -1635,10 +1735,8 @@ h3 {
 /* room and natural vibrato, in the parts card */
 .soundset {
   display: grid;
-  gap: 6px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
+  gap: var(--s2);
+  margin-top: var(--s4);
 }
 .roomrow {
   display: flex;
@@ -1661,10 +1759,8 @@ h3 {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 14px;
+    gap: var(--s2) var(--s4);
     margin: 0;
-    padding: 0;
-    border: 0;
   }
   .soundset .roomrow {
     gap: 8px;
@@ -1684,10 +1780,10 @@ h3 {
 .voicebadge {
   display: inline-block;
   min-width: 16px;
-  padding: 0 4px;
+  padding: 0 var(--s1);
   border-radius: 8px;
   background: var(--you-soft);
-  color: var(--you);
+  color: var(--you-text);
   font-size: 11px;
   font-style: normal;
   font-weight: 600;
@@ -1713,14 +1809,11 @@ h3 {
 
 /* the palette stays one row at 1440 px even with the voice menu: separators sit closer, and the menu buttons trim their padding */
 .palette .sep {
-  margin: 0 3px;
+  margin: 0 2px;
 }
 .palette > .pick > .tool.wide {
   padding: 0 5px;
   gap: 4px;
-}
-.palette {
-  padding: 8px 6px;
 }
 .palette > .tool[data-dur] {
   min-width: 28px;
@@ -1783,6 +1876,29 @@ html:lang(en) .plabel {
 .palette > .pick > .tool {
   min-width: 28px;
 }
+/*
+ * The tool row is always whole: never clipped, and from 881 px up never scrolled. Where the sheet is narrower than the full row (below
+ * 1440 px), the labels of "Input" and "Dynamics" and the key hint drop first (their tooltips stay); if that is still not enough, the row
+ * wraps onto a second line. At 880 px and below the existing sideways-scrolling row applies.
+ */
+.sheet {
+  container: sheet / inline-size;
+}
+@media (min-width: 881px) {
+  .palette {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 2px;
+    background: var(--panel);
+  }
+}
+@container sheet (max-width: 823px) {
+  #inputBtn kbd,
+  #inputBtn [data-i18n="palette.input"],
+  #dynBtn [data-i18n="dyn.button"] {
+    display: none;
+  }
+}
 .moremenu {
   min-width: 210px;
 }
@@ -1841,7 +1957,8 @@ html:lang(en) .plabel {
   letter-spacing: -0.01em;
 }
 .bootbar {
-  height: 3px;
+  position: relative;
+  height: 4px;
   margin: 14px 0 10px;
   overflow: hidden;
   border-radius: 2px;
@@ -1852,7 +1969,31 @@ html:lang(en) .plabel {
   width: 15%;
   height: 100%;
   background: var(--you);
-  transition: width 0.25s ease;
+  transition: width 0.35s ease;
+}
+/* A light band keeps sweeping along the bar while anything is loading, so a long step never looks stuck; it is pure CSS
+   because the first step waits for the app's own code. The filled part still moves only when a step really completes. */
+.bootbar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--you) 90%, transparent), transparent);
+  animation: boot-sweep 1.3s ease-in-out infinite;
+}
+@keyframes boot-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bootbar::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 .bootstep {
   color: var(--muted);

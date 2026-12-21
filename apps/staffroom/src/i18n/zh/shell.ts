@@ -129,7 +129,7 @@ export const shell = {
   "agent.mode.live": "直接寫入",
   "agent.connect": "連到 Agent",
   "agent.reconnect": "重新連線",
-  "agent.how": "連線指令",
+  "agent.how": "如何連線",
   "agent.how.intro": "Agent（例如 Claude Code）透過 relay 這個本機小程式讀譜、改譜。relay 要從原始碼 build，套件還沒發佈到 npm。",
   "agent.how.build": "在 audiorective 資料夾 build 一次：",
   "agent.copy": "複製",
