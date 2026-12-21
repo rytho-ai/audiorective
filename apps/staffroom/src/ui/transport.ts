@@ -9,17 +9,23 @@ import { $ } from "../app/dom";
 import { t } from "../i18n";
 import { context, map } from "../app/model";
 import { state } from "../app/state";
-import { Metronome } from "../metronome";
+import type { Metronome } from "../metronome";
 import { xAt } from "../render";
 import { locate, TICKS_PER_BEAT, writtenAt } from "@audiorective/score";
 import { toast } from "./toast";
 import { focusFirstOnKey, navigateMenu } from "./menus";
 import { renderTempoValue } from "./tempo";
 
+/** The metronome's class, with the clock code behind it, fetched after the page is shown (the Workspace is not ready before it). */
+let MetronomeClass: typeof Metronome | undefined;
+export async function loadMetronome() {
+  MetronomeClass = (await import("../metronome")).Metronome;
+}
+
 /** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */
 export function metronome(): Metronome | undefined {
-  if (!state.metronome && state.workspace) {
-    state.metronome = new Metronome({ context, transport: state.workspace.transport });
+  if (!state.metronome && state.workspace && MetronomeClass) {
+    state.metronome = new MetronomeClass({ context, transport: state.workspace.transport });
     state.metronome.setEnabled(state.metronomeOn);
   }
   return state.metronome;

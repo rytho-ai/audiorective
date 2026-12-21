@@ -51,7 +51,7 @@ bindAgentPanel();
 
 startApp();
 exposeDebugHandle();
-startExternalSession();
+startExternalSession(appReady);
 Object.assign((window as unknown as { __score: object }).__score, { proposals, external: state.external });
 // The guide points at real controls, so it starts once the page is revealed.
 void appReady.then(startFirstPlay);
