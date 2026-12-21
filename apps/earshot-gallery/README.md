@@ -2,7 +2,7 @@
 
 Walk through a night gallery where every exhibit has a sound. Choose **Explore Gallery** and move with **WASD**. Try carrying the radio to another table, then turn around and listen for its new position.
 
-[Open Earshot Gallery](https://audiorective-showroom.vercel.app/showroom/apps/earshot-gallery/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Earshot Gallery](https://audiorective.rytho.ai/showroom/apps/earshot-gallery/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Gallery exhibits and colored records on the floor](../web/public/showroom/thumbs/app-earshot-gallery.jpg)
 

@@ -34,7 +34,7 @@ button.addEventListener("click", async () => {
 
 ## Docs
 
-- [Clock guide](https://audiorective-showroom.vercel.app/docs/clock/)
-- [Clock: advanced](https://audiorective-showroom.vercel.app/docs/clock-advanced/)
+- [Clock guide](https://audiorective.rytho.ai/docs/clock/)
+- [Clock: advanced](https://audiorective.rytho.ai/docs/clock-advanced/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

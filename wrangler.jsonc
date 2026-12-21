@@ -1,0 +1,11 @@
+{
+  "name": "audiorective",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "audiorective.rytho.ai", "custom_domain": true }],
+  "assets": {
+    "directory": "./apps/web/dist",
+    "not_found_handling": "404-page",
+  },
+}

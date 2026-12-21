@@ -42,7 +42,7 @@ try {
 
 ## Docs
 
-- [Player guide](https://audiorective-showroom.vercel.app/docs/player/)
-- [Choosing playback](https://audiorective-showroom.vercel.app/docs/choosing-playback/)
+- [Player guide](https://audiorective.rytho.ai/docs/player/)
+- [Choosing playback](https://audiorective.rytho.ai/docs/choosing-playback/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

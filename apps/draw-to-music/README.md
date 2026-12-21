@@ -2,7 +2,7 @@
 
 Draw a score in crayon or ink. Choose **Play drawing** and watch the scan line cross each stroke. Draw a second line higher on the page, then erase part of it to hear a gap.
 
-[Open Draw to Music](https://audiorective-showroom.vercel.app/showroom/apps/draw-to-music/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Draw to Music](https://audiorective.rytho.ai/showroom/apps/draw-to-music/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Painted mountains and a red sun on the musical canvas](../web/public/showroom/thumbs/app-draw-to-music.jpg)
 

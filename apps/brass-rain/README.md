@@ -2,7 +2,7 @@
 
 Play a suspended percussion sculpture. Choose **Start swinging**, pull a weight aside, and let it collide with its neighbors. Try **Orbit magnet** to keep the sculpture moving.
 
-[Open Brass Rain](https://audiorective-showroom.vercel.app/showroom/apps/brass-rain/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Brass Rain](https://audiorective.rytho.ai/showroom/apps/brass-rain/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Suspended weights linked by springs](../web/public/showroom/thumbs/app-brass-rain.jpg)
 

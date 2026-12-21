@@ -36,6 +36,6 @@ queued?.stop(); // removes the hit and its future choke; manual keeps sounding
 
 ## Docs
 
-- [Pads guide](https://audiorective-showroom.vercel.app/docs/pads/)
+- [Pads guide](https://audiorective.rytho.ai/docs/pads/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

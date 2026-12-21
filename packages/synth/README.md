@@ -44,7 +44,7 @@ keys.noteOn(60);
 
 ## Docs
 
-- [Synth guide](https://audiorective-showroom.vercel.app/docs/synth/)
-- [Modules](https://audiorective-showroom.vercel.app/docs/modules/)
+- [Synth guide](https://audiorective.rytho.ai/docs/synth/)
+- [Modules](https://audiorective.rytho.ai/docs/modules/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

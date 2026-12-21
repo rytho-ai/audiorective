@@ -40,6 +40,6 @@ if (id) {
 
 ## Docs
 
-- [Sample library guide](https://audiorective-showroom.vercel.app/docs/samples/)
+- [Sample library guide](https://audiorective.rytho.ai/docs/samples/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

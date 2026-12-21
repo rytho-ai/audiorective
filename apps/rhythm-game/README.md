@@ -2,7 +2,7 @@
 
 Play the same song on a drum line or a note highway. Choose **Start** in the drum layout. Hit **F / J** for the center and **D / K** for the rim, then try the highway to follow the melody.
 
-[Open Rhythm Game](https://audiorective-showroom.vercel.app/showroom/apps/rhythm-game/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Rhythm Game](https://audiorective.rytho.ai/showroom/apps/rhythm-game/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Downbeat song and layout selection](../web/public/showroom/thumbs/app-rhythm-game.jpg)
 

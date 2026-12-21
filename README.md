@@ -49,7 +49,7 @@ document.querySelector("button")!.onclick = async () => {
 };
 ```
 
-`engine.tone.params.volume.value = 0.3` changes the level. It works like `.value` on a native `AudioParam`. The [Get Started guide](https://audiorective-showroom.vercel.app/docs/overview/) continues from here.
+`engine.tone.params.volume.value = 0.3` changes the level. It works like `.value` on a native `AudioParam`. The [Get Started guide](https://audiorective.rytho.ai/docs/overview/) continues from here.
 
 ## Packages
 
@@ -105,11 +105,11 @@ Start with `core`. Then add a package when your app needs what its "Use it for" 
 | [`threejs`](./packages/threejs) · [`playcanvas`](./packages/playcanvas) | Spatial audio that follows scene objects         | 3D scenes with positional sound |
 | [`devtools`](./packages/devtools)                                       | Measure latency, tone levels and clicks in tests | Testing your own processors     |
 
-All packages use the `@audiorective/` scope and are released together under one version. [Installation](https://audiorective-showroom.vercel.app/docs/installation/) covers peer dependencies and environment requirements. [Architecture](https://audiorective-showroom.vercel.app/docs/architecture/#layers-and-dependency-direction) explains the layers.
+All packages use the `@audiorective/` scope and are released together under one version. [Installation](https://audiorective.rytho.ai/docs/installation/) covers peer dependencies and environment requirements. [Architecture](https://audiorective.rytho.ai/docs/architecture/#layers-and-dependency-direction) explains the layers.
 
 ## Examples
 
-[Try the examples](https://audiorective-showroom.vercel.app/examples/) to explore one technique at a time. Each example links to its source.
+[Try the examples](https://audiorective.rytho.ai/examples/) to explore one technique at a time. Each example links to its source.
 
 | Example                                                  | What it shows                                          | Main packages                    |
 | -------------------------------------------------------- | ------------------------------------------------------ | -------------------------------- |
@@ -124,7 +124,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 ## Apps
 
-[Browse playable apps](https://audiorective-showroom.vercel.app/apps/) by activity (Instruments, Studio, Sound Art or Games & Worlds) or search by package. Each project runs independently and uses the public packages.
+[Browse playable apps](https://audiorective.rytho.ai/apps/) by activity (Instruments, Studio, Sound Art or Games & Worlds) or search by package. Each project runs independently and uses the public packages.
 
 | App                                             | What to try                                             | Main packages                                |
 | ----------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
@@ -176,7 +176,7 @@ The skills' `references/` are the same files as [`docs/`](./docs), so the skills
 
 ## Links
 
-- [Documentation, examples and apps](https://audiorective-showroom.vercel.app)
+- [Documentation, examples and apps](https://audiorective.rytho.ai)
 - [Packages on npm](https://www.npmjs.com/search?q=%40audiorective)
 - [Changelog](./CHANGELOG.md)
 

@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { LivePlayer } from "../src/LivePlayer";
 import { LiveCapture, sleep } from "./helpers/live-capture";
 
 const contexts: AudioContext[] = [];
-async function rig() {
-  const ctx = new AudioContext();
+async function rig(sampleRate?: number) {
+  const ctx = new AudioContext({ sampleRate });
   contexts.push(ctx);
   await ctx.resume();
   const player = new LivePlayer(ctx);
@@ -186,6 +186,66 @@ describe("LivePlayer position", () => {
 });
 
 describe("LivePlayer clicks", () => {
+  test.each([44100, 48000])("a late keylock switch still fades the old voice at %i Hz", async (sampleRate) => {
+    const { ctx, player, capture } = await rig(sampleRate);
+    // CI measured a 3.01256x step on a sine (limit 1.35x). A constant signal makes a cut visible at any phase.
+    await player.load(makeBuffer(ctx, 8, () => 0.5));
+    player.play();
+    const started = ctx.currentTime;
+    while (ctx.currentTime < started + 0.1) await sleep(10);
+    await ctx.suspend();
+    const t = ctx.currentTime;
+    const before = player.positionAt(t);
+    // The main thread read the clock, then stalled for 20 ms before it could schedule the fade.
+    const clock = vi.spyOn(ctx, "currentTime", "get").mockReturnValueOnce(t - 0.02);
+    player.params.keylock.value = true;
+    clock.mockRestore();
+    await ctx.resume();
+    while (ctx.currentTime < t + 0.06) await sleep(10);
+    const { first, data, dropouts } = await capture.stop();
+    const at = Math.round(t * sampleRate) - first;
+    const x = data[0]!;
+    expect(dropouts).toHaveLength(0);
+    expect(x[at - 1]).toBeCloseTo(0.5);
+    expect(maxStep(x, at - 1, at + Math.round(0.015 * sampleRate))).toBeLessThan(0.03);
+    expect(player.positionAt(t + 0.04)).toBeCloseTo(before + 0.04, 5);
+    player.dispose();
+  });
+
+  test.each([0, 0.008, 0.02])("seek and pause use the fade deadline after a %s s stall", async (stall) => {
+    const sr = 48000;
+    const ctx = new OfflineAudioContext(1, sr, sr);
+    const player = new LivePlayer(ctx, { stretch: false });
+    player.output.connect(ctx.destination);
+    await player.load(makeBuffer(ctx, 8, (t) => (t < 1 ? 0.5 : -0.5)));
+    player.play();
+    const seeking = ctx.suspend(0.2);
+    const pausing = ctx.suspend(0.4);
+    const rendered = ctx.startRendering();
+    await seeking;
+    const seekTime = ctx.currentTime;
+    const clock = vi.spyOn(ctx, "currentTime", "get");
+    clock.mockReturnValueOnce(seekTime - stall);
+    player.seek(2);
+    const delay = 0.01;
+    expect(player.positionAt(seekTime + 0.1)).toBeCloseTo(2 + 0.1 - delay, 6);
+    await ctx.resume();
+    await pausing;
+    const pauseTime = ctx.currentTime;
+    // Also cover a stall inside the fade, between the clock read and the automation call.
+    clock.mockReturnValueOnce(pauseTime - stall).mockReturnValueOnce(pauseTime - stall);
+    player.pause();
+    clock.mockRestore();
+    expect(player.positionAt()).toBeCloseTo(2 + pauseTime - seekTime, 6);
+    await ctx.resume();
+    const x = (await rendered).getChannelData(0);
+    expect(x[Math.round((seekTime + delay + 0.001) * sr)]).toBeCloseTo(-0.125, 3);
+    expect(x[Math.round((seekTime + delay + 0.005) * sr)]).toBeCloseTo(-0.5);
+    expect(x[Math.round((pauseTime + delay + 0.001) * sr)]).toBe(0);
+    expect(maxStep(x, Math.round(0.1 * sr), x.length)).toBeLessThan(0.03);
+    player.dispose();
+  });
+
   test("seek and keylock toggle on a sine leave no step above the sine's own", async () => {
     const { ctx, player, capture } = await rig();
     const sr = ctx.sampleRate;

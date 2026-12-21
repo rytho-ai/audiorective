@@ -2,7 +2,7 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import LandingDemo from "../components/landing/LandingDemo";
 import "../styles/landing.css";
-const sourceRef = process.env.VERCEL_GIT_COMMIT_SHA || "main";
+const sourceRef = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main";
 const packageGroups = [
   ["Foundation", [
     ["core", "Playback and state", "Reactive parameters, processors, players, graph routing, offline rendering.", "/docs/core"],

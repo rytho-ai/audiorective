@@ -38,6 +38,6 @@ recorder.dispose();
 
 ## Docs
 
-- [Recorder guide](https://audiorective-showroom.vercel.app/docs/recorder/)
+- [Recorder guide](https://audiorective.rytho.ai/docs/recorder/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).
