@@ -7,6 +7,7 @@ import { MIN_CUTOFF, MAX_CUTOFF, MAX_WET } from "./audio/padCoordinates";
 import type { DrumTrack } from "../../demos/sequencer/audio/DrumMachine";
 import { stepFromPattern } from "../../demos/sequencer/audio/stepFromPattern";
 import { BounceIt, Measure, OpenInDaw } from "./ExtraConsoles";
+import { Notation } from "./Notation";
 
 function Slider({
   label,
@@ -260,7 +261,16 @@ function Panels() {
   const [showTransport, setShowTransport] = useState(false);
   const state = useValue(engine.machine.state);
   useEffect(() => {
-    const ids = ["hero-console", "shared-console", "pattern-console", "effects-console", "measure-console", "bounce-console", "daw-console"];
+    const ids = [
+      "hero-console",
+      "shared-console",
+      "pattern-console",
+      "effects-console",
+      "measure-console",
+      "bounce-console",
+      "daw-console",
+      "notation-console",
+    ];
     setHosts(ids.map((id) => document.getElementById(id)!));
     const observer = new IntersectionObserver(([entry]) => setShowTransport(!entry.isIntersecting));
     observer.observe(document.getElementById("hero-console")!);
@@ -303,6 +313,7 @@ function Panels() {
       {createPortal(<Measure />, hosts[4])}
       {createPortal(<BounceIt />, hosts[5])}
       {createPortal(<OpenInDaw />, hosts[6])}
+      {createPortal(<Notation />, hosts[7])}
       {showTransport && state !== "stopped" && (
         <aside className="floating-transport" aria-label="Demo playback">
           <span className="tool-label">YOUR SESSION</span>

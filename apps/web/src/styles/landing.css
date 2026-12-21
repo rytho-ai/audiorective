@@ -737,3 +737,50 @@
     grid-column: 1 / -1;
   }
 }
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 24px;
+}
+.notation-console .console-panel-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+}
+.score-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+.score-stage {
+  position: relative;
+  min-height: 170px;
+}
+.score-svg {
+  line-height: 0;
+}
+.score-svg svg {
+  display: block;
+}
+.score-playhead {
+  position: absolute;
+  top: 24px;
+  bottom: 8px;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border-left: 1px solid var(--accent);
+  pointer-events: none;
+  transition: left 60ms linear;
+}
+.score-stage .pad-status {
+  inset: 16px;
+}
+.notation-console .console-note {
+  margin: 16px 0 0;
+}
+@media (max-width: 760px) {
+  .footer-links {
+    justify-content: flex-start;
+  }
+}

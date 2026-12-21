@@ -9,8 +9,9 @@ import { Project } from "@audiorective/daw/project";
 import { saveDawProject } from "@audiorective/daw/dawproject";
 import { useEngine } from "./audio/engine";
 import { DrumMachine } from "../../demos/sequencer/audio/DrumMachine";
-import { createDrumKit, type DrumVoiceId } from "../../demos/sequencer/audio/drumKit";
+import { createDrumKit } from "../../demos/sequencer/audio/drumKit";
 import { STEPS_PER_BAR } from "../../demos/sequencer/audio/stepFromPattern";
+import { DRUM_NOTES } from "./notationSource";
 
 const BARS = 4;
 const BEATS_PER_BAR = 4;
@@ -261,8 +262,6 @@ export function BounceIt() {
 
 /* ---------- 06 / Open it in a DAW ---------- */
 
-/** General MIDI drum map. */
-const DRUM_NOTES: Record<DrumVoiceId, number> = { kick: 36, snare: 38, hat: 42, clap: 39 };
 const GM_DRUM_CHANNEL = 9;
 
 export function OpenInDaw() {
