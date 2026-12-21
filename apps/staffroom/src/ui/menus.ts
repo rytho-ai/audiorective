@@ -57,8 +57,8 @@ export function fitMenus() {
     el.style.maxHeight = "";
     el.style.left = "";
     el.style.top = "";
-    // A menu of the tool palette stands fixed in the window under its button, so the palette scrolling sideways never clips it.
-    const home = el.closest(".palette") ? el.parentElement : null;
+    // A menu of the tool palette or of the parts strip stands fixed in the window under its button, so a row scrolling sideways never clips it.
+    const home = el.closest(".palette, .strip") ? el.parentElement : null;
     const anchor = home?.getBoundingClientRect();
     if (anchor) {
       el.style.top = `${Math.round(anchor.bottom + 6)}px`;
@@ -116,8 +116,16 @@ export function focusFirstOnKey(ev: MouseEvent, button: HTMLElement | null, menu
   });
 }
 
-/** The places whose drop-downs are the toolbar's own: the tool row, and the Time / Key / Repeats choices of the parts card. */
-const POP_HOMES = ":is(.palette, .scoreset, .moreset)";
+/** The places whose drop-downs are the toolbar's own: the tool row, and the Time / Key / More choices of the parts strip (its part chips keep their own, see ui/parts.ts). */
+const POP_HOMES = ":is(.palette, .strip)";
+
+/** Open or fold the small panel of the strip's More chip (room, natural vibrato, repeats). */
+export function setMoreOpen(open: boolean) {
+  const was = $("#moreSettings").classList.contains("on");
+  $("#moreSettings").classList.toggle("on", open);
+  $("#moreSettingsBtn").setAttribute("aria-expanded", String(open));
+  if (was && !open) closePops(); // the repeats menu belongs to the panel; folding it away takes the menu with it
+}
 
 /**
  * Keyboard use of the toolbar's drop-downs (see `navigateMenu`); a menu opened from the keyboard puts the focus on its first item.
@@ -127,18 +135,27 @@ export function bindPaletteMenus() {
     "keydown",
     (ev) => {
       const from = ev.target as HTMLElement;
+      if (from.closest("#mixer, .volmenu")) return; // the part chips and their volume slider answer the keys themselves
+      if (!from.closest(POP_HOMES)) return;
+      // The innermost open menu: the one of the drop-down button the keyboard is on or in, else the panel (More) it is in.
       const menu =
-        from.closest<HTMLElement>(`${POP_HOMES} .menu.on`) ?? from.closest<HTMLElement>(`${POP_HOMES} .pick`)?.querySelector<HTMLElement>(".menu.on");
-      if (menu) navigateMenu(ev, menu, menu.parentElement?.querySelector<HTMLElement>(":scope > button"), () => closePops());
+        from.closest<HTMLElement>(".pick")?.querySelector<HTMLElement>(":scope > .menu.on") ??
+        from.closest<HTMLElement>(".menu.on") ??
+        from.closest<HTMLElement>(".morewrap")?.querySelector<HTMLElement>("#moreSettings.on");
+      if (menu)
+        navigateMenu(ev, menu, menu.parentElement?.querySelector<HTMLElement>(":scope > button"), () => {
+          closePops();
+          if (menu.id === "moreSettings") setMoreOpen(false);
+        });
     },
     true,
   );
   document.addEventListener("click", (ev) => {
-    const button = (ev.target as HTMLElement).closest<HTMLElement>(`${POP_HOMES} .pick > button[aria-haspopup]`);
+    const button = (ev.target as HTMLElement).closest<HTMLElement>(`${POP_HOMES} .pick > button[aria-haspopup], #moreSettingsBtn`);
     // the toolbar's own click handler opens the menu; look once it has
     focusFirstOnKey(ev, button, () => button?.parentElement?.querySelector(".menu"));
   });
-  document.querySelector(".palette")?.addEventListener("scroll", fitMenus, { passive: true });
+  document.querySelectorAll(".palette, .strip").forEach((row) => row.addEventListener("scroll", fitMenus, { passive: true }));
 }
 
 export function closePops(except?: string) {

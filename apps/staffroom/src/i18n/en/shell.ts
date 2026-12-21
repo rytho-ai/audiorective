@@ -6,7 +6,15 @@ export const shell: Messages<typeof zh> = {
   "top.new": "New score",
   "top.download": "Download",
   "top.download.tip": "Take the score home: PDF, PNG, MusicXML, MIDI or audio",
-  "top.subtitle": "Staffroom · people and agents write scores together",
+  "top.subtitle": "Write, play and download scores in your browser",
+  "agent.chip.tip": "Open the agent panel",
+  "dock.label": "Side panel",
+  "dock.close": "Close the panel (Esc)",
+  "settings.agent.title": "External agent (MCP)",
+  "settings.agent.intro":
+    "Optional. Lets an AI agent such as Claude Code read and edit this score through a small program (the relay) that runs on your computer.",
+  "settings.agent.origin":
+    "This page is served from {origin}. The relay accepts pages on localhost as they are; from any other address the command above adds --allow-origin for it.",
   "top.you": "You",
   "boot.app": "Loading Staffroom…",
   "boot.font": "Loading the music font…",
@@ -142,7 +150,7 @@ export const shell: Messages<typeof zh> = {
   "agent.modeLabel": "How the agent works",
   "agent.mode.propose": "Propose first",
   "agent.mode.live": "Write directly",
-  "agent.connect": "Connect an agent",
+  "agent.connect": "Allow an external agent to connect",
   "agent.reconnect": "Reconnect",
   "agent.how": "How to connect",
   "agent.how.intro":
@@ -152,13 +160,13 @@ export const shell: Messages<typeof zh> = {
   "agent.how.register":
     "Register it with Claude Code (replace <code>&lt;repo path&gt;</code> with that folder; other agents that support MCP use the same node command):",
   "agent.how.use":
-    'Start a new Claude Code session, turn on "Connect an agent" above, and once it is connected ask it to call <code>score_status</code> and then read the score.',
+    'Start a new Claude Code session, turn on "Allow an external agent to connect", and once it is connected ask it to call <code>score_status</code> and then read the score.',
   "agent.proposal": "Agent proposal",
   "agent.acceptAll": "Accept all",
   "agent.dropAll": "Reject all",
   "agent.peek": "Hold to see the original",
-  "history.title": "Change history",
-  "history.undoYou": "Undo my last step",
+  "history.title": "History",
+  "history.undoYou": "Undo",
   "history.undoAgent": "Undo the agent's last batch",
   "analysis.title": "Propose a key and time signature from analysis results",
   "analysis.hint":

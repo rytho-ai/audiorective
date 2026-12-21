@@ -110,7 +110,7 @@ try {
     expect((await h(() => document.activeElement?.dataset.menu)) === "0", "the focus did not return to the instrument button");
   });
 
-  await step("More folds room, natural vibrato and repeats away, opens them in place, and is remembered for the session", async () => {
+  await step("More opens a small panel under its chip with room, natural vibrato and repeats; Escape and a click elsewhere close it", async () => {
     const open = async () => (await page.getAttribute("#moreSettingsBtn", "aria-expanded")) === "true";
     expect(!(await open()) && !(await page.locator("#roomSlider").isVisible()), "More starts open");
     await page.click("#moreSettingsBtn");
@@ -118,32 +118,65 @@ try {
     await page.click("#repBtn");
     expect((await page.locator("#repMenu.on").count()) === 1, "the repeats menu did not open from More");
     await page.keyboard.press("Escape");
-    await page.reload();
-    await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
-    expect(await open(), "More was not remembered across a reload in the same session");
+    expect((await page.locator("#repMenu.on").count()) === 0 && (await open()), "Escape should close the repeats menu first and leave More open");
+    await page.keyboard.press("Escape");
+    expect(!(await open()) && !(await page.locator("#vibBtn").isVisible()), "a second Escape did not fold More");
     await page.click("#moreSettingsBtn");
-    expect(!(await open()) && !(await page.locator("#vibBtn").isVisible()), "More did not fold");
+    await page.mouse.click(5, 300);
+    expect(!(await open()), "a click elsewhere did not close More");
   });
 
-  await step("the settings button holds the theme: Dark, Light and System, kept across a reload", async () => {
-    const theme = () => h(() => document.documentElement.dataset.theme ?? "system");
-    await page.click("#settingsBtn");
-    await page.click('[data-theme-choice="dark"]');
-    expect((await theme()) === "dark" && (await h(() => localStorage.getItem("staffroom.theme"))) === "dark", "Dark was not applied and kept");
-    expect((await page.locator("#settingsMenu.on").count()) === 0, "the menu stays open after a choice");
-    await page.reload();
-    await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
-    expect((await theme()) === "dark", "the theme was lost on reload");
-    await page.click("#settingsBtn");
-    expect((await page.locator('[data-theme-choice="dark"]').getAttribute("aria-checked")) === "true", "the menu does not mark Dark");
-    await page.click('[data-theme-choice="system"]');
-    expect((await theme()) === "system" && (await h(() => localStorage.getItem("staffroom.theme"))) === null, "System did not clear the choice");
-    await page.click("#settingsBtn");
-    await page.click('[data-theme-choice="light"]');
-    expect((await theme()) === "light", "Light was not applied");
-    await page.click("#settingsBtn");
-    await page.click('[data-theme-choice="system"]');
+  await step("a part's speaker opens its volume slider: it sets the track volume, Escape closes it and returns to the speaker", async () => {
+    const volume = () => h(() => window.__score.project.tracks[0].volume);
+    expect((await page.locator(".volmenu.on").count()) === 0, "a volume popover starts open");
+    await page.click('[data-volbtn="0"]');
+    expect((await page.locator(".volmenu.on").count()) === 1 && (await page.locator('[data-vol="0"]').isVisible()), "the popover did not open");
+    await page.focus('[data-vol="0"]');
+    const before = await volume();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    expect((await volume()) !== before, "the arrow keys did not change the volume");
+    await page.keyboard.press("Escape");
+    expect((await page.locator(".volmenu.on").count()) === 0, "Escape did not close the popover");
+    expect((await h(() => document.activeElement?.dataset.volbtn)) === "0", "the focus did not return to the speaker");
+    await page.click('[data-volbtn="0"]');
+    await page.mouse.click(5, 300);
+    expect((await page.locator(".volmenu.on").count()) === 0, "a click elsewhere did not close the popover");
   });
+
+  await step(
+    "the side panel opens from the gear (Settings) and the History chip, Esc and the close button close it, and it holds the theme",
+    async () => {
+      const theme = () => h(() => document.documentElement.dataset.theme ?? "system");
+      const shown = () => page.getAttribute("#dock", "data-open");
+      expect(
+        (await shown()) === "false" && (await page.locator("#tabAgent").isHidden()),
+        "the panel starts open, or shows the Agent tab without an agent",
+      );
+      await page.click("#settingsBtn");
+      expect((await shown()) === "true" && (await page.getAttribute("#tabSettings", "aria-selected")) === "true", "the gear did not open Settings");
+      await page.click('[data-theme-choice="dark"]');
+      expect((await theme()) === "dark" && (await h(() => localStorage.getItem("staffroom.theme"))) === "dark", "Dark was not applied and kept");
+      expect((await shown()) === "true", "the panel closed after a choice");
+      await page.keyboard.press("Escape");
+      expect((await shown()) === "false", "Esc did not close the panel while the keyboard was in it");
+      expect((await h(() => document.activeElement?.id)) === "settingsBtn", "the keyboard did not return to the gear");
+      await page.reload();
+      await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
+      expect((await theme()) === "dark", "the theme was lost on reload");
+      await page.click("#historyBtn");
+      expect((await page.getAttribute("#tabHistory", "aria-selected")) === "true", "the History chip did not open History");
+      await page.click("#tabSettings");
+      expect((await page.locator('[data-theme-choice="dark"]').getAttribute("aria-checked")) === "true", "Settings does not mark Dark");
+      await page.click('[data-theme-choice="system"]');
+      expect((await theme()) === "system" && (await h(() => localStorage.getItem("staffroom.theme"))) === null, "System did not clear the choice");
+      await page.click('[data-theme-choice="light"]');
+      expect((await theme()) === "light", "Light was not applied");
+      await page.click('[data-theme-choice="system"]');
+      await page.click("#dockClose");
+      expect((await shown()) === "false", "the close button did not close the panel");
+    },
+  );
 
   await step("J cycles a note through its written names (C-flat and B for a B), and the tempo field edits the tempo in force", async () => {
     // a note that is a B (or an E, F or C, which also have another name): find one in the first part and select it with a real click

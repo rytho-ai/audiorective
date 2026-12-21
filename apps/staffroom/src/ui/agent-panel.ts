@@ -1,6 +1,7 @@
 /**
- * The agent panel: the mode switch, the connection to the agent (switch, port, status, how to connect), the activity log
- * of what the agent called, and the proposal card.
+ * The agent's side of the side panel: in Settings the connection (the switch, port, status, mode, how to connect); in the Agent tab its
+ * status, the mode, the proposal card and the activity log of what it called. Its chip in the top bar shows only while it is allowed to
+ * connect, and opens the Agent tab.
  *
  * Reads: `state.mode`, `state.external`, the open proposals.
  */
@@ -12,16 +13,16 @@ import { $, esc } from "../app/dom";
 import { state } from "../app/state";
 import { locale, t } from "../i18n";
 import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
+import { syncDock } from "./dock";
 import { renderHistory } from "./history";
 import { renderMixer } from "./parts";
 import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 
 export function renderPanel() {
-  document
-    .querySelectorAll<HTMLButtonElement>("#modeSeg button")
-    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
-  $("#modeHint").textContent = state.mode === "live" ? t("agent.hint.live") : t("agent.hint.propose");
+  document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === state.mode)));
+  document.querySelectorAll(".modehint").forEach((el) => (el.textContent = state.mode === "live" ? t("agent.hint.live") : t("agent.hint.propose")));
   renderConnection();
+  syncDock();
   const prop = $("#propCard");
   prop.classList.toggle("on", proposals.open);
   if (proposals.open) {
@@ -33,9 +34,17 @@ export function renderPanel() {
   renderMixer();
 }
 
+/** What the agent being allowed (or not) shows: the two chips of the top bar, the page's `data-agent`, and the Agent tab (ui/dock.ts). */
+function renderAgentOn(on: boolean) {
+  $("#youChip").hidden = !on;
+  $("#agentChip").hidden = !on;
+  document.body.dataset.agent = on ? "on" : "off";
+}
+
 /** The switch, the port, the status in plain words and, a collapsed "How to connect" that opens the commands in place. */
 function renderConnection() {
   const ext = state.external;
+  renderAgentOn(ext.on);
   const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port);
   $("#agentSt").textContent = status.label;
   $("#extToggle").setAttribute("aria-pressed", String(ext.on));
@@ -52,6 +61,13 @@ function renderConnection() {
   const cmd = connectCommands(ext.port);
   $("#cmdBuild").textContent = cmd.build;
   $("#cmdRegister").textContent = cmd.register;
+  $("#extOrigin").textContent = t("settings.agent.origin", { origin: location.origin });
+  // The Agent tab: the same status, shorter (the connection itself is set in Settings).
+  $("#agentStatus").dataset.state = ext.on ? ext.status.state : "off";
+  $("#agentStatusLabel").textContent = status.label;
+  $("#agentStatusDetail").textContent = ext.on ? status.detail : "";
+  $("#agentStatusDetail").hidden = !ext.on || !status.detail;
+  $("#agentReconnect").hidden = !(ext.on && ext.status.state === "failed");
 }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour12: false });
@@ -94,6 +110,7 @@ export function bindAgentPanel() {
 
   $("#extToggle").addEventListener("click", () => setExternalOn(!state.external.on));
   $("#extReconnect").addEventListener("click", reconnectExternal);
+  $("#agentReconnect").addEventListener("click", reconnectExternal);
   $("#extHowBtn").addEventListener("click", () => {
     state.external.showHow = !state.external.showHow;
     refreshPanel();

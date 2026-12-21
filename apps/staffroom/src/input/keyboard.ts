@@ -43,7 +43,8 @@ const SHIFT_KEYS: Record<string, () => void> = {
 export function bindKeyboard() {
   document.addEventListener("keydown", (ev) => {
     const target = ev.target as HTMLElement;
-    if (target.closest("input[type=text], textarea")) return;
+    // A text field and a slider (the volume and room sliders) keep their own keys: the arrows set the slider, not the score's selection.
+    if (target.closest("input[type=text], input[type=range], textarea")) return;
     const k = ev.key;
     const mod = ev.ctrlKey || ev.metaKey;
     if (k === " ") {

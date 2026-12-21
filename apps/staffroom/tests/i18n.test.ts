@@ -83,7 +83,7 @@ describe("the message tables", () => {
       ...["propose", "live"].map((m) => `agent.hint.${m}`),
       ...["default", "velocity", "gain", "both"].map((m) => `dyn.mode.${m}`),
       ...["bend", "slide", "legato", "pm", "vibrato"].map((k) => `marks.tech.${k}`),
-      ...["enter", "pitch", "play", "mark", "agent"].flatMap((s) => [`tour.${s}.title`, `tour.${s}.hint`]),
+      ...["enter", "pitch", "play", "mark", "download"].flatMap((s) => [`tour.${s}.title`, `tour.${s}.hint`]),
     ];
     expect(need.filter((id) => !(id in zh))).toEqual([]);
   });

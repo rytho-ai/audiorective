@@ -1,10 +1,10 @@
 /**
- * The guided first play: five cues on the real controls (enter a note, change its pitch, play, add a mark, connect your own agent),
+ * The guided first play: five cues on the real controls (enter a note, change its pitch, play, add a mark, download the score),
  * drawn by the showroom's shared `firstPlay` cue. Each cue moves on when the person has done what it asks, read from the Project
  * and the UI state; nothing here edits the score. It starts on a first visit, remembers that it was seen (or skipped) in
  * localStorage, and the "?" button or `?guide` in the address brings it back.
  *
- * Reads: the Project, `state.selection`, `state.layout`, `state.workspace`, `state.external`.
+ * Reads: the Project, `state.selection`, `state.layout`, `state.workspace`, `state.downloads`.
  */
 
 import { untracked } from "@audiorective/core";
@@ -15,7 +15,7 @@ import { onLanguageChange, t } from "../i18n";
 import { stopPlay } from "./transport";
 
 /** The words of one cue, read when the cue is shown (messages `tour.<step>.title` and `.hint`), so they follow the language. */
-const words = (step: "enter" | "pitch" | "play" | "mark" | "agent") => ({
+const words = (step: "enter" | "pitch" | "play" | "mark" | "download") => ({
   title: () => t(`tour.${step}.title`),
   hint: () => t(`tour.${step}.hint`),
 });
@@ -83,6 +83,7 @@ export function startFirstPlay() {
   let notes = 0;
   let pitches = notePitches();
   let marks = 0;
+  let downloads = 0;
   /** When the person started playing in the play cue (0: not playing), and whether they have played at all in it. */
   let playingSince = 0;
   let played = false;
@@ -135,9 +136,10 @@ export function startFirstPlay() {
         done: () => markCount() > marks,
       },
       {
-        target: "#extBox",
-        ...words("agent"),
-        done: () => state.external.on,
+        target: "#downloadBtn",
+        ...words("download"),
+        enter: () => (downloads = state.downloads),
+        done: () => state.downloads > downloads,
       },
     ],
     false,
