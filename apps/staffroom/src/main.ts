@@ -16,7 +16,7 @@
  */
 
 import { proposals } from "./app/agent-session";
-import { exposeDebugHandle, startApp } from "./app/boot";
+import { appReady, exposeDebugHandle, startApp } from "./app/boot";
 import { startExternalSession } from "./app/external-session";
 import { state } from "./app/state";
 import { bindKeyboard } from "./input/keyboard";
@@ -53,4 +53,5 @@ startApp();
 exposeDebugHandle();
 startExternalSession();
 Object.assign((window as unknown as { __score: object }).__score, { proposals, external: state.external });
-startFirstPlay();
+// The guide points at real controls, so it starts once the page is revealed.
+void appReady.then(startFirstPlay);

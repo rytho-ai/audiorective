@@ -6,7 +6,7 @@
 
 import { createPlayback, exportScore, importScore, readParts } from "@audiorective/daw/score";
 import { roomExt } from "../room";
-import { measuresPerSystem } from "../render";
+import { measuresPerSystem, notationFontsReady } from "../render";
 import { loadZones } from "../samples";
 import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";
 import { t } from "../i18n";
@@ -41,6 +41,30 @@ import { effect, untracked } from "@audiorective/core";
 import { Workspace } from "@audiorective/daw/runtime";
 
 /** Start everything that runs on its own: effects on the Project, the top bar, the first chat message, loading the sounds and the playback Workspace. */
+let markReady: () => void = () => {};
+/** Resolves once the page is revealed: its text applied, the notation fonts loaded and the first score drawn. */
+export const appReady = new Promise<void>((resolve) => (markReady = resolve));
+
+/** The boot screen of index.html: how far along it is, and what it is waiting for. */
+function bootStep(fraction: number, text: string) {
+  const fill = document.getElementById("bootFill");
+  const step = document.getElementById("bootStep");
+  if (fill) fill.style.width = `${Math.round(fraction * 100)}%`;
+  if (step) step.textContent = text;
+}
+
+/** Show the whole page at once; the boot screen fades out. */
+function revealPage() {
+  const screen = document.getElementById("boot");
+  bootStep(1, t("boot.score"));
+  screen?.classList.add("leaving");
+  document.documentElement.classList.remove("booting");
+  setTimeout(() => screen?.remove(), 220);
+  markReady();
+}
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
 export function startApp() {
   effect(() => {
     void project.cells.content.value;
@@ -104,8 +128,15 @@ export function startApp() {
   requestAnimationFrame(frame);
 
   (async () => {
-    await document.fonts.ready;
+    // The page stays behind the boot screen until the score can be drawn with its real fonts; a font that never arrives
+    // (offline, blocked) must not keep it there, so after 8 s the page shows with whatever fonts it has.
+    bootStep(0.45, t("boot.font"));
+    await Promise.race([Promise.all([notationFontsReady, document.fonts.ready]), new Promise((resolve) => setTimeout(resolve, 8000))]);
+    bootStep(0.85, t("boot.score"));
     scheduleRender();
+    await nextFrame();
+    await nextFrame();
+    revealPage();
     const status = $("#loadSt");
     try {
       const ps = parts();

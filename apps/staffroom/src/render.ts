@@ -31,6 +31,7 @@ import {
   type Note,
   type StemmableNote,
   type Tickable,
+  VexFlow,
 } from "vexflow/bravura";
 import {
   drawDrumEvent,
@@ -94,6 +95,9 @@ export type RenderPart = Readonly<{
   /** How the part is written; absent is the five-line staff. One value is every staff of the part; a list is one per staff (upper first). A drum part is always the staff. */
   notation?: Notation | readonly Notation[];
 }>;
+/** Bravura (notation) and Academico (text in the score) loaded: VexFlow measures glyphs with them, so drawing earlier misplaces stems and beams. */
+export const notationFontsReady: Promise<void> = VexFlow.loadFonts("Bravura", "Academico");
+
 export type Paint = Readonly<{ ink: string; you: string; agent: string; muted: string }>;
 export type RenderInput = Readonly<{
   parts: readonly RenderPart[];
