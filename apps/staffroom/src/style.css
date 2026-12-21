@@ -211,6 +211,12 @@ h3 {
     position: static;
   }
 }
+/* Between 881 and 1279 px the title block gives up some width so the whole transport, settings button included, stays on the first line. */
+@media (min-width: 881px) and (max-width: 1279px) {
+  .brand {
+    max-width: 240px;
+  }
+}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -1061,10 +1067,10 @@ h3 {
 .newbtn svg {
   color: var(--muted);
 }
-.langmenu {
+.settingsmenu {
   left: auto;
   right: 0;
-  min-width: 150px;
+  min-width: 190px;
 }
 .tplmenu {
   min-width: 300px;
@@ -1960,9 +1966,10 @@ html:lang(en) .plabel {
   padding-right: 6px;
 }
 
-/* on a narrow window the top bar wraps and the switch can sit at the left edge: open its menu to the right instead */
+/* on a narrow window the top bar wraps and the settings button can sit at the left edge: open its menu to the right instead */
 @media (max-width: 880px) {
-  .langmenu {
+  .settingsmenu,
+  .metromenu {
     left: 0;
     right: auto;
   }

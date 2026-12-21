@@ -138,11 +138,6 @@ export function bindToolbar() {
       state.loopOn = !state.loopOn;
       btn.setAttribute("aria-pressed", String(state.loopOn));
       state.workspace?.loop.setEnabled(state.loopOn);
-    } else if (btn.id === "themeBtn") {
-      const root = document.documentElement;
-      const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-      root.dataset.theme = dark ? "light" : "dark";
-      scheduleRender();
     } else if (d.mode && !btn.hasAttribute("disabled")) chooseMode(d.mode as AgentMode);
     else if (btn.id === "acceptAll") proposals.accept();
     else if (btn.id === "dropAll") proposals.drop();
