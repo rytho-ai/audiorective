@@ -1475,7 +1475,7 @@
       "prompt": "My DJ app draws a playhead on each deck's waveform and also syncs deck B's beat grid to deck A. On a Bluetooth speaker the drawn playhead and the beats are about 200 ms ahead of what I hear, with a perfectly constant offset, but on the laptop speakers it looks fine. I keep each deck's position as an anchor plus a rate and read the time from the engine. What is wrong and how do I fix it? Do not run anything.",
       "expected_output": "Diagnoses a time-base mix: the anchor and the reads use different clocks (ctx.currentTime vs engine.core.time.heard); the constant offset equals the output latency. Fix: keep anchors, scheduling, sync and maths in context time and read engine.core.time.heard only to draw (and for record-quantize).",
       "files": [],
-      "required_references": ["audiorective/references/core.md"],
+      "required_references": ["audiorective/references/core-time.md"],
       "expectations": [
         "Identifies the cause as two clocks mixed in the position model, with the constant offset equal to the output latency",
         "Names `ctx.currentTime` (context time) and `engine.core.time.heard` (heard time) as the two time bases",
@@ -1966,7 +1966,7 @@
         "Declares `tables: { wave: { length: 2048 } }` in the `dsp({ ... })` kernel and reads it in `sample` with `tables.wave.read(phase)`",
         "Sends each new drawing with `module.tables.wave.set(data)` (a `Float32Array` of exactly 2048 samples), relying on its built-in crossfade instead of ramping a gain by hand",
         "Does not hand-write an AudioWorklet processor, a `port.postMessage` protocol or a crossfade between two tables",
-        "Awaits `module.settled()` before an offline render if it renders offline"
+        "If the answer renders offline, its code awaits the module's `settled()` (for example `await vco.settled()`) before the render; an answer that does not render offline meets this"
       ]
     },
     {
