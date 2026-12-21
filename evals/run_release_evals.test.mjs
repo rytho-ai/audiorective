@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { judge } from "./run_release_evals.mjs";
+import { judge, runnerArgs } from "./run_release_evals.mjs";
 
 const set = JSON.parse(readFileSync(new URL("./release-set.json", import.meta.url), "utf8"));
 const func = (score, extra = {}) => ({
@@ -32,4 +32,12 @@ test("the release set names the probe evals and the bars", () => {
   assert.deepEqual(set.functional.ids.slice(0, 10), [151, 152, 153, 114, 16, 19, 70, 20, 25, 94]);
   assert.equal(set.model, "sonnet");
   assert.equal(set.runs, 3);
+});
+
+test("both runners measure on the release set's model", () => {
+  const { triggerArgs, functionalArgs } = runnerArgs(
+    { skill: "audiorective", model: "pinned" },
+    { ids: [1], runs: 3, outDir: "/tmp/x", smoke: false },
+  );
+  for (const args of [triggerArgs, functionalArgs]) assert.equal(args[args.indexOf("--model") + 1], "pinned");
 });

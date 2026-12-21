@@ -562,3 +562,18 @@ test("Claude routing accepts verified guide content from the same search only", 
   assert.deepEqual(search(line, { error: true }), []);
   assert.deepEqual(search(line, { id: "unrelated" }), []);
 });
+
+test("a required_references list entry is met by reading any one of its pages", async () => {
+  const either = ["audiorective/references/analysis.md", "audiorective/references/analysis-music.md"];
+  const routed = { ...item, required_references: [either] };
+  const run = (path) =>
+    runCodexFunctional(routed, {
+      ...opts,
+      call: async () => ({ text: "answer", usage: usage(), metadata: { readerCalls: [fullRead(path, "reference")] } }),
+    });
+  const split = await run("audiorective/references/analysis-music.md");
+  assert.equal(split.routing.passed, true, "reading the page a topic was split into meets the requirement");
+  const other = await run("audiorective/references/core.md");
+  assert.equal(other.routing.passed, false);
+  assert.deepEqual(other.routing.missingReferences, [either.join(" or ")]);
+});

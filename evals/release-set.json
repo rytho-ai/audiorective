@@ -9,7 +9,7 @@
       "151": "dsp tables (probe set)",
       "152": "MidiToCv cancel (probe set)",
       "153": "drawn wavetable (probe set)",
-      "114": "engine.time and output latency, required core.md reference; routing check for the description (probe set)",
+      "114": "engine.time and output latency, required core-time.md reference (core.md only links to it since the core docs were split); routing check for the description (probe set)",
       "16": "selection: React drum machine (probe set)",
       "19": "selection: waveform editor (probe set)",
       "70": "selection: session-view launcher (probe set)",

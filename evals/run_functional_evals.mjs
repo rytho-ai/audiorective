@@ -113,11 +113,22 @@ export function trackGuideSearches(project, required) {
   return { feed, found };
 }
 
+/**
+ * Whether a run read what the eval requires. Each entry of `required_references` is one canonical reference path, or a
+ * non-empty list of paths of which reading any one is enough (a topic covered both by an overview page and by the page it
+ * was split into). A missing list entry is reported as its paths joined with " or ".
+ */
 function referenceRouting(item, references) {
   const required = item.required_references ?? [];
-  if (!Array.isArray(required) || required.some((path) => typeof path !== "string" || !/^[^/]+\/references\/[^/]+\.md$/.test(path)))
-    throw new TypeError("required_references must list canonical skill/reference Markdown paths.");
-  const missingReferences = required.filter((path) => !references.includes(path));
+  const canonical = (path) => typeof path === "string" && /^[^/]+\/references\/[^/]+\.md$/.test(path);
+  if (
+    !Array.isArray(required) ||
+    required.some((entry) => (Array.isArray(entry) ? entry.length === 0 || !entry.every(canonical) : !canonical(entry)))
+  )
+    throw new TypeError("required_references must list canonical skill/reference Markdown paths, or non-empty lists of them (any one is enough).");
+  const missingReferences = required
+    .filter((entry) => (Array.isArray(entry) ? !entry.some((path) => references.includes(path)) : !references.includes(entry)))
+    .map((entry) => (Array.isArray(entry) ? entry.join(" or ") : entry));
   return { requiredReferences: [...required], runReferences: [...references], missingReferences, passed: missingReferences.length === 0 };
 }
 
