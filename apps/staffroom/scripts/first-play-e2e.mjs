@@ -130,6 +130,23 @@ async function walk(width, height) {
   });
 
   await step("cue 5 points at the Download button; downloading a file finishes the guide, and it is remembered", async () => {
+    // The ring follows its target from the next animation frame on, so give it a moment to move from cue 4's control.
+    await page
+      .waitForFunction(
+        () => {
+          const ring = document.querySelector(".fp-ring")?.getBoundingClientRect();
+          const button = document.getElementById("downloadBtn")?.getBoundingClientRect();
+          return (
+            !!ring &&
+            !!button &&
+            Math.abs(ring.x + ring.width / 2 - (button.x + button.width / 2)) < 40 &&
+            Math.abs(ring.y + ring.height / 2 - (button.y + button.height / 2)) < 40
+          );
+        },
+        null,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
     const at = await ring();
     const button = await page.locator("#downloadBtn").boundingBox();
     expect(
