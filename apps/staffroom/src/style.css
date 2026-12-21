@@ -1509,30 +1509,39 @@ h3 {
   background: var(--you-soft);
   color: var(--you-text);
 }
-.scoreset {
+.scoreset,
+.moreset {
   display: grid;
   gap: 2px;
   margin-top: var(--s4);
 }
-.scoreset .pick {
+.scoreset .pick,
+.moreset .pick {
   display: block;
 }
-.scoreset .tool {
+.scoreset .tool,
+.moreset .tool {
   width: 100%;
   justify-content: space-between;
   padding: 0 10px;
 }
+.moreset[hidden] {
+  display: none;
+}
 @media (max-width: 1240px) {
-  .scoreset {
+  .scoreset,
+  .moreset {
     display: flex;
     flex-wrap: wrap;
     gap: var(--s1);
     margin: 0;
   }
-  .scoreset .pick {
+  .scoreset .pick,
+  .moreset .pick {
     display: inline-flex;
   }
-  .scoreset .tool {
+  .scoreset .tool,
+  .moreset .tool {
     width: auto;
     gap: 6px;
   }
@@ -1765,16 +1774,40 @@ h3 {
 }
 /* end metronome switches */
 
-/* room and natural vibrato, in the parts card */
-.soundset {
-  display: grid;
+/* "More" in the parts card: a chip beside Time and Key that opens room, natural vibrato and repeats in place (ui/parts.ts) */
+.morechip {
+  justify-content: flex-start;
+  gap: 6px;
+  color: var(--muted);
+}
+.scoreset .morechip {
+  justify-content: flex-start;
+}
+.morechip .chev {
+  margin-left: auto;
+  transition: transform 0.15s;
+}
+.morechip[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.morechip[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.moreset {
   gap: var(--s2);
-  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.soundrow {
+  display: grid;
+  gap: var(--s1);
 }
 .roomrow {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 8px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -1784,28 +1817,32 @@ h3 {
     monospace;
   color: var(--ink);
 }
-.soundset .toggle {
+.moreset .toggle {
   justify-self: start;
 }
 @media (max-width: 1240px) {
-  .soundset {
-    display: flex;
-    flex-wrap: wrap;
+  .moreset {
+    flex: 1 1 100%;
     align-items: center;
-    gap: var(--s2) var(--s4);
-    margin: 0;
+    gap: var(--s2) var(--s5);
+    padding-top: var(--s2);
   }
-  .soundset .roomrow {
+  .soundrow {
+    display: flex;
+    align-items: center;
     gap: 8px;
   }
-  .soundset .vol {
+  .moreset .vol {
     width: 120px;
   }
 }
 @media (max-width: 880px) {
-  .soundset .vol {
+  .moreset .vol {
     flex: 1;
     min-width: 100px;
+  }
+  .soundrow {
+    flex: 1 1 100%;
   }
 }
 

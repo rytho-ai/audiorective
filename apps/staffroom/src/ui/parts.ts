@@ -15,7 +15,7 @@ import { YOU } from "../authors";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
 import { acceptsGuitarMarks, drumForKey, type InstrumentId, INSTRUMENTS, isGuitarMark, isKit, toTicks } from "@audiorective/score";
-import { menuItems, meterWords, navigateMenu } from "./menus";
+import { closePops, menuItems, meterWords, navigateMenu } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
 import { instrumentName } from "../names";
@@ -193,8 +193,31 @@ export function resizePiece(delta: 1 | -1) {
   refreshPanel();
 }
 
+const MORE_KEY = "staffroom.moreSettings";
+
+/** Show or fold the rarely changed settings (room, natural vibrato, repeats) in place; the choice is kept for this browser session. */
+function setMoreOpen(open: boolean, remember = true) {
+  $("#moreSettings").hidden = !open;
+  $("#moreSettingsBtn").setAttribute("aria-expanded", String(open));
+  if (!open) closePops("");
+  if (!remember) return;
+  try {
+    sessionStorage.setItem(MORE_KEY, open ? "1" : "0");
+  } catch {
+    /* storage may be refused: the group still opens and folds for this visit */
+  }
+}
+
 /** The volume sliders in the mixer, the room slider and the natural-vibrato switch. */
 export function bindParts() {
+  let remembered = false;
+  try {
+    remembered = sessionStorage.getItem(MORE_KEY) === "1";
+  } catch {
+    /* no storage: start folded */
+  }
+  setMoreOpen(remembered, false);
+  $("#moreSettingsBtn").addEventListener("click", () => setMoreOpen($("#moreSettings").hidden));
   // The instrument menus answer the keyboard like the toolbar's: arrows, Home, End; Escape closes and returns to the button. The
   // mixer is redrawn on every change, so the focus is put back on the fresh button.
   const mixer = $("#mixer");

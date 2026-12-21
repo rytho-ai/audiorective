@@ -37,6 +37,8 @@ export const shell: Messages<typeof zh> = {
   "parts.vib.tip":
     "Long notes get a gentle, slightly delayed vibrato where the instrument would naturally have one; not added when a note has its own vibrato mark or pitch curve",
   "parts.score": "Score settings",
+  "parts.more": "More",
+  "parts.more.tip": "Room, natural vibrato and repeats",
   "meter.tip": "Time signature: for the whole piece or from the selected measure",
   "meter.button": "Time",
   "key.tip": "Key signature: for the whole piece",

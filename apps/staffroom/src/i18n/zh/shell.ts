@@ -32,6 +32,8 @@ export const shell = {
   "parts.vib": "自然抖音",
   "parts.vib.tip": "長音依樂器自然加上稍晚才出現的輕微抖音；音符自己有抖音記號或音高曲線時不加",
   "parts.score": "樂譜設定",
+  "parts.more": "更多",
+  "parts.more.tip": "空間感、自然抖音、反覆記號",
   "meter.tip": "拍號：整首或從選取的小節開始",
   "meter.button": "拍號",
   "key.tip": "調號：整首",
