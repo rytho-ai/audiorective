@@ -25,6 +25,7 @@
     "@audiorective/launcher": "workspace:*",
     "@audiorective/playcanvas": "workspace:*",
     "@audiorective/react": "workspace:*",
+    "@audiorective/score": "workspace:*",
     "@audiorective/sequencer": "workspace:*",
     "@audiorective/widgets": "workspace:*",
     "onnxruntime-web": "1.23.2",
@@ -42,6 +43,7 @@
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "three": "^0.182.0",
+    "vexflow": "^5.12.0",
     "@audiorective/pads": "workspace:*",
     "@audiorective/player": "workspace:*"
   },
