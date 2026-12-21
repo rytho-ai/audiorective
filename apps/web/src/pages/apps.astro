@@ -20,20 +20,11 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
     </div>
     <input type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
   </div>
-  <p class="sr" role="status"></p>
+  <h2 class="sr"><span role="status"></span></h2>
   <div id="empty" hidden>
     No apps match your filters. <button>Clear filters</button>
   </div>
-  <section class="kind" data-kind="classic">
-    <h2>Classic interfaces</h2>
-    <p class="kind-note">The tools musicians already know: a DAW, a score editor, DJ decks, a sampler.</p>
-    <AppGrid kind="classic" />
-  </section>
-  <section class="kind" data-kind="creative">
-    <h2>Creative</h2>
-    <p class="kind-note">Instruments, games and sound art that only make sense in a browser.</p>
-    <AppGrid kind="creative" />
-  </section>
+  <AppGrid />
 </Gallery>
 <script>
   const search = document.querySelector<HTMLInputElement>(".tools input")!;
@@ -63,9 +54,6 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
       if (!card.hidden) count++;
     }
     empty.hidden = count > 0;
-    // A section whose apps are all filtered out drops its heading too.
-    for (const section of document.querySelectorAll<HTMLElement>("section.kind"))
-      section.hidden = !Array.from(section.querySelectorAll<HTMLElement>("[data-category]")).some((card) => !card.hidden);
     document.querySelector('main [role="status"]')!.textContent = count === 1 ? "1 app" : count + " apps";
     const url = new URL(location.href);
     if (category === "All") url.searchParams.delete("category");
@@ -90,23 +78,6 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
   update();
 </script>
 <style>
-  section.kind {
-    margin-top: 12px;
-  }
-  section.kind + section.kind {
-    margin-top: 56px;
-  }
-  section.kind h2 {
-    margin: 0;
-    font: 600 clamp(28px, 3vw, 38px) / 1.05 var(--display);
-    letter-spacing: -0.01em;
-    text-transform: uppercase;
-  }
-  .kind-note {
-    margin: 6px 0 18px;
-    color: var(--fg-dim);
-    font: 400 15px / 1.5 var(--body);
-  }
   .tools,
   .tools div {
     display: flex;
