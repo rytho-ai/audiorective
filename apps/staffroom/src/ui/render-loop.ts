@@ -21,6 +21,6 @@ export function scheduleRender() {
     redraw!.score();
   });
 }
-/** Redraw the agent panel (mode, chips, history, mixer) and the chat now. */
+/** Redraw the side panel (agent, mode, history) and the parts strip, and the chat, now. */
 export const refreshPanel = () => redraw!.panel();
 export const refreshChat = () => redraw!.chat();

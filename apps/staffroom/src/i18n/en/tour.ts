@@ -14,5 +14,5 @@ export const tour: Messages<typeof zh> = {
   "tour.mark.title": "Add a mark",
   "tour.mark.hint": 'With that note selected, open "Marks" and choose Staccato, or just press Shift S.',
   "tour.download.title": "Download your score",
-  "tour.download.hint": 'Press "Download" at the top and pick a format (PDF, MusicXML, MIDI…) to take it home.',
+  "tour.download.hint": 'Press "Download" and pick a format (PDF, MusicXML, MIDI…) to take it home.',
 };

@@ -1,4 +1,4 @@
-/** Traditional Chinese: the page, the top bar, the palette, the parts card, the agent panel and the dialogs of index.html. The source of truth for these ids. */
+/** Traditional Chinese: the page, the top bar, the palette, the parts strip, the side panel and the dialogs of index.html. The source of truth for these ids. */
 export const shell = {
   "top.new": "新樂譜",
   "top.download": "下載",

@@ -11,5 +11,5 @@ export const tour = {
   "tour.mark.title": "加一個記號",
   "tour.mark.hint": "選著那個音，打開「記號」選斷奏，或直接按 Shift S。",
   "tour.download.title": "下載你的樂譜",
-  "tour.download.hint": "按右上角的「下載」，選一種格式（PDF、MusicXML、MIDI…），把樂譜帶走。",
+  "tour.download.hint": "按「下載」，選一種格式（PDF、MusicXML、MIDI…），把樂譜帶走。",
 } as const;

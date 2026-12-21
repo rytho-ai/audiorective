@@ -1,7 +1,7 @@
 import type { Messages } from "../types";
 import type { shell as zh } from "../zh/shell";
 
-/** English: the page, the top bar, the palette, the parts card, the agent panel and the dialogs of index.html. */
+/** English: the page, the top bar, the palette, the parts strip, the side panel and the dialogs of index.html. */
 export const shell: Messages<typeof zh> = {
   "top.new": "New score",
   "top.download": "Download",
