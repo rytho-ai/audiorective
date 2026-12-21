@@ -7,10 +7,11 @@
 import { $ } from "../app/dom";
 
 let toastTimer = 0;
-export function toast(text: string) {
+/** Show `text` for a few seconds; a `sticky` one stays until the next toast replaces it (for work that takes a while). */
+export function toast(text: string, sticky = false) {
   const el = $("#toast");
   el.textContent = text;
   el.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => el.classList.remove("on"), 3400);
+  if (!sticky) toastTimer = window.setTimeout(() => el.classList.remove("on"), 3400);
 }

@@ -54,6 +54,4 @@ export const menus = {
   "tpl.note": "換範本會開一份新的樂譜，目前的改動不會保留。",
   "file.import": "匯入 MusicXML…",
   "file.import.hint": ".musicxml、.xml 或 .mxl；也可以把檔案拖到譜上。Ctrl Z 可以撤回",
-  "file.export": "匯出 MusicXML",
-  "file.export.hint": "下載成「標題.musicxml」，可以用其他記譜軟體開啟",
 } as const;

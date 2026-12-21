@@ -16,6 +16,17 @@ import { syncPlayback } from "../ui/transport";
 import { context, project } from "./model";
 import { state } from "./state";
 
+let pendingFill = 0;
+let onFilled: (() => void)[] = [];
+const noteFill = (n: number) => {
+  pendingFill = n;
+  if (!n) for (const done of onFilled.splice(0)) done();
+};
+/** Whether some part still plays a first set of its sounds (the rest is being fetched). */
+export const fillPending = () => pendingFill > 0;
+/** Resolves once every part has its full set (at once when none is waiting). */
+export const whenFilled = (): Promise<void> => (pendingFill ? new Promise((resolve) => onFilled.push(resolve)) : Promise.resolve());
+
 /** A track that plays a first set only: which instrument, and the zone IDs of that set (to tell it is still what the track holds). */
 export type FirstSet = Readonly<{ trackId: string; instrument: InstrumentId; ids: string }>;
 
@@ -33,6 +44,9 @@ export const idsOf = (zones: readonly { id?: string }[] | undefined) =>
 export function fillInBackground(partials: readonly FirstSet[]) {
   type Entry = FirstSet & { zones?: SamplerZoneInput[] };
   let waiting: Entry[] = partials.map((p) => ({ ...p }));
+  /** The parts still waiting for their full set; assigning it tells `whenFilled`. */
+  const setWaiting = (next: Entry[]) => noteFill((waiting = next).length);
+  setWaiting(waiting);
   if (!waiting.length) return;
   for (const entry of waiting)
     loadZones(context, entry.instrument, "./samples", { background: true }).then(
@@ -42,7 +56,7 @@ export function fillInBackground(partials: readonly FirstSet[]) {
       },
       (error: Error) => {
         console.warn(`Staffroom: the rest of the ${entry.instrument} sounds did not load (${error.message}); the first set stays.`);
-        waiting = waiting.filter((w) => w !== entry);
+        setWaiting(waiting.filter((w) => w !== entry));
       },
     );
 
@@ -53,11 +67,11 @@ export function fillInBackground(partials: readonly FirstSet[]) {
       if (!entry.zones) continue;
       const track = project.tracks.find((t) => t.id === entry.trackId);
       const held = idsOf(track?.sampler?.zones);
-      if (!track) waiting = waiting.filter((w) => w !== entry);
-      else if (held === idsOf(entry.zones)) waiting = waiting.filter((w) => w !== entry);
+      if (!track) setWaiting(waiting.filter((w) => w !== entry));
+      else if (held === idsOf(entry.zones)) setWaiting(waiting.filter((w) => w !== entry));
       else if (held === entry.ids) {
         project.setTrackSampler(entry.trackId, { zones: entry.zones });
-        waiting = waiting.filter((w) => w !== entry);
+        setWaiting(waiting.filter((w) => w !== entry));
       }
     }
     syncPlayback();

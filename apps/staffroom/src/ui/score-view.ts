@@ -24,8 +24,9 @@ function paint() {
   return { ink: v("--ink"), you: v("--you"), agent: v("--agent"), muted: v("--rest") };
 }
 
-function renderParts(): RenderPart[] {
-  const proposal = state.showOriginal ? undefined : proposals;
+/** The parts as the renderer takes them; `withProposal: false` leaves the agent's open proposal out (what is printed is the written score). */
+export function renderParts(withProposal = true): RenderPart[] {
+  const proposal = state.showOriginal || !withProposal ? undefined : proposals;
   return parts().map((p) => {
     const clip = midiClip(project, p.clipId);
     const voices = voicesCell.value;

@@ -16,9 +16,11 @@
     "test:ui-e2e-app": "node scripts/ui-e2e-app.mjs",
     "test:first-play-e2e": "node scripts/first-play-e2e.mjs",
     "test:replay": "node scripts/replay-lantern.mjs",
-    "test:language-e2e": "node scripts/language-e2e.mjs"
+    "test:language-e2e": "node scripts/language-e2e.mjs",
+    "test:download-e2e": "node scripts/download-e2e.mjs"
   },
   "devDependencies": {
+    "@audiorective/midi": "workspace:^",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@vitest/browser": "^4.0.18",
     "@vitest/browser-playwright": "^4.0.18",

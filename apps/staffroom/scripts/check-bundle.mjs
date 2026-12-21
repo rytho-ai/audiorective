@@ -31,6 +31,8 @@ const FORBIDDEN = [
   [/packages\/daw\/dist\/(runtime|runtime-entry|exchange|dawproject|compose|mcp)[-.]/, "@audiorective/daw/runtime and /mcp (the playback engine)"],
   [/packages\/mcp\//, "@audiorective/mcp (the agent bridge)"],
   [/packages\/(launcher|host|recorder|analysis)\//, "launcher, WebCLAP host, recorder or analysis"],
+  [/(^|\/)src\/(export\/|pdf\.ts|print\.ts)/, "the print pages, PDF and zip writers (Download menu)"],
+  [/packages\/core\/(src|dist)\/wav/, "the WAV encoder (Download menu)"],
   [/packages\/effects\/dist\/index\.js/, "@audiorective/effects (the reverb and the other effects)"],
 ];
 
@@ -133,4 +135,4 @@ if (bad.size) {
   for (const [what, where] of bad) console.error(`  ${what}\n    ${where}`);
   process.exit(1);
 }
-console.log("ok: none of @xmldom/xmldom, @toon-format/toon, fflate or the daw runtime is in the first screen");
+console.log("ok: none of @xmldom/xmldom, @toon-format/toon, fflate, the daw runtime, the print/PDF code or the WAV encoder is in the first screen");

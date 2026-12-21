@@ -26,7 +26,7 @@ import {
 import type { DynamicsMode, InstrumentId } from "@audiorective/score";
 import { chooseMode } from "../ui/agent-panel";
 import { acceptAnalysis, closeAnalysis, openAnalysis } from "../ui/analysis-dialog";
-import { closeImport, exportXml, xmlFile } from "../ui/file-dialog";
+import { closeImport, xmlFile } from "../ui/file-dialog";
 import { redoMine, undoAgentBatch, undoMine } from "../ui/history";
 import {
   changeKey,
@@ -71,7 +71,6 @@ export function bindToolbar() {
     else if (btn.id === "analysisAccept") acceptAnalysis();
     else if (btn.id === "importOk") closeImport();
     else if (d.file === "import") xmlFile.click();
-    else if (d.file === "export") exportXml();
     else if (d.dur) setDuration(d.dur);
     else if (btn.id === "dotBtn") toggleDot();
     else if (btn.id === "tripletBtn") makeTriplet();

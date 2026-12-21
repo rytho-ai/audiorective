@@ -1092,6 +1092,49 @@ h3 {
   min-width: 300px;
   left: 0;
 }
+/* the download menu: the template menu's look, opening to the left from the button */
+.dlmenu {
+  left: auto;
+  right: 0;
+  min-width: 290px;
+}
+.dlmenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.dlmenu button:disabled:hover {
+  background: transparent;
+}
+.newbtn .dlicon {
+  color: var(--ink);
+}
+.newbtn[aria-busy="true"] .dlicon {
+  animation: dlbusy 1s ease-in-out infinite;
+}
+@keyframes dlbusy {
+  50% {
+    transform: translateY(2px);
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .newbtn[aria-busy="true"] .dlicon {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+/* below 1280 px the button is its icon alone (the tooltip and the label for screen readers say the rest), like the bar's other crowded controls */
+@media (max-width: 1279px) {
+  .dlwrap .dlabel,
+  .dlwrap .dlchev {
+    display: none;
+  }
+  .dlwrap .newbtn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+  }
+}
 .tplmenu button {
   flex-direction: column;
   align-items: flex-start;
@@ -1985,6 +2028,7 @@ html:lang(en) .plabel {
 /* on a narrow window the top bar wraps and the settings button can sit at the left edge: open its menu to the right instead */
 @media (max-width: 880px) {
   .settingsmenu,
+  .dlmenu,
   .metromenu {
     left: 0;
     right: auto;
