@@ -8,6 +8,8 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check:bundle": "node scripts/check-bundle.mjs",
+    "measure:startup": "node scripts/measure-startup.mjs",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:mcp-e2e": "node scripts/mcp-e2e.mjs",
     "test:mcp-e2e-app": "node scripts/mcp-e2e-app.mjs",
