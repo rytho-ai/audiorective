@@ -9,17 +9,23 @@ import { $ } from "../app/dom";
 import { t } from "../i18n";
 import { context, map } from "../app/model";
 import { state } from "../app/state";
-import { Metronome } from "../metronome";
+import type { Metronome } from "../metronome";
 import { xAt } from "../render";
 import { locate, TICKS_PER_BEAT, writtenAt } from "@audiorective/score";
 import { toast } from "./toast";
 import { focusFirstOnKey, navigateMenu } from "./menus";
 import { renderTempoValue } from "./tempo";
 
+/** The metronome's class, with the clock code behind it, fetched after the page is shown (the Workspace is not ready before it). */
+let MetronomeClass: typeof Metronome | undefined;
+export async function loadMetronome() {
+  MetronomeClass = (await import("../metronome")).Metronome;
+}
+
 /** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */
 export function metronome(): Metronome | undefined {
-  if (!state.metronome && state.workspace) {
-    state.metronome = new Metronome({ context, transport: state.workspace.transport });
+  if (!state.metronome && state.workspace && MetronomeClass) {
+    state.metronome = new MetronomeClass({ context, transport: state.workspace.transport });
     state.metronome.setEnabled(state.metronomeOn);
   }
   return state.metronome;
@@ -27,13 +33,28 @@ export function metronome(): Metronome | undefined {
 
 /** True from the moment play is pressed with count-in on until the transport has started or the count-in was cancelled. */
 let starting = false;
+/** True while play waits for the audio device to wake (a Bluetooth device can take a second); the button shows it at once. */
+let waking = false;
+
+/** Wake the audio device ahead of play: a sleeping output (often Bluetooth) can take a second to resume after the first gesture. */
+async function wakeAudio() {
+  if (context.state === "running") return;
+  waking = true;
+  const slow = setTimeout(() => waking && toast(t("transport.waking")), 300);
+  try {
+    await context.resume();
+  } finally {
+    clearTimeout(slow);
+    waking = false;
+  }
+}
 
 export async function togglePlay() {
   if (!state.workspace) return toast(t("transport.soundsLoading"));
   const click = metronome();
   if (click?.counting) return click.cancelCountIn(); // pressing play again during the count-in cancels it
-  if (starting) return;
-  await context.resume();
+  if (starting || waking) return;
+  await wakeAudio();
   const workspace = state.workspace;
   if (workspace.transport.state.value === "playing") workspace.pause();
   else {
@@ -91,6 +112,7 @@ export function frame() {
     const running = state.workspace.transport.state.value === "playing";
     const playing = running || !!state.metronome?.counting; // the button shows "pause" during a count-in; the playhead waits
     $("#playBtn").setAttribute("aria-label", playing ? t("top.pause") : t("top.play"));
+    $("#playBtn").toggleAttribute("data-starting", waking && !playing); // pressed, waiting for the audio device
     $("#playIcon").innerHTML = playing
       ? '<rect x="2.5" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/><rect x="8.1" y="2" width="3.4" height="10" rx=".8" fill="currentColor"/>'
       : '<path d="M3 1.5v11l9.5-5.5z" fill="currentColor"/>';
@@ -124,6 +146,16 @@ const write = (key: string, on: boolean) => {
 
 /** Wire the metronome switch and its options popover (count-in): restore them from localStorage and keep them there. */
 export function bindTransport() {
+  // The first press or key anywhere on the page starts waking the audio device, so play is usually instant by the time it is pressed.
+  const early = () => {
+    if (context.state !== "running") void context.resume().catch(() => {});
+    else {
+      document.removeEventListener("pointerdown", early, true);
+      document.removeEventListener("keydown", early, true);
+    }
+  };
+  document.addEventListener("pointerdown", early, true);
+  document.addEventListener("keydown", early, true);
   state.metronomeOn = read(KEYS.metronome);
   state.countInOn = read(KEYS.countIn);
   const metro = $("#metroBtn");

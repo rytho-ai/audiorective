@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { openDawProject, saveDawProject } from "@audiorective/daw/dawproject";
 import { Project } from "@audiorective/daw/project";
 import { describe, expect, it } from "vitest";
-import { buildZones, INSTRUMENT_SOUNDS, keyRanges, layersOf, type ManifestEntry } from "../src/samples";
+import { buildKitZones, buildZones, INSTRUMENT_SOUNDS, keyRanges, type KitManifest, layersOf, type ManifestEntry, neededRoots } from "../src/samples";
 import { type InstrumentId, LEVEL_FACTOR, LEVELS } from "@audiorective/score";
 import { instrumentName } from "../src/names";
 
@@ -115,5 +115,57 @@ describe("the zones the loader builds", () => {
         expect(after[k].rootNote).toBe(z.rootNote);
       });
     });
+  });
+});
+
+describe("the first set of a score", () => {
+  const piano = manifest.piano as number[];
+  const zonesFor = async (id: InstrumentId, low: number, high: number) =>
+    buildZones(manifest[INSTRUMENT_SOUNDS[id].sample], set(id), fake, { low, high });
+  /** The root a note plays on in a set: the zone whose keys hold it (one layer). */
+  const rootOf = (zones: { rootNote?: number; lowNote?: number; highNote?: number }[], note: number) =>
+    zones.find((z) => z.lowNote! <= note && note <= z.highNote!)!.rootNote;
+
+  it("picks the roots the notes sound on, plus half a zone each side, and the notes sound on the same roots as in the full set", async () => {
+    const roots = neededRoots(piano, 60, 67);
+    expect(roots).toEqual([56, 60, 64, 68]);
+    const full = await buildZones(manifest.piano, set("piano"), fake);
+    const first = await zonesFor("piano", 60, 67);
+    expect(first).toHaveLength(roots.length);
+    for (let note = 60; note <= 67; note++) expect(rootOf(first, note), `note ${note}`).toBe(rootOf(full, note));
+  });
+
+  it("still covers the whole keyboard: a note outside the span plays from the nearest root, shifted", async () => {
+    const first = await zonesFor("piano", 60, 67);
+    expect(Math.min(...first.map((z) => z.lowNote!))).toBe(0);
+    expect(Math.max(...first.map((z) => z.highNote!))).toBe(127);
+    for (let note = 0; note <= 127; note++)
+      expect(
+        first.filter((z) => z.lowNote! <= note && note <= z.highNote!),
+        `note ${note}`,
+      ).toHaveLength(1);
+    expect(rootOf(first, 30)).toBe(56);
+    expect(rootOf(first, 100)).toBe(68);
+  });
+
+  it("takes every velocity layer of a layered set, each with its own roots", async () => {
+    const first = await zonesFor("clarinet", 70, 74);
+    expect(new Set(first.map((z) => z.lowVelocity)).size).toBe(3);
+    const counts = [0, 1, 2].map((i) => first.filter((z) => z.id!.includes(["soft", "medium", "loud"][i])).length);
+    expect(counts.every((n) => n > 0 && n < 11)).toBe(true);
+  });
+
+  it("is the whole set when the notes span the keyboard", async () => {
+    expect(await zonesFor("piano", 0, 127)).toHaveLength(piano.length);
+  });
+
+  it("takes only the drums the pattern hits, and the zones keep their ids", async () => {
+    const kit = JSON.parse(readFileSync(new URL("drums/manifest.json", dir), "utf8")) as KitManifest;
+    const all = await buildKitZones(kit, { name: "Drums" }, fake);
+    const some = await buildKitZones(kit, { name: "Drums" }, fake, undefined, new Set([36, 38, 42]));
+    expect(new Set(some.map((z) => z.rootNote))).toEqual(new Set([36, 38, 42]));
+    expect(some.length).toBeLessThan(all.length);
+    const ids = new Set(all.map((z) => z.id));
+    expect(some.every((z) => ids.has(z.id))).toBe(true);
   });
 });

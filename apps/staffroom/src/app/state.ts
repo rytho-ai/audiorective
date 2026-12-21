@@ -11,7 +11,7 @@ import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
 import { DURATIONS, type KeyAndMeterProposal, TICKS_PER_BEAT } from "@audiorective/score";
-import { Workspace } from "@audiorective/daw/runtime";
+import type { Workspace } from "@audiorective/daw/runtime";
 
 /** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */
 type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string };

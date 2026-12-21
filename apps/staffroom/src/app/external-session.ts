@@ -5,7 +5,7 @@
  * Reads: the Project, `state.mode`, `state.external`. Its proposals go to the store in app/agent-session.ts.
  */
 
-import { agentTools, installAgentBridge, type AgentBridge } from "../agent-bridge";
+import type { AgentBridge, AgentTool } from "../agent-bridge";
 import { describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
@@ -36,35 +36,56 @@ function saveFile(bytes: Uint8Array<ArrayBuffer>, name: string) {
   toast(t("agent.exported", { name }));
 }
 
-const tools = agentTools({
-  project,
-  /** Read on every call: the panel's switch applies at once. */
-  mode: () => state.mode,
-  proposals: {
-    propose(clipId, measureIndex, notes, reason, scope) {
-      proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: t("agent.proposal"), ...(scope ? { scope } : {}) });
-      const entry = sent.find((s) => s.clipId === clipId);
-      if (entry) entry.measures.push(measureIndex + 1);
-      else sent.push({ clipId, measures: [measureIndex + 1] });
+/** The agent bridge (its tools, the MCP client and the TOON encoder behind them) is fetched the first time the person connects an agent. */
+const loadBridge = () => import("../agent-bridge");
+
+const makeTools = (agentTools: Awaited<ReturnType<typeof loadBridge>>["agentTools"]) =>
+  agentTools({
+    project,
+    /** Read on every call: the panel's switch applies at once. */
+    mode: () => state.mode,
+    proposals: {
+      propose(clipId, measureIndex, notes, reason, scope) {
+        proposals.add(clipId, measureIndex, notes, { by: "external", reason, label: t("agent.proposal"), ...(scope ? { scope } : {}) });
+        const entry = sent.find((s) => s.clipId === clipId);
+        if (entry) entry.measures.push(measureIndex + 1);
+        else sent.push({ clipId, measures: [measureIndex + 1] });
+      },
+      status: () => ({ pending: proposals.pendingBy("external"), answered: proposals.takeAnswered("external") }),
     },
-    status: () => ({ pending: proposals.pendingBy("external"), answered: proposals.takeAnswered("external") }),
-  },
-  save: saveFile,
-});
+    save: saveFile,
+  });
 
+let tools: readonly AgentTool[] | undefined;
 let bridge: AgentBridge | undefined;
+/** Counts connect and disconnect calls, so a bridge that finishes loading after the person switched it off is dropped. */
+let attempt = 0;
 
-function connect() {
+function setStatus(status: typeof state.external.status) {
+  state.external.status = status;
+  refreshPanel();
+  refreshChat();
+}
+
+async function connect() {
   bridge?.close();
-  bridge = installAgentBridge({
+  bridge = undefined;
+  const mine = ++attempt;
+  setStatus({ state: "connecting", reason: null });
+  let loaded: Awaited<ReturnType<typeof loadBridge>>;
+  try {
+    loaded = await loadBridge();
+  } catch {
+    if (mine === attempt) setStatus({ state: "failed", reason: "unreachable" });
+    return;
+  }
+  if (mine !== attempt) return;
+  tools ??= makeTools(loaded.agentTools);
+  bridge = loaded.installAgentBridge({
     tools,
     project,
     url: relayUrl(state.external.port),
-    onStatus: (status) => {
-      state.external.status = status;
-      refreshPanel();
-      refreshChat();
-    },
+    onStatus: setStatus,
     onCall: (call) => {
       const batch = sent;
       sent = [];
@@ -80,18 +101,23 @@ function connect() {
 }
 
 function disconnect() {
-  bridge?.close();
+  attempt++;
+  if (bridge) bridge.close();
+  else setStatus({ state: "off", reason: null }); // still loading: nothing connected yet, so nothing will report "off"
   bridge = undefined;
 }
 
 const persist = () => saveSettings({ on: state.external.on, port: state.external.port });
 
-/** Restore the saved settings and, when the person left the connection on, connect. Call once, after the panel is bound. */
-export function startExternalSession() {
+/**
+ * Restore the saved settings and, when the person left the connection on, connect once `revealed` settles (the page is shown first).
+ * Call once, after the panel is bound.
+ */
+export function startExternalSession(revealed: Promise<void>) {
   const saved = loadSettings();
   state.external.on = saved.on;
   state.external.port = saved.port;
-  if (saved.on) connect();
+  if (saved.on) void revealed.then(() => state.external.on && void connect());
   refreshPanel();
   refreshChat();
 }
@@ -99,7 +125,7 @@ export function startExternalSession() {
 /** The switch. Turning it off disconnects at once; the relay then answers "no page connected". */
 export function setExternalOn(on: boolean) {
   state.external.on = on;
-  if (on) connect();
+  if (on) void connect();
   else disconnect();
   persist();
   refreshPanel();
@@ -110,12 +136,12 @@ export function setExternalPort(port: number): boolean {
   if (!validPort(port)) return false;
   state.external.port = port;
   persist();
-  if (state.external.on) connect();
+  if (state.external.on) void connect();
   refreshPanel();
   return true;
 }
 
 /** Try again now: after "failed", or to take the relay back from another page. */
 export function reconnectExternal() {
-  if (state.external.on) connect();
+  if (state.external.on) void connect();
 }

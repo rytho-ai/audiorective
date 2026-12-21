@@ -15,7 +15,6 @@ import { syncRoom } from "../room";
 import { endLyric } from "../edit/lyrics";
 import { closeChordEditor } from "../edit/marks";
 import { exportFileName, isApproximated, summarizeDropped } from "../import-report";
-import { readMusicXmlFile } from "../mxl";
 import { loadZones } from "../samples";
 import { notationMetadata, readNotationMetadata } from "../notation";
 import { importMusicXml, type ImportResult } from "@audiorective/score/musicxml";
@@ -84,6 +83,9 @@ export const closeImport = () => {
 };
 const esc = (text: string) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
+/** The zip reader that opens `.mxl` files (fflate) is fetched the first time a file is opened. */
+const loadFileReader = () => import("../mxl");
+
 /** Read a MusicXML or .mxl file and replace the score with it, as one edit by the person. */
 async function importFile(file: File) {
   closeTplMenu();
@@ -93,6 +95,7 @@ async function importFile(file: File) {
   try {
     let result: ImportResult;
     try {
+      const { readMusicXmlFile } = await loadFileReader();
       result = importMusicXml(readMusicXmlFile(new Uint8Array(await file.arrayBuffer())));
     } catch (error) {
       return showImport({ name: file.name, error: (error as Error).message });
