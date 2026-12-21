@@ -329,6 +329,42 @@ try {
       }
     });
   }
+  // The tool row is never clipped: at 1280, 1366 and 1440 px, in both languages and for every template, every tool (the last one is
+  // redo) lies inside the row and the row does not scroll. Below 1440 px the row may wrap onto a second line; it may not lose a tool.
+  for (const [locale, name] of [
+    ["en-US", "English"],
+    ["zh-TW", "Chinese"],
+  ]) {
+    await step(`${name}: the tool row is whole at 1280, 1366 and 1440 px for every template`, async () => {
+      for (const width of [1280, 1366, 1440]) {
+        for (const id of TEMPLATES) {
+          const { context, h } = await open(locale, width, 900, `?t=${id}`);
+          const r = await h(() => {
+            const pal = document.querySelector(".palette");
+            const box = pal.getBoundingClientRect();
+            const tools = [...pal.querySelectorAll(".tool")].filter((e) => e.offsetParent && !e.closest(".menu"));
+            const outside = tools.filter((e) => {
+              const b = e.getBoundingClientRect();
+              return b.left < box.left - 0.5 || b.right > box.right + 0.5 || b.top < box.top - 0.5 || b.bottom > box.bottom + 0.5;
+            });
+            const redo = document.getElementById("redoMineTool").getBoundingClientRect();
+            return {
+              scrolls: pal.scrollWidth > pal.clientWidth + 1,
+              outside: outside.map((e) => e.id || e.dataset.dur || e.dataset.acc),
+              redoIn: redo.width > 0 && redo.right <= box.right + 0.5 && redo.left >= box.left,
+              page: document.documentElement.scrollWidth > innerWidth + 1,
+            };
+          });
+          const where = `${id} at ${width}`;
+          expect(!r.scrolls, `${where}: the tool row scrolls`);
+          expect(!r.outside.length, `${where}: tools outside the row: ${r.outside.join(", ")}`);
+          expect(r.redoIn, `${where}: redo is not fully inside the row`);
+          expect(!r.page, `${where}: the page scrolls sideways`);
+          await context.close();
+        }
+      }
+    });
+  }
   await step("the More menu opens under its button, is closed by Escape, and its items work from the keyboard", async () => {
     const { context, page, h } = await open("en-US", 1440, 900, "?t=rock");
     await page.locator("#moreBtn").focus();

@@ -1876,6 +1876,29 @@ html:lang(en) .plabel {
 .palette > .pick > .tool {
   min-width: 28px;
 }
+/*
+ * The tool row is always whole: never clipped, and from 881 px up never scrolled. Where the sheet is narrower than the full row (below
+ * 1440 px), the labels of "Input" and "Dynamics" and the key hint drop first (their tooltips stay); if that is still not enough, the row
+ * wraps onto a second line. At 880 px and below the existing sideways-scrolling row applies.
+ */
+.sheet {
+  container: sheet / inline-size;
+}
+@media (min-width: 881px) {
+  .palette {
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 2px;
+    background: var(--panel);
+  }
+}
+@container sheet (max-width: 823px) {
+  #inputBtn kbd,
+  #inputBtn [data-i18n="palette.input"],
+  #dynBtn [data-i18n="dyn.button"] {
+    display: none;
+  }
+}
 .moremenu {
   min-width: 210px;
 }
