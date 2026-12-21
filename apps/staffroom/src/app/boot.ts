@@ -15,7 +15,7 @@ import { renderSound } from "../ui/parts";
 import { renderKitMenu, renderTemplateMenu } from "../ui/menus";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
-import { frame, syncLoop, syncPlayback, writtenBeatNow } from "../ui/transport";
+import { frame, loadMetronome, syncLoop, syncPlayback, writtenBeatNow } from "../ui/transport";
 import { $, wrap } from "./dom";
 import {
   context,
@@ -141,7 +141,9 @@ export function startApp() {
       // The playback engine (the Workspace, with the effects, clock and sampler behind it) is the biggest part of the app and the
       // first screen does not need it: it is fetched here, after the page is shown, while the sounds download beside it.
       const runtime = import("@audiorective/daw/runtime");
+      const metronome = loadMetronome(); // the clock code behind the metronome comes with the playback engine
       runtime.catch(() => {}); // a failure is reported below, where it is awaited
+      metronome.catch(() => {});
       const ps = parts();
       let done = 0;
       const zones = await Promise.all(
@@ -156,7 +158,7 @@ export function startApp() {
       ps.forEach((_, i) => syncSound(i));
       project.clearHistory();
       state.playback = createPlayback(project, { registry });
-      const { Workspace } = await runtime;
+      const [{ Workspace }] = await Promise.all([runtime, metronome]);
       state.workspace = await Workspace.create(context, state.playback.project, { destination: context.destination });
       syncLoop();
       state.workspace.loop.setEnabled(true);
