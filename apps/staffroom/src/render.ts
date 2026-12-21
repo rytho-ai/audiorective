@@ -178,7 +178,11 @@ export type StaffBox = {
 };
 /** `start` is in ticks from the piece start. */
 export type Column = { start: number; x: number };
-export type SystemBox = { system: number; first: number; last: number; top: number; bottom: number };
+/**
+ * `top` and `bottom` bound the staves; `slotTop` and `slotBottom` bound everything the system owns on the page (the repeat texts above it, the
+ * lyrics, dynamics and padding below it), so the slots of the systems tile the score from top to bottom and a page can be cut between any two.
+ */
+export type SystemBox = { system: number; first: number; last: number; top: number; bottom: number; slotTop: number; slotBottom: number };
 export type Label = { system: number; text: string; y: number };
 export type Layout = {
   height: number;
@@ -1265,7 +1269,15 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     const slack = usable - fixed - least;
     const share = slack >= 0 ? (usable - fixed) / least : 1;
     const trim = slack >= 0 ? 0 : -slack / (last - first + 1);
-    layout.systems.push({ system, first, last, top, bottom: rowTop[rowTop.length - 1] + rowHeight[rowHeight.length - 1] - 46 });
+    layout.systems.push({
+      system,
+      first,
+      last,
+      top,
+      bottom: rowTop[rowTop.length - 1] + rowHeight[rowHeight.length - 1] - 46,
+      slotTop: system === 0 ? 0 : top - abovePad,
+      slotBottom: system === systems - 1 ? height : (systemTops[system + 1] ?? height) - abovePad,
+    });
     list.forEach((row, k) => {
       if (!row.label) return;
       const span = list.filter((r) => r.group === row.group);
