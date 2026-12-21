@@ -1,9 +1,15 @@
-import { Beam, Dot, Formatter, Articulation, ModifierPosition, Renderer, Stave, StaveNote, Voice, type Tickable } from "vexflow/bravura";
+import { VexFlow, Beam, Dot, Formatter, Articulation, ModifierPosition, Renderer, Stave, StaveNote, Voice, type Tickable } from "vexflow/bravura";
 import { drawDrumEvent, layoutDrumStaff, uniformMap, TICKS_PER_BEAT, type DrumEvent, type SourceNote } from "@audiorective/score";
 
 /** One place on the staff where something sounds (or rests), for the playhead. */
 export type Column = { tick: number; x: number };
 export type DrawnScore = { width: number; height: number; columns: Column[]; bars: { x: number; end: number }[] };
+
+/**
+ * VexFlow measures glyphs while it lays a note out. If Bravura has not finished loading it measures a fallback font, and the heads end up
+ * a few pixels away from their stems once the real glyphs paint. So nothing is drawn until this has resolved.
+ */
+export const fontsReady: Promise<void> = VexFlow.loadFonts("Bravura", "Academico");
 
 const TOP = 34;
 const HEIGHT = 170;

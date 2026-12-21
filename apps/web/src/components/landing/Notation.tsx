@@ -42,7 +42,8 @@ export function Notation() {
         if (!entry.isIntersecting) return;
         observer.disconnect();
         import("./notationDraw")
-          .then((mod) => {
+          .then(async (mod) => {
+            await mod.fontsReady;
             if (!cancelled) setDraw(mod);
           })
           .catch(() => {
