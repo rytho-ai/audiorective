@@ -1529,7 +1529,15 @@
       "prompt": "I analyze tracks in my DJ app with Beat This! and get beats and downbeats back. Build the beat grid I need for sync and loops for one track: the BPM, the first downbeat and where every beat falls. Show the code. Do not run anything.",
       "expected_output": "Calls fitBeatGrid(result.beats, { downbeats: result.downbeats }) from @audiorective/analysis/beats, handles a null result as no grid, checks grid.confidence before sync or loops, offers x2 / /2 when octaveAmbiguous, and re-runs a low-confidence track with final0 or the tempo cross-check.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `fitBeatGrid(beats, { downbeats })` from `@audiorective/analysis/beats` rather than a hand-rolled grid",
         "Does not derive the tempo from the first two beats or the median gap",
@@ -1543,7 +1551,15 @@
       "prompt": "My DJ app fits a beat grid and measures loudness for every file a user drops, including test tones, silent files and 40-minute mixes. What should the analysis code do so that a pure tone or silence never hangs the page or produces NaN, and a long file does not freeze the UI? Show the code. Do not run anything.",
       "expected_output": "Treats a null fitBeatGrid as no grid and shows the empty state, guards NaN or non-finite values in anything displayed, and runs the synchronous measureLoudness in a Worker for long files.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Treats a `null` from `fitBeatGrid` as no grid and shows an empty state instead of a default tempo",
         "Does not let a silent or pure-tone file produce NaN or Infinity in displayed values (guards or relies on `null`/`-Infinity` handling)",
@@ -1582,7 +1598,15 @@
       "prompt": "My DJ app needs the musical key of each loaded track shown in Camelot notation (like 8A), with no model download and nothing sent to a server. Show the code for a decoded AudioBuffer, including a way to cancel and show how sure the app is. Do not run anything.",
       "expected_output": "Uses dspKeyAnalyzer() from @audiorective/analysis/key (the built-in, no model) with pcmFromAudioBuffer, passes a signal, reads { tonic, mode, confidence } with sharp tonic names, and maps the key to Camelot with a small lookup table in app code rather than expecting the package to return it.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `dspKeyAnalyzer()` from `@audiorective/analysis/key` (no model, no `onnxruntime-web`) rather than writing its own chroma or key-profile correlation",
         "Converts the `AudioBuffer` with `pcmFromAudioBuffer` and passes an `AbortSignal` as `signal` in the call options",
@@ -1596,7 +1620,15 @@
       "prompt": "The built-in key analyzer is not accurate enough for my DJ app. Switch it to the best key model the audiorective packages offer, running in the browser with onnxruntime-web, with a progress bar for the model download and the ability to cancel. Show the code. Do not run anything.",
       "expected_output": "Uses skeyAnalyzer from @audiorective/analysis/key with onnxruntime-web/wasm passed as ort, a modelUrl, onProgress(fraction, stage) per call, a signal per call, and dispose(); keeps the DescribedAnalyzer<\"key\"> result shape.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Imports `skeyAnalyzer` from `@audiorective/analysis/key` and passes the `onnxruntime-web` module (the `/wasm` entry) as `ort` together with a `modelUrl`",
         "Reports progress through the call's `onProgress(fraction, stage)`, using the `model` stage for the download",
@@ -1610,7 +1642,15 @@
       "prompt": "My DJ app uses Beat This! through beatThisAnalyzer, but the downbeats are unreliable: too many of them, not one per bar, and on tracks with a drifting tempo the beats wander. I want steadier beats and bars, and I still want a constant-tempo grid to sync decks against. I already create the analyzer once and call analyze(audio, { signal, onProgress }). What do I change? Show the code. Do not run anything.",
       "expected_output": "Sets postprocessing: \"dbn\" (on beatThisAnalyzer(...) at creation) so the logits are decoded with the madmom DBN instead of peak picking, keeps the same model and analyzer, and then still runs fitBeatGrid on the resulting beats and downbeats for the constant DJ grid; mentions the cost is a fraction of a second per track and that peaks stays the default.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses the `postprocessing: \"dbn\"` option of `beatThisAnalyzer` (passed when the analyzer is created), not a hand-written bar counter or a second model",
         "Keeps the existing `signal` and `onProgress` options on the call",
@@ -1623,7 +1663,15 @@
       "prompt": "My app creates its Beat This! analyzer with beatThisAnalyzer({ modelUrl: \"/models/beat_this_small0.onnx\", ort }) and, after updating @audiorective/analysis from the repository, it now throws as soon as the analyzer is created. I want to keep serving my own copy of the small model from /models, and also let users pick the large final0 model without me hosting it. What do I change? Show the code, including what happens if the file on my server is corrupted. Do not run anything.",
       "expected_output": "Passes modelSha256 (the pinned small0 digest) next to modelUrl for the self-hosted copy, uses model: \"final0\" with no modelUrl for the pinned Hugging Face download, and explains that a checksum mismatch rejects with AnalysisRequestError before any session is created.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Adds `modelSha256` (the lowercase hex SHA-256 of the served file; for small0 `74b5d843cf6ace5fd67045b3fa3825a1ed1d4c04ccc6063631484efa2455846d`) alongside `modelUrl`, saying a custom `modelUrl` without it throws a `TypeError` when the analyzer is created",
         "Offers the large model with `model: \"final0\"` and no `modelUrl`, so the analyzer downloads the pinned Hugging Face file itself and verifies it, instead of telling the user to host or convert the file",
@@ -1650,7 +1698,15 @@
       "prompt": "I have my own ONNX model that finds the key of a track (mono 16 kHz audio in, 24 probabilities out: 12 major keys then 12 minor keys from C). I want it to behave like the built-in key analyzers in my app: one result shape, a catalog entry, a model that downloads once with a checksum, and a way to free it. Show the code. Do not run anything.",
       "expected_output": "Uses defineModelAnalyzer(\"key\", info, { load, run, toResult, release }) from @audiorective/analysis with sampleRate 16000, lists it with registerAnalyzer(info, factory) (not register: true), downloads with fetchVerified from @audiorective/analysis/dsp, returns the top probability as confidence with sharp tonic names, releases the session in release, and creates the analyzer once and calls dispose() when done.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `defineModelAnalyzer(\"key\", ...)` from `@audiorective/analysis` with `sampleRate: 16000` (the audio arrives already mono at that rate) instead of resampling by hand or writing its own lazy load and queue",
         "Downloads the model with `fetchVerified` from `@audiorective/analysis/dsp` and a SHA-256, creates the session with the `ort` module the app passes in, and frees it with `release`",
@@ -1664,7 +1720,15 @@
       "prompt": "My waveform editor should suggest where to slice a drum loop: show a marker at every hit the user can accept or ignore, and let them lower the sensitivity. The page already imports onnxruntime-web/wasm as `ort` and decodes the file into PCMData. What should I use and how do I wire it? Show the code. Do not run anything.",
       "expected_output": "Uses ddcOnsetsAnalyzer from @audiorective/analysis/onsets (or createAnalyzer(defaultAnalyzerId(\"onsets\"), { ort })) created once with ort and a threshold, calls it with the PCMData to get { times }, draws markers from the times without editing the project, treats a lower threshold as more onsets, and calls dispose() when done.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `ddcOnsetsAnalyzer` from `@audiorective/analysis/onsets` (or `createAnalyzer` with the onsets default id) with the caller's `onnxruntime-web` module as `ort`, not a hand-written energy-jump detector and not the beats analyzer",
         "Creates the analyzer once and reuses it, setting the sensitivity with the `threshold` option (0.20 default; lower finds more onsets), and calls `dispose()` when done",
@@ -1677,7 +1741,15 @@
       "prompt": "My DJ library should show what each track sounds like (vocals, drums, synth, genre) and let the user filter by one of those tags. I also want a \"sections\" analysis (intro, verse, chorus as labelled time spans) that my own server computes, checked like the built-in analyses. The page already imports onnxruntime-web/wasm as `ort` and decodes the file into PCMData. What should I use and how do I wire both? Show the code. Do not run anything.",
       "expected_output": "Uses efficientAtAnalyzer from @audiorective/analysis/tags (or createAnalyzer(defaultAnalyzerId(\"tags\"), { ort })) created once, reads { tags, vocabulary } and shows the few best tags above a threshold skipping generic labels (isGenericTag), never treating a label as a certain verdict. For sections, declares the result on AnalysisResults by declaration merging, registers the gate with defineAnalysisKind using GateContext.spans, and uses the returned handle with httpAnalyzer.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `efficientAtAnalyzer` from `@audiorective/analysis/tags` (or `createAnalyzer` with the tags default id) with the caller's `onnxruntime-web` module as `ort`, created once and reused, and calls `dispose()` when done",
         "Reads `tags` (each `{ label, id, score }`, all labels, best first) from the result and shows only the best few above a score threshold, skipping generic labels such as \"Music\" with `isGenericTag` rather than a hand-copied list, treating scores as independent (several can be high) and not as probabilities; does not claim a track is an instrument from one label",
@@ -1691,7 +1763,15 @@
       "prompt": "My DJ deck should show the chord that is playing right now (like Am7 or D/F#) and the next one, under the key. The page already imports onnxruntime-web/wasm as `ort`, decodes each file into PCMData and analyses it in a Worker. What should I use and how do I wire it? Show the code. Do not run anything.",
       "expected_output": "Uses lvChordiaAnalyzer from @audiorective/analysis/chords (or createAnalyzer(defaultAnalyzerId(\"chords\"), { ort })) created once in the Worker, reads { segments, vocabulary } (Harte labels such as \"A:min7\", \"D:maj/3\", \"N\"), stores them, finds the segment under the playhead by time (segments are sorted and do not overlap) for the current chord and the next different one, and shows chordLabel(label) for display while the data keeps Harte; mentions the Soxr wasm the package ships.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `lvChordiaAnalyzer` from `@audiorective/analysis/chords` (or `createAnalyzer` with the chords default id) with the caller's `onnxruntime-web` module as `ort`, created once in a Worker and reused, not on the main thread, and calls `dispose()` when done",
         "Reads `segments` (each `{ start, end, label }` in seconds, sorted, non-overlapping) from the result and finds the chord at the playhead and the next different one by time; treats `\"N\"` as no chord rather than a missing value",
@@ -1705,7 +1785,15 @@
       "prompt": "My free, open-source hobby DJ tool wants to let people compare madmom's chord recognition and key detection with the built-in analyzers. The page already imports onnxruntime-web/wasm as `ort`. What do I need to set up, and what do I have to watch out for? Show the code. Do not run anything.",
       "expected_output": "Uses madmomChordsAnalyzer from @audiorective/analysis/chords and madmomKeyAnalyzer from @audiorective/analysis/key (or createAnalyzer with \"chords/madmom\" and \"key/madmom\"), passing acceptNoncommercialLicense: true after explaining that madmom's models are CC BY-NC-SA 4.0 (non-commercial only) while the code is BSD/MIT; keeps the defaults as defaults, offers madmom as an explicit opt-in, filters catalog menus on commercialUse for any commercial build, mentions the 6 s minimum and 44 100 Hz preparation by the package, the majmin-25 vocabulary shown through chordLabel and that madmom's key index map is its own (index 12 is A minor).",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses `madmomChordsAnalyzer` from `@audiorective/analysis/chords` and `madmomKeyAnalyzer` from `@audiorective/analysis/key` (or `createAnalyzer(\"chords/madmom\", ...)` and `createAnalyzer(\"key/madmom\", ...)`) with the caller's `ort`, created once and reused",
         "Passes `acceptNoncommercialLicense: true` and says why: madmom's models are CC BY-NC-SA 4.0 (non-commercial use only) although the code is BSD/MIT, so it is only right when the use really is non-commercial; the factory throws `TypeError` without it",
@@ -1719,7 +1807,15 @@
       "prompt": "I am building a company website page that analyses an uploaded song and shows its onsets, beats, key, chords, tags and loudness on one timeline. I want a dropdown per category so visitors can choose the analyzer, with the download size shown, and the models must not freeze the page. How should I build it?",
       "expected_output": "Lists each category from catalog(kind) filtered on commercialUse, labels entries with name and downloadBytes, creates the chosen one with createAnalyzer(id, { ort }) inside a Worker (one per category, onnxruntime-web/wasm with wasmPaths, one thread), forwards onProgress for the download bar, shows chords through chordLabel and tags without isGenericTag ones, and does not offer the madmom entries.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Builds each select from `catalog(kind)` (not a hard-coded list) and filters out `commercialUse: false` entries, so no madmom analyzer is offered on a company site",
         "Makes the analyzer with `createAnalyzer(id, { ort })` using `onnxruntime-web/wasm`, inside a Worker, and keeps it for the next run of the same id",
@@ -1733,7 +1829,15 @@
       "prompt": "My closed-source commercial desktop-in-browser DJ app has a settings menu where users pick the key analyzer for each track. Add Essentia.js's KeyExtractor as another choice. The app already uses @audiorective/analysis with the built-in analyzers and onnxruntime-web. What do I write? Show the code. Do not run anything.",
       "expected_output": "Wraps Essentia.js through the library path (defineModelAnalyzer with a wasm singleton loaded once per Worker, load creating the instance and release freeing it, vectors deleted) and registers it with registerAnalyzer as \"key/essentia\", marks license \"AGPL-3.0\" and copyleft: true, creates it by id without ort, runs it in a Worker, and does not offer it in the closed-source commercial menu: filters the menu on commercialUse && !copyleft and tells the user that AGPL would oblige the app to release its source (or recommends the built-in S-KEY or DSP key analyzer instead).",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Wraps Essentia.js with `defineModelAnalyzer(\"key\", info, { load, run, toResult, release })` and lists it with `registerAnalyzer({ ...info, kind: \"key\" }, factory)` under the id `\"key/essentia\"`; it does not add Essentia to the package, make it a default, or fork a built-in analyzer",
         "Marks the entry `license: \"AGPL-3.0\"` and `copyleft: true` (leaving `commercialUse` true, since AGPL allows commercial use) and says what copyleft means here: using it obliges the product to release its own source under the AGPL",
@@ -2027,7 +2131,15 @@
       "prompt": "I'm building a singing-practice page: the singer hears a backing track while their microphone feeds a live pitch line drawn over a timeline, with the note name and cents sharp or flat shown big. Keep each point of the line with the time it was sung, show gaps where there is no clear pitch, and tell the singer how far behind the line can run. don't run anything.",
       "expected_output": "A LivePitch tap on the microphone source, readings kept with reading.time (context time) and a null pitch when not voiced, hold: 0 for the line, shown against the backing track through the engine's time map, and the declared detectionLatency reported.",
       "files": [],
-      "required_references": ["audiorective/references/analysis.md"],
+      "required_references": [
+        [
+          "audiorective/references/analysis.md",
+          "audiorective/references/analysis-music.md",
+          "audiorective/references/analysis-reference.md",
+          "audiorective/references/analysis-signal.md",
+          "audiorective/references/analysis-socket.md"
+        ]
+      ],
       "expectations": [
         "Uses LivePitch from @audiorective/analysis/live (not a hand-written pitch detector, an AnalyserNode poll or another pitch library), awaits `tuner.ready` and connects the microphone source to `tuner.input`.",
         "Reads `tuner.cells.reading` reactively (effect, subscribe or useValue) and checks `reading.voiced` before using `note`, `cents` or `hz`.",
