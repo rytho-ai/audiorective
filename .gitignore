@@ -39,3 +39,5 @@ coverage/
 
 # Local analysis model (see apps/daw-studio/public/models/NOTICES.md)
 apps/daw-studio/public/models/*.onnx
+
+.wrangler/

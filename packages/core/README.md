@@ -37,8 +37,8 @@ button.onclick = async () => {
 
 ## Docs
 
-- [Core guide](https://audiorective-showroom.vercel.app/docs/core/)
-- [Automation](https://audiorective-showroom.vercel.app/docs/automation/)
-- [Authoring processors](https://audiorective-showroom.vercel.app/docs/authoring-processors/)
+- [Core guide](https://audiorective.rytho.ai/docs/core/)
+- [Automation](https://audiorective.rytho.ai/docs/automation/)
+- [Authoring processors](https://audiorective.rytho.ai/docs/authoring-processors/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

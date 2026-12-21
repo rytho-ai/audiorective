@@ -2,7 +2,7 @@
 
 Patch an instrument on a glowing tabletop. Choose **Play table**, try **Play trio**, then move a puck. Touch a cable to interrupt the sound or use **Refract** to bend its path.
 
-[Open Light Table](https://audiorective-showroom.vercel.app/showroom/apps/light-table/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Light Table](https://audiorective.rytho.ai/showroom/apps/light-table/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Glowing pucks connected by signal paths on the tabletop](../web/public/showroom/thumbs/app-light-table.jpg)
 

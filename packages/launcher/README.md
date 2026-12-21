@@ -37,7 +37,7 @@ launcher.stopAll();
 
 ## Docs
 
-- [Launcher guide](https://audiorective-showroom.vercel.app/docs/launcher/)
-- [Launcher: advanced](https://audiorective-showroom.vercel.app/docs/launcher-advanced/)
+- [Launcher guide](https://audiorective.rytho.ai/docs/launcher/)
+- [Launcher: advanced](https://audiorective.rytho.ai/docs/launcher-advanced/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

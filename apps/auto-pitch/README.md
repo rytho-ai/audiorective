@@ -2,7 +2,7 @@
 
 Hear a drifting voice settle into a scale. Choose **Start test voice** and move **Retune speed** from fast to slow. Switch on **Bypass correction** to compare the pitch with the original. Use headphones for microphone input.
 
-[Open Auto Pitch](https://audiorective-showroom.vercel.app/showroom/apps/auto-pitch/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Auto Pitch](https://audiorective.rytho.ai/showroom/apps/auto-pitch/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Pitch correction controls and a keyboard showing the target scale](../web/public/showroom/thumbs/app-auto-pitch.jpg)
 

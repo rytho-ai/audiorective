@@ -39,7 +39,7 @@ const startHere = /** @type {const} */ ({ text: "Start here", variant: "default"
 
 export default defineConfig({
   output: "static",
-  site: "https://audiorective-showroom.vercel.app",
+  site: "https://audiorective.rytho.ai",
   // The FX Chain demo was published as /showroom/fx-rack; Get Started was merged into the overview page.
   redirects: { "/showroom/fx-rack": "/showroom/fx-chain", "/docs/get-started": "/docs/overview" },
   // The analysis demo runs onnxruntime-web in module workers; ortWasm() serves its wasm and loader as URLs.
@@ -50,7 +50,7 @@ export default defineConfig({
       title: "Audiorective",
       logo: { src: "./src/assets/logo.svg" },
       head: [
-        { tag: "meta", attrs: { property: "og:image", content: "https://audiorective-showroom.vercel.app/og.png" } },
+        { tag: "meta", attrs: { property: "og:image", content: "https://audiorective.rytho.ai/og.png" } },
         { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
         { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
       ],

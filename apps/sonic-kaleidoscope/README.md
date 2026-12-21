@@ -2,7 +2,7 @@
 
 Turn fragments of a loop into a stained-glass pattern. Choose **Play loop**, then **Freeze scan** and **Collect**. Move to another part of the loop and collect again. Tap a shard to hear how the combination changes.
 
-[Open Sonic Kaleidoscope](https://audiorective-showroom.vercel.app/showroom/apps/sonic-kaleidoscope/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Sonic Kaleidoscope](https://audiorective.rytho.ai/showroom/apps/sonic-kaleidoscope/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Colored glass fragments mirrored around the center](../web/public/showroom/thumbs/app-sonic-kaleidoscope.jpg)
 

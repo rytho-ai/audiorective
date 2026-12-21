@@ -39,6 +39,6 @@ await host.loadState(state);
 
 ## Docs
 
-- [WebCLAP host guide](https://audiorective-showroom.vercel.app/docs/host/)
+- [WebCLAP host guide](https://audiorective.rytho.ai/docs/host/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

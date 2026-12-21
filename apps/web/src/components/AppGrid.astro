@@ -11,7 +11,7 @@ const { featured, kind } = Astro.props;
 const apps = featured
   ? catalog.filter((a) => a.featured).sort((a, b) => a.featured! - b.featured!)
   : catalog.filter((a) => !kind || a.kind === kind);
-const ref = process.env.VERCEL_GIT_COMMIT_SHA || "main";
+const ref = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main";
 ---
 
 <div class="app-grid">

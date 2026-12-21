@@ -2,7 +2,7 @@
 
 Turn a pinball table into a looping instrument. Choose **Launch ball**, then use **A / D** to flip. The first hit starts a loop. Launch again to layer another take or return the ball and choose **Edit board** to place your own instruments.
 
-[Open Music Pinball](https://audiorective-showroom.vercel.app/showroom/apps/music-pinball/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Music Pinball](https://audiorective.rytho.ai/showroom/apps/music-pinball/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Pinball board with musical bumpers and flippers](../web/public/showroom/thumbs/app-music-pinball.jpg)
 

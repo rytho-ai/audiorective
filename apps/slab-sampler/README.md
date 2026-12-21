@@ -2,7 +2,7 @@
 
 Play a bank of samples and turn a spontaneous rhythm into a new sound. Press **1** to play the first pad, **B** to reverse the selected sample, then **1** again. Use the other rows of keys to explore all sixteen pads.
 
-[Open Slab Sampler](https://audiorective-showroom.vercel.app/showroom/apps/slab-sampler/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Slab Sampler](https://audiorective.rytho.ai/showroom/apps/slab-sampler/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A sampler with sixteen pads and a tilted display](../web/public/showroom/thumbs/app-slab-sampler.jpg)
 

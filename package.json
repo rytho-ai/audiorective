@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "pnpm -r --parallel run dev",
     "build": "pnpm -r run build",
+    "build:site": "pnpm -r build && node scripts/bundle-showroom-apps.mjs",
     "gen:app-index": "node scripts/gen-app-index.mjs --write",
     "check:app-index": "node scripts/gen-app-index.mjs && node --test scripts/gen-app-index.test.mjs evals/app-comparison.test.mjs",
     "check:layers": "node scripts/check-layers.mjs && node --test scripts/check-layers.test.mjs",
