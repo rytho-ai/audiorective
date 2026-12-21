@@ -1957,7 +1957,8 @@ html:lang(en) .plabel {
   letter-spacing: -0.01em;
 }
 .bootbar {
-  height: 3px;
+  position: relative;
+  height: 4px;
   margin: 14px 0 10px;
   overflow: hidden;
   border-radius: 2px;
@@ -1968,7 +1969,31 @@ html:lang(en) .plabel {
   width: 15%;
   height: 100%;
   background: var(--you);
-  transition: width 0.25s ease;
+  transition: width 0.35s ease;
+}
+/* A light band keeps sweeping along the bar while anything is loading, so a long step never looks stuck; it is pure CSS
+   because the first step waits for the app's own code. The filled part still moves only when a step really completes. */
+.bootbar::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--you) 90%, transparent), transparent);
+  animation: boot-sweep 1.3s ease-in-out infinite;
+}
+@keyframes boot-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bootbar::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 .bootstep {
   color: var(--muted);
