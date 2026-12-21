@@ -36,7 +36,7 @@ To keep the data in a song with undo and agent operations, add `@audiorective/da
 
 ## Docs
 
-- [Score guide](https://audiorective-showroom.vercel.app/docs/score/)
-- [Score in a song](https://audiorective-showroom.vercel.app/docs/daw-score/)
+- [Score guide](https://audiorective.rytho.ai/docs/score/)
+- [Score in a song](https://audiorective.rytho.ai/docs/daw-score/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

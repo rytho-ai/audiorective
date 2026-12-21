@@ -43,7 +43,7 @@ export function checkLinks(files, base = root) {
         problems.push({ file: rel(file, base), line, target, problem: "use a GitHub URL for repository files outside the published docs" });
         continue;
       }
-      let path = target.replace(/^https:\/\/audiorective-showroom\.vercel\.app(?=\/)/, "");
+      let path = target.replace(/^https:\/\/(?:audiorective\.rytho\.ai|audiorective-showroom\.vercel\.app)(?=\/)/, "");
       let local = null;
       if (path.startsWith("/") && !path.startsWith("//")) {
         // A site route: /docs/<page> is docs/<page>.md, /showroom[/<demo>] is an Astro page.

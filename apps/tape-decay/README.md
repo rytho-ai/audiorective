@@ -2,7 +2,7 @@
 
 Wear out a loop one pass at a time. Choose **Play tape**, let the volume fade, then switch to frequency decay. Open **Tape versions & texture** to save a version and compare it with the original.
 
-[Open Tape Decay](https://audiorective-showroom.vercel.app/showroom/apps/tape-decay/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Tape Decay](https://audiorective.rytho.ai/showroom/apps/tape-decay/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A reel-to-reel tape deck beside the decay display](../web/public/showroom/thumbs/app-tape-decay.jpg)
 

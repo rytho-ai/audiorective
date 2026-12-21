@@ -2,7 +2,7 @@
 
 Conduct an island choir by moving its singers. Choose **Hear the island**, select a creature under **Plant**, and tap the grass. Add percussion, then drag a singer across the island to hear its position change.
 
-[Open Singing Garden](https://audiorective-showroom.vercel.app/showroom/apps/singing-garden/) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Singing Garden](https://audiorective.rytho.ai/showroom/apps/singing-garden/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A choir of colorful creatures on a floating island](../web/public/showroom/thumbs/app-singing-garden.jpg)
 

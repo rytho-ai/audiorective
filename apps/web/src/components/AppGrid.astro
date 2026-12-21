@@ -4,14 +4,12 @@ import DemoCard from "./DemoCard.astro";
 interface Props {
   /** Only the apps chosen for the landing page, in their `featured` order. */
   featured?: boolean;
-  /** Only the classic interfaces (DAW, notation, DJ, sampler…) or only the creative ones. */
-  kind?: "classic" | "creative";
 }
-const { featured, kind } = Astro.props;
+const { featured } = Astro.props;
 const apps = featured
   ? catalog.filter((a) => a.featured).sort((a, b) => a.featured! - b.featured!)
-  : catalog.filter((a) => !kind || a.kind === kind);
-const ref = process.env.VERCEL_GIT_COMMIT_SHA || "main";
+  : catalog;
+const ref = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main";
 ---
 
 <div class="app-grid">

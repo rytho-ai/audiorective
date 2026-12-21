@@ -32,7 +32,7 @@ drive.params.wet.linearRampToValueAtTime(0, ctx.currentTime + 1); // fade to byp
 
 ## Docs
 
-- [Effects guide](https://audiorective-showroom.vercel.app/docs/effects/)
-- [Player](https://audiorective-showroom.vercel.app/docs/player/) for composing offline stretch with a selector
+- [Effects guide](https://audiorective.rytho.ai/docs/effects/)
+- [Player](https://audiorective.rytho.ai/docs/player/) for composing offline stretch with a selector
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

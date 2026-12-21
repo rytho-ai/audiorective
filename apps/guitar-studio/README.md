@@ -2,7 +2,7 @@
 
 Play a six-string guitar through a pedalboard and amp. Choose **Play demo**, then use **1–6** to pick individual strings or **Space** to strum. Move the pickup and listen for the change in tone.
 
-[Open Guitar Studio](https://audiorective-showroom.vercel.app/showroom/apps/guitar-studio/) · [Open Classic Rig](https://audiorective-showroom.vercel.app/showroom/apps/guitar-studio/?classic) · [Browse all apps](https://audiorective-showroom.vercel.app/apps/)
+[Open Guitar Studio](https://audiorective.rytho.ai/showroom/apps/guitar-studio/) · [Open Classic Rig](https://audiorective.rytho.ai/showroom/apps/guitar-studio/?classic) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Guitar, amplifier, and pedalboard in Studio mode](../web/public/showroom/thumbs/app-guitar-studio.jpg)
 

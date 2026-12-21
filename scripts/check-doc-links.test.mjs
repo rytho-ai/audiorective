@@ -71,8 +71,8 @@ test("published docs cannot reach repository files through parent paths", () => 
 test("hosted app links in READMEs resolve against the same catalog as site links", () => {
   const files = {
     "apps/test/README.md":
-      "[ok](https://audiorective-showroom.vercel.app/showroom/apps/test/?controller)\n[missing](https://audiorective-showroom.vercel.app/showroom/apps/missing/)",
+      "[ok](https://audiorective.rytho.ai/showroom/apps/test/?controller)\n[missing](https://audiorective.rytho.ai/showroom/apps/missing/)",
     "apps/web/src/data/apps.json": JSON.stringify([{ slug: "test" }]),
   };
-  assert.deepEqual(problems(files, "apps/test/README.md"), ["2:https://audiorective-showroom.vercel.app/showroom/apps/missing/"]);
+  assert.deepEqual(problems(files, "apps/test/README.md"), ["2:https://audiorective.rytho.ai/showroom/apps/missing/"]);
 });

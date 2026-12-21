@@ -40,6 +40,6 @@ bindPanner(app, speaker, engine.spatial.panner); // the entity's transform drive
 
 ## Docs
 
-- [PlayCanvas guide](https://audiorective-showroom.vercel.app/docs/playcanvas/)
+- [PlayCanvas guide](https://audiorective.rytho.ai/docs/playcanvas/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

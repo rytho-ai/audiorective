@@ -35,7 +35,7 @@ const controls = mountPlayer(document.querySelector<HTMLElement>("#player")!, {
 
 ## Docs
 
-- [Widgets guide](https://audiorective-showroom.vercel.app/docs/widgets/)
-- [Widgets: advanced](https://audiorective-showroom.vercel.app/docs/widgets-advanced/)
+- [Widgets guide](https://audiorective.rytho.ai/docs/widgets/)
+- [Widgets: advanced](https://audiorective.rytho.ai/docs/widgets-advanced/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).

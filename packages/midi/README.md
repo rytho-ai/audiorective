@@ -45,6 +45,6 @@ clip.edit((notes) => {
 
 ## Docs
 
-- [MIDI and piano roll guide](https://audiorective-showroom.vercel.app/docs/midi/)
+- [MIDI and piano roll guide](https://audiorective.rytho.ai/docs/midi/)
 
 Part of [audiorective](https://github.com/audiorective/audiorective).
