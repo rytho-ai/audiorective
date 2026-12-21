@@ -38,7 +38,6 @@ import {
 import { notationMetadata, readNotationMetadata } from "../notation";
 import { state } from "./state";
 import { effect, untracked } from "@audiorective/core";
-import { Workspace } from "@audiorective/daw/runtime";
 
 /** Start everything that runs on its own: effects on the Project, the top bar, the first chat message, loading the sounds and the playback Workspace. */
 let markReady: () => void = () => {};
@@ -139,6 +138,10 @@ export function startApp() {
     revealPage();
     const status = $("#loadSt");
     try {
+      // The playback engine (the Workspace, with the effects, clock and sampler behind it) is the biggest part of the app and the
+      // first screen does not need it: it is fetched here, after the page is shown, while the sounds download beside it.
+      const runtime = import("@audiorective/daw/runtime");
+      runtime.catch(() => {}); // a failure is reported below, where it is awaited
       const ps = parts();
       let done = 0;
       const zones = await Promise.all(
@@ -153,6 +156,7 @@ export function startApp() {
       ps.forEach((_, i) => syncSound(i));
       project.clearHistory();
       state.playback = createPlayback(project, { registry });
+      const { Workspace } = await runtime;
       state.workspace = await Workspace.create(context, state.playback.project, { destination: context.destination });
       syncLoop();
       state.workspace.loop.setEnabled(true);
