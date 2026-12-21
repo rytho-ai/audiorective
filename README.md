@@ -72,22 +72,22 @@ Start with `core`. Then add a package when your app needs what its "Use it for" 
 
 ### 2 · Capabilities
 
-| Area             | Package                             | What it gives you                                          | Use it for                                |
-| ---------------- | ----------------------------------- | ---------------------------------------------------------- | ----------------------------------------- |
-| **Time & notes** | [`clock`](./packages/clock)         | Transport, tempo, look-ahead scheduling, rulers            | Apps with tempo, beats or a play button   |
-|                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation              | Drum machines and step grids              |
-|                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes           | Live, loop-based performance              |
-|                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording       | Apps that play, edit or record notes      |
-|                  | [`score`](./packages/score)         | Staff layout, keys, marks, repeats and MusicXML as rules   | Notation editors and score readers        |
-| **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing      | Apps that process or mix sound            |
-|                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules           | Synthesizers built from parts             |
-|                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                 | Drum pads and one-shot instruments        |
-|                  | [`rack`](./packages/rack)           | A modular patch as plain JSON, kept live as a module graph | Patching that users or agents can edit    |
-|                  | [`host`](./packages/host)           | Host WebCLAP plug-ins in the browser                       | Running third-party plug-ins              |
-| **Media**        | [`player`](./packages/player)       | Range playback with selection and time-stretch             | Sample editors and loop browsers          |
-|                  | [`recorder`](./packages/recorder)   | Microphone input and PCM take capture                      | Recording a voice, an instrument or a mix |
-|                  | [`samples`](./packages/samples)     | Sample library import, storage and previews                | Apps where users bring their own audio    |
-| **Analysis**     | [`analysis`](./packages/analysis)   | Onsets, beats, key, chords, tags, loudness, pitch, meters  | Beat or key detection, tuners and meters  |
+| Area             | Package                             | What it gives you                                           | Use it for                                |
+| ---------------- | ----------------------------------- | ----------------------------------------------------------- | ----------------------------------------- |
+| **Time & notes** | [`clock`](./packages/clock)         | Transport, tempo, look-ahead scheduling, rulers             | Apps with tempo, beats or a play button   |
+|                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation               | Drum machines and step grids              |
+|                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes            | Live, loop-based performance              |
+|                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording        | Apps that play, edit or record notes      |
+|                  | [`score`](./packages/score)         | Staff, numbered and drum notation, marks, repeats, MusicXML | Notation editors and score readers        |
+| **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing       | Apps that process or mix sound            |
+|                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules            | Synthesizers built from parts             |
+|                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                  | Drum pads and one-shot instruments        |
+|                  | [`rack`](./packages/rack)           | A modular patch as plain JSON, kept live as a module graph  | Patching that users or agents can edit    |
+|                  | [`host`](./packages/host)           | Host WebCLAP plug-ins in the browser                        | Running third-party plug-ins              |
+| **Media**        | [`player`](./packages/player)       | Range playback with selection and time-stretch              | Sample editors and loop browsers          |
+|                  | [`recorder`](./packages/recorder)   | Microphone input and PCM take capture                       | Recording a voice, an instrument or a mix |
+|                  | [`samples`](./packages/samples)     | Sample library import, storage and previews                 | Apps where users bring their own audio    |
+| **Analysis**     | [`analysis`](./packages/analysis)   | Onsets, beats, key, chords, tags, loudness, pitch, meters   | Beat or key detection, tuners and meters  |
 
 ### 3 · App layer
 
