@@ -187,6 +187,30 @@ h3 {
 .grow {
   flex: 1;
 }
+/* One line from 1280 px up; the title block gives way first (its subtitle is cut with an ellipsis). Below that the bar wraps, so it is not
+   sticky and the sticky columns stop at the page edge instead of under a bar of unknown height. */
+.brand {
+  min-width: 0;
+}
+.brand .title,
+.brand .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 1280px) {
+  .top {
+    flex-wrap: nowrap;
+  }
+  .top > :not(.brand, .grow) {
+    flex: none;
+  }
+}
+@media (max-width: 1279px) {
+  .top {
+    position: static;
+  }
+}
 .chip {
   display: inline-flex;
   align-items: center;
@@ -603,6 +627,13 @@ h3 {
 @media (max-width: 880px) {
   .palette {
     position: static;
+  }
+}
+@media (max-width: 1279px) {
+  .parts,
+  .side,
+  .palette {
+    top: var(--s2);
   }
 }
 .tool {
