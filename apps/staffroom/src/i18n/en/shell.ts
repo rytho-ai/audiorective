@@ -4,6 +4,8 @@ import type { shell as zh } from "../zh/shell";
 /** English: the page, the top bar, the palette, the parts card, the agent panel and the dialogs of index.html. */
 export const shell: Messages<typeof zh> = {
   "top.new": "New score",
+  "top.download": "Download",
+  "top.download.tip": "Take the score home: PDF, PNG, MusicXML, MIDI or audio",
   "top.subtitle": "Staffroom · people and agents write scores together",
   "top.you": "You",
   "boot.app": "Loading Staffroom…",

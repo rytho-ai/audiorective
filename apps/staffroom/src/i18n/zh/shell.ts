@@ -1,6 +1,8 @@
 /** Traditional Chinese: the page, the top bar, the palette, the parts card, the agent panel and the dialogs of index.html. The source of truth for these ids. */
 export const shell = {
   "top.new": "新樂譜",
+  "top.download": "下載",
+  "top.download.tip": "把樂譜帶回家：PDF、PNG、MusicXML、MIDI 或音檔",
   "top.subtitle": "Staffroom · 人和 agent 一起寫譜",
   "top.you": "你",
   "boot.app": "正在載入 Staffroom…",

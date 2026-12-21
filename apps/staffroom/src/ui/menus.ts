@@ -417,7 +417,7 @@ export function closeTplMenu() {
   $("#newBtn").setAttribute("aria-expanded", "false");
 }
 
-/** Fill the template menu: the templates, then import and export. */
+/** Fill the template menu: the templates, then import (the downloads have their own menu in the top bar, ui/download.ts). */
 export function renderTemplateMenu() {
   $("#tplMenu").innerHTML =
     TEMPLATES.map(
@@ -426,8 +426,7 @@ export function renderTemplateMenu() {
     ).join("") +
     `<p class="menunote">${t("tpl.note")}</p>
   <div class="menusep"></div>
-  <button role="menuitem" class="fileitem" data-file="import"><b>${t("file.import")}</b><span>${t("file.import.hint")}</span></button>
-  <button role="menuitem" class="fileitem" data-file="export"><b>${t("file.export")}</b><span>${t("file.export.hint")}</span></button>`;
+  <button role="menuitem" class="fileitem" data-file="import"><b>${t("file.import")}</b><span>${t("file.import.hint")}</span></button>`;
 }
 
 /** Keep open menus inside the window as it resizes or scrolls. */

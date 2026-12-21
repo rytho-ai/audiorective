@@ -79,12 +79,12 @@ export function summarizeDropped(dropped: readonly Dropped[]): DroppedRow[] {
 }
 
 /** A file name for a score title: no path separators or characters a file system refuses, never empty. */
-export function exportFileName(title: string): string {
+export function exportFileName(title: string, extension = "musicxml"): string {
   const clean = [...title]
     .map((c) => (c.charCodeAt(0) < 32 || '\\/:*?"<>|'.includes(c) ? " " : c))
     .join("")
     .replace(/\s+/g, " ")
     .trim()
     .replace(/^\.+/, "");
-  return `${clean.slice(0, 80).trim() || "score"}.musicxml`;
+  return `${clean.slice(0, 80).trim() || "score"}.${extension}`;
 }

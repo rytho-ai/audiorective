@@ -25,6 +25,8 @@ describe("the import report", () => {
   });
   it("names the export after the title and keeps it a safe file name", () => {
     expect(exportFileName("小練習曲")).toBe("小練習曲.musicxml");
+    expect(exportFileName("小練習曲", "mid")).toBe("小練習曲.mid");
+    expect(exportFileName("", "wav")).toBe("score.wav");
     expect(exportFileName('a/b:c*"d"')).toBe("a b c d.musicxml");
     expect(exportFileName("  ")).toBe("score.musicxml");
     expect(exportFileName("...hidden")).toBe("hidden.musicxml");

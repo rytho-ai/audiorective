@@ -57,6 +57,4 @@ export const menus: Messages<typeof zh> = {
   "tpl.note": "Choosing a template opens a new score; your current changes are not kept.",
   "file.import": "Import MusicXML…",
   "file.import.hint": ".musicxml, .xml or .mxl; you can also drag a file onto the score. Ctrl Z undoes it",
-  "file.export": "Export MusicXML",
-  "file.export.hint": 'Downloads as "title.musicxml", which other notation software can open',
 };

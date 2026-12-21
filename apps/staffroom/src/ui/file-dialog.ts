@@ -19,31 +19,25 @@ import { loadZones } from "../samples";
 import { notationMetadata, readNotationMetadata } from "../notation";
 import { importMusicXml, type ImportResult } from "@audiorective/score/musicxml";
 import { afterMeterChange, closeTplMenu } from "./menus";
+import { saveFile } from "./save-file";
 import { toast } from "./toast";
 import { stopPlay } from "./transport";
 
 const importModal = $("#importModal");
 export const xmlFile = $("#xmlFile") as HTMLInputElement;
 
-/** Download the score as `<title>.musicxml`. */
-export function exportXml() {
+/** Download the score as `<title>.musicxml`; returns the file's name. */
+export function exportXml(): string {
   closeTplMenu();
   const { xml, skipped } = exportScore(project, { metadata: notationMetadata });
-  const url = URL.createObjectURL(new Blob([xml], { type: "application/vnd.recordare.musicxml+xml" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = exportFileName(project.title);
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  const name = exportFileName(project.title);
+  saveFile(xml, name, "application/vnd.recordare.musicxml+xml");
   const moved = skipped.filter((d) => /^note (moved|shortened|lengthened|not written)$/.test(d.what));
   const movedNotes = new Set(moved.map((d) => d.where.replace(/: .*/, ""))).size;
   const left = skipped.reduce((n, d) => n + d.count, 0) - moved.reduce((n, d) => n + d.count, 0);
   const notes = [left ? t("export.left", { n: left }) : "", movedNotes ? t("export.moved", { n: movedNotes }) : ""].filter(Boolean);
-  toast(
-    notes.length ? t("export.doneNotes", { name: link.download, notes: notes.join(t("export.sep")) }) : t("export.done", { name: link.download }),
-  );
+  toast(notes.length ? t("export.doneNotes", { name, notes: notes.join(t("export.sep")) }) : t("export.done", { name }));
+  return name;
 }
 
 type ImportOutcome = { name: string } & ({ error: string } | { doc: ImportResult["doc"]; dropped: ImportResult["dropped"] });

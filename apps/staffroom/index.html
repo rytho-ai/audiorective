@@ -64,6 +64,39 @@
       <button class="toggle" id="concertBtn" aria-pressed="false" data-i18n-title="top.concert.tip" hidden>
         <span class="sw"></span><span data-i18n="top.concert"></span>
       </button>
+      <!-- the downloads: PDF, PNG, MusicXML, MIDI, WAV (ui/download.ts) -->
+      <div class="popwrap dlwrap">
+        <button
+          class="newbtn"
+          id="downloadBtn"
+          aria-expanded="false"
+          aria-haspopup="menu"
+          data-i18n-title="top.download.tip"
+          data-i18n-aria="top.download"
+        >
+          <svg class="dlicon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 2v8M4.8 7.2L8 10.4l3.2-3.2M2.5 12.5h11"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span class="dlabel" data-i18n="top.download"></span
+          ><svg class="dlchev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+            <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" />
+          </svg>
+        </button>
+        <div class="menu tplmenu dlmenu" id="downloadMenu" role="menu" data-i18n-aria="top.download">
+          <button role="menuitem" data-download="pdf"><b data-i18n="dl.pdf"></b><span data-i18n="dl.pdf.hint"></span></button>
+          <button role="menuitem" data-download="png"><b data-i18n="dl.png"></b><span data-i18n="dl.png.hint"></span></button>
+          <button role="menuitem" data-download="xml"><b data-i18n="dl.xml"></b><span data-i18n="dl.xml.hint"></span></button>
+          <button role="menuitem" data-download="midi"><b data-i18n="dl.midi"></b><span data-i18n="dl.midi.hint"></span></button>
+          <button role="menuitem" data-download="wav"><b data-i18n="dl.wav"></b><span data-i18n="dl.wav.hint"></span></button>
+        </div>
+      </div>
       <div class="transport">
         <span class="mono pos" id="pos">1.1</span>
         <button class="mono tempo" id="tempoBtn" data-i18n-title="tempo.tip" data-i18n-aria="tempo.label">
