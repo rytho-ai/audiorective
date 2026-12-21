@@ -69,13 +69,28 @@
           hidden
         />
         <button class="toggle" id="loopBtn" aria-pressed="true"><span class="sw"></span><span data-i18n="top.loop"></span></button>
-        <!-- metronome switches (transport.ts) -->
-        <button class="toggle" id="metroBtn" aria-pressed="false" data-i18n-title="top.metro.tip">
-          <span class="sw"></span><span data-i18n="top.metro"></span>
-        </button>
-        <button class="toggle" id="countInBtn" aria-pressed="false" data-i18n-title="top.countIn.tip">
-          <span class="sw"></span><span data-i18n="top.countIn"></span>
-        </button>
+        <!-- metronome switch and its options popover (transport.ts) -->
+        <div class="popwrap metrowrap">
+          <button class="toggle" id="metroBtn" aria-pressed="false" data-i18n-title="top.metro.tip">
+            <span class="sw"></span><span data-i18n="top.metro"></span>
+          </button>
+          <button
+            class="miniarrow"
+            id="metroMenuBtn"
+            aria-expanded="false"
+            aria-haspopup="menu"
+            data-i18n-aria="top.metro.more"
+            data-i18n-title="top.metro.more"
+          >
+            <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+          </button>
+          <div class="menu metromenu" id="metroMenu" role="menu" data-i18n-aria="top.metro.more">
+            <button class="toggle" id="countInBtn" role="menuitemcheckbox" aria-checked="false" data-i18n-title="top.countIn.tip">
+              <span class="sw"></span><span data-i18n="top.countIn"></span>
+            </button>
+            <p class="menunote" data-i18n="top.countIn.tip"></p>
+          </div>
+        </div>
         <!-- /metronome switches -->
         <button class="iconbtn" id="stopBtn" data-i18n-aria="top.stop">
           <svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="currentColor" /></svg>

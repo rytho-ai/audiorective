@@ -13,6 +13,7 @@ import { Metronome } from "../metronome";
 import { xAt } from "../render";
 import { locate, TICKS_PER_BEAT, writtenAt } from "@audiorective/score";
 import { toast } from "./toast";
+import { focusFirstOnKey, navigateMenu } from "./menus";
 import { renderTempoValue } from "./tempo";
 
 /** The metronome of the playing transport, made the first time it is needed (the Workspace appears after the sounds load). */
@@ -121,14 +122,20 @@ const write = (key: string, on: boolean) => {
   }
 };
 
-/** Wire the metronome and count-in switches: restore them from localStorage and keep them there. */
+/** Wire the metronome switch and its options popover (count-in): restore them from localStorage and keep them there. */
 export function bindTransport() {
   state.metronomeOn = read(KEYS.metronome);
   state.countInOn = read(KEYS.countIn);
   const metro = $("#metroBtn");
   const countIn = $("#countInBtn");
+  const arrow = $("#metroMenuBtn");
+  const menu = $("#metroMenu");
+  const showCountIn = () => {
+    countIn.setAttribute("aria-checked", String(state.countInOn));
+    arrow.dataset.on = state.countInOn ? "1" : ""; // a dot on the arrow: the count-in is on, though the popover is closed
+  };
   metro.setAttribute("aria-pressed", String(state.metronomeOn));
-  countIn.setAttribute("aria-pressed", String(state.countInOn));
+  showCountIn();
   metro.addEventListener("click", () => {
     state.metronomeOn = !state.metronomeOn;
     metro.setAttribute("aria-pressed", String(state.metronomeOn));
@@ -137,7 +144,21 @@ export function bindTransport() {
   });
   countIn.addEventListener("click", () => {
     state.countInOn = !state.countInOn;
-    countIn.setAttribute("aria-pressed", String(state.countInOn));
+    showCountIn();
     write(KEYS.countIn, state.countInOn);
+  });
+  const setOpen = (open: boolean) => {
+    menu.classList.toggle("on", open);
+    arrow.setAttribute("aria-expanded", String(open));
+  };
+  arrow.addEventListener("click", (ev) => {
+    setOpen(!menu.classList.contains("on"));
+    focusFirstOnKey(ev, arrow, () => menu);
+  });
+  document.addEventListener("click", (ev) => {
+    if (!(ev.target as HTMLElement).closest(".metrowrap")) setOpen(false);
+  });
+  $(".metrowrap").addEventListener("keydown", (ev) => {
+    if (menu.classList.contains("on")) navigateMenu(ev, menu, arrow, () => setOpen(false));
   });
 }

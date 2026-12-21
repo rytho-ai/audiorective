@@ -22,6 +22,7 @@ export const shell: Messages<typeof zh> = {
   "top.countIn": "Count-in",
   "top.countIn.tip":
     "After you press play, one measure is clicked first (in the time signature at the start position), then playback begins on the next downbeat. Press play or stop during the count-in to cancel.",
+  "top.metro.more": "Metronome options",
   "top.stop": "Back to start",
   "top.play": "Play",
   "top.pause": "Pause",
