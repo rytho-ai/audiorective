@@ -43,6 +43,7 @@ export const edits: Messages<typeof zh> = {
   "parts.loadingSound": "Loading the {name} sound…",
   "parts.changeTo": "Change to {name}",
   "parts.changed": "Part {part} is now {name}{note}",
+  "transport.waking": "Waking the audio device…",
   "transport.soundsLoading": "The sounds are still loading",
   "list.sep": ", ",
   "tempo.changes": { one: "{n} change", other: "{n} changes" },

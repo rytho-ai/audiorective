@@ -32,6 +32,7 @@ export const edits = {
   "parts.loadingSound": "載入{name}音色…",
   "parts.changeTo": "換成{name}",
   "parts.changed": "第 {part} 聲部換成{name}{note}",
+  "transport.waking": "正在喚醒音訊裝置…",
   "transport.soundsLoading": "音色還在載入",
   "list.sep": "、",
   "tempo.changes": "{n} 處變化",
