@@ -79,6 +79,72 @@ try {
     expect((await h(() => window.__score.parts()[0].instrument)) === instrument, "the instrument changed");
   });
 
+  await step(
+    "the notation choice lives in the instrument menu: it stays open, a numbered part gets a 123 badge, and it goes with Staff",
+    async () => {
+      await page.click('[data-menu="0"]');
+      await page.click('[data-notation="0:numbered:0"]');
+      await page.waitForTimeout(150);
+      expect((await page.locator("#mixer .menu.on").count()) === 1, "the menu closed after a notation choice");
+      expect((await page.locator('[data-notation="0:numbered:0"]').getAttribute("aria-checked")) === "true", "the choice is not marked");
+      expect((await page.locator("#mixer .nbadge").first().textContent()) === "123", "no 123 badge on the part's row");
+      await page.click('[data-notation="0:staff:0"]');
+      await page.waitForTimeout(150);
+      expect((await page.locator("#mixer .nbadge").count()) === 0, "the badge stays on a staff part");
+      await page.keyboard.press("Escape");
+      await page.mouse.click(5, 5);
+    },
+  );
+
+  await step("the instrument menu answers the keyboard: Enter opens it on the first item, arrows move, Escape returns to the button", async () => {
+    await page.focus('[data-menu="0"]');
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(150);
+    expect((await h(() => document.activeElement?.dataset.pick?.startsWith("0:"))) === true, "the focus is not on the first item");
+    const first = await h(() => document.activeElement.dataset.pick);
+    await page.keyboard.press("ArrowDown");
+    expect((await h(() => document.activeElement.dataset.pick)) !== first, "ArrowDown did not move");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    expect((await page.locator("#mixer .menu.on").count()) === 0, "Escape did not close the menu");
+    expect((await h(() => document.activeElement?.dataset.menu)) === "0", "the focus did not return to the instrument button");
+  });
+
+  await step("More folds room, natural vibrato and repeats away, opens them in place, and is remembered for the session", async () => {
+    const open = async () => (await page.getAttribute("#moreSettingsBtn", "aria-expanded")) === "true";
+    expect(!(await open()) && !(await page.locator("#roomSlider").isVisible()), "More starts open");
+    await page.click("#moreSettingsBtn");
+    expect((await open()) && (await page.locator("#roomSlider").isVisible()) && (await page.locator("#repBtn").isVisible()), "More did not open");
+    await page.click("#repBtn");
+    expect((await page.locator("#repMenu.on").count()) === 1, "the repeats menu did not open from More");
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
+    expect(await open(), "More was not remembered across a reload in the same session");
+    await page.click("#moreSettingsBtn");
+    expect(!(await open()) && !(await page.locator("#vibBtn").isVisible()), "More did not fold");
+  });
+
+  await step("the settings button holds the theme: Dark, Light and System, kept across a reload", async () => {
+    const theme = () => h(() => document.documentElement.dataset.theme ?? "system");
+    await page.click("#settingsBtn");
+    await page.click('[data-theme-choice="dark"]');
+    expect((await theme()) === "dark" && (await h(() => localStorage.getItem("staffroom.theme"))) === "dark", "Dark was not applied and kept");
+    expect((await page.locator("#settingsMenu.on").count()) === 0, "the menu stays open after a choice");
+    await page.reload();
+    await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
+    expect((await theme()) === "dark", "the theme was lost on reload");
+    await page.click("#settingsBtn");
+    expect((await page.locator('[data-theme-choice="dark"]').getAttribute("aria-checked")) === "true", "the menu does not mark Dark");
+    await page.click('[data-theme-choice="system"]');
+    expect((await theme()) === "system" && (await h(() => localStorage.getItem("staffroom.theme"))) === null, "System did not clear the choice");
+    await page.click("#settingsBtn");
+    await page.click('[data-theme-choice="light"]');
+    expect((await theme()) === "light", "Light was not applied");
+    await page.click("#settingsBtn");
+    await page.click('[data-theme-choice="system"]');
+  });
+
   await step("J cycles a note through its written names (C-flat and B for a B), and the tempo field edits the tempo in force", async () => {
     // a note that is a B (or an E, F or C, which also have another name): find one in the first part and select it with a real click
     const at = await h(() => {
@@ -180,19 +246,23 @@ try {
     await page.keyboard.press("Escape");
   });
 
-  await step("節拍器 and 預備拍 switch on, are kept across a reload", async () => {
+  await step("節拍器 and 預備拍 switch on, are kept across a reload (the count-in is in the metronome's popover)", async () => {
+    const pressed = async () => (await page.getAttribute("#metroBtn", "aria-pressed")) === "true";
+    const counting = async () => (await page.getAttribute("#countInBtn", "aria-checked")) === "true";
+    expect(!(await page.locator("#countInBtn").isVisible()), "the count-in switch is not folded away");
     await page.click("#metroBtn");
+    await page.click("#metroMenuBtn");
+    expect((await page.getAttribute("#metroMenuBtn", "aria-expanded")) === "true", "the popover did not open");
     await page.click("#countInBtn");
-    expect(
-      (await page.getAttribute("#metroBtn", "aria-pressed")) === "true" && (await page.getAttribute("#countInBtn", "aria-pressed")) === "true",
-      "not pressed",
-    );
+    expect((await pressed()) && (await counting()), "not on");
+    expect((await page.getAttribute("#metroMenuBtn", "data-on")) === "1", "the arrow does not show that the count-in is on");
+    await page.keyboard.press("Escape");
+    expect(!(await page.locator("#countInBtn").isVisible()), "Escape did not close the popover");
     await page.reload();
     await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 30000 });
-    expect(
-      (await page.getAttribute("#metroBtn", "aria-pressed")) === "true" && (await page.getAttribute("#countInBtn", "aria-pressed")) === "true",
-      "not restored",
-    );
+    await page.click("#metroMenuBtn");
+    expect((await pressed()) && (await counting()), "not restored");
+    await page.click("#metroMenuBtn");
   });
 
   await step("預備拍: one bar of clicks, the playhead and readout stay put, and the transport starts on the bar's end", async () => {
