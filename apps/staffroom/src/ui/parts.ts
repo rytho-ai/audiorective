@@ -15,57 +15,92 @@ import { YOU } from "../authors";
 import { setNaturalVibratoSwitch } from "../edit/marks";
 import { loadZones } from "../samples";
 import { acceptsGuitarMarks, drumForKey, type InstrumentId, INSTRUMENTS, isGuitarMark, isKit, toTicks } from "@audiorective/score";
-import { meterWords } from "./menus";
+import { closePops, menuItems, meterWords, navigateMenu } from "./menus";
 import { refreshPanel, scheduleRender } from "./render-loop";
 import { toast } from "./toast";
 import { instrumentName } from "../names";
 
 export function renderMixer() {
   const ps = parts();
+  const was = document.activeElement instanceof HTMLElement ? focusKey(document.activeElement) : null;
   $("#mixer").innerHTML = ps
     .map((p, i) => {
       const track = project.tracks.find((t) => t.id === p.trackId)!;
+      const open = state.openMenu === String(i);
       const items = (Object.keys(INSTRUMENTS) as InstrumentId[])
-        .map((id) => `<button role="menuitem" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${instrumentName(id)}</button>`)
+        .map((id) => `<button role="menuitemradio" data-pick="${i}:${id}" aria-checked="${id === p.instrument}">${instrumentName(id)}</button>`)
         .join("");
       return `<div class="prow">
-        <div class="pick"><button class="picker" data-menu="${i}" aria-expanded="${state.openMenu === String(i)}">${instrumentName(p.instrument)}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
-          <div class="menu ${state.openMenu === String(i) ? "on" : ""}" role="menu">${items}</div></div>
+        <div class="pick"><button class="picker" data-menu="${i}" aria-haspopup="menu" aria-expanded="${open}">${instrumentName(p.instrument)}${notationBadge(p.instrument, p.trackId)}<svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg></button>
+          <div class="menu partmenu ${open ? "on" : ""}" role="menu" aria-label="${instrumentName(p.instrument)}">${items}${notationSection(i, p.instrument, p.trackId)}</div></div>
         <button class="ms" data-mute="${i}" aria-pressed="${track.muted}" title="${t("parts.mute")}">M</button>
         <button class="ms" data-solo="${i}" aria-pressed="${track.solo}" title="${t("parts.solo")}">S</button>
-        ${notationControl(i, p.instrument, p.trackId)}
         <input class="vol" type="range" min="0" max="1.4" step="0.01" value="${track.volume}" data-vol="${i}" aria-label="${t("parts.volume", { name: instrumentName(p.instrument) })}" style="--v:${(track.volume / 1.4) * 100}%">
       </div>`;
     })
     .join("");
   $("#barCount").textContent = `${t("parts.measures", { n: measures() })} · ${meterWords()}`;
   renderSound();
+  if (was) $("#mixer").querySelector<HTMLElement>(`[${was.attr}="${was.value}"]`)?.focus(); // a redraw keeps the keyboard where it was
+}
+
+/** What identifies a control of the mixer across a redraw (its data attribute and value), or null for anything else. */
+function focusKey(el: HTMLElement): { attr: string; value: string } | null {
+  if (!el.closest("#mixer")) return null;
+  for (const attr of ["data-notation", "data-pick", "data-menu", "data-mute", "data-solo", "data-vol"]) {
+    const value = el.getAttribute(attr);
+    if (value !== null) return { attr, value };
+  }
+  return null;
 }
 
 /**
- * How a part is written: staff, numbered, or both. A drum part has no such choice. A part with two staves that can be numbered (a
- * piano) gets one choice per hand, each a small labelled row; any other part gets one choice.
+ * How a part is written: staff, numbered, or both; a section at the end of its instrument menu. A drum part has no such choice. A part
+ * with two staves that can be numbered (a piano) gets one choice per hand, each a labelled row; any other part gets one choice.
  */
-function notationControl(part: number, instrument: InstrumentId, trackId: string): string {
+function notationSection(part: number, instrument: InstrumentId, trackId: string): string {
   if (!offersNumbered(instrument)) return "";
   const each = staffNotations(notationCell.value, trackId, instrument);
   const name = instrumentName(instrument);
   const buttons = (staff: number | undefined, now: Notation, hand?: string) =>
     NOTATIONS.map(
       (n) =>
-        `<button data-notation="${part}:${n}${staff === undefined ? "" : `:${staff}`}" aria-pressed="${n === now}" title="${
+        `<button role="menuitemradio" data-notation="${part}:${n}${staff === undefined ? "" : `:${staff}`}" aria-checked="${n === now}" title="${
           hand ? t(`parts.notation.${n}.tip.hand` as const, { hand }) : t(`parts.notation.${n}.tip` as const)
         }">${t(`parts.notation.${n}` as const)}</button>`,
     ).join("");
   const staves = numberableStaves(instrument);
-  if (staves.length < 2)
-    return `<div class="seg notation" role="group" aria-label="${t("parts.notation", { name })}">${buttons(undefined, each[staves[0]])}</div>`;
-  return `<div class="notation-hands">${staves
-    .map((staff) => {
-      const hand = t(staff === 0 ? "parts.notation.hand.0" : "parts.notation.hand.1");
-      return `<span class="hand">${hand}</span><div class="seg notation" role="group" aria-label="${t("parts.notation.hand", { name, hand })}">${buttons(staff, each[staff], hand)}</div>`;
-    })
-    .join("")}</div>`;
+  const body =
+    staves.length < 2
+      ? `<div class="seg notation" role="group" aria-label="${t("parts.notation", { name })}">${buttons(undefined, each[staves[0]])}</div>`
+      : staves
+          .map((staff) => {
+            const hand = t(staff === 0 ? "parts.notation.hand.0" : "parts.notation.hand.1");
+            return `<span class="hand">${hand}</span><div class="seg notation" role="group" aria-label="${t("parts.notation.hand", { name, hand })}">${buttons(staff, each[staff], hand)}</div>`;
+          })
+          .join("");
+  return `<div class="menusep"></div><p class="menuhead">${t("parts.notation.head")}</p><div class="notation-section">${body}</div>`;
+}
+
+/**
+ * A tiny mark on the instrument button when the part is not written on a plain staff, so a numbered part is still recognisable in the
+ * row: "123" when any staff of it is numbers-only, "+123" when the numbers sit under the staff. The tooltip says which.
+ */
+function notationBadge(instrument: InstrumentId, trackId: string): string {
+  if (!offersNumbered(instrument)) return "";
+  const each = staffNotations(notationCell.value, trackId, instrument);
+  const staves = numberableStaves(instrument);
+  const used = staves.map((i) => each[i]);
+  if (used.every((n) => n === "staff")) return "";
+  const name = instrumentName(instrument);
+  const words =
+    staves.length < 2
+      ? t(`parts.notation.${used[0]}` as const)
+      : staves
+          .map((i, k) => `${t(i === 0 ? "parts.notation.hand.0" : "parts.notation.hand.1")}: ${t(`parts.notation.${used[k]}` as const)}`)
+          .join(" · ");
+  const mark = used.includes("numbered") ? "123" : "+123";
+  return `<i class="nbadge" title="${t("parts.notation", { name })}: ${words}">${mark}</i>`;
 }
 
 /** Write a part, or one staff of it (0 = the upper, the right hand), in the chosen notation, as one undo step of the person's. */
@@ -158,8 +193,53 @@ export function resizePiece(delta: 1 | -1) {
   refreshPanel();
 }
 
+const MORE_KEY = "staffroom.moreSettings";
+
+/** Show or fold the rarely changed settings (room, natural vibrato, repeats) in place; the choice is kept for this browser session. */
+function setMoreOpen(open: boolean, remember = true) {
+  $("#moreSettings").hidden = !open;
+  $("#moreSettingsBtn").setAttribute("aria-expanded", String(open));
+  if (!open) closePops("");
+  if (!remember) return;
+  try {
+    sessionStorage.setItem(MORE_KEY, open ? "1" : "0");
+  } catch {
+    /* storage may be refused: the group still opens and folds for this visit */
+  }
+}
+
 /** The volume sliders in the mixer, the room slider and the natural-vibrato switch. */
 export function bindParts() {
+  let remembered = false;
+  try {
+    remembered = sessionStorage.getItem(MORE_KEY) === "1";
+  } catch {
+    /* no storage: start folded */
+  }
+  setMoreOpen(remembered, false);
+  $("#moreSettingsBtn").addEventListener("click", () => setMoreOpen($("#moreSettings").hidden));
+  // The instrument menus answer the keyboard like the toolbar's: arrows, Home, End; Escape closes and returns to the button. The
+  // mixer is redrawn on every change, so the focus is put back on the fresh button.
+  const mixer = $("#mixer");
+  mixer.addEventListener("keydown", (ev) => {
+    const pick = (ev.target as HTMLElement).closest<HTMLElement>(".pick");
+    const menu = pick?.querySelector<HTMLElement>(".menu.on");
+    const part = pick?.querySelector<HTMLElement>("[data-menu]")?.dataset.menu;
+    if (!menu || part === undefined) return;
+    const closed = ev.key === "Escape";
+    const close = () => {
+      state.openMenu = null;
+      renderMixer();
+    };
+    if (navigateMenu(ev, menu, null, close) && closed) mixer.querySelector<HTMLElement>(`[data-menu="${part}"]`)?.focus();
+  });
+  mixer.addEventListener("click", (ev) => {
+    if (ev.detail !== 0 || !(ev.target as HTMLElement).closest("[data-menu]")) return; // a keyboard activation opens the menu on its first item
+    requestAnimationFrame(() => {
+      const menu = mixer.querySelector<HTMLElement>(".menu.on");
+      if (menu) menuItems(menu)[0]?.focus();
+    });
+  });
   $("#vibBtn").addEventListener("click", () => {
     setNaturalVibratoSwitch($("#vibBtn").getAttribute("aria-pressed") !== "true");
     renderSound();

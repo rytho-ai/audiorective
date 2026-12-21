@@ -9,6 +9,7 @@ export const edits = {
   "history.undone": "已撤回",
   "history.empty": "還沒有改動",
   "parts.notation": "{name} 的記譜方式",
+  "parts.notation.head": "記譜方式",
   "parts.notation.staff": "五線譜",
   "parts.notation.numbered": "簡譜",
   "parts.notation.both": "並列",

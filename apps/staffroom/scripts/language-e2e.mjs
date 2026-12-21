@@ -56,7 +56,7 @@ const scanCjk = () => {
     const el = n.parentElement;
     if (!el || ["SCRIPT", "STYLE"].includes(el.tagName)) continue;
     // the language switch names each language in its own words
-    if (el.closest("#langMenu, #langBtn")) continue;
+    if (el.closest("#langMenu")) continue;
     if (re.test(n.textContent ?? "") && shown(el)) hits.push(`text: ${n.textContent.trim()}`);
   }
   for (const el of document.body.querySelectorAll("[title], [aria-label], [placeholder]"))
@@ -129,9 +129,11 @@ async function scanEverywhere(page, h, scan, arg) {
   });
   await page.mouse.click(at.x, at.y);
   await add("note selected");
-  for (const id of ["markBtn", "dynBtn", "meterBtn", "keyBtn", "repBtn", "voiceBtn", "newBtn", "langBtn"]) {
+  // the choices folded away (More, the metronome popover, settings, a part's instrument menu) are scanned open, too
+  for (const id of ["markBtn", "dynBtn", "meterBtn", "keyBtn", "repBtn", "voiceBtn", "newBtn", "settingsBtn", "metroMenuBtn", "pickerBtn"]) {
     await page.mouse.click(at.x, at.y); // closing a menu by clicking elsewhere also deselects: select again
-    await page.locator(`#${id}`).click();
+    if (id === "repBtn" && (await page.getAttribute("#moreSettingsBtn", "aria-expanded")) !== "true") await page.locator("#moreSettingsBtn").click();
+    await page.locator(id === "pickerBtn" ? "#mixer .picker >> nth=0" : `#${id}`).click();
     await add(id);
     await page.keyboard.press("Escape");
     await page.mouse.click(5, 5);
@@ -169,7 +171,6 @@ try {
     english = await open("en-US");
     const { page, h } = english;
     expect((await h(() => document.querySelector(".title").textContent)) === "Little Study", "the piece title is not English");
-    expect((await h(() => document.getElementById("langName").textContent)) === "English", "the switch does not name English");
     await shot(page, "en-1440", { fullPage: true });
     const hits = await scanEverywhere(page, h, scanCjk);
     expect(!hits.length, `Chinese on the English page:\n      ${hits.slice(0, 12).join("\n      ")}`);
@@ -183,7 +184,7 @@ try {
 
   await step("the switch lists both languages, marks the one in use, and a click changes everything at once", async () => {
     const { page, h } = english;
-    await page.locator("#langBtn").click();
+    await page.locator("#settingsBtn").click();
     const items = await h(() =>
       [...document.querySelectorAll("#langMenu [data-lang]")].map((b) => [b.dataset.lang, b.textContent, b.getAttribute("aria-checked")]),
     );
@@ -195,7 +196,7 @@ try {
         ]),
       JSON.stringify(items),
     );
-    expect((await page.getAttribute("#langBtn", "aria-expanded")) === "true", "the button does not say it is open");
+    expect((await page.getAttribute("#settingsBtn", "aria-expanded")) === "true", "the button does not say it is open");
     await shot(page, "en-1440-switch-open", { clip: { x: 800, y: 0, width: 640, height: 170 } });
     const before = await h(() => window.__score.project.tracks.flatMap((t) => t.clips).reduce((n, c) => n + c.midi.notes.value.length, 0));
     await page.locator('#langMenu [data-lang="zh-Hant"]').click();
@@ -203,7 +204,7 @@ try {
     expect((await h(() => document.querySelector(".title").textContent)) === "小練習曲", "an untouched template title does not follow the language");
     expect((await h(() => document.querySelector('[data-mode="propose"]').textContent)) === "先提議", "the agent panel was not redrawn");
     expect((await h(() => document.querySelector(".picker").textContent.trim())) === "長笛", "the part list was not redrawn");
-    expect((await h(() => document.getElementById("langMenu").classList.contains("on"))) === false, "the menu stays open");
+    expect((await h(() => document.getElementById("settingsMenu").classList.contains("on"))) === false, "the menu stays open");
     const after = await h(() => window.__score.project.tracks.flatMap((t) => t.clips).reduce((n, c) => n + c.midi.notes.value.length, 0));
     expect(after === before, `the switch changed the notes: ${before} -> ${after}`);
     expect((await h(() => window.__score.project.cells.historyEntries.value.length)) === 0, "the switch made an undo step");
@@ -241,14 +242,14 @@ try {
       const stored = () => h(() => window.__score.project.cells.historyEntries.value.map((e) => e.label));
       const zhLabel = (await stored())[0];
       expect((await lines())[0].startsWith(zhLabel), `the Chinese line: ${JSON.stringify(await lines())}`);
-      await page.locator("#langBtn").click();
+      await page.locator("#settingsBtn").click();
       await page.locator('#langMenu [data-lang="en"]').click();
       const inEnglish = await lines();
       expect(/^[\x00-\x7f]+$/.test(inEnglish[0]), `after the switch to English the history still says: ${JSON.stringify(inEnglish)}`);
       expect((await stored())[0] === zhLabel, "the switch rewrote the stored label");
       await page.locator("#addBar").click(); // made in English
       expect(/^[\x00-\x7f]+$/.test((await lines())[0]), "an English edit shows no English");
-      await page.locator("#langBtn").click();
+      await page.locator("#settingsBtn").click();
       await page.locator('#langMenu [data-lang="zh-Hant"]').click();
       const back = await lines();
       expect(
@@ -265,7 +266,7 @@ try {
     await page.waitForFunction(() => window.__score?.playback && document.getElementById("loadSt").hidden, null, { timeout: 60000 });
     expect((await h(() => document.documentElement.lang)) === "zh-Hant", "the reload went back to English");
     expect((await h(() => document.querySelector(".title").textContent)) === "小練習曲", "the title is not Chinese after the reload");
-    await page.locator("#langBtn").click();
+    await page.locator("#settingsBtn").click();
     await page.locator('#langMenu [data-lang="en"]').click();
     expect((await h(() => localStorage.getItem("staffroom.language"))) === "en", "the switch back was not saved");
     expect((await h(() => document.querySelector(".title").textContent)) === "Little Study", "back in English the title is not English");
@@ -288,8 +289,8 @@ try {
     const r = await h(scanFit);
     expect(!r.pageScroll, "the page scrolls sideways");
     expect(!r.clipped.length, `cut labels: ${r.clipped.join(" | ")}`);
-    await page.locator("#langBtn").click();
-    const box = await page.locator("#langMenu").boundingBox();
+    await page.locator("#settingsBtn").click();
+    const box = await page.locator("#settingsMenu").boundingBox();
     expect(box && box.x >= 0 && box.x + box.width <= 390, `the language menu leaves the window: ${JSON.stringify(box)}`);
     await shot(page, "en-390-switch-open", { clip: { x: 0, y: 0, width: 390, height: 340 } });
     await context.close();

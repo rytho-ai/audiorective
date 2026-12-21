@@ -79,48 +79,64 @@ export function fitMenus() {
   });
 }
 
+/** The items of an open drop-down that can take the keyboard: its enabled, visible buttons. */
+export const menuItems = (menu: Element) => [...menu.querySelectorAll<HTMLButtonElement>("button:not([disabled])")].filter((b) => b.offsetParent);
+
 /**
- * Keyboard use of the palette's drop-downs: Arrow Up/Down, Home and End move between the items of an open one, Escape closes it
- * and returns to its button, and a menu opened from the keyboard puts the focus on its first item.
+ * Keyboard use of one open drop-down: Arrow Up/Down, Home and End move between its items, and Escape closes it (`close`) and returns
+ * to its button. Returns true when the key was one of these, and was taken.
+ */
+export function navigateMenu(ev: KeyboardEvent, menu: Element, button: HTMLElement | null | undefined, close: () => void): boolean {
+  const list = menuItems(menu);
+  const at = list.indexOf(document.activeElement as HTMLButtonElement);
+  const go = (i: number) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    list[(i + list.length) % list.length]?.focus();
+    return true;
+  };
+  if (ev.key === "ArrowDown") return go(at + 1);
+  if (ev.key === "ArrowUp") return go(at < 0 ? -1 : at - 1);
+  if (ev.key === "Home") return go(0);
+  if (ev.key === "End") return go(-1);
+  if (ev.key !== "Escape") return false;
+  ev.preventDefault();
+  ev.stopPropagation();
+  close();
+  button?.focus();
+  return true;
+}
+
+/** After a keyboard activation (not a pointer click) of a drop-down's button, put the focus on the first item once the menu has opened. */
+export function focusFirstOnKey(ev: MouseEvent, button: HTMLElement | null, menu: () => Element | null | undefined) {
+  if (ev.detail !== 0 || !button) return;
+  requestAnimationFrame(() => {
+    const el = menu();
+    if (button.getAttribute("aria-expanded") === "true" && el) menuItems(el)[0]?.focus();
+  });
+}
+
+/** The places whose drop-downs are the toolbar's own: the tool row, and the Time / Key / Repeats choices of the parts card. */
+const POP_HOMES = ":is(.palette, .scoreset, .moreset)";
+
+/**
+ * Keyboard use of the toolbar's drop-downs (see `navigateMenu`); a menu opened from the keyboard puts the focus on its first item.
  */
 export function bindPaletteMenus() {
-  const items = (menu: Element) => [...menu.querySelectorAll<HTMLButtonElement>("button:not([disabled])")].filter((b) => b.offsetParent);
   document.addEventListener(
     "keydown",
     (ev) => {
       const from = ev.target as HTMLElement;
       const menu =
-        from.closest<HTMLElement>(".palette .menu.on") ?? from.closest<HTMLElement>(".palette .pick")?.querySelector<HTMLElement>(".menu.on");
-      if (!menu) return;
-      const list = items(menu);
-      const at = list.indexOf(document.activeElement as HTMLButtonElement);
-      const go = (i: number) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        list[(i + list.length) % list.length]?.focus();
-      };
-      if (ev.key === "ArrowDown") go(at + 1);
-      else if (ev.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
-      else if (ev.key === "Home") go(0);
-      else if (ev.key === "End") go(-1);
-      else if (ev.key === "Escape") {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const button = menu.parentElement?.querySelector<HTMLElement>(":scope > button");
-        closePops();
-        button?.focus();
-      }
+        from.closest<HTMLElement>(`${POP_HOMES} .menu.on`) ?? from.closest<HTMLElement>(`${POP_HOMES} .pick`)?.querySelector<HTMLElement>(".menu.on");
+      if (menu) navigateMenu(ev, menu, menu.parentElement?.querySelector<HTMLElement>(":scope > button"), () => closePops());
     },
     true,
   );
   document.addEventListener("click", (ev) => {
-    if (ev.detail !== 0) return; // a keyboard activation, not a pointer click
-    const button = (ev.target as HTMLElement).closest<HTMLElement>(".palette .pick > button[aria-haspopup]");
-    if (!button) return;
+    const button = (ev.target as HTMLElement).closest<HTMLElement>(`${POP_HOMES} .pick > button[aria-haspopup]`);
     // the toolbar's own click handler opens the menu; look once it has
-    requestAnimationFrame(() => {
-      if (button.getAttribute("aria-expanded") === "true") items(button.parentElement!.querySelector(".menu")!)[0]?.focus();
-    });
+    focusFirstOnKey(ev, button, () => button?.parentElement?.querySelector(".menu"));
   });
   document.querySelector(".palette")?.addEventListener("scroll", fitMenus, { passive: true });
 }

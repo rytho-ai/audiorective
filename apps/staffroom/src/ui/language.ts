@@ -1,5 +1,5 @@
 /**
- * The language switch in the top bar, and everything a switch has to redraw.
+ * The settings menu in the top bar (the language and the theme), and everything a language switch has to redraw.
  *
  * index.html carries its text as `data-i18n` (text), `data-i18n-html` (text with <kbd> or <code>), `data-i18n-title`, `data-i18n-aria` and
  * `data-i18n-placeholder`; `applyStaticText` fills them from the messages. What the other modules draw as they go (menus, panels, history,
@@ -14,7 +14,7 @@ import { project, registerOperations, template } from "../app/model";
 import { templateTitle } from "../templates";
 import { LANGUAGES, language, onLanguageChange, setLanguage, t, type Language, type MsgId } from "../i18n";
 import { renderHistory } from "./history";
-import { renderKitMenu, renderTemplateMenu } from "./menus";
+import { focusFirstOnKey, navigateMenu, renderKitMenu, renderTemplateMenu } from "./menus";
 import { renderMixer, renderSound } from "./parts";
 import { refreshChat, refreshPanel, scheduleRender } from "./render-loop";
 import { state } from "../app/state";
@@ -36,17 +36,44 @@ export function applyStaticText(root: ParentNode = document) {
   document.documentElement.lang = language();
 }
 
-/** The switch's button label and menu: the language in use is the name on the button and the checked item. */
+export const THEMES = ["light", "dark", "system"] as const;
+export type Theme = (typeof THEMES)[number];
+const THEME_KEY = "staffroom.theme";
+
+/** The theme in use: what the person chose, or the system's when they have not. */
+export function theme(): Theme {
+  const set = document.documentElement.dataset.theme;
+  return set === "light" || set === "dark" ? set : "system";
+}
+
+/** Light or dark for good, or back to the system's; kept in localStorage (index.html applies it before the first paint). */
+export function setTheme(next: Theme) {
+  const root = document.documentElement;
+  if (next === "system") delete root.dataset.theme;
+  else root.dataset.theme = next;
+  try {
+    if (next === "system") localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, next);
+  } catch {
+    /* a private window may refuse storage: the theme still holds for this visit */
+  }
+  renderSwitch();
+  scheduleRender();
+}
+
+/** The settings menu: the language in use and the theme in use are the checked items. */
 function renderSwitch() {
-  $("#langName").textContent = LANGUAGES.find((l) => l.id === language())!.name;
   $("#langMenu").innerHTML = LANGUAGES.map(
     (l) => `<button role="menuitemradio" data-lang="${l.id}" lang="${l.id}" aria-checked="${l.id === language()}">${l.name}</button>`,
+  ).join("");
+  $("#themeMenu").innerHTML = THEMES.map(
+    (id) => `<button role="menuitemradio" data-theme-choice="${id}" aria-checked="${id === theme()}">${t(`theme.${id}` as const)}</button>`,
   ).join("");
 }
 
 function closeSwitch() {
-  $("#langMenu").classList.remove("on");
-  $("#langBtn").setAttribute("aria-expanded", "false");
+  $("#settingsMenu").classList.remove("on");
+  $("#settingsBtn").setAttribute("aria-expanded", "false");
 }
 
 let shown: Language = language();
@@ -76,18 +103,23 @@ export function bindLanguage() {
   applyStaticText();
   renderSwitch();
   onLanguageChange(relocalize);
-  $("#langBtn").addEventListener("click", () => {
-    const menu = $("#langMenu");
+  const menu = $("#settingsMenu");
+  $("#settingsBtn").addEventListener("click", (ev) => {
     menu.classList.toggle("on");
-    $("#langBtn").setAttribute("aria-expanded", String(menu.classList.contains("on")));
+    $("#settingsBtn").setAttribute("aria-expanded", String(menu.classList.contains("on")));
+    focusFirstOnKey(ev, $("#settingsBtn"), () => menu);
+  });
+  $(".settingswrap").addEventListener("keydown", (ev) => {
+    if (menu.classList.contains("on")) navigateMenu(ev, menu, $("#settingsBtn"), closeSwitch);
   });
   document.addEventListener("click", (ev) => {
     const target = ev.target as HTMLElement;
-    const pick = target.closest<HTMLElement>("[data-lang]");
-    if (pick) setLanguage(pick.dataset.lang as Language);
-    if (!target.closest(".langwrap")) closeSwitch();
-  });
-  document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") closeSwitch();
+    const lang = target.closest<HTMLElement>("[data-lang]");
+    const choice = target.closest<HTMLElement>("[data-theme-choice]");
+    const fromMenu = !!(lang || choice);
+    if (choice) setTheme(choice.dataset.themeChoice as Theme);
+    if (lang) setLanguage(lang.dataset.lang as Language);
+    if (fromMenu || !target.closest(".settingswrap")) closeSwitch();
+    if (fromMenu && ev.detail === 0) $("#settingsBtn").focus(); // a keyboard choice returns to the button the menu came from
   });
 }
