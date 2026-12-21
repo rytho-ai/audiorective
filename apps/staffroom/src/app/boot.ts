@@ -4,10 +4,11 @@
  * Reads: the whole app.
  */
 
-import { createPlayback, exportScore, importScore, readParts } from "@audiorective/daw/score";
+import { createPlayback, exportScore, importScore, midiClip, readParts } from "@audiorective/daw/score";
 import { roomExt } from "../room";
 import { measuresPerSystem, notationFontsReady } from "../render";
-import { loadZones } from "../samples";
+import { loadNeededZones } from "../samples";
+import { fillInBackground, idsOf, type FirstSet } from "./fill";
 import { INSTRUMENTS, isKit, isTab, locate } from "@audiorective/score";
 import { t } from "../i18n";
 import { renderHistory } from "../ui/history";
@@ -63,6 +64,26 @@ function revealPage() {
 }
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/**
+ * Fetch and decode, for each part, the zones its notes play on: the first set, enough to play the score as it is. The rest of the keyboard comes after the page is playable (`fillInBackground`).
+ * The status line counts the parts whose first set is in.
+ */
+function startFirstSounds(status: HTMLElement) {
+  const ps = parts();
+  let done = 0;
+  const first = Promise.all(
+    ps.map(async (p) => {
+      const notes = (midiClip(project, p.clipId)?.midi.notes.value ?? []).map((n) => n.pitch);
+      const set = await loadNeededZones(context, p.instrument, notes);
+      done++;
+      status.textContent = t("top.loadingProgress", { done, total: ps.length });
+      return set;
+    }),
+  );
+  first.catch(() => {}); // a failure is reported where it is awaited
+  return first.then((sets) => ({ ps, first: sets }));
+}
 
 export function startApp() {
   effect(() => {
@@ -137,6 +158,7 @@ export function startApp() {
     await nextFrame();
     revealPage();
     const status = $("#loadSt");
+    const firstSounds = startFirstSounds(status);
     try {
       // The playback engine (the Workspace, with the effects, clock and sampler behind it) is the biggest part of the app and the
       // first screen does not need it: it is fetched here, after the page is shown, while the sounds download beside it.
@@ -144,17 +166,12 @@ export function startApp() {
       const metronome = loadMetronome(); // the clock code behind the metronome comes with the playback engine
       runtime.catch(() => {}); // a failure is reported below, where it is awaited
       metronome.catch(() => {});
-      const ps = parts();
-      let done = 0;
-      const zones = await Promise.all(
-        ps.map(async (p) => {
-          const z = await loadZones(context, p.instrument);
-          done++;
-          status.textContent = t("top.loadingProgress", { done, total: ps.length });
-          return z;
-        }),
-      );
-      ps.forEach((p, i) => project.setTrackSampler(p.trackId, { zones: zones[i] }));
+      const { ps, first } = await firstSounds;
+      const partial: FirstSet[] = [];
+      ps.forEach((p, i) => {
+        project.setTrackSampler(p.trackId, { zones: first[i].zones });
+        if (!first[i].complete) partial.push({ trackId: p.trackId, instrument: p.instrument, ids: idsOf(first[i].zones) });
+      });
       ps.forEach((_, i) => syncSound(i));
       project.clearHistory();
       state.playback = createPlayback(project, { registry });
@@ -175,6 +192,7 @@ export function startApp() {
       });
       status.textContent = "";
       status.hidden = true;
+      fillInBackground(partial); // the rest of each keyboard: no status, nothing waits for it
     } catch (error) {
       status.textContent = t("app.soundsFailed", { why: (error as Error).message });
     }
