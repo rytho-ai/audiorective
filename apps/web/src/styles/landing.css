@@ -794,3 +794,14 @@
   letter-spacing: normal;
   text-wrap: balance;
 }
+
+@media (max-width: 1000px) {
+  body {
+    --site-gutter: 24px;
+  }
+}
+@media (max-width: 700px) {
+  body {
+    --site-gutter: 20px;
+  }
+}

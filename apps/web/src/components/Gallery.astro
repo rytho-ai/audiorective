@@ -68,6 +68,7 @@ const { title, description, count } = Astro.props;
     text-transform: uppercase;
   }
   @media (max-width: 760px) {
+    :global(body) { --site-gutter: 16px; }
     main {
       padding: 0 16px 60px;
     }
