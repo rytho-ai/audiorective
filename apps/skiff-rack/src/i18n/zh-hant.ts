@@ -51,7 +51,7 @@ export const zhHant: Record<keyof typeof en, string> = {
   "bar.settings": "設定",
   "bar.settings.tip": "設定：語言、外觀、接線、音訊輸出、MIDI",
   "rec.saved": "已儲存 {name}：{s} 秒、{mb} MB、{khz} kHz 立體聲 24 位元。",
-  "rec.saved.dropouts": "已儲存 {name}：{s} 秒、{mb} MB、{khz} kHz 立體聲 24 位元。錄音時漏了 {n} 個音訊取樣框，檔案裡會有短暫的空白。",
+  "rec.saved.dropouts": "已儲存 {name}：{s} 秒、{mb} MB、{khz} kHz 立體聲 24 位元。錄音時漏了 {n} 個取樣點，音檔裡會有短暫的空白。",
   "rec.failed": "錄音失敗：{why}",
   "rec.cannot": "無法錄音：{why}",
   "rec.problem": "錄音發生問題：{why}",

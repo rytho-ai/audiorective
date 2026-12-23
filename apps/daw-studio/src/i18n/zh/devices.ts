@@ -136,7 +136,7 @@ export const devices = {
   "devices.audition.placedSample": "已把「{name}」放進 {track}",
   "devices.audition.addedEffect": "已把「{effect}」加入 {track}",
   "devices.audition.needRange": "先在尺標上拖曳設定循環區間，再試聽選區",
-  "devices.audition.noClips": "選區內沒有音訊或 MIDI 片段 可以試聽",
+  "devices.audition.noClips": "選取範圍內沒有可試聽的音訊或 MIDI 片段",
   "devices.audition.failed": "試聽失敗：{error}",
   "devices.audition.command": "試聽選區",
   "browser.kind.midi": "MIDI 軌",
