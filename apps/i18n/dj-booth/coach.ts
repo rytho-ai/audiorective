@@ -1,4 +1,4 @@
-import type { StringTable } from "../../core/i18n";
+import type { StringTable } from "./types";
 
 // {key} / {key2} become key caps (see coach.ts); {out} / {in} are deck letters. DJ terms stay English in both languages.
 export const strings: StringTable = {

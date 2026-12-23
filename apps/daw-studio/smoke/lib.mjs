@@ -334,12 +334,7 @@ export function renderRange(page, range, trackIds) {
 
 /** The message catalogues (`zh`, `en`, and `translate(lang, id, params)`), loaded through the smoke's own Vite server. */
 export async function loadCatalogue(server) {
-  const [{ zh }, { en }, i18n] = await Promise.all([
-    server.ssrLoadModule("/src/i18n/zh.ts"),
-    server.ssrLoadModule("/src/i18n/en.ts"),
-    server.ssrLoadModule("/src/i18n/index.ts"),
-  ]);
-  return { zh, en, translate: i18n.translate };
+  return server.ssrLoadModule("/src/i18n/index.ts");
 }
 
 /** The studio's one SampleLibrary (the module instance the app itself uses; the page imports it through the dev server). */

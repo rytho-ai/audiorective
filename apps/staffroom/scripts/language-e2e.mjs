@@ -246,7 +246,7 @@ try {
   await step("after the switch no visible text is still English (menus and the dialog included)", async () => {
     const { page, h } = english;
     const catalogue = await h(async () => {
-      const [{ en }, { zh }] = await Promise.all([import("/src/i18n/en.ts"), import("/src/i18n/zh.ts")]);
+      const { en, zh } = await import("/src/i18n/index.ts");
       return Object.entries(en)
         .filter(
           ([id, m]) => typeof m === "string" && m !== zh[id] && !/\{/.test(m) && !/<[a-z]/.test(m) && m.length > 3 && !/^[A-Z]\.[A-Z]\./.test(m),

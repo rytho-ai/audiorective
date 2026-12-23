@@ -1,255 +1,221 @@
 ---
-import { groups, packages } from "../data/packages-zh";
+import { home, stats, browse } from "@audiorective/i18n/web/home";
+import { groups, packages, packageGroups } from "@audiorective/i18n/web/packages";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import LandingDemo from "../components/landing/LandingDemo";
 import "../styles/landing.css";
 const sourceRef = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main";
-const packageGroups = [
-  ["Foundation", [
-    ["core", "Playback and state", "Reactive parameters, processors, players, graph routing, offline rendering.", "/docs/core"],
-  ]],
-  ["Time and notes", [
-    ["clock", "Transport and tempo", "Look-ahead scheduling, tempo, bars and beats.", "/docs/clock"],
-    ["sequencer", "Step sequencer", "Lanes of steps from one-line patterns.", "/docs/sequencer"],
-    ["launcher", "Clip launcher", "Scenes and clips launched on the beat.", "/docs/launcher"],
-    ["midi", "MIDI", "Note clips, MIDI files, live keyboards and recording.", "/docs/midi"],
-    ["score", "Score", "Staff and numbered notation, marks, repeats and MusicXML.", "/docs/score"],
-  ]],
-  ["Sound", [
-    ["effects", "Effects and mixing", "Filters, delays, dynamics, pitch shift, channel strips, sends.", "/docs/effects"],
-    ["synth", "Synth modules", "Oscillator, LFO, envelope, VCA and noise.", "/docs/synth"],
-    ["pads", "Pad bank", "One-shot pads with choke groups.", "/docs/pads"],
-    ["rack", "Modular rack", "A patch as plain JSON, kept live as a graph.", "/docs/rack"],
-    ["host", "WebCLAP host", "Run third-party plug-ins in the browser.", "/docs/host"],
-  ]],
-  ["Media and analysis", [
-    ["player", "Player", "Range playback, loops and time-stretch.", "/docs/player"],
-    ["recorder", "Recorder", "Microphone input and sample-accurate takes.", "/docs/recorder"],
-    ["samples", "Sample library", "Import, decode and share user audio.", "/docs/samples"],
-    ["analysis", "Analysis", "Beats, key, chords, tags, loudness and pitch.", "/docs/analysis"],
-  ]],
-  ["App layer", [
-    ["widgets", "Widgets", "Waveform, piano roll, mixer and step-grid views.", "/docs/widgets"],
-    ["daw", "DAW", "Projects, the DAWproject format, browser playback.", "/docs/daw"],
-    ["mcp", "MCP", "Let an AI agent drive your audio page.", "/docs/mcp"],
-  ]],
-  ["Beside core", [
-    ["react", "React", "Hooks and an engine context.", "/docs/react"],
-    ["threejs", "Three.js", "Spatial sound that follows scene objects.", "/docs/threejs"],
-    ["playcanvas", "PlayCanvas", "Spatial sound bound to entities.", "/docs/playcanvas"],
-    ["devtools", "Devtools", "Measure latency, levels and clicks in tests.", "/docs/devtools"],
-  ]],
-];
+
 const packageCount = packageGroups.reduce((n, [, items]) => n + items.length, 0);
 import apps from "../data/apps.json";
 import AppGrid from "../components/AppGrid.astro";
 ---
 
 <BaseLayout
-  zhTitle="Audiorective — 在網頁上做音樂"
-  zhDescription="用 TypeScript 和 Web Audio 寫播放器、鼓機和效果器。先在瀏覽器裡玩，再看原始碼。"
-  title="Audiorective — Web Audio primitives"
-  description="Web Audio primitives for playback, scheduling, effects, and reactive state. Start with one primitive or compose an engine, with TypeScript APIs and agent skills."
+  zhTitle={home.title.zh}
+  zhDescription={home.description.zh}
+  title={home.title.en}
+  description={home.description.en}
 >
-  <a data-zh="跳到主要內容" class="skip-link" href="#main-content">
-    Skip to content
+  <a data-zh={home.skip.zh} class="skip-link" href="#main-content">
+    {home.skip.en}
   </a>
   <main id="main-content" class="landing">
     <section class="landing-hero">
       <div class="hero-copy">
-        <p data-zh="Web Audio 開發工具" class="eyebrow">A toolkit for Web Audio</p>
-        <h1 data-zh="在網頁上做音樂">Web Audio primitives.</h1>
-        <p data-zh="先試試這台鼓機。" class="hero-lede">
-          Use what you need.
+        <p data-zh={home.eyebrow.zh} class="eyebrow">{home.eyebrow.en}</p>
+        <h1 data-zh={home.headline.zh}>{home.headline.en}</h1>
+        <p data-zh={home.lead.zh} class="hero-lede">
+          {home.lead.en}
         </p>
-        <p data-zh="用 TypeScript 寫播放器、排鼓點、串接效果器。也可以沿用原本的程式，單獨加上音量控制。" class="muted">Playback, scheduling, effects, and reactive state for audio applications. Add individual primitives to your existing code, or compose them into an engine.</p>
+        <p data-zh={home.intro.zh} class="muted">{home.intro.en}</p>
         <div class="cta-row">
           <a class="cta cta--primary" href="/docs/overview">
-            <span data-zh="開始使用">Get started</span> <span aria-hidden="true">↗</span>
+            <span data-zh={home.getStarted.zh}>{home.getStarted.en}</span> <span aria-hidden="true">↗</span>
           </a>
-          <a data-zh="看作品" class="cta" href="/apps/">
-            Explore the apps
+          <a data-zh={home.exploreApps.zh} class="cta" href="/apps/">
+            {home.exploreApps.en}
           </a>
         </div>
         <div class="hero-caption">
-          <span class="status-dot"></span> <span data-zh={`${packageCount} 個套件 · ${apps.length} 款應用程式 · AI 助手技能`}>{packageCount} packages · {apps.length} apps · Agent skills</span>
+          <span class="status-dot"></span> <span data-zh={stats(packageCount, apps.length).zh}>{stats(packageCount, apps.length).en}</span>
         </div>
       </div>
       <div class="hero-demo">
         <div class="instrument-label">
-          <span data-zh="點格子就能編節奏">THE LANDING PAGE IS AN INSTRUMENT</span>
+          <span data-zh={home.beatLabel.zh}>{home.beatLabel.en}</span>
           <span>01—07</span>
         </div>
         <div id="hero-console" class="demo-host hero-console">
           <div class="console-placeholder">
-            <span data-zh="正在載入鼓機…">Loading the rhythm console…</span>
+            <span data-zh={home.beatLoading.zh}>{home.beatLoading.en}</span>
             <br />
-            <small data-zh="四軌鼓聲共用同一套音訊引擎。">Four voices. One shared audio engine.</small>
+            <small data-zh={home.beatEngine.zh}>{home.beatEngine.en}</small>
           </div>
         </div>
-        <p data-zh="讓鼓機繼續播，往下捲就能替這段節奏加回音、看鼓譜，最後還能下載音檔。" class="demo-caption">Start a beat. Samplers, a clock, and effects keep it playing as you explore.</p>
+        <p data-zh={home.beatHint.zh} class="demo-caption">{home.beatHint.en}</p>
       </div>
     </section>
-    <div class="capability-strip" data-zh-label="功能" aria-label="Capabilities">
-      <span data-zh="播放">Playback</span>
-      <span data-zh="狀態同步">Reactive state</span>
-      <span data-zh="排程">Scheduling</span>
-      <span data-zh="數位音訊效果">DSP effects</span>
-      <span data-zh="空間音訊">Spatial audio</span>
-      <span data-zh="音樂分析">Analysis</span>
-      <span data-zh="DAW 專案">DAW projects</span>
-      <span data-zh="記譜">Notation</span>
+    <div class="capability-strip" data-zh-label={home.capabilities.zh} aria-label={home.capabilities.en}>
+      <span data-zh={home.playback.zh}>{home.playback.en}</span>
+      <span data-zh={home.reactive.zh}>{home.reactive.en}</span>
+      <span data-zh={home.scheduling.zh}>{home.scheduling.en}</span>
+      <span data-zh={home.effects.zh}>{home.effects.en}</span>
+      <span data-zh={home.spatial.zh}>{home.spatial.en}</span>
+      <span data-zh={home.analysis.zh}>{home.analysis.en}</span>
+      <span data-zh={home.projects.zh}>{home.projects.en}</span>
+      <span data-zh={home.notation.zh}>{home.notation.en}</span>
     </div>
     <section class="feature-section" id="interfaces">
       <div class="section-heading">
         <div>
-          <p data-zh="01 / 狀態同步" class="eyebrow">01 / Shared state</p>
+          <p data-zh={home.stateLabel.zh} class="eyebrow">{home.stateLabel.en}</p>
           <h2>
-            <span data-zh="拉動圓點">One source of</span>
+            <span data-zh={home.stateTitle.zh}>{home.stateTitle.en}</span>
             <br />
-            <span data-zh="滑桿也會動">audio state.</span>
+            <span data-zh={home.stateSubtitle.zh}>{home.stateSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="試著左右拉動圓點，再調整 React 的濾波滑桿。圓點和滑桿改的是同一個參數，不用另外寫程式同步。">Move the point in the canvas. The React controls follow. Both read and write the same audio parameters, so changes reach both views without a second store or synchronization code.</p>
+        <p data-zh={home.stateBody.zh}>{home.stateBody.en}</p>
       </div>
       <div id="shared-console" class="demo-host">
-        <div data-zh="正在載入控制面板…" class="console-placeholder">Loading the shared controls…</div>
+        <div data-zh={home.stateLoading.zh} class="console-placeholder">{home.stateLoading.en}</div>
       </div>
       <div class="section-footer">
         <code>filter.params.frequency.value = 2400</code>
         <a href="/docs/architecture">
-          <span data-zh="兩個介面怎麼共用參數">How state is shared</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.stateDocs.zh}>{home.stateDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="timing">
       <div class="section-heading">
         <div>
-          <p data-zh="02 / 節拍" class="eyebrow">02 / Timing</p>
+          <p data-zh={home.timingLabel.zh} class="eyebrow">{home.timingLabel.en}</p>
           <h2>
-            <span data-zh="邊播邊改">Schedule ahead.</span>
-            <br /><span data-zh="鼓點照樣準">Stay on the beat.</span>
+            <span data-zh={home.timingTitle.zh}>{home.timingTitle.en}</span>
+            <br /><span data-zh={home.timingSubtitle.zh}>{home.timingSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="播放時加幾個鼓點，再把速度調快。程式依照 Web Audio 的時鐘，提早排好每一拍。格子會跟著你聽到的鼓聲亮起來。">Edit the beat you started above. Change tempo while it plays. The clock schedules notes ahead of playback using Web Audio time. The interface follows the time you hear.</p>
+        <p data-zh={home.timingBody.zh}>{home.timingBody.en}</p>
       </div>
       <div id="pattern-console" class="demo-host">
-        <div data-zh="正在載入節奏編輯器…" class="console-placeholder">Loading the pattern editor…</div>
+        <div data-zh={home.timingLoading.zh} class="console-placeholder">{home.timingLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="點一下格子加上鼓點，再點一下就取消。點左邊的鼓聲名稱可以靜音。" class="muted">Tap a step to add or remove a hit. Voice labels toggle mute.</span>
+        <span data-zh={home.timingHint.zh} class="muted">{home.timingHint.en}</span>
         <a href="/docs/clock">
-          <span data-zh="節拍怎麼排">Explore the clock</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.timingDocs.zh}>{home.timingDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="effects">
       <div class="section-heading">
         <div>
-          <p data-zh="03 / 訊號處理" class="eyebrow">03 / Signal processing</p>
+          <p data-zh={home.signalLabel.zh} class="eyebrow">{home.signalLabel.en}</p>
           <h2>
-            <span data-zh="調整濾波器">Connect your</span>
+            <span data-zh={home.signalTitle.zh}>{home.signalTitle.en}</span>
             <br />
-            <span data-zh="再加點回音">signal path.</span>
+            <span data-zh={home.signalSubtitle.zh}>{home.signalSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="先把上面的濾波滑桿往左拉，再按「關閉濾波器」比較音色。調整延遲時間，聽回音落在哪一拍。">Filter the beat, add an echo, or bypass the filter. The graph helper manages connections between processors as routing changes. Reactive parameters control each effect.</p>
+        <p data-zh={home.signalBody.zh}>{home.signalBody.en}</p>
       </div>
       <div id="effects-console" class="demo-host">
-        <div data-zh="正在載入效果器…" class="console-placeholder">Loading the effects strip…</div>
+        <div data-zh={home.signalLoading.zh} class="console-placeholder">{home.signalLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="同一段聲音分兩路處理時，defineGraph 會依各個效果器標示的延遲時間，把兩路聲音對齊。" class="muted">For parallel paths, defineGraph also compensates declared processing latency. This filter and echo demo shows routing and parameter control.</span>
+        <span data-zh={home.signalHint.zh} class="muted">{home.signalHint.en}</span>
         <a href="/docs/core-processors#latency-pdc">
-          <span data-zh="延遲補償怎麼做">How delay compensation works</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.signalDocs.zh}>{home.signalDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="measure">
       <div class="section-heading">
         <div>
-          <p data-zh="04 / 響度" class="eyebrow">04 / Analysis</p>
+          <p data-zh={home.meterLabel.zh} class="eyebrow">{home.meterLabel.en}</p>
           <h2>
-            <span data-zh="把大鼓靜音">Measure it.</span>
-            <br /><span data-zh="響度差多少？">Hear the numbers.</span>
+            <span data-zh={home.meterTitle.zh}>{home.meterTitle.en}</span>
+            <br /><span data-zh={home.meterSubtitle.zh}>{home.meterSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="播放時把大鼓靜音，再開回來。「瞬間」那條會馬上跟著動，「短期」顯示的是最近幾秒的平均響度。">A meter taps the master output and reads loudness while the beat plays. Press play and watch the bars move.</p>
+        <p data-zh={home.meterBody.zh}>{home.meterBody.en}</p>
       </div>
       <div id="measure-console" class="demo-host">
-        <div data-zh="正在載入響度表…" class="console-placeholder">Loading the loudness meter…</div>
+        <div data-zh={home.meterLoading.zh} class="console-placeholder">{home.meterLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="響度表量的是主輸出，不會影響你聽到的聲音。" class="muted">The meter is a pass-through tap. It does not change the sound.</span>
+        <span data-zh={home.meterHint.zh} class="muted">{home.meterHint.en}</span>
         <a href="/docs/analysis-signal">
-          <span data-zh="響度怎麼量">How loudness metering works</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.meterDocs.zh}>{home.meterDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="bounce">
       <div class="section-heading">
         <div>
-          <p data-zh="05 / 匯出音檔" class="eyebrow">05 / Rendering</p>
+          <p data-zh={home.renderLabel.zh} class="eyebrow">{home.renderLabel.en}</p>
           <h2>
-            <span data-zh="把四小節">Bounce it.</span>
-            <br /><span data-zh="存成 WAV">Faster than real time.</span>
+            <span data-zh={home.renderTitle.zh}>{home.renderTitle.en}</span>
+            <br /><span data-zh={home.renderSubtitle.zh}>{home.renderSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="不用等整段播完，就能把剛編的節奏轉成音檔。速度、濾波和回音都照目前的設定。確認波形後，按「下載 WAV」存檔。">Render four bars of your pattern offline, with your tempo, filter and echo. Then look at the waveform and keep the WAV.</p>
+        <p data-zh={home.renderBody.zh}>{home.renderBody.en}</p>
       </div>
       <div id="bounce-console" class="demo-host">
-        <div data-zh="正在載入音檔匯出工具…" class="console-placeholder">Loading the bounce console…</div>
+        <div data-zh={home.renderLoading.zh} class="console-placeholder">{home.renderLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="即時播放和離線輸出可以用同一組類別。" class="muted">The same classes run live and on an offline context.</span>
+        <span data-zh={home.renderHint.zh} class="muted">{home.renderHint.en}</span>
         <a href="/docs/core-pcm">
-          <span data-zh="離線輸出與 WAV 存檔">Rendering and WAV export</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.renderDocs.zh}>{home.renderDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="daw">
       <div class="section-heading">
         <div>
-          <p data-zh="06 / 專案檔" class="eyebrow">06 / Files</p>
+          <p data-zh={home.filesLabel.zh} class="eyebrow">{home.filesLabel.en}</p>
           <h2>
-            <span data-zh="換到 DAW">Open it</span>
-            <br /><span data-zh="接著編">in a DAW.</span>
+            <span data-zh={home.filesTitle.zh}>{home.filesTitle.en}</span>
+            <br /><span data-zh={home.filesSubtitle.zh}>{home.filesSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="下載專案檔，拖進 Bitwig 或其他支援 DAWproject 的編曲軟體，就能接著改每一軌的鼓點。">Turn the pattern into a project file. Drop it into Bitwig or another DAW and keep working there.</p>
+        <p data-zh={home.filesBody.zh}>{home.filesBody.en}</p>
       </div>
       <div id="daw-console" class="demo-host">
-        <div data-zh="正在載入專案匯出工具…" class="console-placeholder">Loading the export console…</div>
+        <div data-zh={home.filesLoading.zh} class="console-placeholder">{home.filesLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="檔案格式是 .dawproject。" class="muted">The file is a standard .dawproject archive.</span>
+        <span data-zh={home.filesHint.zh} class="muted">{home.filesHint.en}</span>
         <a href="/docs/daw-files">
-          <span data-zh="怎麼在不同的 DAW 之間交換專案">Save and exchange DAW files</span> <span aria-hidden="true">↗</span>
+          <span data-zh={home.filesDocs.zh}>{home.filesDocs.en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
     <section class="feature-section" id="notation">
       <div class="section-heading">
         <div>
-          <p data-zh="07 / 記譜" class="eyebrow">07 / Notation</p>
+          <p data-zh={home.scoreLabel.zh} class="eyebrow">{home.scoreLabel.en}</p>
           <h2>
-            <span data-zh="把剛才的節奏">Read it</span>
-            <br /><span data-zh="寫成鼓譜">as a score.</span>
+            <span data-zh={home.scoreTitle.zh}>{home.scoreTitle.en}</span>
+            <br /><span data-zh={home.scoreSubtitle.zh}>{home.scoreSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="按下播放，打到哪一拍，譜上的音符就會亮起來。回到上面加個鼓點，這裡的譜也會跟著改。">The same pattern, written as a drum staff. Press play and the notes light up as they sound; click a step above and the score redraws.</p>
+        <p data-zh={home.scoreBody.zh}>{home.scoreBody.en}</p>
       </div>
       <div id="notation-console" class="demo-host">
-        <div data-zh="正在載入鼓譜…" class="console-placeholder">Loading the score…</div>
+        <div data-zh={home.scoreLoading.zh} class="console-placeholder">{home.scoreLoading.en}</div>
       </div>
       <div class="section-footer">
-        <span data-zh="同一份音符資料可以排成五線譜、簡譜，也能匯出 MusicXML。" class="muted">Staff, numbered notation and MusicXML from plain notes.</span>
+        <span data-zh={home.scoreHint.zh} class="muted">{home.scoreHint.en}</span>
         <span class="footer-links">
           <a href="/docs/score">
-            <span data-zh="看記譜文件">Read the score docs</span> <span aria-hidden="true">↗</span>
+            <span data-zh={home.scoreDocs.zh}>{home.scoreDocs.en}</span> <span aria-hidden="true">↗</span>
           </a>
           <a href="/showroom/apps/staffroom/">
-            <span data-zh="開啟 Staffroom">Open Staffroom</span> <span aria-hidden="true">↗</span>
+            <span data-zh={home.staffroom.zh}>{home.staffroom.en}</span> <span aria-hidden="true">↗</span>
           </a>
         </span>
       </div>
@@ -257,26 +223,26 @@ import AppGrid from "../components/AppGrid.astro";
     <section class="feature-section packages-section" id="packages">
       <div class="section-heading">
         <div>
-          <p data-zh="08 / 套件" class="eyebrow">08 / The toolkit</p>
+          <p data-zh={home.toolkitLabel.zh} class="eyebrow">{home.toolkitLabel.en}</p>
           <h2>
-            <span data-zh="先裝 core">Pick the pieces</span>
+            <span data-zh={home.toolkitTitle.zh}>{home.toolkitTitle.en}</span>
             <br />
-            <span data-zh="再挑套件">your app needs.</span>
+            <span data-zh={home.toolkitSubtitle.zh}>{home.toolkitSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="只想讓畫面跟著音量變化，裝 core 就夠了。要做播放器或上面那台鼓機，再加需要的套件。大部分套件搭配 core 就能用。">
-          Wrap one native audio parameter, add a player, or compose an engine like the groovebox above. Start with core and add packages when you need them: most work on their own with core.
+        <p data-zh={home.toolkitBody.zh}>
+          {home.toolkitBody.en}
         </p>
       </div>
       <div class="adoption-example start-section">
         <div>
-          <h3 data-zh="在現有的程式裡加上淡出">One parameter. Your existing graph.</h3>
-          <p data-zh="下面這段程式會讓音量在一秒內降到零。用 SchedulableParam 接上原本的 AudioParam，畫面就能讀到淡出過程中的音量。AudioContext 和接好的節點都可以沿用。">A standalone SchedulableParam wraps a native AudioParam. Keep your AudioContext and nodes, schedule changes with the Web Audio API, and expose a reactive value to your interface.</p>
-          <p data-zh="只要安裝 @audiorective/core，不用另外建引擎、寫處理器子類別或安裝介面框架。">This example uses only @audiorective/core and its installed dependencies. It needs no engine, processor subclass, or UI binding.</p>
-          <a data-zh="看 SchedulableParam 的用法 ↗" href="/docs/core-params#schedulableparam">Explore SchedulableParam ↗</a>
+          <h3 data-zh={home.paramTitle.zh}>{home.paramTitle.en}</h3>
+          <p data-zh={home.paramBody.zh}>{home.paramBody.en}</p>
+          <p data-zh={home.paramHint.zh}>{home.paramHint.en}</p>
+          <a data-zh={home.paramDocs.zh} href="/docs/core-params#schedulableparam">{home.paramDocs.en}</a>
         </div>
         <div class="install-block">
-          <span data-zh="一秒淡出" class="tool-label">IN YOUR EXISTING BROWSER AUDIO CODE</span>
+          <span data-zh={home.fadeLabel.zh} class="tool-label">{home.fadeLabel.en}</span>
           <pre><code>{`import { SchedulableParam } from "@audiorective/core";
 
 const volume = new SchedulableParam({
@@ -287,7 +253,7 @@ const volume = new SchedulableParam({
 
 volume.setValueAtTime(0.5, ctx.currentTime);
 volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
-          <p data-zh="把 ctx 換成你的 AudioContext，gain 換成已經接好的 GainNode。用 volume.value 讀取音量，不再使用時呼叫 volume.dispose()。">Here, ctx is your AudioContext and gain is a connected GainNode. Read volume.value in your UI; call volume.dispose() when you remove the wrapper.</p>
+          <p data-zh={home.fadeBody.zh}>{home.fadeBody.en}</p>
         </div>
       </div>
       {packageGroups.map(([group, items]) => (
@@ -309,96 +275,96 @@ volume.linearRampToValueAtTime(0, ctx.currentTime + 1);`}</code></pre>
       ))}
       <div class="toolkit-notes">
         <div>
-          <h3 data-zh="播放、取樣與離線輸出">More than live playback</h3>
-          <p data-zh="取樣器支援淡入淡出、倒放，也能同時播放多個音。多條訊號路徑合在一起時，可以用延遲補償把聲音對齊。">Render audio offline, align parallel paths with automatic delay compensation, and use sampler fades, reverse playback, and polyphony.</p>
-          <a data-zh="播放、接線與離線輸出 ↗" href="/docs/core">Playback, routing, and rendering ↗</a>
+          <h3 data-zh={home.playbackTitle.zh}>{home.playbackTitle.en}</h3>
+          <p data-zh={home.playbackBody.zh}>{home.playbackBody.en}</p>
+          <a data-zh={home.playbackDocs.zh} href="/docs/core">{home.playbackDocs.en}</a>
         </div>
         <div>
-          <h3 data-zh="用 PixiJS 畫控制面板">Use your own renderer</h3>
-          <p data-zh="上面那個可以拖曳圓點的面板，就是用 PixiJS 搭配 core 畫的。音訊引擎和畫面分開寫，不用再裝轉接套件。">The canvas above uses PixiJS with core directly. No Pixi-specific package is needed. Keep UI code separate from the audio engine.</p>
-          <a data-zh="看 PixiJS 範例 ↗" href="/docs/pixijs">Read the PixiJS guide ↗</a>
+          <h3 data-zh={home.pixiTitle.zh}>{home.pixiTitle.en}</h3>
+          <p data-zh={home.pixiBody.zh}>{home.pixiBody.en}</p>
+          <a data-zh={home.pixiDocs.zh} href="/docs/pixijs">{home.pixiDocs.en}</a>
         </div>
       </div>
     </section>
     <section class="feature-section start-section" id="analysis">
       <div>
-        <p data-zh="09 / 音樂分析" class="eyebrow">09 / Listen to the music</p>
-        <h2 data-zh="這首歌是什麼調？">Beats, key and chords.</h2>
-        <p data-zh="除了抓調性，也能找出每拍的位置、起音點、和弦和音高，量響度、替音樂加標籤。同一類分析器回傳的格式都一樣，換成自己的模型或後端服務，畫面也能沿用。">Analyze a piece of audio for its onsets, beat grid, key, chords, tags, loudness and pitch. Every analyzer of a kind returns the same shape, so you can swap a built-in model for your own or a server.</p>
+        <p data-zh={home.analysisLabel.zh} class="eyebrow">{home.analysisLabel.en}</p>
+        <h2 data-zh={home.analysisTitle.zh}>{home.analysisTitle.en}</h2>
+        <p data-zh={home.analysisBody.zh}>{home.analysisBody.en}</p>
         <div class="cta-row">
-          <a data-zh="試試音樂分析 ↗" class="cta" href="/showroom/analysis">Try the analysis demo ↗</a>
+          <a data-zh={home.analysisDemo.zh} class="cta" href="/showroom/analysis">{home.analysisDemo.en}</a>
         </div>
       </div>
       <div class="install-block">
-        <span data-zh="找調性，不用下載模型" class="tool-label">FIND THE KEY, NO MODEL DOWNLOAD</span>
+        <span data-zh={home.keyLabel.zh} class="tool-label">{home.keyLabel.en}</span>
         <pre><code>{`import { createAnalyzer } from "@audiorective/analysis";
 
 const key = await createAnalyzer("key/dsp");
 const { tonic, mode } = await key(pcm);`}</code></pre>
-        <a data-zh="看音樂分析文件 ↗" href="/docs/analysis">Read the analysis guide ↗</a>
+        <a data-zh={home.analysisDocs.zh} href="/docs/analysis">{home.analysisDocs.en}</a>
       </div>
     </section>
 
     <section class="feature-section" id="apps">
       <div class="section-heading">
         <div>
-          <p data-zh="09 / 作品" class="eyebrow">09 / Built with it</p>
+          <p data-zh={home.appsLabel.zh} class="eyebrow">{home.appsLabel.en}</p>
           <h2>
-            <span data-zh="寫譜、編曲">From a primitive</span>
+            <span data-zh={home.appsTitle.zh}>{home.appsTitle.en}</span>
             <br />
-            <span data-zh="還能織圍巾">to a full app.</span>
+            <span data-zh={home.appsSubtitle.zh}>{home.appsSubtitle.en}</span>
           </h2>
         </div>
-        <p data-zh="下面這幾款都用到了 Audiorective。想看聲音怎麼變成圍巾上的花紋，可以先玩 Sound Loom，再看它的原始碼。">Arrange a song in a DAW, write a score with an AI agent beside you, or scratch a song to knit a scarf. Open a project to play it, then follow the source to see how it works.</p>
+        <p data-zh={home.appsBody.zh}>{home.appsBody.en}</p>
       </div>
       <AppGrid featured />
       <div class="section-footer">
-        <span data-zh="每一款都能直接玩，也能看原始碼。" class="muted">Runs in your browser. Source included.</span>
+        <span data-zh={home.appsHint.zh} class="muted">{home.appsHint.en}</span>
         <a href="/apps/">
-          <span data-zh={`看全部 ${apps.length} 款應用程式`}>Browse all {apps.length} apps</span> <span aria-hidden="true">↗</span>
+          <span data-zh={browse(apps.length).zh}>{browse(apps.length).en}</span> <span aria-hidden="true">↗</span>
         </a>
       </div>
     </section>
 
     <section class="feature-section start-section" id="agents">
       <div>
-        <p data-zh="10 / AI 程式助手" class="eyebrow">10 / Build with agents</p>
-        <h2 data-zh="請 AI 寫一台鼓機">The patterns behind the API.</h2>
-        <p data-zh="把這段指令貼給你的程式助手，請它用 React 寫一台 16 步鼓機。Audiorective 的技能檔會告訴它該用哪些套件、怎麼排鼓點，以及怎麼把按鈕接到音訊引擎。">Agent skills guide your coding assistant through choosing primitives, scheduling audio, managing processor lifecycles, and connecting UI frameworks.</p>
-        <p data-zh="技能檔裡也有 API 文件連結，方便你對照程式碼，看看每個元件怎麼用。">The skills link to the API documentation and explain how the pieces work together. You can read the same guidance and inspect the code your agent produces.</p>
-        <p><span data-zh="如果想讓 AI 直接改譜或編曲，">An agent can also drive a running app.</span> <code>@audiorective/mcp</code> <span data-zh="能讓助手在你開著的頁面裡讀取、編輯和試聽歌曲。">lets it read the song, edit it and listen to the result, in the same page you are using.</span></p>
-        <a data-zh="用 MCP 連接 AI 助手 ↗" href="/docs/mcp">Connect an agent with MCP ↗</a>
+        <p data-zh={home.agentsLabel.zh} class="eyebrow">{home.agentsLabel.en}</p>
+        <h2 data-zh={home.agentsTitle.zh}>{home.agentsTitle.en}</h2>
+        <p data-zh={home.agentsBody.zh}>{home.agentsBody.en}</p>
+        <p data-zh={home.agentsHint.zh}>{home.agentsHint.en}</p>
+        <p><span data-zh={home.mcpIntro.zh}>{home.mcpIntro.en}</span> <code>@audiorective/mcp</code> <span data-zh={home.mcpBody.zh}>{home.mcpBody.en}</span></p>
+        <a data-zh={home.mcpDocs.zh} href="/docs/mcp">{home.mcpDocs.en}</a>
       </div>
       <div class="install-block">
-        <span data-zh="複製這段給程式助手" class="tool-label">PASTE THIS INTO YOUR CODING AGENT</span>
+        <span data-zh={home.promptLabel.zh} class="tool-label">{home.promptLabel.en}</span>
         <pre><code>{`Install the audiorective agent skills by running:
 npx skills add rytho-ai/audiorective --skill '*' -y
 Then read .agents/skills/audiorective/SKILL.md and follow it.
 Build: a 16-step drum machine with a React UI.`}</code></pre>
-        <h3 data-zh="兩份技能檔怎麼選">From a primitive to an application</h3>
-        <p data-zh="做播放器或鼓機，先看應用程式開發指南。要自己寫樂器或效果器，處理器開發指南有參數設定、接線和釋放資源的範例。">The app-building skill covers playback, timing, and integration. The processor-authoring skill covers parameters, graph wiring, and cleanup for custom instruments and effects.</p>
-        <a data-zh="看技能檔 ↗" href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/skills`}>Read the skills ↗</a>
+        <h3 data-zh={home.skillsTitle.zh}>{home.skillsTitle.en}</h3>
+        <p data-zh={home.skillsBody.zh}>{home.skillsBody.en}</p>
+        <a data-zh={home.skillsDocs.zh} href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/skills`}>{home.skillsDocs.en}</a>
       </div>
     </section>
     <section class="feature-section start-section" id="start">
       <div>
-        <p data-zh="入門教學" class="eyebrow">Make it yours</p>
-        <h2 data-zh="先讓網頁發出聲音">Start with one primitive.</h2>
-        <p data-zh="裝好 core，跟著教學寫出第一個音。想看一整台鼓機怎麼運作，也可以直接讀這一頁的原始碼。">Install core, choose a primitive, and add it to your browser audio code. Follow the guide for a first playable tone, or explore the complete groovebox source.</p>
+        <p data-zh={home.startLabel.zh} class="eyebrow">{home.startLabel.en}</p>
+        <h2 data-zh={home.startTitle.zh}>{home.startTitle.en}</h2>
+        <p data-zh={home.startBody.zh}>{home.startBody.en}</p>
         <div class="cta-row">
-          <a data-zh="播放第一個音 ↗" class="cta cta--primary" href="/docs/overview">
-            Play your first tone ↗
+          <a data-zh={home.firstTone.zh} class="cta cta--primary" href="/docs/overview">
+            {home.firstTone.en}
           </a>
-          <a data-zh="看其他範例" class="cta" href="/examples/">
-            More working examples
+          <a data-zh={home.moreExamples.zh} class="cta" href="/examples/">
+            {home.moreExamples.en}
           </a>
         </div>
       </div>
       <div class="install-block">
-        <span data-zh="安裝 core" class="tool-label">START WITH CORE</span>
+        <span data-zh={home.installLabel.zh} class="tool-label">{home.installLabel.en}</span>
         <pre><code>npm install @audiorective/core</code></pre>
-        <p data-zh="這台鼓機還用到了 clock、effects 和 React 套件。">The groovebox also uses clock, effects, and React bindings.</p>
-        <a data-zh="看鼓機原始碼 ↗" href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/apps/web/src/components/landing`}>Read the demo source ↗</a>
+        <p data-zh={home.installHint.zh}>{home.installHint.en}</p>
+        <a data-zh={home.source.zh} href={`https://github.com/rytho-ai/audiorective/tree/${sourceRef}/apps/web/src/components/landing`}>{home.source.en}</a>
       </div>
     </section>
   </main>

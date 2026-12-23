@@ -7,7 +7,7 @@ import { t } from "../../core/i18n";
 import { Scope } from "../../core/scope";
 import { group, toggleRow } from "../../ui/rows";
 import { coachEnabled, installCoach } from "./coach";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/coach";
 
 export const feature: Feature = {
   strings,

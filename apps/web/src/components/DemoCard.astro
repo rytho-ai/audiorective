@@ -1,4 +1,5 @@
 ---
+import { ui } from "@audiorective/i18n/web/site";
 /** One showroom card: a 16:10 screenshot, the packages it uses, its title and one line, then open and source links. */
 interface Props {
   href: string;
@@ -28,11 +29,11 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
     </h3>
     <p data-zh={Astro.props.zhBlurb}>{blurb}</p>
     <div class="links">
-      <span data-zh={Astro.props.category ? "開啟 →" : "試試看 →"} class="open" aria-hidden="true">
+      <span data-zh={Astro.props.category ? ui.open.zh : ui.tryDemo.zh} class="open" aria-hidden="true">
         {open}
       </span>
-      <a data-zh-label={`${Astro.props.zhTitle ?? title} 的原始碼`} class="src" href={source} aria-label={`Source for ${title}`}>
-        <span data-zh="原始碼">Source</span> <span aria-hidden="true">↗</span>
+      <a data-zh-label={ui.sourceLabel(Astro.props.zhTitle ?? title)} class="src" href={source} aria-label={`Source for ${title}`}>
+        <span data-zh={ui.source.zh}>{ui.source.en}</span> <span aria-hidden="true">↗</span>
       </a>
     </div>
   </div>

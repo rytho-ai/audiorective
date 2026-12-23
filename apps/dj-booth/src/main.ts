@@ -10,7 +10,7 @@ import type { Feature } from "./core/features";
 import { registerStrings } from "./core/i18n";
 import { enter, installMotion, swap } from "./core/motion";
 import { settings } from "./core/settings";
-import { strings as shellStrings } from "./shell/strings";
+import { strings as shellStrings } from "@audiorective/i18n/dj-booth/shell";
 import { mountShell } from "./shell/shell";
 
 const modules = import.meta.glob<{ feature: Feature }>("./features/*/index.ts", { eager: true });

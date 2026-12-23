@@ -1,4 +1,5 @@
 ---
+import { ui } from "@audiorective/i18n/web/site";
 import BaseLayout from "../layouts/BaseLayout.astro";
 interface Props {
   title: "Apps" | "Examples";
@@ -9,18 +10,18 @@ interface Props {
 const { title, description, count } = Astro.props;
 ---
 
-<BaseLayout zhTitle={title === "Apps" ? "應用程式" : "範例"} zhDescription={Astro.props.zhDescription} title={title} description={description}>
+<BaseLayout zhTitle={title === "Apps" ? ui.apps.zh : ui.examples.zh} zhDescription={Astro.props.zhDescription} title={title} description={description}>
   <main>
     <header>
       <div>
-        <p class="label" data-zh={`Audiorective / ${count} ${title === "Apps" ? "款應用程式" : "個範例"}`}>
+        <p class="label" data-zh={`Audiorective / ${count} ${title === "Apps" ? ui.appsUnit : ui.examplesUnit}`}>
           Audiorective / {String(count).padStart(2, "0")} {title}
         </p>
-        <h1 data-zh={title === "Apps" ? "打開就能玩" : "程式範例"}>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
+        <h1 data-zh={title === "Apps" ? ui.appsTitle.zh : ui.examplesTitle.zh}>{title === "Apps" ? ui.appsTitle.en : ui.examplesTitle.en}</h1>
       </div>
       <div>
         <p data-zh={Astro.props.zhDescription}>{description}</p>
-        {title === "Apps" ? <a data-zh="看程式範例 →" href="/examples/">Explore code examples →</a> : <a data-zh="看全部作品 →" href="/apps/">Browse complete apps →</a>}
+        {title === "Apps" ? <a data-zh={ui.seeExamples.zh} href="/examples/">{ui.seeExamples.en}</a> : <a data-zh={ui.seeApps.zh} href="/apps/">{ui.seeApps.en}</a>}
       </div>
     </header>
     <slot />

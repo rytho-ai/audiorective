@@ -7,7 +7,7 @@ import { t } from "../../core/i18n";
 import { Scope } from "../../core/scope";
 import { h, setAttr, setText } from "../../ui/dom";
 import { MixRecorder } from "./recorder";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/record";
 
 const recorders = new WeakMap<App, MixRecorder>();
 const recorderOf = (app: App) => {

@@ -16,7 +16,7 @@ import { buttonRow, group, infoRow, linkRow, segRow, toggleRow } from "../../ui/
 import { clearLibraryAndRestoreDemo } from "../library/api";
 import { installAutoGain } from "./autogain";
 import { installOutputDevice, listOutputs, outputState } from "./output";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/settings-pages";
 
 const note = (...children: (string | Node)[]) => h("p", { class: "row-desc set-note", style: "padding: 0 18px 14px; margin: 0;" }, ...children);
 

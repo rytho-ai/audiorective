@@ -1,4 +1,4 @@
-import type { StringTable } from "../../core/i18n";
+import type { StringTable } from "./types";
 
 export const strings: StringTable = {
   en: {

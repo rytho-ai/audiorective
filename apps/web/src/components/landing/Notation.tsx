@@ -99,14 +99,14 @@ export function Notation() {
   return (
     <div className="effects-console notation-console" ref={root}>
       <div className="console-panel-header">
-        <span>{t("Drum staff / live pattern", "鼓譜")}</span>
+        <span>{t("Drum staff / live pattern")}</span>
         <span className="tool-label">@audiorective/score</span>
       </div>
       <div
         className="score-scroll"
         ref={scroller}
         role="img"
-        aria-label={t("The groovebox pattern written as a drum staff. It changes when you edit the pattern.", "節奏機的鼓譜會隨節奏編輯即時更新。")}
+        aria-label={t("The groovebox pattern written as a drum staff. It changes when you edit the pattern.")}
       >
         <div className="score-stage" style={{ width }}>
           <div className="score-svg" ref={stage} />
@@ -114,16 +114,11 @@ export function Notation() {
           {status && <p className="pad-status">{t(status)}</p>}
         </div>
       </div>
-      <p className="console-note">
-        {t(
-          "Clap is a triangle, hat a cross; snare and kick sit on the staff. Muted voices drop out of the score.",
-          "三角形是拍手聲，叉號是 Hi-hat，另外兩種是小鼓和大鼓。把某一軌靜音，譜上就會隱藏那一軌。",
-        )}
-      </p>
+      <p className="console-note">{t("Clap is a triangle, hat a cross; snare and kick sit on the staff. Muted voices drop out of the score.")}</p>
       <div className="console-readout">
-        <span>{state === "playing" ? t("PLAYING", "播放中") : state === "paused" ? t("PAUSED", "已暫停") : t("READY", "就緒")}</span>
+        <span>{state === "playing" ? t("PLAYING") : state === "paused" ? t("PAUSED") : t("READY")}</span>
         <span>
-          4/4 · {Math.ceil(machine.patternLength / 16)} {t("BAR · DRUM STAFF", "小節 · 鼓譜")}
+          4/4 · {Math.ceil(machine.patternLength / 16)} {t("BAR · DRUM STAFF")}
         </span>
       </div>
     </div>

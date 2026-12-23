@@ -2,7 +2,6 @@
   {
     "slug": "daw-studio",
     "title": "DAW Studio",
-    "blurb": "Remix a demo song in the arrangement or launch clips on the beat.",
     "packages": ["daw", "launcher", "recorder", "rack", "host"],
     "category": "Studio",
     "featured": 1,
@@ -11,7 +10,6 @@
   {
     "slug": "staffroom",
     "title": "Staffroom",
-    "blurb": "Write, play and download scores in your browser. An AI agent can join through MCP on your own machine.",
     "packages": ["score", "daw", "clock", "mcp"],
     "category": "Studio",
     "featured": 2,
@@ -20,7 +18,6 @@
   {
     "slug": "dj-booth",
     "title": "DJ Booth",
-    "blurb": "Mix two starter tracks with the ARC-2 jog wheels, EQ and crossfader.",
     "packages": ["player", "analysis", "effects"],
     "category": "Studio",
     "featured": 3,
@@ -29,35 +26,30 @@
   {
     "slug": "guitar-studio",
     "title": "Guitar Studio",
-    "blurb": "Strum a chord or plug in a guitar and shape its tone with pedals and an amp.",
     "packages": ["recorder", "effects", "analysis"],
     "category": "Instruments"
   },
   {
     "slug": "slab-sampler",
     "title": "Slab Sampler",
-    "blurb": "A hand-held performance sampler: pads, patterns, sidechain and skip-back capture.",
     "packages": ["pads", "clock", "recorder"],
     "category": "Studio"
   },
   {
     "slug": "skiff-rack",
     "title": "Skiff Rack",
-    "blurb": "A modular synth: patch modules with cables while a sequencer plays.",
     "packages": ["rack", "synth", "clock"],
     "category": "Instruments"
   },
   {
     "slug": "auto-pitch",
     "title": "Auto Pitch",
-    "blurb": "Sing and hear your voice pulled to the nearest note.",
     "packages": ["analysis", "effects", "recorder"],
     "category": "Studio"
   },
   {
     "slug": "glass-piano",
     "title": "Glass Piano",
-    "blurb": "Play a sampled piano and hold the sustain pedal to let notes ring.",
     "packages": ["core", "threejs"],
     "category": "Instruments",
     "featured": 4
@@ -65,7 +57,6 @@
   {
     "slug": "music-pinball",
     "title": "Music Pinball",
-    "blurb": "Place bells and drums on the board, then launch a ball to play them.",
     "packages": ["core"],
     "category": "Games & Worlds",
     "featured": 5
@@ -73,7 +64,6 @@
   {
     "slug": "sound-loom",
     "title": "Sound Loom",
-    "blurb": "Scratch a song forward and backward to knit its rhythm into a scarf.",
     "packages": ["core", "effects"],
     "category": "Sound Art",
     "featured": 6
@@ -81,91 +71,78 @@
   {
     "slug": "singing-garden",
     "title": "Singing Garden",
-    "blurb": "Move singers around the island to change their distance and direction.",
     "packages": ["core", "effects", "threejs"],
     "category": "Games & Worlds"
   },
   {
     "slug": "draw-synth",
     "title": "Draw Synth",
-    "blurb": "Draw one cycle of a wave and hear it played from a step ring.",
     "packages": ["synth", "midi", "clock"],
     "category": "Instruments"
   },
   {
     "slug": "rhythm-game",
     "title": "Rhythm Game",
-    "blurb": "Hit notes on a drum line, judged against what you hear.",
     "packages": ["clock", "midi", "sequencer"],
     "category": "Games & Worlds"
   },
   {
     "slug": "earshot-gallery",
     "title": "Earshot Gallery",
-    "blurb": "Walk a night gallery where each exhibit's sound comes from where it stands.",
     "packages": ["threejs", "react"],
     "category": "Games & Worlds"
   },
   {
     "slug": "draw-to-music",
     "title": "Draw to Music",
-    "blurb": "Paint and erase a score.",
     "packages": ["core", "effects"],
     "category": "Sound Art"
   },
   {
     "slug": "sound-clay",
     "title": "Sound Clay",
-    "blurb": "Shape and fire playable pottery.",
     "packages": ["core", "effects", "threejs"],
     "category": "Sound Art"
   },
   {
     "slug": "brass-rain",
     "title": "Brass Rain",
-    "blurb": "Conduct a suspended percussion sculpture.",
     "packages": ["core", "effects", "threejs"],
     "category": "Sound Art"
   },
   {
     "slug": "light-table",
     "title": "Light Table",
-    "blurb": "Patch a tabletop instrument.",
     "packages": ["core"],
     "category": "Sound Art"
   },
   {
     "slug": "no-input-mixer",
     "title": "No-Input Mixer",
-    "blurb": "Explore a mixer feedback loop.",
     "packages": ["core"],
     "category": "Studio"
   },
   {
     "slug": "tape-decay",
     "title": "Tape Decay",
-    "blurb": "Wear down a tape loop by fading its volume or its high frequencies.",
     "packages": ["core", "effects"],
     "category": "Studio"
   },
   {
     "slug": "glass-trumpet",
     "title": "Glass Trumpet",
-    "blurb": "Control breath and valve fingering together to change pitch.",
     "packages": ["core", "threejs", "effects"],
     "category": "Instruments"
   },
   {
     "slug": "glassblower",
     "title": "Glassblower",
-    "blurb": "Shape glass and tune it with water.",
     "packages": ["core", "effects", "threejs"],
     "category": "Instruments"
   },
   {
     "slug": "sonic-kaleidoscope",
     "title": "Sonic Kaleidoscope",
-    "blurb": "Compose with mirrored sound fragments.",
     "packages": ["core", "effects"],
     "category": "Sound Art"
   }

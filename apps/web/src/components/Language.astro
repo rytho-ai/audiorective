@@ -1,12 +1,15 @@
+---
+import { ui } from "@audiorective/i18n/web/site";
+---
 <div id="site-language" hidden>
-  <button type="button" aria-expanded="false" aria-controls="language-options" aria-label="Language: English" data-zh-label="語言：繁體中文">
-    <span data-zh="繁中">EN</span>
+  <button type="button" aria-expanded="false" aria-controls="language-options" aria-label={ui.languageLabel.en} data-zh-label={ui.languageLabel.zh}>
+    <span data-zh={ui.shortLanguage.zh}>{ui.shortLanguage.en}</span>
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
       <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
   </button>
-  <div id="language-options" role="group" aria-label="Language" data-zh-label="語言" hidden>
-    <button lang="zh-Hant" type="button">繁體中文</button>
+  <div id="language-options" role="group" aria-label={ui.language.en} data-zh-label={ui.language.zh} hidden>
+    <button lang="zh-Hant" type="button">{ui.traditional}</button>
     <button lang="en" type="button">English</button>
   </div>
 </div>

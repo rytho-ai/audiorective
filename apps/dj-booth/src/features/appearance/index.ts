@@ -4,7 +4,7 @@ import type { Feature } from "../../core/features";
 import { languageNames, t } from "../../core/i18n";
 import { Scope } from "../../core/scope";
 import { group, segRow } from "../../ui/rows";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/appearance";
 
 export const feature: Feature = {
   strings,

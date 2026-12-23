@@ -106,6 +106,9 @@ importers:
       '@audiorective/host':
         specifier: workspace:^
         version: link:../../packages/host
+      '@audiorective/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@audiorective/launcher':
         specifier: workspace:^
         version: link:../../packages/launcher
@@ -161,6 +164,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@audiorective/mcp':
         specifier: workspace:^
         version: link:../../packages/mcp
@@ -383,6 +389,8 @@ importers:
         specifier: ^4.0.18
         version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
 
+  apps/i18n: {}
+
   apps/light-table:
     dependencies:
       '@audiorective/core':
@@ -492,6 +500,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@audiorective/mcp':
         specifier: workspace:^
         version: link:../../packages/mcp
@@ -626,6 +637,9 @@ importers:
       '@audiorective/daw':
         specifier: workspace:^
         version: link:../../packages/daw
+      '@audiorective/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@audiorective/mcp':
         specifier: workspace:^
         version: link:../../packages/mcp
@@ -700,6 +714,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:*
         version: link:../../packages/effects
+      '@audiorective/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       '@audiorective/launcher':
         specifier: workspace:*
         version: link:../../packages/launcher

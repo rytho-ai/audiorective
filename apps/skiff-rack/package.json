@@ -10,6 +10,7 @@
     "test": "vitest"
   },
   "dependencies": {
+    "@audiorective/i18n": "workspace:*",
     "@audiorective/clock": "workspace:3.0.0-beta.0",
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",
