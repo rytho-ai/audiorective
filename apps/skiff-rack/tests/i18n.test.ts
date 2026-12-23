@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { en } from "@audiorective/i18n/skiff-rack/en";
-import { zhHant } from "@audiorective/i18n/skiff-rack/zh-hant";
+import { en } from "../src/i18n/en";
+import { zhHant } from "../src/i18n/zh-hant";
 import { lang, missingKeys, tEn } from "../src/i18n";
 
 const SRC = join(__dirname, "..", "src");

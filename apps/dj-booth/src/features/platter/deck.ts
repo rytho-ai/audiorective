@@ -1,7 +1,7 @@
 // One Platter deck: top toggles, the platter with its strobe ring and position mark, the pitch fader, pad modes, CUE / PLAY and eight pads.
 import type { App } from "../../core/app";
 import { deckDropZone } from "../../core/dnd";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import { HOT_CUES, type DeckCtl } from "../../state/deckctl";
 import { fmtBpm, fmtTime, h, setAttr, setText, svg } from "../../ui/dom";

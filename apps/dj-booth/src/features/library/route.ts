@@ -5,7 +5,7 @@ import "./library.css";
 import { cell } from "@audiorective/core";
 import type { App } from "../../core/app";
 import type { Dispose } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { dismiss, swap } from "../../core/motion";
 import { Scope } from "../../core/scope";
 import { defineSetting, settings } from "../../core/settings";

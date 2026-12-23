@@ -1,7 +1,7 @@
 // coach.ts: the steps of a transition and the card that shows them. `plan()` reads the app and returns one step; `installCoach` draws it.
 import type { App } from "../../core/app";
 import { defineSetting } from "../../core/settings";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { motionMs } from "../../core/motion";
 import { h } from "../../ui/dom";
 import type { DeckCtl } from "../../state/deckctl";

@@ -1,7 +1,7 @@
 // The Platter centre column: LOAD A / browse / LOAD B, the screen (waves or track list), mixer knobs with a master VU, channel faders
 // and the crossfader. Everything changes through commands, DeckCtl or the same params the Console mixer sets.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { channelKnob, type ChannelKnob } from "../../ui/channel";

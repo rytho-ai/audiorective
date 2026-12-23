@@ -5,7 +5,7 @@
 // their terms forbid it, most of that music is under copyright, and their lossy audio is below what a DJ plays on a system.
 import { cell } from "@audiorective/core";
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { h, setText } from "../../ui/dom";

@@ -2,7 +2,7 @@
 // manages everything; this pane is the part Perform keeps. It reads `app.library`, so it follows whatever the library feature stores.
 import type { App } from "../../core/app";
 import { trackDraggable } from "../../core/dnd";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import type { TrackEntry } from "../../state/tracks";
 import { fmtTime, h } from "../../ui/dom";

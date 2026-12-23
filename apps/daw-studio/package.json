@@ -43,7 +43,6 @@
     "smoke:webclap": "node smoke/webclap.mjs"
   },
   "dependencies": {
-    "@audiorective/i18n": "workspace:*",
     "@audiorective/analysis": "workspace:^",
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",

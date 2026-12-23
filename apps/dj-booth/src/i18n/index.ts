@@ -1,11 +1,10 @@
 // One string table, two languages. `t("deck.sync")` looks the key up in the active language, falls back to English, then to the key
 // itself (and warns once, so a missing key shows in the console). DJ terms (CUE, SYNC, MASTER, FX ...) are written the same in both
 // tables. Features add keys with `registerStrings`, normally by exporting `strings` from their index.ts (see core/features.ts), so a
-// new key belongs in that feature’s table in apps/i18n/dj-booth. Keys are namespaced by the feature that owns them: "console.*", "settings.appearance.*" ...
-import { settings, type Lang } from "./settings";
-
-import type { Strings, StringTable } from "@audiorective/i18n/dj-booth/types";
-export type { Strings, StringTable } from "@audiorective/i18n/dj-booth/types";
+// new key belongs in that feature’s table in src/i18n. Keys are namespaced by the feature that owns them: "console.*", "settings.appearance.*" ...
+import { settings, type Lang } from "../core/settings";
+import type { Strings, StringTable } from "./types";
+export type { Strings, StringTable } from "./types";
 
 const tables: Record<Lang, Strings> = { en: {}, "zh-Hant": {} };
 const warned = new Set<string>();

@@ -9,7 +9,7 @@
 import type { App } from "../../core/app";
 import type { AnalysisState } from "../../engine/analysis";
 import type { TrackKey } from "../../engine/key";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { h } from "../../ui/dom";
 import { SHORT_IDS, trackTagList, type ShownTag } from "../../engine/tags";
 import { gridOf, gridBpm, gridConfidence, scaleGrid, type BeatGrid, type GridConfidence } from "../../engine/grid";

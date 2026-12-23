@@ -2,7 +2,7 @@
 // empty entry, so a drop that carries a directory is taken here first (capture phase), the folder is walked, and every audio file inside
 // is imported into a crate named after the folder. Drops of plain files fall through to the app (and to the deck zones) unchanged.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { LibraryController } from "./controller";
 
 type FsEntry = FileSystemEntry & { file?: (ok: (f: File) => void, err: (e: unknown) => void) => void };

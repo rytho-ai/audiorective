@@ -10,7 +10,6 @@
     "smoke:variants": "node smoke/variants.mjs"
   },
   "dependencies": {
-    "@audiorective/i18n": "workspace:*",
     "@audiorective/analysis": "workspace:^",
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",

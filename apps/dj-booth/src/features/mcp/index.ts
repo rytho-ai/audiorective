@@ -2,13 +2,13 @@
 // starts it); the agent's tools are generated from the command registry (tools.ts). Off until the person turns it on in Settings > Audio
 // (or opens the page with ?mcp[=port]). While on, a chip at the bottom right says whether an AI is connected and has a Disconnect button.
 import type { Feature } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { settings } from "../../core/settings";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { buttonRow, group, infoRow, toggleRow } from "../../ui/rows";
 import { DEFAULT_PORT, McpLink, mcpEnabled, mcpPort, urlOverride, type McpStatus } from "./link";
-import { strings } from "@audiorective/i18n/dj-booth/mcp";
+import { strings } from "../../i18n/mcp";
 import { buildTools } from "./tools";
 import "./mcp.css";
 

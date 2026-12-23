@@ -1,5 +1,5 @@
 /**
- * Messages for the two UI languages. Every user-visible string is a stable id in apps/i18n/daw-studio (zh/<area>.ts is the
+ * Messages for the two UI languages. Every user-visible string is a stable id in apps/daw-studio/src/i18n (zh/<area>.ts is the
  * source of truth, en/<area>.ts must cover the same ids); the code never compares or keys on the text itself.
  *
  *   t("transport.play")                    -> "播放" / "Play"
@@ -11,9 +11,9 @@
  * A missing English message falls back to zh and warns once in the console (dev only).
  */
 import { settings, type Language } from "../settings";
-import { zh } from "@audiorective/i18n/daw-studio/zh";
-import { en } from "@audiorective/i18n/daw-studio/en";
-import type { Message, Params } from "@audiorective/i18n/daw-studio/types";
+import { zh } from "./zh";
+import { en } from "./en";
+import type { Message, Params } from "./types";
 
 export type MsgId = keyof typeof zh;
 export type { Params };

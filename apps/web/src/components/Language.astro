@@ -1,5 +1,5 @@
 ---
-import { ui } from "@audiorective/i18n/web/site";
+import { ui } from "../i18n/site";
 ---
 <div id="site-language" hidden>
   <button type="button" aria-expanded="false" aria-controls="language-options" aria-label={ui.languageLabel.en} data-zh-label={ui.languageLabel.zh}>
@@ -15,7 +15,7 @@ import { ui } from "@audiorective/i18n/web/site";
 </div>
 
 <script>
-  import { mountLanguage } from "./siteLanguage";
+  import { mountLanguage } from "../i18n/siteLanguage";
   const control = document.getElementById("site-language");
   if (control) mountLanguage(control);
 </script>

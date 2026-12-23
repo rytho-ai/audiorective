@@ -1,4 +1,4 @@
-import { useText } from "./useText";
+import { useText } from "../../i18n/useText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useValue } from "@audiorective/react";
 import { useEngine } from "./audio/engine";

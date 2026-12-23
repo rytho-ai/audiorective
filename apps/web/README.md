@@ -5,13 +5,13 @@
 ## Publish an example
 
 1. Create the Astro page in [src/pages/showroom](src/pages/showroom). Keep its implementation in [src/demos](src/demos).
-2. Add the entry to `demos` and its slug to `demoOrder` in [demos.ts](src/data/demos.ts). Add both titles and descriptions to [gallery.ts](../i18n/web/gallery.ts). Link to the source and the relevant package guide.
+2. Add the entry to `demos` and its slug to `demoOrder` in [demos.ts](src/data/demos.ts). Add both titles and descriptions to [gallery.ts](src/i18n/gallery.ts). Link to the source and the relevant package guide.
 3. Add a capture action to `DEMOS` in [the screenshot script](scripts/capture-showroom-thumbs.mjs). Set the thumbnail path to `/showroom/thumbs/demo-<slug>.jpg`.
 
 ## Publish an app
 
 1. Build the independent project in `apps/<slug>/` with a relative asset base. Its build must produce `dist/index.html`.
-2. Add one entry to [apps.json](src/data/apps.json). Use the workspace directory name for `slug`. Add both descriptions to [gallery.ts](../i18n/web/gallery.ts). Choose a category by what the visitor does and list the main packages so search finds the app.
+2. Add one entry to [apps.json](src/data/apps.json). Use the workspace directory name for `slug`. Add both descriptions to [gallery.ts](src/i18n/gallery.ts). Choose a category by what the visitor does and list the main packages so search finds the app.
 3. Use `query` for optional launch settings, including the leading question mark. Set a unique numeric `featured` rank only for homepage picks. The gallery, [bundle script](../../scripts/bundle-showroom-apps.mjs) and screenshot script share this catalog.
 4. The screenshot script starts the first performance with `.first-sound`. If the app opens differently, add an action to `APPS`. Check the result and commit the image with the catalog entry.
 5. Follow the [app guide convention](../../evals/README.md#compare-how-agents-find-app-implementations). Under `skills/audiorective/references/apps/<slug>/`, add a relative symlink named `src` to the app’s source directory. The generator writes the skill README from the app guide. Run `pnpm gen:app-index` and `pnpm check:app-index` from the repository root. Commit the source link, generated guide and index.

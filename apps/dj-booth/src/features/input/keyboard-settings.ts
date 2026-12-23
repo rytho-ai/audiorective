@@ -1,7 +1,7 @@
 // Settings → Keyboard: the hints switch, the defaults button and the key map editor (click a command's key, press the new one).
 import type { App } from "../../core/app";
 import type { Dispose, SettingsSection } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { buttonRow, group, toggleRow } from "../../ui/rows";

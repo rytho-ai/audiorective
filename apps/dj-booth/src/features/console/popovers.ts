@@ -1,7 +1,7 @@
 // Console header chips: FX (beat effect) and PHONES (headphone cue). Each opens a small popover under the top bar. They sit in the
 // layout's header slot, so other layouts do not carry them.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { cmdBtn, lit, segmented } from "../../ui/widgets";

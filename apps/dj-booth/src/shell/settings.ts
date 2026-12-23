@@ -2,7 +2,7 @@
 // grouped by `tab` and sorted by `order`; the shell owns the tab list, the page header and the empty state.
 import type { App } from "../core/app";
 import { SETTINGS_TABS, type Dispose, type SettingsTabId } from "../core/features";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { enter, swap } from "../core/motion";
 import { settings as stored } from "../core/settings";
 import { h } from "../ui/dom";

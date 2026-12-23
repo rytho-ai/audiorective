@@ -1,4 +1,4 @@
-import { originalSections } from "@audiorective/i18n/daw-studio/legacy";
+import { originalSections } from "../../i18n/legacy";
 import type { App } from "../../app";
 import { t } from "../../i18n";
 import { callTool, type Plan } from "./agent";

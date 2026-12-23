@@ -1,5 +1,5 @@
 // ui/played.ts: the played-in-this-set mark both library views put before a title (state/history.ts decides what counts as played).
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { h } from "./dom";
 
 /** a small check before a title played in this set, with the time in its tooltip; nothing for the others */

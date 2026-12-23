@@ -30,7 +30,6 @@
     "vitest": "^4.0.18"
   },
   "dependencies": {
-    "@audiorective/i18n": "workspace:*",
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
     "@audiorective/daw": "workspace:^",

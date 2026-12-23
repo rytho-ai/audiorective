@@ -1,5 +1,5 @@
-import { consoleText } from "@audiorective/i18n/web/console";
-import { useText } from "./useText";
+import { consoleText } from "../../i18n/console";
+import { useText } from "../../i18n/useText";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useValue } from "@audiorective/react";

@@ -12,7 +12,7 @@ import { DeckCtl } from "../state/deckctl";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
 import { Commands } from "./commands";
 import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection } from "./features";
-import { t } from "./i18n";
+import { t } from "../i18n";
 import { applySkin } from "./skin";
 import { settings, type Settings } from "./settings";
 

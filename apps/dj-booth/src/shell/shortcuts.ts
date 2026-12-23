@@ -2,7 +2,7 @@
 // command's translated label, so a rebinding shows here without any change.
 import type { App } from "../core/app";
 import type { Dispose } from "../core/features";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { Scope } from "../core/scope";
 import { h } from "../ui/dom";
 

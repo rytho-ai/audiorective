@@ -1,6 +1,6 @@
 // Settings → MIDI: devices (connect, hot-plug list, use / ignore), mapping (preset, count, Learn, clear), the control cards and the monitor.
 import type { SettingsSection } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { buttonRow, group, infoRow, segRow } from "../../ui/rows";

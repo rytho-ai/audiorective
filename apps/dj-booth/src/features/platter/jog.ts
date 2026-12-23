@@ -3,7 +3,7 @@
 // scrubbed (`LivePlayer.scrub`) at the rate that closes the gap, so the sound follows the hand forwards, backwards and falls silent
 // when the hand stops.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import type { DeckCtl } from "../../state/deckctl";
 import { slip, vinyl } from "./state";

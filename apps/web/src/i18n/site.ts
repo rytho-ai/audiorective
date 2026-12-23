@@ -1,4 +1,3 @@
-import { languageNames } from "../languages";
 export const ui = {
   appsDescription: {
     en: "Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings.",
@@ -20,7 +19,7 @@ export const ui = {
   languageLabel: { en: "Language: English", zh: "語言：繁體中文" },
   shortLanguage: { en: "EN", zh: "繁中" },
   language: { en: "Language", zh: "語言" },
-  traditional: languageNames["zh-Hant"],
+  traditional: "繁體中文",
   open: { en: "Open app →", zh: "開啟 →" },
   tryDemo: { en: "Try example →", zh: "試試看 →" },
   source: { en: "Source", zh: "原始碼" },
