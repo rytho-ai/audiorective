@@ -69,6 +69,7 @@ jobs:
             "assets": { "directory": "./site", "not_found_handling": "404-page" }
           }
           EOF_CONFIG
+          printf "/*\n  X-Robots-Tag: noindex\n" >> site/_headers
           npx --yes wrangler@4.176.0 deploy | tee deploy.log
           url=$(grep -Eo "https://$WORKER\.[a-z0-9-]+\.workers\.dev" deploy.log | head -1)
           test -n "$url"
