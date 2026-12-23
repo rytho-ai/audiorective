@@ -8,23 +8,23 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
 
 <Gallery
   title="Apps"
-  zhDescription="每款都能直接在瀏覽器裡玩。編曲、寫譜、混合兩首歌，或打造一個會唱歌的世界。"
+  zhDescription="寫譜、接歌，或用彈珠台編一段節奏。選一款在瀏覽器裡試試，不用安裝。"
   count={apps.length}
   description="Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings."
 >
   <div class="tools">
-    <div role="group" data-zh-label="依活動類型篩選" aria-label="Filter by activity">
+    <div role="group" data-zh-label="依類別篩選" aria-label="Filter by activity">
       {categories.map((name) => (
         <button data-zh={zhCategories[name]} aria-pressed={name === "All"} data-filter={name}>
           {name}
         </button>
       ))}
     </div>
-    <input data-zh-label="搜尋應用程式或套件" data-zh-placeholder="搜尋應用程式或套件" type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
+    <input data-zh-label="搜尋名稱、玩法或套件" data-zh-placeholder="搜尋名稱、玩法或套件" type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
   </div>
   <h2 class="sr"><span role="status"></span></h2>
   <div id="empty" hidden>
-    <span data-zh="沒有符合條件的應用程式。">No apps match your filters.</span> <button data-zh="清除篩選條件">Clear filters</button>
+    <span data-zh="找不到符合的作品。">No apps match your filters.</span> <button data-zh="清除搜尋和篩選">Clear filters</button>
   </div>
   <AppGrid />
 </Gallery>

@@ -28,7 +28,7 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
     </h3>
     <p data-zh={Astro.props.zhBlurb}>{blurb}</p>
     <div class="links">
-      <span data-zh={Astro.props.category ? "開啟應用程式 →" : "試玩範例 →"} class="open" aria-hidden="true">
+      <span data-zh={Astro.props.category ? "開啟 →" : "試試看 →"} class="open" aria-hidden="true">
         {open}
       </span>
       <a data-zh-label={`${Astro.props.zhTitle ?? title} 的原始碼`} class="src" href={source} aria-label={`Source for ${title}`}>

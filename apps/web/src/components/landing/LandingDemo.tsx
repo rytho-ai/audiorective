@@ -140,7 +140,7 @@ function Pattern({ full = false }: { full?: boolean }) {
   return (
     <div className="console-pattern">
       <div className="console-panel-header">
-        <span>{full ? t("Pattern editor", "節奏編輯器") : t("Session 01 / four voices", "第 01 段 / 四種鼓聲")}</span>
+        <span>{full ? t("Pattern editor", "節奏編輯器") : t("Session 01 / four voices", "鼓機 / 四軌")}</span>
         <span className="tool-label">React</span>
       </div>
       {machine.tracks.map((track) => (
@@ -195,7 +195,7 @@ function Pad() {
   return (
     <div className="pad-panel">
       <div className="console-panel-header">
-        <span>{t("Sound field", "聲場")}</span>
+        <span>{t("Sound field", "音色控制")}</span>
         <span className="tool-label">PixiJS</span>
       </div>
       <div
@@ -226,9 +226,9 @@ function SoundControls() {
       <Slider label={t("Filter", "濾波")} param={filter.params.frequency} min={MIN_CUTOFF} max={MAX_CUTOFF} unit=" Hz" />
       <Slider label={t("Echo", "回音")} param={delay.params.wet} min={0} max={MAX_WET} step={0.01} />
       <p className="console-note">
-        {t("Drag the point or move a slider.", "拖動圓點或滑桿。")}
+        {t("Drag the point or move a slider.", "拖曳圓點，或拉動滑桿。")}
         <br />
-        {t("Both views follow the same values.", "兩邊的數值會同步更新。")}
+        {t("Both views follow the same values.", "調一邊，另一邊也會跟著動。")}
       </p>
     </div>
   );
@@ -257,12 +257,12 @@ function Effects() {
             filter.params.wet.value = wet ? 0 : 1;
           }}
         >
-          {wet ? t("Bypass filter", "略過濾波器") : t("Enable filter", "啟用濾波器")}
+          {wet ? t("Bypass filter", "關閉濾波器") : t("Enable filter", "開啟濾波器")}
         </button>
         <Slider label={t("Delay time", "延遲時間")} param={delay.params.delayTime} min={0.08} max={0.6} step={0.01} unit=" s" />
         <Slider label={t("Feedback", "回授")} param={delay.params.feedback} min={0} max={0.65} step={0.01} />
       </div>
-      <p className="console-note">{t("Filter and echo settings carry over from the sound field above.", "沿用上方聲場的濾波和回音設定。")}</p>
+      <p className="console-note">{t("Filter and echo settings carry over from the sound field above.", "上面調好的濾波和回音，在這裡也聽得到。")}</p>
     </div>
   );
 }
@@ -304,7 +304,10 @@ function Panels() {
           <Pattern />
           <Transport />
           <p className="console-note">
-            {t("Sound starts with Play. Tap blocks to edit; voice names to mute.", "按播放開始。點格子編輯節奏，點鼓聲名稱切換靜音。")}
+            {t(
+              "Sound starts with Play. Tap blocks to edit; voice names to mute.",
+              "按「播放節奏」試聽。點格子改鼓點，點左邊的名稱就能讓那一軌靜音。",
+            )}
           </p>
         </>,
         hosts[0],
@@ -330,7 +333,7 @@ function Panels() {
       {createPortal(<Notation />, hosts[7])}
       {showTransport && state !== "stopped" && (
         <aside className="floating-transport" aria-label={t("Demo playback", "示範播放")}>
-          <span className="tool-label">{t("YOUR SESSION", "你的節奏")}</span>
+          <span className="tool-label">{t("YOUR SESSION", "播放控制")}</span>
           <Transport compact />
         </aside>
       )}

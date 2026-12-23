@@ -58,7 +58,7 @@ function MeterReadout({ meter }: { meter: LiveLoudness }) {
   const levels = useValue(meter.cells.levels);
   return (
     <>
-      <Bar label={t("Momentary", "瞬時")} lufs={levels.momentaryLUFS} />
+      <Bar label={t("Momentary", "瞬間")} lufs={levels.momentaryLUFS} />
       <Bar label={t("Short-term", "短期")} lufs={levels.shortTermLUFS} />
     </>
   );
@@ -101,7 +101,7 @@ export function Measure() {
         <MeterReadout meter={meter} />
       ) : (
         <>
-          <Bar label={t("Momentary", "瞬時")} lufs={null} />
+          <Bar label={t("Momentary", "瞬間")} lufs={null} />
           <Bar label={t("Short-term", "短期")} lufs={null} />
         </>
       )}
@@ -159,7 +159,7 @@ function Waveform({ pcm }: { pcm: PCMData }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [pcm]);
-  return <canvas ref={canvas} className="bounce-wave" aria-label={t("Rendered waveform", "算繪完成的波形")} role="img" />;
+  return <canvas ref={canvas} className="bounce-wave" aria-label={t("Rendered waveform", "輸出音檔的波形")} role="img" />;
 }
 
 export function BounceIt() {
@@ -232,12 +232,12 @@ export function BounceIt() {
   return (
     <div className="effects-console bounce-console">
       <div className="console-panel-header">
-        <span>{t("Offline render", "離線算繪")}</span>
+        <span>{t("Offline render", "離線輸出")}</span>
         <span className="tool-label">renderTimeline</span>
       </div>
       <div className="effect-controls">
         <button className="console-button console-button--primary" disabled={busy} onClick={() => void render()}>
-          {busy ? t("Rendering…", "算繪中…") : t(`Bounce ${BARS} bars`, `算繪 ${BARS} 小節`)}
+          {busy ? t("Rendering…", "輸出中…") : t(`Bounce ${BARS} bars`, `輸出 ${BARS} 小節`)}
           <span aria-hidden="true">●</span>
         </button>
         {bounce && (
@@ -250,10 +250,10 @@ export function BounceIt() {
       {bounce ? (
         <Waveform pcm={bounce.pcm} />
       ) : (
-        <div className="bounce-wave bounce-wave--empty">{t("Your bounce appears here.", "算繪完成後，波形會顯示在這裡。")}</div>
+        <div className="bounce-wave bounce-wave--empty">{t("Your bounce appears here.", "輸出後就能在這裡看到波形。")}</div>
       )}
       <div className="console-readout">
-        <span>{busy ? t("RENDERING", "算繪中") : bounce ? t("READY", "就緒") : t("IDLE", "待命")}</span>
+        <span>{busy ? t("RENDERING", "輸出中") : bounce ? t("READY", "就緒") : t("IDLE", "待命")}</span>
         <span>
           {bounce
             ? `${bounce.seconds.toFixed(1)} S · ${Math.round(bounce.bpm)} BPM · ${(bounce.blob.size / 1024).toFixed(0)} KB`
@@ -330,7 +330,7 @@ export function OpenInDaw() {
           <span aria-hidden="true">↓</span>
         </button>
         <p className="console-note daw-note">
-          {t("Opens in Bitwig and other DAWs as four MIDI tracks, one per drum voice.", "用 Bitwig 等 DAW 開啟時，每種鼓聲各佔一軌，共四軌 MIDI。")}
+          {t("Opens in Bitwig and other DAWs as four MIDI tracks, one per drum voice.", "用 Bitwig 開啟後，會看到四軌 MIDI，每軌一種鼓聲。")}
         </p>
       </div>
       <div className="console-readout">
@@ -341,7 +341,7 @@ export function OpenInDaw() {
                 `${machine.tracks.length} TRACKS · ${saved.notes} NOTES · ${saved.bpm} BPM`,
                 `${machine.tracks.length} 軌 · ${saved.notes} 個音符 · ${saved.bpm} BPM`,
               )
-            : t(`${BARS} BARS · 1 CLIP PER VOICE`, `${BARS} 小節 · 每種鼓聲一個片段`)}
+            : t(`${BARS} BARS · 1 CLIP PER VOICE`, `${BARS} 小節 · 每軌一個片段`)}
         </span>
       </div>
       {error && (
