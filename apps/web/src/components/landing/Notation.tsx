@@ -99,7 +99,7 @@ export function Notation() {
   return (
     <div className="effects-console notation-console" ref={root}>
       <div className="console-panel-header">
-        <span>{t("Drum staff / live pattern", "鼓譜 / 即時節奏")}</span>
+        <span>{t("Drum staff / live pattern", "鼓譜")}</span>
         <span className="tool-label">@audiorective/score</span>
       </div>
       <div
@@ -117,7 +117,7 @@ export function Notation() {
       <p className="console-note">
         {t(
           "Clap is a triangle, hat a cross; snare and kick sit on the staff. Muted voices drop out of the score.",
-          "三角形代表拍手聲，叉號代表鈸，小鼓和大鼓標在譜上。靜音的鼓聲會從譜上消失。",
+          "三角形是拍手聲，叉號是 Hi-hat，另外兩種是小鼓和大鼓。把某一軌靜音，譜上就會隱藏那一軌。",
         )}
       </p>
       <div className="console-readout">

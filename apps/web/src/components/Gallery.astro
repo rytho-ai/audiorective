@@ -16,11 +16,11 @@ const { title, description, count } = Astro.props;
         <p class="label" data-zh={`Audiorective / ${count} ${title === "Apps" ? "款應用程式" : "個範例"}`}>
           Audiorective / {String(count).padStart(2, "0")} {title}
         </p>
-        <h1 data-zh={title === "Apps" ? "動手玩音樂" : "試試各項功能"}>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
+        <h1 data-zh={title === "Apps" ? "打開就能玩" : "程式範例"}>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
       </div>
       <div>
         <p data-zh={Astro.props.zhDescription}>{description}</p>
-        {title === "Apps" ? <a data-zh="查看程式碼範例 →" href="/examples/">Explore code examples →</a> : <a data-zh="瀏覽完整應用程式 →" href="/apps/">Browse complete apps →</a>}
+        {title === "Apps" ? <a data-zh="看程式範例 →" href="/examples/">Explore code examples →</a> : <a data-zh="看全部作品 →" href="/apps/">Browse complete apps →</a>}
       </div>
     </header>
     <slot />
