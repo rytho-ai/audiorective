@@ -165,3 +165,17 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+#studio > .instrument-language {
+  position: absolute;
+  z-index: 6;
+  right: 224px;
+  top: 16px;
+  color: #11364b;
+  background: #fafdfc;
+}
+@media (max-width: 560px) {
+  #studio > .instrument-language {
+    top: 8px;
+    right: 188px;
+  }
+}

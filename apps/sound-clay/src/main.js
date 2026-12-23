@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import {
   source,
   nocturne,
@@ -282,20 +283,20 @@ mount({
           c.fillText(i + 1, x - 63, y + 4);
           c.fillStyle = "#483327";
           if (a) c.fillText(round(a.sound.f) + " Hz", x - 75, y + 28);
-          else c.fillText(i === next ? "TAP TO FIRE" : "EMPTY", x, y + 4);
+          else c.fillText(translateLabel(i === next ? "TAP TO FIRE" : "EMPTY"), x, y + 4);
         });
         c.textAlign = "left";
         c.fillStyle = "#704d37";
         c.font = "bold 13px monospace";
-        c.fillText("RESONANCE   /   " + finish.value.toUpperCase(), 38, 52);
+        c.fillText(translateLabel("RESONANCE") + "   /   " + translateLabel(finish.value.toUpperCase()), 38, 52);
         c.font = "italic 37px Georgia";
         c.fillText(round(profile.f) + " Hz", 36, 98);
         c.font = "13px monospace";
-        c.fillText(profile.life.toFixed(2) + " s decay", 38, 124);
+        c.fillText(translateLabel(profile.life.toFixed(2) + " s decay"), 38, 124);
         c.font = "bold 15px monospace";
-        c.fillText("PLAY   /   1   2   3", 38, 191);
+        c.fillText(translateLabel("PLAY   /   1   2   3"), 38, 191);
         c.font = "15px system-ui";
-        c.fillText(shelf.length ? "Tap a piece or press its key." : "Fire clay to fill the first slot.", 38, 215);
+        c.fillText(translateLabel(shelf.length ? "Tap a piece or press its key." : "Fire clay to fill the first slot."), 38, 215);
         const t = ac.currentTime - flash;
         if (t < 0.55 && hitPos) {
           const point = project(obj.localToWorld(hitPos.clone()));

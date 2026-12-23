@@ -1,3 +1,4 @@
+import "./i18n";
 import { firstPlay } from "../../first-play";
 // Entry point: mounts the shell and wires the engine (src/engine/) to it.
 // ?demo        runs the shell on fake data (src/shell/demo.ts), no engine.

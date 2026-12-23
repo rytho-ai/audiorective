@@ -2,6 +2,7 @@
 // Every number an agent needs is in the result's `content` (JSON text); `data` carries the same for in-page callers.
 // Setters refuse out-of-range values with the allowed range (nothing is clamped). The measuring tools render the app's own engine in an
 // OfflineAudioContext, so they measure rendered audio, not settings, and never touch the live sound.
+import { legacyPresetNames } from "./i18n/legacy";
 import { audioBlockedResult, connectMcpBridge, type McpTool, type McpToolResult } from "@audiorective/mcp/page";
 import type { DrawSynthApp } from "./app";
 import { RATIOS, releaseOf } from "./engine/engine";
@@ -59,7 +60,7 @@ function presetIndex(v: unknown): number {
   const byName = PRESETS.findIndex((p) => p.name === s);
   if (byName >= 0) return byName;
   // Keep preset names from older saved tool calls readable.
-  const legacy = ["正弦", "方波", "鋸齒", "三角", "脈衝", "鈴音"].indexOf(s);
+  const legacy = legacyPresetNames.indexOf(s);
   if (legacy >= 0) return legacy;
   if (s.toLowerCase() in PRESET_ALIASES) return PRESET_ALIASES[s.toLowerCase()]!;
   return refuse(

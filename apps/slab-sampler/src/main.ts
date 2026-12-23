@@ -1,3 +1,4 @@
+import "./i18n";
 import "./style.css";
 import { createShell, SKINS, type Shell, type SkinName, type ViewName } from "./shell";
 

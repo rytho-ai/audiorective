@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { openAudio } from "./audio.js";
 import { registerWorklet } from "@audiorective/core";
 // Each cable has an insert path and an optional parallel dry path.
@@ -651,7 +652,7 @@ function traceSignal(edge, preview = false) {
       g.fillStyle = "#071420ee";
       g.fillRect(-w / 2, -31, w, 18);
       g.fillStyle = col;
-      g.fillText(text, 0, -18);
+      g.fillText(translateLabel(text), 0, -18);
     }
   }
   g.restore();
@@ -776,7 +777,7 @@ function prism(b) {
   g.shadowColor = "#061019";
   g.shadowBlur = 4;
   const label = deck ? (b.y < -0.31 ? -r * tilt - 21 : r * tilt + S * lift * topY + 16) : r * 1.69;
-  g.fillText(NAME[b.type], 0, label);
+  g.fillText(translateLabel(NAME[b.type]), 0, label);
   g.font = "11px monospace";
   g.fillStyle = col;
   g.fillText(FMT[b.type](b.k), 0, label + 14);
@@ -1450,7 +1451,7 @@ function drawBlock(b) {
   g.fillStyle = c;
   g.textAlign = "center";
   g.font = `500 ${Math.round(r * 0.34)}px "Noto Sans TC"`;
-  g.fillText(NAME[b.type], x, y - 2);
+  g.fillText(translateLabel(NAME[b.type]), x, y - 2);
   g.fillStyle = "#8b9096";
   g.font = `${Math.round(r * 0.26)}px "IBM Plex Mono"`;
   g.fillText(FMT[b.type](b.k), x, y + r * 0.38);

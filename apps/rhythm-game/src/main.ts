@@ -1,3 +1,4 @@
+import "./i18n";
 import { createShell } from "./shell";
 import { createGameEngine, type CalResult } from "./engine/engine";
 import { SONG_SECONDS } from "./engine/song";

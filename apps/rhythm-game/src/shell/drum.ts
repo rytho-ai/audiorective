@@ -1,3 +1,4 @@
+import { t as translateLabel } from "../i18n";
 // Drum line renderer. Ported from the approved mockup; the engine, judging and input are removed.
 // Time -> position: x = HX + (note.time - now) * PPS, y = CY (see SHELL.md).
 import { beatFrac, rnd, type Renderer, type State } from "./state";
@@ -163,12 +164,12 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     for (const word of text.split(/\s+/)) {
       const next = line ? line + " " + word : word;
       if (line && g.measureText(next).width > maxW) {
-        g.fillText(line, x, yy);
+        g.fillText(translateLabel(line), x, yy);
         yy += lh;
         line = word;
       } else line = next;
     }
-    g.fillText(line, x, yy);
+    g.fillText(translateLabel(line), x, yy);
   }
   const pulseAt = (now: number) => {
     const f = beatFrac(S, now);
@@ -377,13 +378,13 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.textBaseline = "middle";
     if (j.kind === "wrong") {
       g.font = `900 24px ${TXTF()},sans-serif`;
-      g.fillText(s, 0, 0);
+      g.fillText(translateLabel(s), 0, 0);
     } else {
       g.font = `900 44px ${TXTF()},sans-serif`;
-      g.fillText(s, 0, sub ? -16 : 0);
+      g.fillText(translateLabel(s), 0, sub ? -16 : 0);
       if (sub) {
         g.font = '800 20px "Barlow Condensed","Noto Sans TC",sans-serif';
-        g.fillText(sub, 0, 20);
+        g.fillText(translateLabel(sub), 0, 20);
       }
     }
     g.restore();
@@ -399,7 +400,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#ff9a2e";
     g.font = '600 18px "Barlow Condensed",sans-serif';
     g.letterSpacing = "2.5px";
-    g.fillText("Etude NO.1 · 120 BPM", 742, 96);
+    g.fillText(translateLabel("Etude NO.1 · 120 BPM"), 742, 96);
     g.letterSpacing = "0px";
     const sc = String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0");
     for (let i = 0; i < 6; i++) {
@@ -436,7 +437,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillText(String(S.combo), 0, -6);
     g.font = `900 14px ${TXTF()},sans-serif`;
     g.letterSpacing = "4px";
-    g.fillText("Combo", 2, 40);
+    g.fillText(translateLabel("Combo"), 2, 40);
     g.letterSpacing = "0px";
     g.restore();
     g.fillStyle = "rgba(242,239,230,.12)";
@@ -500,7 +501,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
       g.font = '800 34px "Barlow Condensed",sans-serif';
       g.fillText(l, x + 65, y + 63);
       g.font = `500 13px ${TXTF()},sans-serif`;
-      g.fillText(lab, x + 65, y + 98);
+      g.fillText(translateLabel(lab), x + 65, y + 98);
     });
   }
 
@@ -670,11 +671,11 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.textAlign = "center";
     g.textBaseline = "middle";
     g.font = wrong ? `700 30px ${TXTF()},serif` : `700 52px ${TXTF()},serif`;
-    g.fillText(s, 0, sub ? -9 : 0);
+    g.fillText(translateLabel(s), 0, sub ? -9 : 0);
     if (sub) {
       g.fillStyle = "#3b2a22";
       g.font = '500 16px "Fredoka",sans-serif';
-      g.fillText(sub, 0, 27);
+      g.fillText(translateLabel(sub), 0, 27);
     }
     g.restore();
   }
@@ -686,12 +687,12 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillText("Downbeat", 400, 105);
     g.font = '500 17px "Fredoka",sans-serif';
     g.letterSpacing = "1px";
-    g.fillText("Etude No.1 · 120 BPM", 400, 140);
+    g.fillText(translateLabel("Etude No.1 · 120 BPM"), 400, 140);
     g.letterSpacing = "0px";
     // score (the mockup showed none in this theme; a small line so setScore is visible everywhere)
     g.fillStyle = "#6b5243";
     g.font = `400 16px ${TXTF()},serif`;
-    g.fillText("Score", 400, 178);
+    g.fillText(translateLabel("Score"), 400, 178);
     g.fillStyle = "#3b2a22";
     g.font = '700 26px "Fredoka",sans-serif';
     g.letterSpacing = "1.5px";
@@ -737,7 +738,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#3b2a22";
     g.font = `700 18px ${TXTF()},serif`;
     g.letterSpacing = "5px";
-    g.fillText("Combo", 3, 64);
+    g.fillText(translateLabel("Combo"), 3, 64);
     g.letterSpacing = "0px";
     g.restore();
     g.restore();
@@ -793,7 +794,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
       g.font = '700 30px "Fredoka",sans-serif';
       g.fillText(l, 61, 53);
       g.font = `400 14px ${TXTF()},serif`;
-      g.fillText(lab, 61, 85);
+      g.fillText(translateLabel(lab), 61, 85);
       g.restore();
     });
   }
@@ -905,7 +906,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     if (nt) {
       g.fillStyle = "#f2efe6";
       g.font = `900 54px ${TXTF()},sans-serif`;
-      g.fillText(S.countdown!, 720, 300);
+      g.fillText(translateLabel(S.countdown!), 720, 300);
     } else {
       g.fillStyle = "rgba(90,58,40,.25)";
       g.beginPath();
@@ -917,7 +918,7 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
       g.fill();
       g.fillStyle = "#c4563f";
       g.font = `700 46px ${TXTF()},serif`;
-      g.fillText(S.countdown!, 720, 297);
+      g.fillText(translateLabel(S.countdown!), 720, 297);
     }
     g.restore();
   }
