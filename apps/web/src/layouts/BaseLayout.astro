@@ -4,6 +4,8 @@ import SiteNav from "../components/SiteNav.astro";
 import "../styles/site.css";
 interface Props {
   title: string;
+  zhTitle?: string;
+  zhDescription?: string;
   description?: string;
   /** The site footer under the page; a full-screen page (Livehouse) turns it off. */
   footer?: boolean;
@@ -19,8 +21,8 @@ const { title, description, footer = true } = Astro.props;
     <meta name="theme-color" content="#151616" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <title>{title}</title>
-    {description && <meta name="description" content={description} />}
+    <title data-zh={Astro.props.zhTitle}>{title}</title>
+    {description && <meta data-zh-content={Astro.props.zhDescription} name="description" content={description} />}
     <meta property="og:title" content={title} />
     {description && <meta property="og:description" content={description} />}
     <meta property="og:image" content={new URL("/og.png", Astro.site)} />
@@ -29,7 +31,7 @@ const { title, description, footer = true } = Astro.props;
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
-    <SiteNav />
+    <SiteNav bilingual={!!Astro.props.zhTitle} />
     <slot />
     {footer && <SiteFooter />}
   </body>

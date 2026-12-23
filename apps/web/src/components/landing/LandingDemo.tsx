@@ -1,3 +1,4 @@
+import { useText } from "./useText";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useValue } from "@audiorective/react";
@@ -50,6 +51,7 @@ function Slider({
 }
 
 function Transport({ compact = false }: { compact?: boolean }) {
+  const t = useText();
   const e = useEngine();
   const state = useValue(e.machine.state);
   const muted = useValue(e.master.params.muted);
@@ -70,7 +72,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
   return (
     <div className={compact ? "transport transport--compact" : "transport"}>
       <button className="console-button console-button--primary" disabled={pending} onClick={handlePlay}>
-        {pending ? "Starting…" : state === "playing" ? "Pause" : "Play beat"}
+        {pending ? t("Starting…", "啟動中…") : state === "playing" ? t("Pause", "暫停") : t("Play beat", "播放節奏")}
         <span aria-hidden="true">{state === "playing" ? "Ⅱ" : "▶"}</span>
       </button>
       <button
@@ -80,13 +82,13 @@ function Transport({ compact = false }: { compact?: boolean }) {
           e.master.params.muted.value = !muted;
         }}
       >
-        {muted ? "Unmute" : "Mute"}
+        {muted ? t("Unmute", "取消靜音") : t("Mute", "靜音")}
       </button>
-      {!compact && <Slider label="Tempo" param={e.machine.bpm} min={70} max={160} unit=" BPM" />}
-      <Slider label="Output" param={e.master.params.gain} min={0} max={0.7} step={0.01} />
+      {!compact && <Slider label={t("Tempo", "速度")} param={e.machine.bpm} min={70} max={160} unit=" BPM" />}
+      <Slider label={t("Output", "輸出")} param={e.master.params.gain} min={0} max={0.7} step={0.01} />
       {error && (
         <p className="demo-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>
@@ -94,6 +96,7 @@ function Transport({ compact = false }: { compact?: boolean }) {
 }
 
 function Track({ track, full, heardStep }: { track: DrumTrack; full: boolean; heardStep: number | null }) {
+  const t = useText();
   const pattern = useValue(track.pattern);
   const muted = useValue(track.muted);
   const { machine } = useEngine();
@@ -101,21 +104,21 @@ function Track({ track, full, heardStep }: { track: DrumTrack; full: boolean; he
     <div className={`beat-track${muted ? " beat-track--muted" : ""}`}>
       <button
         className="track-label"
-        aria-label={`${muted ? "Unmute" : "Mute"} ${track.label}`}
+        aria-label={`${muted ? t("Unmute", "取消靜音") : t("Mute", "靜音")} ${t(track.label)}`}
         aria-pressed={muted}
         onClick={() => {
           track.muted.value = !muted;
         }}
       >
-        {track.label}
-        <span>{muted ? "OFF" : "ON"}</span>
+        {t(track.label)}
+        <span>{muted ? t("OFF", "關") : t("ON", "開")}</span>
       </button>
       <div className={full ? "beat-steps" : "beat-summary"}>
         {pattern.map((on, index) => (
           <button
             key={index}
             className={`beat-step${heardStep === index ? " beat-step--current" : ""}`}
-            aria-label={`${track.label} step ${index + 1}`}
+            aria-label={t(`${track.label} step ${index + 1}`, `${t(track.label)}第 ${index + 1} 步`)}
             aria-pressed={on}
             onClick={() => machine.toggleStep(track.id, index)}
           >
@@ -128,6 +131,7 @@ function Track({ track, full, heardStep }: { track: DrumTrack; full: boolean; he
 }
 
 function Pattern({ full = false }: { full?: boolean }) {
+  const t = useText();
   const { machine, core } = useEngine();
   const state = useValue(machine.state);
   useValue(machine.currentPattern);
@@ -136,21 +140,22 @@ function Pattern({ full = false }: { full?: boolean }) {
   return (
     <div className="console-pattern">
       <div className="console-panel-header">
-        <span>{full ? "Pattern editor" : "Session 01 / four voices"}</span>
+        <span>{full ? t("Pattern editor", "節奏編輯器") : t("Session 01 / four voices", "第 01 段 / 四種鼓聲")}</span>
         <span className="tool-label">React</span>
       </div>
       {machine.tracks.map((track) => (
         <Track key={track.id} track={track} full={full} heardStep={heardStep} />
       ))}
       <div className="console-readout">
-        <span>{state === "playing" ? "PLAYING" : state === "paused" ? "PAUSED" : "READY"}</span>
-        <span>4/4 · 16 STEPS</span>
+        <span>{state === "playing" ? t("PLAYING", "播放中") : state === "paused" ? t("PAUSED", "已暫停") : t("READY", "就緒")}</span>
+        <span>{t("4/4 · 16 STEPS", "4/4 · 16 步")}</span>
       </div>
     </div>
   );
 }
 
 function Pad() {
+  const t = useText();
   const host = useRef<HTMLDivElement>(null);
   const e = useEngine();
   const [status, setStatus] = useState("Loading interactive canvas…");
@@ -190,53 +195,59 @@ function Pad() {
   return (
     <div className="pad-panel">
       <div className="console-panel-header">
-        <span>Sound field</span>
+        <span>{t("Sound field", "聲場")}</span>
         <span className="tool-label">PixiJS</span>
       </div>
-      <div className="xy-pad" role="group" aria-label="Filter and echo XY pad. Use the adjacent sliders for keyboard control.">
+      <div
+        className="xy-pad"
+        role="group"
+        aria-label={t("Filter and echo XY pad. Use the adjacent sliders for keyboard control.", "濾波和回音 XY 控制板。可用鍵盤操作旁邊的滑桿。")}
+      >
         <div className="pad-canvas" ref={host} />
-        {status && <p className="pad-status">{status}</p>}
+        {status && <p className="pad-status">{t(status)}</p>}
       </div>
       <div className="console-readout">
-        <span>← FILTER →</span>
-        <span>↑ ECHO</span>
+        <span>{t("← FILTER →", "← 濾波 →")}</span>
+        <span>{t("↑ ECHO", "↑ 回音")}</span>
       </div>
     </div>
   );
 }
 
 function SoundControls() {
+  const t = useText();
   const { filter, delay } = useEngine();
   return (
     <div className="sound-controls">
       <div className="console-panel-header">
-        <span>Same parameters</span>
+        <span>{t("Same parameters", "共用參數")}</span>
         <span className="tool-label">React</span>
       </div>
-      <Slider label="Filter" param={filter.params.frequency} min={MIN_CUTOFF} max={MAX_CUTOFF} unit=" Hz" />
-      <Slider label="Echo" param={delay.params.wet} min={0} max={MAX_WET} step={0.01} />
+      <Slider label={t("Filter", "濾波")} param={filter.params.frequency} min={MIN_CUTOFF} max={MAX_CUTOFF} unit=" Hz" />
+      <Slider label={t("Echo", "回音")} param={delay.params.wet} min={0} max={MAX_WET} step={0.01} />
       <p className="console-note">
-        Drag the point or move a slider.
+        {t("Drag the point or move a slider.", "拖動圓點或滑桿。")}
         <br />
-        Both views follow the same values.
+        {t("Both views follow the same values.", "兩邊的數值會同步更新。")}
       </p>
     </div>
   );
 }
 
 function Effects() {
+  const t = useText();
   const { filter, delay } = useEngine();
   const wet = useValue(filter.params.wet);
   return (
     <div className="effects-console">
-      <div className="signal-path" aria-label="Audio path">
-        <span>Sampler × 4</span>
+      <div className="signal-path" aria-label={t("Audio path", "音訊路徑")}>
+        <span>{t("Sampler × 4", "取樣器 × 4")}</span>
         <b>→</b>
-        <span className={wet ? "path-active" : ""}>{wet ? "Filter" : "Dry"}</span>
+        <span className={wet ? "path-active" : ""}>{wet ? t("Filter", "濾波") : t("Dry", "原音")}</span>
         <b>→</b>
-        <span>Delay</span>
+        <span>{t("Delay", "延遲")}</span>
         <b>→</b>
-        <span>Output</span>
+        <span>{t("Output", "輸出")}</span>
       </div>
       <div className="effect-controls">
         <button
@@ -246,17 +257,18 @@ function Effects() {
             filter.params.wet.value = wet ? 0 : 1;
           }}
         >
-          {wet ? "Bypass filter" : "Enable filter"}
+          {wet ? t("Bypass filter", "略過濾波器") : t("Enable filter", "啟用濾波器")}
         </button>
-        <Slider label="Delay time" param={delay.params.delayTime} min={0.08} max={0.6} step={0.01} unit=" s" />
-        <Slider label="Feedback" param={delay.params.feedback} min={0} max={0.65} step={0.01} />
+        <Slider label={t("Delay time", "延遲時間")} param={delay.params.delayTime} min={0.08} max={0.6} step={0.01} unit=" s" />
+        <Slider label={t("Feedback", "回授")} param={delay.params.feedback} min={0} max={0.65} step={0.01} />
       </div>
-      <p className="console-note">Filter and echo settings carry over from the sound field above.</p>
+      <p className="console-note">{t("Filter and echo settings carry over from the sound field above.", "沿用上方聲場的濾波和回音設定。")}</p>
     </div>
   );
 }
 
 function Panels() {
+  const t = useText();
   const [hosts, setHosts] = useState<HTMLElement[]>([]);
   const [showTransport, setShowTransport] = useState(false);
   const state = useValue(engine.machine.state);
@@ -291,7 +303,9 @@ function Panels() {
         <>
           <Pattern />
           <Transport />
-          <p className="console-note">Sound starts with Play. Tap blocks to edit; voice names to mute.</p>
+          <p className="console-note">
+            {t("Sound starts with Play. Tap blocks to edit; voice names to mute.", "按播放開始。點格子編輯節奏，點鼓聲名稱切換靜音。")}
+          </p>
         </>,
         hosts[0],
       )}
@@ -315,8 +329,8 @@ function Panels() {
       {createPortal(<OpenInDaw />, hosts[6])}
       {createPortal(<Notation />, hosts[7])}
       {showTransport && state !== "stopped" && (
-        <aside className="floating-transport" aria-label="Demo playback">
-          <span className="tool-label">YOUR SESSION</span>
+        <aside className="floating-transport" aria-label={t("Demo playback", "示範播放")}>
+          <span className="tool-label">{t("YOUR SESSION", "你的節奏")}</span>
           <Transport compact />
         </aside>
       )}

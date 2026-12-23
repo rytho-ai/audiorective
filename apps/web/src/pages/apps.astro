@@ -1,4 +1,5 @@
 ---
+import { categories as zhCategories } from "../data/gallery-zh";
 import Gallery from "../components/Gallery.astro";
 import AppGrid from "../components/AppGrid.astro";
 import apps from "../data/apps.json";
@@ -7,22 +8,23 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
 
 <Gallery
   title="Apps"
+  zhDescription="每款都能直接在瀏覽器裡玩。編曲、寫譜、混合兩首歌，或打造一個會唱歌的世界。"
   count={apps.length}
   description="Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings."
 >
   <div class="tools">
-    <div role="group" aria-label="Filter by activity">
+    <div role="group" data-zh-label="依活動類型篩選" aria-label="Filter by activity">
       {categories.map((name) => (
-        <button aria-pressed={name === "All"} data-filter={name}>
+        <button data-zh={zhCategories[name]} aria-pressed={name === "All"} data-filter={name}>
           {name}
         </button>
       ))}
     </div>
-    <input type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
+    <input data-zh-label="搜尋應用程式或套件" data-zh-placeholder="搜尋應用程式或套件" type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
   </div>
   <h2 class="sr"><span role="status"></span></h2>
   <div id="empty" hidden>
-    No apps match your filters. <button>Clear filters</button>
+    <span data-zh="沒有符合條件的應用程式。">No apps match your filters.</span> <button data-zh="清除篩選條件">Clear filters</button>
   </div>
   <AppGrid />
 </Gallery>
@@ -42,19 +44,12 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
     for (const b of filters) b.setAttribute("aria-pressed", String(b.dataset.filter === category));
     let count = 0;
     for (const card of cards) {
-      const text = [
-        card.dataset.category,
-        card.querySelector("h3")?.textContent,
-        card.querySelector(".pk")?.textContent,
-        card.querySelector("p")?.textContent,
-      ]
-        .join(" ")
-        .toLowerCase();
+      const text = card.dataset.search!;
       card.hidden = (category !== "All" && category !== card.dataset.category) || !text.includes(query);
       if (!card.hidden) count++;
     }
     empty.hidden = count > 0;
-    document.querySelector('main [role="status"]')!.textContent = count === 1 ? "1 app" : count + " apps";
+    document.querySelector('main [role="status"]')!.textContent = document.documentElement.lang === "zh-Hant" ? `共 ${count} 款應用程式` : count === 1 ? "1 app" : count + " apps";
     const url = new URL(location.href);
     if (category === "All") url.searchParams.delete("category");
     else url.searchParams.set("category", category);
@@ -75,6 +70,7 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
     update();
     search.focus();
   });
+  document.addEventListener("site-language", update);
   update();
 </script>
 <style>

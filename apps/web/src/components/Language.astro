@@ -1,0 +1,31 @@
+<div id="site-language" role="group" aria-label="Language" data-zh-label="語言" hidden>
+  <button lang="zh-Hant" type="button">繁中</button>
+  <button lang="en" type="button">EN</button>
+</div>
+
+<script>
+  import { mountLanguage } from "./siteLanguage";
+  const control = document.getElementById("site-language");
+  if (control) mountLanguage(control);
+</script>
+<style>
+  div:not([hidden]) {
+    display: flex;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+  }
+  button {
+    min-width: 44px;
+    min-height: 34px;
+    font: 500 13px var(--body);
+    background: transparent;
+    border: none;
+    color: var(--fg-dim);
+    border-radius: 4px;
+  }
+  button:hover { color: var(--fg); }
+  button[aria-pressed="true"] {
+    color: var(--bg);
+    background: var(--accent);
+  }
+</style>

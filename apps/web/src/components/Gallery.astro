@@ -3,23 +3,24 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 interface Props {
   title: "Apps" | "Examples";
   description: string;
+  zhDescription: string;
   count: number;
 }
 const { title, description, count } = Astro.props;
 ---
 
-<BaseLayout title={title} description={description}>
+<BaseLayout zhTitle={title === "Apps" ? "應用程式" : "範例"} zhDescription={Astro.props.zhDescription} title={title} description={description}>
   <main>
     <header>
       <div>
-        <p class="label">
+        <p class="label" data-zh={`Audiorective / ${count} ${title === "Apps" ? "款應用程式" : "個範例"}`}>
           Audiorective / {String(count).padStart(2, "0")} {title}
         </p>
-        <h1>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
+        <h1 data-zh={title === "Apps" ? "動手玩音樂" : "試試各項功能"}>{title === "Apps" ? "Play the collection." : "Explore the parts."}</h1>
       </div>
       <div>
-        <p>{description}</p>
-        {title === "Apps" ? <a href="/examples/">Explore code examples →</a> : <a href="/apps/">Browse complete apps →</a>}
+        <p data-zh={Astro.props.zhDescription}>{description}</p>
+        {title === "Apps" ? <a data-zh="查看程式碼範例 →" href="/examples/">Explore code examples →</a> : <a data-zh="瀏覽完整應用程式 →" href="/apps/">Browse complete apps →</a>}
       </div>
     </header>
     <slot />

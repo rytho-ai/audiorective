@@ -1,13 +1,15 @@
 ---
+import Language from "./Language.astro";
+const { bilingual } = Astro.props;
 const links = [
-  { label: "Docs", href: "/docs/overview" },
-  { label: "Examples", href: "/examples" },
-  { label: "Apps", href: "/apps" },
+  { label: "Docs", zh: "文件", href: "/docs/overview" },
+  { label: "Examples", zh: "範例", href: "/examples" },
+  { label: "Apps", zh: "應用程式", href: "/apps" },
   { label: "GitHub ↗", href: "https://github.com/rytho-ai/audiorective" },
 ];
 ---
 
-<nav class="site-nav" aria-label="Main navigation">
+<nav data-zh-label="主選單" class="site-nav" aria-label="Main navigation">
   <a class="brand" href="/">
     <img src="/logo.svg" alt="" width="32" height="32" />
     <span class="wordmark">audiorective<span aria-hidden="true">/</span></span>
@@ -15,12 +17,13 @@ const links = [
   <ul>
     {links.map((link) => (
       <li>
-        <a href={link.href} aria-current={(Astro.url.pathname.startsWith(link.href) || (link.href === "/examples" && Astro.url.pathname.startsWith("/showroom/"))) ? "page" : undefined}>
+        <a data-zh={link.zh} href={link.href} aria-current={(Astro.url.pathname.startsWith(link.href) || (link.href === "/examples" && Astro.url.pathname.startsWith("/showroom/"))) ? "page" : undefined}>
           {link.label}
         </a>
       </li>
     ))}
   </ul>
+  {bilingual && <Language />}
 </nav>
 <style>
   .site-nav {
@@ -28,6 +31,7 @@ const links = [
     justify-content: space-between;
     align-items: center;
     gap: 24px;
+    flex-wrap: wrap;
     padding: 20px max(24px, calc((100vw - 1120px) / 2));
     border-bottom: 1px solid var(--line);
   }
@@ -56,8 +60,9 @@ const links = [
   ul {
     display: flex;
     gap: 24px;
+    margin-inline-start: auto;
     list-style: none;
-    margin: 0;
+    margin-block: 0;
     padding: 0;
   }
   li a {
@@ -70,14 +75,18 @@ const links = [
   li a[aria-current] {
     color: var(--accent);
   }
-  @media (max-width: 560px) {
+  @media (max-width: 700px) {
     .site-nav {
       padding: 18px 20px;
       gap: 12px;
       flex-wrap: wrap;
     }
     ul {
-      gap: 20px;
+      gap: 10px;
+      width: 100%;
+      justify-content: space-between;
+      order: 1;
+      flex-wrap: wrap;
     }
     .brand {
       font-size: 25px;

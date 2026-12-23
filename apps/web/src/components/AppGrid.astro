@@ -1,4 +1,5 @@
 ---
+import { appDescriptions, categories } from "../data/gallery-zh";
 import catalog from "../data/apps.json";
 import DemoCard from "./DemoCard.astro";
 interface Props {
@@ -20,8 +21,10 @@ const ref = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main
       thumb={`/showroom/thumbs/app-${a.slug}.jpg`}
       title={a.title}
       blurb={a.blurb}
+      zhBlurb={appDescriptions[a.slug]}
       packages={a.packages}
       category={a.category}
+      search={featured ? undefined : [a.category, categories[a.category], a.title, ...a.packages, a.blurb, appDescriptions[a.slug]].join(" ").toLowerCase()}
       open="Open app →"
     />
   ))}

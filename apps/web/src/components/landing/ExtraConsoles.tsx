@@ -1,3 +1,4 @@
+import { useText } from "./useText";
 import { useEffect, useRef, useState } from "react";
 import { useValue } from "@audiorective/react";
 import { encodeWav, pcmFromAudioBuffer, type PCMData } from "@audiorective/core";
@@ -53,16 +54,18 @@ function Bar({ label, lufs }: { label: string; lufs: number | null }) {
 }
 
 function MeterReadout({ meter }: { meter: LiveLoudness }) {
+  const t = useText();
   const levels = useValue(meter.cells.levels);
   return (
     <>
-      <Bar label="Momentary" lufs={levels.momentaryLUFS} />
-      <Bar label="Short-term" lufs={levels.shortTermLUFS} />
+      <Bar label={t("Momentary", "瞬時")} lufs={levels.momentaryLUFS} />
+      <Bar label={t("Short-term", "短期")} lufs={levels.shortTermLUFS} />
     </>
   );
 }
 
 export function Measure() {
+  const t = useText();
   const { master, core, machine } = useEngine();
   const state = useValue(machine.state);
   const [meter, setMeter] = useState<LiveLoudness | null>(null);
@@ -91,20 +94,20 @@ export function Measure() {
   return (
     <div className="effects-console meter-console">
       <div className="console-panel-header">
-        <span>Master loudness</span>
+        <span>{t("Master loudness", "主輸出響度")}</span>
         <span className="tool-label">LiveLoudness</span>
       </div>
       {meter ? (
         <MeterReadout meter={meter} />
       ) : (
         <>
-          <Bar label="Momentary" lufs={null} />
-          <Bar label="Short-term" lufs={null} />
+          <Bar label={t("Momentary", "瞬時")} lufs={null} />
+          <Bar label={t("Short-term", "短期")} lufs={null} />
         </>
       )}
       <div className="console-readout">
-        <span>{state === "playing" ? "METERING" : "PRESS PLAY"}</span>
-        <span>{failed ? "WORKLET UNAVAILABLE" : "LUFS · BS.1770-4"}</span>
+        <span>{state === "playing" ? t("METERING", "量測中") : t("PRESS PLAY", "請按播放")}</span>
+        <span>{failed ? t("WORKLET UNAVAILABLE", "無法載入音訊處理模組") : "LUFS · BS.1770-4"}</span>
       </div>
     </div>
   );
@@ -120,6 +123,7 @@ interface Bounce {
 }
 
 function Waveform({ pcm }: { pcm: PCMData }) {
+  const t = useText();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = canvas.current!;
@@ -155,10 +159,11 @@ function Waveform({ pcm }: { pcm: PCMData }) {
     observer.observe(el);
     return () => observer.disconnect();
   }, [pcm]);
-  return <canvas ref={canvas} className="bounce-wave" aria-label="Rendered waveform" role="img" />;
+  return <canvas ref={canvas} className="bounce-wave" aria-label={t("Rendered waveform", "算繪完成的波形")} role="img" />;
 }
 
 export function BounceIt() {
+  const t = useText();
   const { machine, filter, delay, master } = useEngine();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -227,33 +232,37 @@ export function BounceIt() {
   return (
     <div className="effects-console bounce-console">
       <div className="console-panel-header">
-        <span>Offline render</span>
+        <span>{t("Offline render", "離線算繪")}</span>
         <span className="tool-label">renderTimeline</span>
       </div>
       <div className="effect-controls">
         <button className="console-button console-button--primary" disabled={busy} onClick={() => void render()}>
-          {busy ? "Rendering…" : `Bounce ${BARS} bars`}
+          {busy ? t("Rendering…", "算繪中…") : t(`Bounce ${BARS} bars`, `算繪 ${BARS} 小節`)}
           <span aria-hidden="true">●</span>
         </button>
         {bounce && (
           <button className="console-button" onClick={() => download(bounce.blob, `audiorective-beat-${Math.round(bounce.bpm)}bpm.wav`)}>
-            Download WAV
+            {t("Download WAV", "下載 WAV")}
             <span aria-hidden="true">↓</span>
           </button>
         )}
       </div>
-      {bounce ? <Waveform pcm={bounce.pcm} /> : <div className="bounce-wave bounce-wave--empty">Your bounce appears here.</div>}
+      {bounce ? (
+        <Waveform pcm={bounce.pcm} />
+      ) : (
+        <div className="bounce-wave bounce-wave--empty">{t("Your bounce appears here.", "算繪完成後，波形會顯示在這裡。")}</div>
+      )}
       <div className="console-readout">
-        <span>{busy ? "RENDERING" : bounce ? "READY" : "IDLE"}</span>
+        <span>{busy ? t("RENDERING", "算繪中") : bounce ? t("READY", "就緒") : t("IDLE", "待命")}</span>
         <span>
           {bounce
             ? `${bounce.seconds.toFixed(1)} S · ${Math.round(bounce.bpm)} BPM · ${(bounce.blob.size / 1024).toFixed(0)} KB`
-            : `${BARS} BARS · CURRENT TEMPO AND FX`}
+            : t(`${BARS} BARS · CURRENT TEMPO AND FX`, `${BARS} 小節 · 目前速度與效果`)}
         </span>
       </div>
       {error && (
         <p className="demo-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>
@@ -265,8 +274,9 @@ export function BounceIt() {
 const GM_DRUM_CHANNEL = 9;
 
 export function OpenInDaw() {
+  const t = useText();
   const { machine } = useEngine();
-  const [saved, setSaved] = useState("");
+  const [saved, setSaved] = useState<{ notes: number; bpm: number } | null>(null);
   const [error, setError] = useState("");
 
   const exportProject = () => {
@@ -297,7 +307,7 @@ export function OpenInDaw() {
       }
       const bytes = saveDawProject(project);
       download(new Blob([bytes], { type: "application/octet-stream" }), `audiorective-beat-${Math.round(bpm)}bpm.dawproject`);
-      setSaved(`${machine.tracks.length} TRACKS · ${notes} NOTES · ${Math.round(bpm)} BPM`);
+      setSaved({ notes, bpm: Math.round(bpm) });
     } catch (e) {
       setError(e instanceof Error ? e.message : "The export failed. Please try again.");
     } finally {
@@ -307,27 +317,36 @@ export function OpenInDaw() {
 
   return (
     <div className="effects-console daw-console">
-      <div className="signal-path" aria-label="Export path">
-        <span>Pattern</span>
+      <div className="signal-path" aria-label={t("Export path", "匯出流程")}>
+        <span>{t("Pattern", "節奏")}</span>
         <b>→</b>
-        <span>Project</span>
+        <span>{t("Project", "專案")}</span>
         <b>→</b>
         <span className="path-active">.dawproject</span>
       </div>
       <div className="effect-controls">
         <button className="console-button console-button--primary" onClick={exportProject}>
-          Download .dawproject
+          {t("Download .dawproject", "下載 .dawproject")}
           <span aria-hidden="true">↓</span>
         </button>
-        <p className="console-note daw-note">Opens in Bitwig and other DAWs as four MIDI tracks, one per drum voice.</p>
+        <p className="console-note daw-note">
+          {t("Opens in Bitwig and other DAWs as four MIDI tracks, one per drum voice.", "用 Bitwig 等 DAW 開啟時，每種鼓聲各佔一軌，共四軌 MIDI。")}
+        </p>
       </div>
       <div className="console-readout">
-        <span>{saved ? "SAVED" : "READY"}</span>
-        <span>{saved || `${BARS} BARS · 1 CLIP PER VOICE`}</span>
+        <span>{saved ? t("SAVED", "已儲存") : t("READY", "就緒")}</span>
+        <span>
+          {saved
+            ? t(
+                `${machine.tracks.length} TRACKS · ${saved.notes} NOTES · ${saved.bpm} BPM`,
+                `${machine.tracks.length} 軌 · ${saved.notes} 個音符 · ${saved.bpm} BPM`,
+              )
+            : t(`${BARS} BARS · 1 CLIP PER VOICE`, `${BARS} 小節 · 每種鼓聲一個片段`)}
+        </span>
       </div>
       {error && (
         <p className="demo-error" role="alert">
-          {error}
+          {t(error)}
         </p>
       )}
     </div>

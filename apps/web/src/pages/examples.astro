@@ -1,4 +1,5 @@
 ---
+import { examples } from "../data/gallery-zh";
 import Gallery from "../components/Gallery.astro";
 import DemoCard from "../components/DemoCard.astro";
 import { demoOrder, demos } from "../data/demos";
@@ -7,6 +8,7 @@ const ordered = demoOrder.map((slug) => demos.find((d) => d.slug === slug)!);
 
 <Gallery
   title="Examples"
+  zhDescription="一次試一種技巧。編輯 MIDI、安排節拍或串接效果器，再打開原始碼看看怎麼做。"
   count={ordered.length}
   description="Try one technique at a time. Edit MIDI, schedule a beat or route effects, then open the source to see the code."
 >
@@ -17,6 +19,8 @@ const ordered = demoOrder.map((slug) => demos.find((d) => d.slug === slug)!);
         source={d.source}
         thumb={d.thumb}
         title={d.title}
+        zhTitle={examples[d.slug][0]}
+        zhBlurb={examples[d.slug][1]}
         blurb={d.blurb}
         packages={d.packages}
         open="Try example →"
