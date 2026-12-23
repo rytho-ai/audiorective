@@ -18,9 +18,9 @@ export const status = {
   "status.input": "輸入模式 · {where} · {value} · 按 A–G 輸入",
   "status.notesSelected": "選了 {n} 個音",
   "status.beats": "{n} 拍",
-  "status.clickNote": "點一顆音符開始編輯",
+  "status.clickNote": "點選音符開始編輯",
   "status.rest": "{where} · 休止符 · 按 A–G 填入音符",
-  "status.idle": "點一顆音符或休止符開始編輯，按 N 進入輸入模式",
+  "status.idle": "點音符或休止符就能編輯。按 N 開始輸入音符。",
   "tech.bend.half": "推弦 ½",
   "tech.bend.whole": "推弦 全",
 } as const;

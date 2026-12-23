@@ -16,13 +16,13 @@ export const strings: StringTable = {
   "zh-Hant": {
     "cmd.historyCopy": "複製這場的歌單",
     "cmd.historyClear": "清除播放紀錄",
-    "history.empty": "還沒有放過的歌：一首歌在 master 上播滿 30 秒才算。",
+    "history.empty": "還沒有播放紀錄。歌曲在主輸出播滿 30 秒才會列入。",
     "history.copied": "歌單已複製（{n} 首）。",
     "history.copyFailed": "瀏覽器不允許寫入剪貼簿。",
     "lib.crate.history": "播放紀錄",
     "lib.played": "這場在 {time} 放過",
     "lib.history.copy": "複製歌單",
     "lib.history.clear": "清除紀錄",
-    "lib.history.empty": "放過的歌會依順序列在這裡：在 master 上播滿 30 秒才算。",
+    "lib.history.empty": "歌曲在主輸出播滿 30 秒，就會照播放順序列在這裡。",
   },
 };
