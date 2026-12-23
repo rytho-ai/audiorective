@@ -1,0 +1,79 @@
+.instrument-language {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-width: 48px;
+  min-height: 32px;
+  padding: 0 6px;
+  color: inherit;
+  font:
+    600 12px/1 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
+  pointer-events: auto;
+  border-radius: 8px;
+  vertical-align: middle;
+}
+.instrument-language::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-1px) rotate(45deg);
+}
+.instrument-language:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.instrument-language:focus-within {
+  outline: 2px solid currentColor;
+}
+.instrument-language > select {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  opacity: 0 !important;
+  display: block !important;
+  cursor: pointer;
+  pointer-events: auto;
+}
+dialog .instrument-language {
+  margin-inline-start: auto;
+}
+.first-play > .instrument-language,
+.sg-root > .instrument-language,
+.sg-leave > .instrument-language {
+  position: fixed;
+  z-index: 12;
+  bottom: 12px;
+  right: 52px;
+  background: #21232cea;
+  color: white;
+  border: 1px solid #ffffff38;
+  border-radius: 20px;
+}
+.first-play[data-app="pitch"] > .instrument-language {
+  bottom: auto;
+  top: 9px;
+  right: 48px;
+}
+.sg-root > .instrument-language,
+.sg-leave > .instrument-language {
+  bottom: auto;
+  top: 12px;
+  right: 12px;
+}
+html[lang="zh-Hant"] #instructions :is(p, dt, dd, button),
+html[lang="zh-Hant"] .first-play :is(p, strong) {
+  letter-spacing: normal;
+  line-height: 1.55;
+}

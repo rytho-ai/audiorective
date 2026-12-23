@@ -70,7 +70,8 @@ if ("showPopover" in HTMLElement.prototype) {
   }
   function pick(event) {
     const select = event.target;
-    if (!(select instanceof HTMLSelectElement) || select.multiple || select.size > 1 || select.disabled) return;
+    if (!(select instanceof HTMLSelectElement) || select.closest(".instrument-language") || select.multiple || select.size > 1 || select.disabled)
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (menu.matches(":popover-open")) menu.hidePopover();

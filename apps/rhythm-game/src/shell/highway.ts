@@ -1,3 +1,4 @@
+import { t as translateLabel } from "../i18n";
 // Highway renderer. Ported from the approved mockup; the engine, judging and input are removed.
 // Time -> position: s = 1 / (1 + K*clamp(dt,-0.2,4)/SHOW), y = Y0 + (YS-Y0)*s, x = 720 + u*lw*s (see SHELL.md).
 import { beatFrac, clamp, hex, rnd, type Renderer, type State } from "./state";
@@ -91,7 +92,7 @@ export function createHighway(cv: HTMLCanvasElement, g: CanvasRenderingContext2D
     g.textAlign = al;
     g.textBaseline = "middle";
     g.letterSpacing = ls + "px";
-    g.fillText(s, x + (al === "center" ? ls / 2 : 0), y);
+    g.fillText(translateLabel(s), x + (al === "center" ? ls / 2 : 0), y);
     g.letterSpacing = "0px";
   };
   const rr = (x: number, y: number, w: number, h: number, r: number | number[]) => {

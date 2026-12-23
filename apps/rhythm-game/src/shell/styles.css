@@ -768,3 +768,15 @@ body {
   border-radius: 10px;
   box-shadow: 3px 4px 0 rgba(90, 58, 40, 0.22);
 }
+@media (max-width: 590px) {
+  .rg .rg-ctl button span,
+  .rg .rg-ctl kbd {
+    display: none;
+  }
+  .rg .rg-ctl button {
+    padding-inline: 8px;
+  }
+  .rg .rg-ctl {
+    gap: 4px;
+  }
+}

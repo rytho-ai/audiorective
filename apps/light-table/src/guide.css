@@ -112,3 +112,11 @@
     font-size: 13px;
   }
 }
+.room aside > .instrument-language {
+  float: right;
+  width: 48px;
+  margin-top: 2px;
+}
+.room aside > #how {
+  width: calc(100% - 54px);
+}

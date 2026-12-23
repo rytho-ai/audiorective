@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { $, button, c, dot, grad, line, stage, hypot, local, rect, path } from "./stage.js";
 // Shared controls and drawing tools for the workshop tables.
 function workshopTools(names, choose) {
@@ -26,7 +27,7 @@ function engraving(text, x, y, color, size = 12, align = "center") {
   c.textAlign = align;
   c.textBaseline = "middle";
   c.fillStyle = color;
-  c.fillText(text, x, y);
+  c.fillText(translateLabel(String(text)), x, y);
 }
 function brass(x, y, r) {
   dot(x + 1, y + 3, r + 1, "#160d09ab");

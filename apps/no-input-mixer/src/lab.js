@@ -1,3 +1,4 @@
+import "./i18n";
 import { registerWorklet } from "@audiorective/core";
 import { openAudio } from "./audio.js";
 // A no-input mixer: the only "source" is the mixer's own output, routed back in.

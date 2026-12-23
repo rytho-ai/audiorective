@@ -9,7 +9,7 @@ for (const app of readdirSync("apps")) {
   if (!existsSync(join(root, "i18n"))) continue;
   for (const file of readdirSync(root, { recursive: true })) {
     if (file.startsWith("i18n" + sep)) continue;
-    if (!/\.(ts|tsx|astro)$/.test(file) || /\.(test|spec)\.tsx?$/.test(file)) continue;
+    if (!/\.(js|ts|tsx|astro)$/.test(file) || /\.(test|spec)\.[jt]sx?$/.test(file)) continue;
     const path = join(root, file);
     const source = readFileSync(path, "utf8");
     if (!han.test(source)) continue;

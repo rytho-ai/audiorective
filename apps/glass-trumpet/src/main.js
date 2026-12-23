@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { attach as attachThree } from "@audiorective/threejs";
 import { loadAudioBuffer, playSound } from "@audiorective/core";
 import { attachRenderer, openAudio, channel } from "./audio.js";
@@ -1278,11 +1279,20 @@ function animate(ms) {
     cents = Math.round((noteOn - nearest) * 100);
   const offset = cents ? " " + (cents > 0 ? "+" : "") + cents + "¢" : "";
   const text = noteOn
-    ? "Written " + note(nearest) + offset + " Concert " + note(nearest - 2) + " " + (active ? "Valves " + active : "Open")
+    ? translateLabel("Written") +
+      " " +
+      note(nearest) +
+      offset +
+      " " +
+      translateLabel("Concert") +
+      " " +
+      note(nearest - 2) +
+      " " +
+      (active ? translateLabel("Valves") + " " + active : translateLabel("Open"))
     : playing
       ? "Breathing"
       : active
-        ? "Valves " + active + " Waiting for breath"
+        ? translateLabel("Valves") + " " + active + " " + translateLabel("Waiting for breath")
         : "B♭ / Three-valve trumpet";
   if ($("readout").textContent !== text) $("readout").textContent = text;
   if (meter) {

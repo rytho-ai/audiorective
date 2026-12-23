@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { openAudio, closeAudio, channel, startLoop } from "./audio.js";
 import "./style.css";
 const $ = (id) => document.getElementById(id),
@@ -59,7 +60,7 @@ function txt(t, x, y, z = "#fff", s = 16, align = "center") {
   c.textBaseline = "middle";
   c.font = "600 " + s + "px system-ui";
   c.fillStyle = z;
-  c.fillText(t, x, y);
+  c.fillText(translateLabel(String(t)), x, y);
 }
 function local(x, y, a, fn) {
   c.save();
@@ -203,6 +204,7 @@ function slide(label, a, b, v, fn) {
   return r;
 }
 function info(t) {
+  t = translateLabel(t);
   if ($("info").textContent !== t) $("info").textContent = t;
 }
 function arrangeTools() {

@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { openAudio, closeAudio, channel } from "./audio.js";
 import { playSound } from "@audiorective/core";
 import "./style.css";
@@ -137,6 +138,7 @@ function slide(label, a, b, v, fn) {
   return r;
 }
 function info(t) {
+  t = translateLabel(t);
   if ($("info").textContent !== t) $("info").textContent = t;
 }
 function arrangeTools() {

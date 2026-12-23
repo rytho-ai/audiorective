@@ -1,3 +1,4 @@
+import { t as translateLabel } from "../i18n";
 import type {
   BankScreen,
   BusScreen,
@@ -166,6 +167,18 @@ export function createOled(): Oled {
     const sc = size >= 16 ? 2 : 1;
     const s2 = String(str).toUpperCase();
     const w = textW(s2, sc, bold);
+    // The engraved key legends stay in English. Render localized OLED messages with system glyphs.
+    const label = translateLabel(s2);
+    if (label !== s2) {
+      g.save();
+      g.font = (size >= 16 ? "14px" : "8px") + " system-ui";
+      g.textAlign = align;
+      g.textBaseline = "middle";
+      g.fillStyle = color;
+      g.fillText(label, x, y + 2.5 * sc, Math.max(w, 12));
+      g.restore();
+      return;
+    }
     let cx = Math.round(align === "center" ? x - w / 2 : align === "right" ? x - w : x);
     g.fillStyle = color;
     for (const ch of s2) {

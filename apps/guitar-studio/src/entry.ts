@@ -1,3 +1,4 @@
+import "./i18n";
 const query = new URLSearchParams(location.search);
 if (query.has("classic") || query.has("mcp")) {
   document.title = "Classic Rig · Guitar Studio";

@@ -1,3 +1,4 @@
+import { t as translateLabel } from "./i18n";
 import { openAudio } from "./audio.js";
 import { playSound } from "@audiorective/core";
 // Light the machined parts once in Three.js, then composite at physics coordinates.
@@ -265,7 +266,7 @@ function label(t, x, y, size, color) {
   c.fillStyle = color;
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.fillText(t, x, y);
+  c.fillText(translateLabel(String(t)), x, y);
 }
 const cream = "#fff8df";
 function point(e) {

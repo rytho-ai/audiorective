@@ -1,3 +1,4 @@
+import "./i18n";
 import { firstPlay } from "../../first-play";
 // Entry point: mounts the shell and, unless ?shelldemo, wires the auto-pitch engine (src/engine/) to it.
 import { createShell } from "./shell";
