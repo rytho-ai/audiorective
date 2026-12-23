@@ -1,5 +1,6 @@
 ---
-import { examples } from "../data/gallery-zh";
+import { ui } from "@audiorective/i18n/web/site";
+import { examples } from "@audiorective/i18n/web/gallery";
 import Gallery from "../components/Gallery.astro";
 import DemoCard from "../components/DemoCard.astro";
 import { demoOrder, demos } from "../data/demos";
@@ -8,9 +9,9 @@ const ordered = demoOrder.map((slug) => demos.find((d) => d.slug === slug)!);
 
 <Gallery
   title="Examples"
-  zhDescription="想知道怎麼錄 MIDI、切鼓聲或串接效果器？每個範例都能直接操作，旁邊也有原始碼。"
+  zhDescription={ui.examplesDescription.zh}
   count={ordered.length}
-  description="Try one technique at a time. Edit MIDI, schedule a beat or route effects, then open the source to see the code."
+  description={ui.examplesDescription.en}
 >
   <div class="grid">
     {ordered.map((d) => (
@@ -18,12 +19,12 @@ const ordered = demoOrder.map((slug) => demos.find((d) => d.slug === slug)!);
         href={d.route}
         source={d.source}
         thumb={d.thumb}
-        title={d.title}
-        zhTitle={examples[d.slug][0]}
-        zhBlurb={examples[d.slug][1]}
-        blurb={d.blurb}
+        title={examples[d.slug].title.en}
+        zhTitle={examples[d.slug].title.zh}
+        zhBlurb={examples[d.slug].blurb.zh}
+        blurb={examples[d.slug].blurb.en}
         packages={d.packages}
-        open="Try example →"
+        open={ui.tryDemo.en}
       />
     ))}
   </div>

@@ -1,4 +1,4 @@
-import type { StringTable } from "../../core/i18n";
+import type { StringTable } from "./types";
 
 // DJ terms (VINYL, SLIP, KEYLOCK, QUANTIZE, HOT CUE, ROLL, SAMPLER, LOOP, CUE, PLAY, PITCH, SYNC, LOAD, FX, CUE MIX, PHONES) stay English.
 export const strings: StringTable = {

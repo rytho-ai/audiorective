@@ -1,15 +1,16 @@
 ---
+import { ui } from "@audiorective/i18n/web/site";
 import Language from "./Language.astro";
 const { bilingual } = Astro.props;
 const links = [
-  { label: "Docs", zh: "文件", href: "/docs/overview" },
-  { label: "Examples", zh: "範例", href: "/examples" },
-  { label: "Apps", zh: "應用程式", href: "/apps" },
+  { label: ui.docs.en, zh: ui.docs.zh, href: "/docs/overview" },
+  { label: ui.examples.en, zh: ui.examples.zh, href: "/examples" },
+  { label: ui.apps.en, zh: ui.apps.zh, href: "/apps" },
   { label: "GitHub ↗", href: "https://github.com/rytho-ai/audiorective" },
 ];
 ---
 
-<nav data-bilingual={bilingual || undefined} data-zh-label="主選單" class="site-nav" aria-label="Main navigation">
+<nav data-bilingual={bilingual || undefined} data-zh-label={ui.menu.zh} class="site-nav" aria-label={ui.menu.en}>
   <a class="brand" href="/">
     <img src="/logo.svg" alt="" width="32" height="32" />
     <span class="wordmark">audiorective<span aria-hidden="true">/</span></span>

@@ -8,7 +8,7 @@ import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { buttonRow, group, infoRow, toggleRow } from "../../ui/rows";
 import { DEFAULT_PORT, McpLink, mcpEnabled, mcpPort, urlOverride, type McpStatus } from "./link";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/mcp";
 import { buildTools } from "./tools";
 import "./mcp.css";
 

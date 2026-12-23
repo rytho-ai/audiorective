@@ -6,7 +6,7 @@ import { lib, queueAnalysisOfAll, setLibraryController } from "./api";
 import { LibraryController } from "./controller";
 import { installFolderDrop } from "./folders";
 import { mountLibraryRoute } from "./route";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/library";
 import { importFromUrl, urlImportMessage } from "./url-import";
 
 export const feature: Feature = {

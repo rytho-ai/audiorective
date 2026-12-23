@@ -31,3 +31,53 @@ export const packages: Record<string, [string, string]> = {
   playcanvas: ["PlayCanvas", "把音源接到場景裡的 Entity，讓聲音跟著它移動。"],
   devtools: ["開發工具", "測試時量延遲和訊號強度，檢查有沒有爆音。"],
 };
+
+export const packageGroups = [
+  ["Foundation", [["core", "Playback and state", "Reactive parameters, processors, players, graph routing, offline rendering.", "/docs/core"]]],
+  [
+    "Time and notes",
+    [
+      ["clock", "Transport and tempo", "Look-ahead scheduling, tempo, bars and beats.", "/docs/clock"],
+      ["sequencer", "Step sequencer", "Lanes of steps from one-line patterns.", "/docs/sequencer"],
+      ["launcher", "Clip launcher", "Scenes and clips launched on the beat.", "/docs/launcher"],
+      ["midi", "MIDI", "Note clips, MIDI files, live keyboards and recording.", "/docs/midi"],
+      ["score", "Score", "Staff and numbered notation, marks, repeats and MusicXML.", "/docs/score"],
+    ],
+  ],
+  [
+    "Sound",
+    [
+      ["effects", "Effects and mixing", "Filters, delays, dynamics, pitch shift, channel strips, sends.", "/docs/effects"],
+      ["synth", "Synth modules", "Oscillator, LFO, envelope, VCA and noise.", "/docs/synth"],
+      ["pads", "Pad bank", "One-shot pads with choke groups.", "/docs/pads"],
+      ["rack", "Modular rack", "A patch as plain JSON, kept live as a graph.", "/docs/rack"],
+      ["host", "WebCLAP host", "Run third-party plug-ins in the browser.", "/docs/host"],
+    ],
+  ],
+  [
+    "Media and analysis",
+    [
+      ["player", "Player", "Range playback, loops and time-stretch.", "/docs/player"],
+      ["recorder", "Recorder", "Microphone input and sample-accurate takes.", "/docs/recorder"],
+      ["samples", "Sample library", "Import, decode and share user audio.", "/docs/samples"],
+      ["analysis", "Analysis", "Beats, key, chords, tags, loudness and pitch.", "/docs/analysis"],
+    ],
+  ],
+  [
+    "App layer",
+    [
+      ["widgets", "Widgets", "Waveform, piano roll, mixer and step-grid views.", "/docs/widgets"],
+      ["daw", "DAW", "Projects, the DAWproject format, browser playback.", "/docs/daw"],
+      ["mcp", "MCP", "Let an AI agent drive your audio page.", "/docs/mcp"],
+    ],
+  ],
+  [
+    "Beside core",
+    [
+      ["react", "React", "Hooks and an engine context.", "/docs/react"],
+      ["threejs", "Three.js", "Spatial sound that follows scene objects.", "/docs/threejs"],
+      ["playcanvas", "PlayCanvas", "Spatial sound bound to entities.", "/docs/playcanvas"],
+      ["devtools", "Devtools", "Measure latency, levels and clicks in tests.", "/docs/devtools"],
+    ],
+  ],
+];

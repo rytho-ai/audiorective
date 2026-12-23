@@ -16,7 +16,7 @@ import type { CommandDef } from "../../core/commands";
 import type { Feature } from "../../core/features";
 import { keyState, MAX_KEY_SHIFT } from "../../engine/key";
 import { BEAT_LOOPS, HOT_CUES, JUMP_BEATS, type DeckCtl } from "../../state/deckctl";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/core-commands";
 
 const NUDGE = 0.04;
 const TEMPO_STEP = 0.01;

@@ -1,7 +1,8 @@
-import type { StringTable } from "../core/i18n";
+import type { StringTable } from "./types";
 
 export const strings: StringTable = {
   en: {
+    "ui.rows.new": "New",
     "shell.brand": "audiorective DJ",
     "shell.route.perform": "Perform",
     "shell.route.library": "Library",
@@ -73,6 +74,7 @@ export const strings: StringTable = {
     "route.stub.body": "This screen is built in a later step.",
   },
   "zh-Hant": {
+    "ui.rows.new": "新增",
     "shell.brand": "audiorective DJ",
     "shell.route.perform": "演出",
     "shell.route.library": "曲庫",

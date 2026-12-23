@@ -14,7 +14,7 @@ import { installKeyboard } from "./keyboard";
 import { installKeyMap } from "./keymap";
 import { midi } from "./midi";
 import { midiSections } from "./midi-settings";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/input";
 
 export const feature: Feature = {
   strings,

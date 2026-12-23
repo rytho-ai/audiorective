@@ -1,16 +1,20 @@
 import { expect, test } from "vitest";
 import { mountLanguage } from "../../src/components/siteLanguage";
-import { categories, appDescriptions, examples } from "../../src/data/gallery-zh";
+import { categories, appDescriptions, examples } from "@audiorective/i18n/web/gallery";
 import apps from "../../src/data/apps.json";
 import { demos } from "../../src/data/demos";
 
 test("every published card and activity has Traditional Chinese copy", () => {
   for (const app of apps) {
-    expect(appDescriptions[app.slug]).toBeTruthy();
+    expect(appDescriptions[app.slug].en).toBeTruthy();
+    expect(appDescriptions[app.slug].zh).toBeTruthy();
     expect(categories[app.category]).toBeTruthy();
   }
   for (const demo of demos) {
-    expect(examples[demo.slug]).toHaveLength(2);
+    for (const lang of ["en", "zh"] as const) {
+      expect(examples[demo.slug].title[lang]).toBeTruthy();
+      expect(examples[demo.slug].blurb[lang]).toBeTruthy();
+    }
   }
 });
 

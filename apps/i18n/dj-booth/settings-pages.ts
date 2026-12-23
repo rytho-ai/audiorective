@@ -1,4 +1,4 @@
-import type { StringTable } from "../../core/i18n";
+import type { StringTable } from "./types";
 
 // Copy from Settings.dc.html (en + zh-Hant); rows the design does not have (second device picker, statuses) are written in the same voice.
 export const strings: StringTable = {

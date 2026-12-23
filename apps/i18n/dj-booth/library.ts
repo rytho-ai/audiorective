@@ -1,6 +1,6 @@
 // features/library/strings.ts: the library's i18n keys (en + zh-Hant). Registered after the Console's, so the keys below that the Console
 // pane also uses ("lib.foot") override its placeholder text. DJ terms (BPM, CUE, FX, SYNC, MASTER) stay English in both tables.
-import type { StringTable } from "../../core/i18n";
+import type { StringTable } from "./types";
 
 export const strings: StringTable = {
   en: {

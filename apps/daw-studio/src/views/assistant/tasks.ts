@@ -1,3 +1,4 @@
+import { originalSections } from "@audiorective/i18n/daw-studio/legacy";
 import type { App } from "../../app";
 import { t } from "../../i18n";
 import { callTool, type Plan } from "./agent";
@@ -16,14 +17,6 @@ interface Section {
   start: number;
   end: number;
 }
-
-// Existing projects can still contain the original demo markers. Never rename saved song data.
-const originalSections = new Map([
-  ["前奏", "Intro"],
-  ["主歌", "Verse"],
-  ["副歌", "Chorus"],
-  ["尾奏", "Outro"],
-]);
 
 function sections(app: App): Section[] {
   const o = app.project.overview();

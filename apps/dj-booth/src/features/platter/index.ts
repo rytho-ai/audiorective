@@ -11,7 +11,7 @@ import { h } from "../../ui/dom";
 import { mountCentre } from "./centre";
 import { mountPlatterDeck } from "./deck";
 import { ROLL_BEATS, slip } from "./state";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/platter";
 
 /** commands of this layout, registered for both decks so keys, MIDI and tools can reach them too */
 function platterCommands(app: App): CommandDef[] {

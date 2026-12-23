@@ -1,5 +1,5 @@
 // What a feature folder exports. `main.ts` finds `src/features/*/index.ts` with import.meta.glob and merges what they export, so a
-// layout, a route, a Settings section, a command or an i18n key is added by adding a folder (or a field in your own folder), never
+// layout, a route, a Settings section, or a command is added by adding a folder (or a field in your own folder), never
 // by editing a shared file.
 import type { App } from "./app";
 import type { CommandDef } from "./commands";

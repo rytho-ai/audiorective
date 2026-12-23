@@ -1,5 +1,6 @@
 ---
-import { categories as zhCategories } from "../data/gallery-zh";
+import { ui } from "@audiorective/i18n/web/site";
+import { categories as zhCategories } from "@audiorective/i18n/web/gallery";
 import Gallery from "../components/Gallery.astro";
 import AppGrid from "../components/AppGrid.astro";
 import apps from "../data/apps.json";
@@ -8,27 +9,28 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
 
 <Gallery
   title="Apps"
-  zhDescription="寫譜、接歌，或用彈珠台編一段節奏。選一款在瀏覽器裡試試，不用安裝。"
+  zhDescription={ui.appsDescription.zh}
   count={apps.length}
-  description="Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings."
+  description={ui.appsDescription.en}
 >
   <div class="tools">
-    <div role="group" data-zh-label="依類別篩選" aria-label="Filter by activity">
+    <div role="group" data-zh-label={ui.filter.zh} aria-label={ui.filter.en}>
       {categories.map((name) => (
         <button data-zh={zhCategories[name]} aria-pressed={name === "All"} data-filter={name}>
           {name}
         </button>
       ))}
     </div>
-    <input data-zh-label="搜尋名稱、玩法或套件" data-zh-placeholder="搜尋名稱、玩法或套件" type="search" placeholder="Find an app or package" aria-label="Find an app or package" />
+    <input data-zh-label={ui.search.zh} data-zh-placeholder={ui.search.zh} type="search" placeholder={ui.search.en} aria-label={ui.search.en} />
   </div>
   <h2 class="sr"><span role="status"></span></h2>
   <div id="empty" hidden>
-    <span data-zh="找不到符合的作品。">No apps match your filters.</span> <button data-zh="清除搜尋和篩選">Clear filters</button>
+    <span data-zh={ui.empty.zh}>{ui.empty.en}</span> <button data-zh={ui.clear.zh}>{ui.clear.en}</button>
   </div>
   <AppGrid />
 </Gallery>
 <script>
+  import { resultCount } from "@audiorective/i18n/web/site";
   const search = document.querySelector<HTMLInputElement>(".tools input")!;
   const filters = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-filter]"));
   const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-category]"));
@@ -49,7 +51,7 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
       if (!card.hidden) count++;
     }
     empty.hidden = count > 0;
-    document.querySelector('main [role="status"]')!.textContent = document.documentElement.lang === "zh-Hant" ? `共 ${count} 款應用程式` : count === 1 ? "1 app" : count + " apps";
+    document.querySelector('main [role="status"]')!.textContent = resultCount(count, document.documentElement.lang);
     const url = new URL(location.href);
     if (category === "All") url.searchParams.delete("category");
     else url.searchParams.set("category", category);

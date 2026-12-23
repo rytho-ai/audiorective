@@ -3,7 +3,7 @@
 import "./simple.css";
 import type { Feature } from "../../core/features";
 import { controllerFor } from "./controller";
-import { strings } from "./strings";
+import { strings } from "@audiorective/i18n/dj-booth/simple";
 import { mountSimple } from "./view";
 
 export const feature: Feature = {
