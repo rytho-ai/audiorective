@@ -1,0 +1,82 @@
+<div id="site-language" hidden>
+  <button type="button" aria-expanded="false" aria-controls="language-options" aria-label="Language: English" data-zh-label="語言：繁體中文">
+    <span data-zh="繁中">EN</span>
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+  </button>
+  <div id="language-options" role="group" aria-label="Language" data-zh-label="語言" hidden>
+    <button lang="zh-Hant" type="button">繁體中文</button>
+    <button lang="en" type="button">English</button>
+  </div>
+</div>
+
+<script>
+  import { mountLanguage } from "./siteLanguage";
+  const control = document.getElementById("site-language");
+  if (control) mountLanguage(control);
+</script>
+<style>
+  #site-language {
+    position: relative;
+    z-index: 10;
+  }
+  #site-language button {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--fg-dim);
+    font: inherit;
+  }
+  button[aria-controls] {
+    justify-content: flex-end;
+    margin-block: -6px;
+    min-width: 44px;
+    gap: 5px;
+  }
+  #site-language button:hover, #site-language button[aria-expanded="true"] {
+    color: var(--accent);
+  }
+  button[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  #language-options {
+    position: absolute;
+    inset-inline-end: 0;
+    top: calc(100% + 8px);
+    width: 150px;
+    padding: 4px;
+    background: #222424;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 10px 28px #0006;
+  }
+  #site-language #language-options button {
+    width: 100%;
+    padding: 0 12px;
+    justify-content: space-between;
+    border-radius: 4px;
+    color: var(--fg);
+  }
+  #site-language #language-options button:hover {
+    background: var(--bg-raised);
+  }
+  button[aria-pressed="true"]::after {
+    content: "";
+    width: 5px;
+    height: 10px;
+    border: solid var(--accent);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    margin-bottom: 3px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #language-options { animation: reveal 130ms ease-out; }
+    @keyframes reveal {
+      from { transform: translateY(-4px); }
+    }
+  }
+</style>

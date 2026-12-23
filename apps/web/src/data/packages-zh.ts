@@ -1,0 +1,33 @@
+export const groups: Record<string, string> = {
+  Foundation: "基礎功能",
+  "Time and notes": "時間與音符",
+  Sound: "聲音",
+  "Media and analysis": "媒體與分析",
+  "App layer": "應用層",
+  "Beside core": "延伸工具",
+};
+
+export const packages: Record<string, [string, string]> = {
+  core: ["播放與狀態", "響應式參數、處理器、播放器、訊號路徑與離線算繪。"],
+  clock: ["播放控制與速度", "提前排程、速度、小節與節拍。"],
+  sequencer: ["步進音序器", "用一行文字寫出一軌節奏。"],
+  launcher: ["片段啟動器", "跟著節拍觸發場景與片段。"],
+  midi: ["MIDI", "音符片段、MIDI 檔案、即時鍵盤演奏與錄製。"],
+  score: ["樂譜", "五線譜、簡譜、記號、反覆與 MusicXML。"],
+  effects: ["效果器與混音", "濾波、延遲、動態處理、移調、通道條與傳送。"],
+  synth: ["合成器模組", "振盪器、LFO、包絡、VCA 與雜訊。"],
+  pads: ["打擊墊組", "單次觸發取樣，支援同組互斥播放。"],
+  rack: ["模組機架", "以 JSON 描述接線，即時同步到訊號圖。"],
+  host: ["WebCLAP 宿主", "在瀏覽器裡執行第三方外掛。"],
+  player: ["播放器", "選段播放、循環與時間伸縮。"],
+  recorder: ["錄音機", "麥克風輸入，錄音精確到單一取樣點。"],
+  samples: ["取樣庫", "匯入、解碼與共用使用者的音訊。"],
+  analysis: ["分析", "節拍、調性、和弦、標籤、響度與音高。"],
+  widgets: ["介面元件", "波形、鋼琴捲軸、混音器與步進格線。"],
+  daw: ["數位音訊工作站", "專案、DAWproject 格式與瀏覽器播放。"],
+  mcp: ["MCP", "讓 AI 助手操作你的音訊頁面。"],
+  react: ["React", "Hooks 與音訊引擎的 Context。"],
+  threejs: ["Three.js", "跟隨場景物件移動的空間音訊。"],
+  playcanvas: ["PlayCanvas", "與實體綁定的空間音訊。"],
+  devtools: ["開發工具", "在測試中量測延遲、電平與爆音。"],
+};

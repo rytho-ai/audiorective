@@ -1,3 +1,4 @@
+import { useText } from "./useText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useValue } from "@audiorective/react";
 import { useEngine } from "./audio/engine";
@@ -14,6 +15,7 @@ const TICKS_PER_STEP = 12;
  * section nears the screen (like the PixiJS pad), so the landing's first paint does not carry them.
  */
 export function Notation() {
+  const t = useText();
   const { machine, core } = useEngine();
   const state = useValue(machine.state);
   useValue(machine.currentPattern);
@@ -97,25 +99,32 @@ export function Notation() {
   return (
     <div className="effects-console notation-console" ref={root}>
       <div className="console-panel-header">
-        <span>Drum staff / live pattern</span>
+        <span>{t("Drum staff / live pattern", "鼓譜 / 即時節奏")}</span>
         <span className="tool-label">@audiorective/score</span>
       </div>
       <div
         className="score-scroll"
         ref={scroller}
         role="img"
-        aria-label="The groovebox pattern written as a drum staff. It changes when you edit the pattern."
+        aria-label={t("The groovebox pattern written as a drum staff. It changes when you edit the pattern.", "節奏機的鼓譜會隨節奏編輯即時更新。")}
       >
         <div className="score-stage" style={{ width }}>
           <div className="score-svg" ref={stage} />
           {playhead && <div className="score-playhead" style={{ left: playhead.left, width: playhead.width }} />}
-          {status && <p className="pad-status">{status}</p>}
+          {status && <p className="pad-status">{t(status)}</p>}
         </div>
       </div>
-      <p className="console-note">Clap is a triangle, hat a cross; snare and kick sit on the staff. Muted voices drop out of the score.</p>
+      <p className="console-note">
+        {t(
+          "Clap is a triangle, hat a cross; snare and kick sit on the staff. Muted voices drop out of the score.",
+          "三角形代表拍手聲，叉號代表鈸，小鼓和大鼓標在譜上。靜音的鼓聲會從譜上消失。",
+        )}
+      </p>
       <div className="console-readout">
-        <span>{state === "playing" ? "PLAYING" : state === "paused" ? "PAUSED" : "READY"}</span>
-        <span>4/4 · {Math.ceil(machine.patternLength / 16)} BAR · DRUM STAFF</span>
+        <span>{state === "playing" ? t("PLAYING", "播放中") : state === "paused" ? t("PAUSED", "已暫停") : t("READY", "就緒")}</span>
+        <span>
+          4/4 · {Math.ceil(machine.patternLength / 16)} {t("BAR · DRUM STAFF", "小節 · 鼓譜")}
+        </span>
       </div>
     </div>
   );
