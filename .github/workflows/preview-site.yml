@@ -1,0 +1,95 @@
+name: Preview site
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audiorective-preview-${{ github.event.number }}
+  cancel-in-progress: true
+
+env:
+  WORKER: audiorective-pr-${{ github.event.number }}
+
+jobs:
+  build:
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: apps/web/dist
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Only static assets cross into the deploy job. Never load the production routes.
+  preview:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: cloudflare-preview
+      url: ${{ steps.publish.outputs.url }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: site
+      - id: publish
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          cat > wrangler.json <<EOF_CONFIG
+          {
+            "name": "$WORKER",
+            "compatibility_date": "2026-06-01",
+            "workers_dev": true,
+            "preview_urls": false,
+            "assets": { "directory": "./site", "not_found_handling": "404-page" }
+          }
+          EOF_CONFIG
+          npx --yes wrangler@4.176.0 deploy | tee deploy.log
+          url=$(grep -Eo "https://$WORKER\.[a-z0-9-]+\.workers\.dev" deploy.log | head -1)
+          test -n "$url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "[Open Cloudflare preview]($url/apps/)" >> "$GITHUB_STEP_SUMMARY"
+          curl --fail --silent --show-error --retry 6 --retry-all-errors "$url/apps/" -o /dev/null
+
+  cleanup:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Delete the PR Worker
+        env:
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          status=$(curl -sS -o response.json -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT/workers/scripts/$WORKER")
+          case "$status" in
+            200|404) exit 0 ;;
+            *) cat response.json; exit 1 ;;
+          esac

@@ -1,5 +1,5 @@
 // Copy each example app's build into the site's build, so the showroom can open it at /showroom/apps/<name>/.
-// Run after `pnpm -r build` (Vercel's build command does): every app builds with a relative base, so it runs from that subpath.
+// Run after `pnpm -r build`: every app builds with a relative base, so it runs from that subpath.
 import { cpSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
