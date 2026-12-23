@@ -17,6 +17,6 @@ export const strings: StringTable = {
     "rec.stopAria": "錄音中 {time}：停止並保留檔案（5）",
     "rec.save": "存檔 · {time} · {size}",
     "rec.failed": "錄音中斷：{reason}",
-    "rec.limit": "錄音到達 WAV 檔大小上限（約 6 小時）而停止。先存檔，再開始新的一段。",
+    "rec.limit": "錄音已達 WAV 檔案大小上限（約 6 小時），已停止錄音。請先存檔，再錄下一段。",
   },
 };
