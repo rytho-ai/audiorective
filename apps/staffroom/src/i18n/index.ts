@@ -1,5 +1,5 @@
 /**
- * Messages for the two UI languages, in the shape daw-studio uses (apps/i18n/daw-studio): every user-visible string is a stable id,
+ * Messages for the two UI languages, in the shape daw-studio uses (apps/daw-studio/src/i18n): every user-visible string is a stable id,
  * zh/<area>.ts is the source of truth for the ids and en/<area>.ts must cover exactly the same ones (a type error otherwise, and
  * tests/i18n.test.ts). The code never compares or keys on the text itself.
  *
@@ -15,11 +15,10 @@
  * history list shows them in the current language by reading each back to its message (`historyLabel`, i18n/labels.ts). An agent's own
  * label is shown as it was written.
  */
-import { languageNames } from "@audiorective/i18n/languages";
-import { zh } from "@audiorective/i18n/staffroom/zh";
-import { en } from "@audiorective/i18n/staffroom/en";
+import { zh } from "./zh";
+import { en } from "./en";
 import { labelIn } from "./labels";
-import type { Message, Params } from "@audiorective/i18n/staffroom/types";
+import type { Message, Params } from "./types";
 
 export type Language = "zh-Hant" | "en";
 export type MsgId = keyof typeof zh;
@@ -27,8 +26,8 @@ export type { Params };
 
 /** The languages and how each names itself (always in its own words, so a person can find theirs). */
 export const LANGUAGES: readonly { id: Language; name: string }[] = [
-  { id: "en", name: languageNames.en },
-  { id: "zh-Hant", name: languageNames["zh-Hant"] },
+  { id: "en", name: "English" },
+  { id: "zh-Hant", name: "繁體中文" },
 ];
 export const STORAGE_KEY = "staffroom.language";
 

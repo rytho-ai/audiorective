@@ -1,6 +1,6 @@
 // Console waveforms. Vertical: one centre column holding the two parallel zoom views. Horizontal: two strips stacked above the decks.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { WaveView } from "../../ui/wave";

@@ -1,10 +1,10 @@
 // Settings → Appearance (complete in P0): interface language, layout, skin, Console waveform orientation.
 // Layout choices come from the registered layouts, so a new layout feature shows up here without an edit.
 import type { Feature } from "../../core/features";
-import { languageNames, t } from "../../core/i18n";
+import { languageNames, t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { group, segRow } from "../../ui/rows";
-import { strings } from "@audiorective/i18n/dj-booth/appearance";
+import { strings } from "../../i18n/appearance";
 
 export const feature: Feature = {
   strings,

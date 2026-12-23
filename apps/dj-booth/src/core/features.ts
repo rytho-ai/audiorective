@@ -3,7 +3,7 @@
 // by editing a shared file.
 import type { App } from "./app";
 import type { CommandDef } from "./commands";
-import type { StringTable } from "./i18n";
+import type { StringTable } from "../i18n";
 
 export type Dispose = () => void;
 

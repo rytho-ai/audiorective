@@ -1,8 +1,0 @@
-{
-  "name": "@audiorective/i18n",
-  "private": true,
-  "type": "module",
-  "exports": {
-    "./*": "./*.ts"
-  }
-}

@@ -2,7 +2,7 @@
 // SYNC / MT / Q / CUE / PLAY, the platter display (ring = whole-track progress, click to seek) and the pitch fader with nudge. Everything it changes is a command.
 import type { App } from "../../core/app";
 import { deckDropZone } from "../../core/dnd";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import { BEAT_LOOPS, HOT_CUES, type DeckCtl } from "../../state/deckctl";
 import { fmtBpm, fmtTime, h, setAttr, setText, svg } from "../../ui/dom";

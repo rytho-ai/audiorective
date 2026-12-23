@@ -1,6 +1,6 @@
 // Console mixer row: per-deck TRIM / HI / MID / LOW / FILTER knobs, the two channel faders with level bars, and the crossfader.
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import type { Scope } from "../../core/scope";
 import type { DeckCtl } from "../../state/deckctl";
 import { channelKnob, type ChannelKnob } from "../../ui/channel";

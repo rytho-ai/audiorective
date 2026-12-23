@@ -1,6 +1,6 @@
 // ui/channel.ts: the mixer channel controls every layout needs (TRIM, HI, MID, LOW, FILTER knobs and the channel fader), written once.
 // Each knob maps 0..1 onto a Strip param; EQ is piecewise so the knob centre is 0 dB, the bottom is a kill, the top is +6 dB.
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import type { Scope } from "../core/scope";
 import { BAND_MAX_DB, KILL_DB } from "../engine/strip";
 import type { DeckCtl } from "../state/deckctl";

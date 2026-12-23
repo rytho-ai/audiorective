@@ -3,11 +3,11 @@
 import "./record.css";
 import type { App } from "../../core/app";
 import type { Feature } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { h, setAttr, setText } from "../../ui/dom";
 import { MixRecorder } from "./recorder";
-import { strings } from "@audiorective/i18n/dj-booth/record";
+import { strings } from "../../i18n/record";
 
 const recorders = new WeakMap<App, MixRecorder>();
 const recorderOf = (app: App) => {

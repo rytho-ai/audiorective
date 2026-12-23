@@ -1,6 +1,6 @@
 ---
-import { ui } from "@audiorective/i18n/web/site";
-import { categories as zhCategories } from "@audiorective/i18n/web/gallery";
+import { ui } from "../i18n/site";
+import { categories as zhCategories } from "../i18n/gallery";
 import Gallery from "../components/Gallery.astro";
 import AppGrid from "../components/AppGrid.astro";
 import apps from "../data/apps.json";
@@ -30,7 +30,7 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
   <AppGrid />
 </Gallery>
 <script>
-  import { resultCount } from "@audiorective/i18n/web/site";
+  import { resultCount } from "../i18n/site";
   const search = document.querySelector<HTMLInputElement>(".tools input")!;
   const filters = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-filter]"));
   const cards = Array.from(document.querySelectorAll<HTMLElement>("[data-category]"));

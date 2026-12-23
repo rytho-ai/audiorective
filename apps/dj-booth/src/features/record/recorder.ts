@@ -6,7 +6,7 @@
 import { cell, encodeWavData, encodeWavHeader } from "@audiorective/core";
 import { AudioRecorder, type RecordedAudioChunk } from "@audiorective/recorder";
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 
 const CHANNELS = 2;
 const BIT_DEPTH = 16;

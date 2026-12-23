@@ -2,7 +2,7 @@
 // deck), the key in a deck header ("8A · Am", or "8A → 9A · +1" once the deck is key-shifted), and the harmonic hints Simple's Up next
 // also uses. The hints compare against each deck's EFFECTIVE key (analysed key + shift). The rule itself is engine/key.ts `harmony`.
 import type { App } from "../core/app";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { camelot, harmony, isUncertain, keyLabel, longName, shiftKey, shiftText, type Harmony, type TrackKey } from "../engine/key";
 import type { DeckCtl } from "../state/deckctl";
 import { h, setAttr, setText } from "./dom";

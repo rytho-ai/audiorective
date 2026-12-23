@@ -2,7 +2,7 @@
 // loads on the deck it is dropped on. A deck that is on air refuses: the zone shows the reason while the drag is over it, and a drop
 // leaves a notice with the same text. (A drop target that sets dropEffect "none" never receives `drop`, so the zone always accepts the
 // drop and refuses in the handler.)
-import { t } from "./i18n";
+import { t } from "../i18n";
 import type { App } from "./app";
 import type { Scope } from "./scope";
 import type { DeckCtl } from "../state/deckctl";

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { mountLanguage } from "../../src/components/siteLanguage";
-import { categories, appDescriptions, examples } from "@audiorective/i18n/web/gallery";
+import { mountLanguage } from "../../src/i18n/siteLanguage";
+import { categories, appDescriptions, examples } from "../../src/i18n/gallery";
 import apps from "../../src/data/apps.json";
 import { demos } from "../../src/data/demos";
 

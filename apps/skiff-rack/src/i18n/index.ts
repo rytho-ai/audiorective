@@ -3,8 +3,8 @@
 // zh-Hant table must have exactly the same keys (a type error here, and tests/i18n.test.ts). Hardware silkscreen on the module panels (CLOCK, VCO,
 // FREQUENCY, V/OCT, IN, OUT ...) is not in the tables: like the printing on a real panel it reads the same in every language.
 // The language is chosen once per page load: switching it saves the choice and reloads (the patch is autosaved first, see ui/settings.ts).
-import { en } from "@audiorective/i18n/skiff-rack/en";
-import { zhHant } from "@audiorective/i18n/skiff-rack/zh-hant";
+import { en } from "./en";
+import { zhHant } from "./zh-hant";
 
 export type Lang = "en" | "zh-Hant";
 export type StringKey = keyof typeof en;

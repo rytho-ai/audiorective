@@ -4,9 +4,9 @@
  * to the message it came from: every message of both languages is a candidate, a `{placeholder}` matches any text and its value is put
  * back into the current language's message. A text that is no message of the app (a label an agent wrote) is returned as it is.
  */
-import { en } from "@audiorective/i18n/staffroom/en";
-import { zh } from "@audiorective/i18n/staffroom/zh";
-import type { Message, Params } from "@audiorective/i18n/staffroom/types";
+import { en } from "./en";
+import { zh } from "./zh";
+import type { Message, Params } from "./types";
 import { translate, type Language, type MsgId } from "./index";
 
 type Entry = { id: MsgId; names: string[]; re: RegExp };

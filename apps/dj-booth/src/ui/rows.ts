@@ -2,7 +2,7 @@
 // on the left and one control on the right (segmented choice, switch, info value or button). A Settings section calls `group()` on the
 // element the shell gives it. All text passed in is already translated (call `t()` when mounting; the page remounts on a language switch).
 import type { Scope } from "../core/scope";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { h } from "./dom";
 import { segmented } from "./widgets";
 

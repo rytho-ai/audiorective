@@ -1,4 +1,4 @@
-import { chinese, type Copy } from "@audiorective/i18n/web/console";
+import { chinese, type Copy } from "./console";
 import { useSyncExternalStore } from "react";
 
 function subscribe(update: () => void) {

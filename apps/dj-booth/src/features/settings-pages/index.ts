@@ -5,7 +5,7 @@ import type { AnalyzerInfo } from "@audiorective/analysis";
 import { cell } from "@audiorective/core";
 import type { App } from "../../core/app";
 import type { Feature } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { offered } from "../../core/settings";
 import { loadDemoTracks, type TrackEntry } from "../../state/tracks";
@@ -16,7 +16,7 @@ import { buttonRow, group, infoRow, linkRow, segRow, toggleRow } from "../../ui/
 import { clearLibraryAndRestoreDemo } from "../library/api";
 import { installAutoGain } from "./autogain";
 import { installOutputDevice, listOutputs, outputState } from "./output";
-import { strings } from "@audiorective/i18n/dj-booth/settings-pages";
+import { strings } from "../../i18n/settings-pages";
 
 const note = (...children: (string | Node)[]) => h("p", { class: "row-desc set-note", style: "padding: 0 18px 14px; margin: 0;" }, ...children);
 

@@ -7,10 +7,10 @@ import "./ui/motion.css";
 import "./shell/shell.css";
 import { App } from "./core/app";
 import type { Feature } from "./core/features";
-import { registerStrings } from "./core/i18n";
+import { registerStrings } from "./i18n";
 import { enter, installMotion, swap } from "./core/motion";
 import { settings } from "./core/settings";
-import { strings as shellStrings } from "@audiorective/i18n/dj-booth/shell";
+import { strings as shellStrings } from "./i18n/shell";
 import { mountShell } from "./shell/shell";
 
 const modules = import.meta.glob<{ feature: Feature }>("./features/*/index.ts", { eager: true });

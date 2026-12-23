@@ -1,7 +1,7 @@
 // ui/chord.ts: the chord a deck shows under the playhead and the next one, next to the key ("Am7 → F"). Hidden until the track's chords are known
 // (analysis running, chord analysis off, or the chord model could not run): nothing is drawn that is not read from the audio. Updated from the frame
 // loop, so it follows the playhead, seeks and jumps. The labels are `chordLabel` of the stored Harte label, moved by the deck's key shift.
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { readChords } from "../engine/chords";
 import type { DeckCtl } from "../state/deckctl";
 import { h, setAttr, setText } from "./dom";

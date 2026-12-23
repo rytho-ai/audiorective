@@ -3,11 +3,11 @@
 // bass swap) and the live key map, and calls no command: it only advises. Files: coach.ts (steps and card), coach.css, strings.ts.
 import "./coach.css";
 import type { Feature } from "../../core/features";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { group, toggleRow } from "../../ui/rows";
 import { coachEnabled, installCoach } from "./coach";
-import { strings } from "@audiorective/i18n/dj-booth/coach";
+import { strings } from "../../i18n/coach";
 
 export const feature: Feature = {
   strings,

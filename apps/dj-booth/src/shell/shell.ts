@@ -3,7 +3,7 @@
 // engine is never touched, so the music keeps playing through every switch.
 import type { App } from "../core/app";
 import type { Dispose } from "../core/features";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import { enter, swap } from "../core/motion";
 import { Scope } from "../core/scope";
 import { h, setText } from "../ui/dom";

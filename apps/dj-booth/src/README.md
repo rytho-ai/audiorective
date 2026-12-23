@@ -11,7 +11,6 @@ core/                    state and plumbing, no layout DOM
   app.ts                 App: engine, decks A/B (DeckCtl), master/SYNC, library cell, route, notice, frame loop, loadInto/addFiles
   commands.ts            Commands registry + describe()/validate() (see "Commands" below)
   features.ts            the Feature / LayoutDef / RouteDef / SettingsSection types, SETTINGS_TABS
-  i18n.ts                t(key, params), registerStrings(), tEn()
   settings.ts            defineSetting() + the core settings (persisted in localStorage "dj-booth:settings")
   skin.ts                applySkin(), token("--name") for canvas drawing
   motion.ts              swap(kind, fn) (View Transitions + CSS fallback), dismiss(), enter(), the Reduce motion setting; durations live in ui/motion.css
@@ -33,7 +32,8 @@ state/
   tracks.ts              TrackEntry, decodeTrack(), the demo seed
 ui/                      shared widgets: dom.ts (h, svg, setText, fmtTime), widgets.ts (cmdBtn, svgKnob, levelBar, segmented),
                          wave.ts (WaveView zoom, OverviewView), channel.ts (the five channel knobs), rows.ts (Settings rows), base.css
-shell/                   top bar, route tabs, view switching, Settings route (eight tabs), the `?` overlay, shell strings
+i18n/                    feature and shell strings, t(key, params), registerStrings(), tEn()
+shell/                   top bar, route tabs, view switching, Settings route (eight tabs), the `?` overlay
 skins/                   skins.css (Dark, Paper tokens), fonts.css
 features/<name>/         one folder per feature; index.ts exports `feature` (see below)
 ```
@@ -43,8 +43,10 @@ features/<name>/         one folder per feature; index.ts exports `feature` (see
 `main.ts` globs `src/features/*/index.ts` and merges every exported `feature: Feature` (core/features.ts):
 
 ```ts
+import { strings } from "../../i18n/mything";
+
 export const feature: Feature = {
-  strings: { en: { "mything.title": "…" }, "zh-Hant": { "mything.title": "…" } }, // i18n keys, both languages
+  strings, // i18n keys, both languages
   layouts: [{ id: "x", label: "layout.x", blurb: "layout.x.blurb", order: 40, mount: (root, app) => dispose }],
   routes: [{ id: "library", label: "route.library", order: 10, mount: (root, app) => dispose }], // adds a tab
   settings: [{ id: "decks.quantize", tab: "decks", order: 10, mount: (el, app) => dispose }], // a card on a Settings page
@@ -63,7 +65,7 @@ export const feature: Feature = {
   midi). The shell renders the tab list, page header and empty state; the section fills `el` using `ui/rows.ts` (`group`, `segRow`,
   `toggleRow`, `infoRow`, `buttonRow`). Text is translated with `t()` when the section mounts (the whole shell remounts on a language switch).
 - **A command**: `commands: (app) => CommandDef[]`.
-- **An i18n key**: `strings` in your own feature, namespaced by the feature ("simple._", "settings.decks._"). Missing keys fall back to
+- **An i18n key**: `strings` in `src/i18n/<feature>.ts`, namespaced by the feature ("simple._", "settings.decks._"). Missing keys fall back to
   English and warn once in the console. DJ terms (CUE, SYNC, MASTER, FX, PITCH, TRIM, HI/MID/LOW, FILTER, BPM, Q, MT) are the same in both tables.
 - **A persisted setting**: `defineSetting(key, default, valid?)` from `core/settings.ts` in your own file; use a key prefix ("midi.map").
 - Pointers for owners of stubs: `features/simple`, `features/platter`, `features/library` are stubs; keep `id` and `order`, replace `mount`.

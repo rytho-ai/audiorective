@@ -6,7 +6,7 @@ import { crossfadeGains } from "../../engine/crossfader";
 import { PLAYED_AFTER } from "../../state/history";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
-import { strings } from "@audiorective/i18n/dj-booth/history";
+import { strings } from "../../i18n/history";
 
 /** the deck reaches the master: playing, its channel fader up and the crossfader letting it through (gain above about -26 dB) */
 function onAir(app: App, ctl: DeckCtl): boolean {

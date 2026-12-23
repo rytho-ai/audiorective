@@ -9,7 +9,7 @@
 import { cueColor, deckColor, token } from "../core/skin";
 import { settings } from "../core/settings";
 import type { BandTriple } from "../engine/bands";
-import { t } from "../core/i18n";
+import { t } from "../i18n";
 import type { Scope } from "../core/scope";
 import { beatAt, timeOfBeat } from "../engine/grid";
 import type { DeckCtl } from "../state/deckctl";

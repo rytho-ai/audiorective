@@ -2,7 +2,7 @@
 // the frame loop update it. Every action is a command (buttons call `app.commands.run`), so keys, MIDI and tools do the same.
 import type { App } from "../../core/app";
 import { deckDropZone, trackDraggable } from "../../core/dnd";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { Scope } from "../../core/scope";
 import { defineSetting } from "../../core/settings";
 import { crossfadeGains } from "../../engine/crossfader";

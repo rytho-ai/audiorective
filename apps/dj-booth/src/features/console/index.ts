@@ -8,7 +8,7 @@ import { mountDeckPanel } from "./deck";
 import { mountLibraryPane } from "./library";
 import { mountMixerRow } from "./mixer";
 import { mountChips } from "./popovers";
-import { strings } from "@audiorective/i18n/dj-booth/console";
+import { strings } from "../../i18n/console";
 import { mountWaves } from "./waves";
 
 export const feature: Feature = {

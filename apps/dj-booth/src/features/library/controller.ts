@@ -9,7 +9,7 @@ import { starterScore } from "../../state/starter";
 //   App.beats.cache    the analysis cache is ours (in memory, written through to IndexedDB, keyed by track id and model)
 import { cell, type Cell } from "@audiorective/core";
 import type { App } from "../../core/app";
-import { t } from "../../core/i18n";
+import { t } from "../../i18n";
 import { settings } from "../../core/settings";
 import type { AnalysisCache, AnalysisState, CachedAnalysis } from "../../engine/analysis";
 import type { TrackKey } from "../../engine/key";

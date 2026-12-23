@@ -62,7 +62,7 @@ Writing style:
 └── playcanvas   # PlayCanvas bindings (engine glue, entity-to-panner transform sync)
 ```
 
-`apps/web` hosts the site and focused examples. [apps/i18n](apps/i18n/README.md) holds the shared translation catalogues. Keep English and Traditional Chinese strings there and import only the tables for the current app. The remaining workspaces under `apps/` are independent apps. See the [app catalog](apps/web/src/data/apps.json) for the current list. Packages never import from apps. An `@audiorective/<pkg>/internal` entry (today `core/internal`) is for sibling `@audiorective/*` packages only, with no stability promise: apps must not import it, and `pnpm check:layers` fails when one does.
+`apps/web` hosts the site and focused examples. Keep each app’s translations in its own `src/i18n/`, including `apps/web/src/i18n/` for the website. Run `pnpm check:i18n` to check UI sources for inline Chinese copy. The other workspaces under `apps/` are independent apps. See the [app catalog](apps/web/src/data/apps.json) for the current list. Packages never import from apps. An `@audiorective/<pkg>/internal` entry (today `core/internal`) is for sibling `@audiorective/*` packages only, with no stability promise: apps must not import it, and `pnpm check:layers` fails when one does.
 
 ## Layering
 

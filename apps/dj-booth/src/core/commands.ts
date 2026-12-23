@@ -1,7 +1,7 @@
 // Named commands. Every action the app can do is a command; buttons, keys and MIDI all call `commands.run(id, phase)`. The key map and
 // the MIDI map are tables over command ids, so ids are stable (saved maps point at them). A feature registers its own from
 // `Feature.commands` (core/features.ts); nothing in this file lists them.
-import { t, tEn } from "./i18n";
+import { t, tEn } from "../i18n";
 
 /** One argument of a command, in the shape an MCP tool input needs (a flat JSON-schema property). */
 export interface ArgSpec {
