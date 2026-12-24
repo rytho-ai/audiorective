@@ -1,9 +1,10 @@
 import { ManualTickSource } from "@audiorective/clock";
 import { warpStartLead } from "./clip-scheduler";
 import { isEffectInsertWarning } from "./internal/effect-warning";
-import type { Project } from "./model";
+import { awaitsPitchRender, type Project } from "./model";
+import { allClips } from "./project-lookup";
 import { Workspace } from "./runtime";
-import type { WorkspaceWarning } from "./workspace-warning";
+import { makeWarning, type WorkspaceWarning } from "./workspace-warning";
 
 const RENDER_QUANTUM = 128;
 const TICK_INTERVAL = 0.025;
@@ -143,11 +144,21 @@ export async function renderSnapshotFrames(
     const channels = [buffer.getChannelData(0), buffer.getChannelData(1)];
     // What the render workspace says about how it played a warped clip (a stretch clip that played by repitch) is reported with the dry inserts.
     const reported = (message: string, code: string) => isEffectInsertWarning(message) || code.startsWith("warp.");
+    const entries = render.cells.warningEntries.value.filter((entry) => reported(entry.message, entry.code));
+    // The live Workspace waited for these renders, so a clip still on its stand-in is one that could not be stretched.
+    const changed = [...allClips(snapshot)].filter(awaitsPitchRender);
+    if (changed.length)
+      entries.push(
+        makeWarning(
+          `${changed.length} audio ${changed.length === 1 ? "clip whose warp was turned off is" : "clips whose warp was turned off are"} rendered with a changed pitch (varispeed), because the stretch could not be rendered.`,
+          "stretch.varispeed",
+        ),
+      );
     return {
       channels:
         lag === 0 && allowed === 0 && start === 0 ? channels : channels.map((channel) => channel.slice(start + lag, start + lag + frameCount)),
-      warnings: render.cells.warningEntries.value.filter((entry) => reported(entry.message, entry.code)).map((entry) => entry.message),
-      warningEntries: render.cells.warningEntries.value.filter((entry) => reported(entry.message, entry.code)),
+      warnings: entries.map((entry) => entry.message),
+      warningEntries: entries,
     };
   } finally {
     render?.dispose();

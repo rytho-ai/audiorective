@@ -385,7 +385,10 @@ project.edit("Warp loop", () => {
 });
 project.setTempoChanges([{ beat: 16, bpm: 90 }]); // the clip stays on beats 8 to 12
 project.setClipWarp(clipId, null); // off: the same seconds position and length it has now
+await workspace.flush(); // optional: the clip has its pitch back
 ```
+
+Turning a `"stretch"` warp off keeps the pitch: a running Workspace renders the clip and swaps the render in, while the song plays on. Until then the clip plays with a changed pitch. `workspace.flush()`, saves and exports wait for the render. If no stretch engine is available, the clip keeps the changed pitch and `cells.warnings` says so.
 
 - **Edits are in beats.** `moveClip`, `duplicateClip`, `resizeClip`, `splitClip`, `setClipLoop` (`{ startBeat, endBeat }`), `setClipSourceRange` (a slip: the markers slide along the recording) and `rippleDelete` take beats for a warped clip, in `applyEdits` as well. A split divides the markers and puts one at the cut.
 - **Fades and the source window stay in seconds of the recording** and are mapped through the markers.

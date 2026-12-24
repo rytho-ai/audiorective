@@ -38,7 +38,7 @@ import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type AuditionPosition, type RangeAuditionState } from "./audition";
-import { ClipStretch, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
+import { ClipStretch, PitchRenders, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
 import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
@@ -138,6 +138,7 @@ export type WorkspaceOptions = {
    * player's `stretch` option; `TimeStretch` from `@audiorective/effects/time-stretch` fits. At open every such clip is rendered with it, pitch preserved,
    * before the song plays; this is not an Undo step and does not change the version. Without it those clips play by varispeed (right length and position,
    * changed pitch) and `warnings` says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
+   * It also gives a clip its pitch back after its warp is turned off (`project.setClipWarp(id, null)`). For that, the Workspace loads the built-in Signalsmith engine when this option is omitted, unless `warpStretch` is `false`.
    */
   stretch?: WaveStretchProcessor;
   /**
@@ -311,6 +312,9 @@ export class Workspace {
     levels: ReadonlyCell<WorkspaceLevels>;
   }>;
   private readonly stretch: ClipStretch;
+  private readonly pitchRenders: PitchRenders;
+  /** The built-in stretch engine, loaded the first time a clip needs it and no `stretch` option was given. */
+  private builtInStretch?: Promise<(WaveStretchProcessor & { dispose(): void }) | undefined>;
   private readonly sessionCell: ReadonlyCell<ClipLauncher>;
   /** Built on first read of `cells.session`, so an app that never launches clips never copies their audio into buffers. */
   private sessionLauncher?: ClipLauncher;
@@ -465,6 +469,14 @@ export class Workspace {
       () => this.project,
       () => this.disposed,
     );
+    this.pitchRenders = new PitchRenders({
+      project: () => untracked(() => this.project),
+      stretch: this.stretch,
+      processor: () => this.stretchProcessor(),
+      warn: (message, code) => this.warn(message, code),
+      // An offline render plays the song as it was captured; the live Workspace has already waited for these renders.
+      isDisposed: () => this.disposed || isOfflineContext(context),
+    });
     this.audition = new Audition(
       context,
       this.output,
@@ -566,6 +578,7 @@ export class Workspace {
         const revision = current.cells.revision.value;
         if (!workspace.applyingOwnEdit && (workspace.appliedProject !== current || workspace.appliedRevision !== revision))
           untracked(() => workspace.scheduleProjectEdit());
+        untracked(() => workspace.pitchRenders.start());
       });
       return workspace;
     } catch (error) {
@@ -903,6 +916,14 @@ export class Workspace {
     return placeTake({ ...anchor, projectTime: placed, audioTime: take.startTime }, take, 0);
   }
 
+  /** The app's `stretch` option, else the built-in Signalsmith engine; undefined when that cannot load or `warpStretch: false` turned it off. */
+  private async stretchProcessor(): Promise<WaveStretchProcessor | undefined> {
+    if (this.options.stretch) return this.options.stretch;
+    if (this.options.warpStretch === false) return undefined;
+    this.builtInStretch ??= import("@audiorective/effects/time-stretch").then(({ TimeStretch }) => TimeStretch.load()).catch(() => undefined);
+    return this.builtInStretch;
+  }
+
   private serialize<T>(task: () => Promise<T>): Promise<T> {
     const queued = this.commitTail.then(task);
     this.commitTail = queued.then(
@@ -967,8 +988,15 @@ export class Workspace {
     }
   }
 
-  /** Wait for queued Project edits, including an explicitly requested rebuild; it resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error. Use it when the caller must wait for application, such as before inspecting a new bus node or triggering a newly added clip. It rejects with the failed edit's cause; `cells.error` shows application errors. */
+  /** Wait for queued Project edits, including an explicitly requested rebuild; it resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error. Use it when the caller must wait for application, such as before inspecting a new bus node or triggering a newly added clip. It also waits for the pitch-preserving render of a clip whose warp was turned off; `play()` does not, and the clip changes over when its render is ready. It rejects with the failed edit's cause; `cells.error` shows application errors. */
   async flush(): Promise<void> {
+    await this.settleEdits();
+    await this.pitchRenders.settled();
+    await this.settleEdits();
+  }
+
+  /** `flush()` without the wait for pitch renders. */
+  private async settleEdits(): Promise<void> {
     for (;;) {
       const tail = this.commitTail;
       await tail;
@@ -985,7 +1013,7 @@ export class Workspace {
     if (this.disposed) throw new Error("Workspace is disposed.");
     let failed = false;
     try {
-      await this.flush();
+      await this.settleEdits();
     } catch {
       failed = true;
     }
@@ -1026,13 +1054,13 @@ export class Workspace {
     try {
       // A structural edit still waiting (a new track) is applied with it; otherwise the device goes into the running track.
       if (untracked(() => this.topologyPending.value)) await this.sync();
-      else await this.flush();
+      else await this.settleEdits();
     } catch (error) {
       if (present()) {
         // Undo only while nothing else has been edited since; otherwise take out just this device, so another edit stays.
         if (untracked(() => project.cells.version.value) === added && project.cells.history.value.undo === `Add ${name}`) project.undo();
         else project.edit(`Remove ${name}`, () => project.removeDevice(device.id));
-        await this.flush().catch(() => undefined);
+        await this.settleEdits().catch(() => undefined);
       }
       throw error;
     }
@@ -2318,7 +2346,7 @@ export class Workspace {
     if (untracked(() => this.clock.state.value === "playing")) return this.seekResume;
     const request = ++this.playRequest;
     const fresh = untracked(() => this.clock.state.value === "stopped");
-    await this.flush();
+    await this.settleEdits();
     if (request !== this.playRequest) return;
     // An offline render is started by its owner; its context cannot be resumed before then.
     if (!isOfflineContext(this.context)) await this.context.resume();
@@ -2996,6 +3024,7 @@ export class Workspace {
     for (const run of [...this.pending]) run();
     this.audition.stop();
     this.stretch.abortAll();
+    void this.builtInStretch?.then((processor) => processor?.dispose());
     this.clock.dispose();
     this.scheduler.disposeWarps();
     this.levelMeters.dispose();
