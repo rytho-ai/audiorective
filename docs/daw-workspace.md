@@ -61,6 +61,8 @@ await workspace.open(bytes); // Uint8Array, Blob, File or a Project; options: { 
 await workspace.open(new Project({ bpm: 120 })); // File > New: an empty or in-memory song
 ```
 
+To keep the song across page reloads, see [Save in the browser and reopen](./daw-files.md#save-in-the-browser-and-reopen).
+
 `workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` holds the load notices; never mutate it.
 
 For a recorded take, call `workspace.takeAnchor()` before you arm `AudioRecorder` or call `MidiRecorder.record()`. When you add the result to `Project`, place it with `workspace.takePosition(anchor, take, measuredInputLatencySeconds)`. It returns project seconds, so for a MIDI take convert with `project.tempoMap.secondsToBeat(...)` before `addMidiTake`, which takes beats.

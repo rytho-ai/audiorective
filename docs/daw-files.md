@@ -39,6 +39,65 @@ reopened.dispose();
 
 A MIDI clip is placed in **beats**, and an audio clip in project **seconds**. A `MidiTake` already holds its notes in beats, so nothing is converted. The capture positions on a take (`startFrame`, `startTime`) are absolute context times. `Project` does not use them to place a clip, so pass the position yourself.
 
+### Save in the browser and reopen
+
+To keep a song across page reloads, store the bytes from `saveWorkspace` in IndexedDB and pass them to `workspace.open`. The song comes back with its tracks, clips, notes, mixer, effects, automation and audio, so there is no state to copy by hand. Clip and track IDs stay the same.
+
+```ts
+import { Project } from "@audiorective/daw/project";
+import { Workspace } from "@audiorective/daw/runtime";
+
+let project = new Project({ bpm: 120 });
+const workspace = await Workspace.create(context, project);
+let selectedClipId: string | undefined;
+
+// The file reader and writer download on the first save or open, not with the page.
+const daw = () => import("@audiorective/daw");
+
+type SavedSong = { file: Uint8Array; selectedClipId?: string; position: number; loop: typeof workspace.loop.cells.region.value; looping: boolean };
+
+function songStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const opening = indexedDB.open("my-daw", 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore("songs");
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const transaction = opening.result.transaction("songs", mode);
+      const request = run(transaction.objectStore("songs"));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+    };
+  });
+}
+
+async function save(key: string) {
+  const { region, enabled } = workspace.loop.cells;
+  const view = { selectedClipId, position: workspace.position, loop: region.value, looping: enabled.value };
+  const { saveWorkspace } = await daw();
+  const song: SavedSong = { file: await saveWorkspace(workspace), ...view };
+  await songStore("readwrite", (store) => store.put(song, key));
+}
+
+async function reopen(key: string): Promise<boolean> {
+  const song = await songStore<SavedSong | undefined>("readonly", (store) => store.get(key));
+  if (!song) return false;
+  await daw(); // workspace.open reads files through this entry
+  await workspace.open(song.file);
+  project = workspace.project; // the song is a new Project
+  selectedClipId = song.selectedClipId;
+  if (song.loop) workspace.loop.setRegion(song.loop);
+  workspace.loop.setEnabled(song.looping);
+  workspace.seek(song.position);
+  return true; // now redraw from `project`
+}
+```
+
+- Import `Project` and `Workspace` from `daw/project` and `daw/runtime` in the page. A static import from `@audiorective/daw` puts the file code back in the first download.
+- Selection, loop, playhead and undo history are not in the file. The example stores the first three beside it. Undo starts empty after reopening.
+- `localStorage` holds only a few megabytes of text, too little for audio. A file always includes its audio, so save long songs on request instead of after every edit.
+
+See [File > Open in a running app](./daw-workspace.md#file--open-in-a-running-app) for what `workspace.open` keeps.
+
 ### Tempo and arrangement time
 
 `Workspace.position`, `seek`, audio clips, markers and volume automation use project seconds. MIDI clips use beats, unless a clip is made `timeBase: "seconds"` (see [MIDI clips in seconds](./daw-arrange.md#midi-clips-in-seconds)). `Project.tempoMap` converts between the two, and `project.meterMap` does the bar arithmetic.
