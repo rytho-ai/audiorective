@@ -56,6 +56,24 @@ describe("authors on edits", () => {
     expect(project.cells.history.value).toEqual({ undo: "Anonymous", redo: "Nudge" });
   });
 
+  test("historyEntries lists the next step of each side first", () => {
+    const project = new Project();
+    const list = () => project.cells.historyEntries.value.map(({ label, side }) => `${label}:${side}`);
+    for (const [label, author] of [
+      ["A", "ann"],
+      ["B", "bob"],
+      ["C", "ann"],
+    ])
+      project.edit(label, () => void project.addTrack(label, "audio"), { author });
+    expect(list()).toEqual(["C:undo", "B:undo", "A:undo"]);
+    applied(project.undo({ author: "ann" }));
+    applied(project.undo({ author: "ann" }));
+    expect(list()).toEqual(["B:undo", "A:redo", "C:redo"]);
+    const next = project.cells.historyEntries.value.find(({ side, author }) => side === "redo" && author === "ann");
+    expect(applied(project.redo({ author: "ann" })).id).toBe(next?.id);
+    project.dispose();
+  });
+
   test("historyEntries is tracked", () => {
     const { project, c1, audio } = song();
     const seen: number[] = [];
