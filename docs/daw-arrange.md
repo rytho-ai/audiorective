@@ -491,7 +491,7 @@ A stretched clip is saved in the form Bitwig Studio writes: the original audio p
 
 A `.dawproject` that another DAW wrote can hold audio of one tempo in a song of another (Bitwig Studio writes `Warps` with `Audio algorithm="stretch"`). The reader turns such a clip into an audio clip with `stretch = { ratio, source, anchors? }`. Its playable audio is a **varispeed placeholder**: the right length and position, with the pitch moved by the speed.
 
-Pass a stretch engine to get the pitch back: `WorkspaceOptions.stretch` takes the same `WaveStretchProcessor` as `WavePlayerOptions.stretch`; `TimeStretch` from `@audiorective/effects/time-stretch` fits (see [Effects](./effects.md)).
+A Workspace renders such clips with their pitch kept before the song plays. It loads the built-in Signalsmith engine for that (the optional package `signalsmith-stretch`). To use another engine, pass it: `WorkspaceOptions.stretch` takes the same `WaveStretchProcessor` as `WavePlayerOptions.stretch`; `TimeStretch` from `@audiorective/effects/time-stretch` fits (see [Effects](./effects.md)).
 
 ```ts
 import { openWorkspace } from "@audiorective/daw";
@@ -502,11 +502,11 @@ const stretch = await TimeStretch.load(); // Signalsmith, no wasm; pass { wasmUr
 const workspace = await openWorkspace(context, bytes, { workletUrl, stretch });
 ```
 
-| Situation                             | What plays                                                                           | `workspace.cells.warnings`                                                                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `stretch` given                       | The engine's render, pitch preserved                                                 | Nothing                                                                                                                               |
-| No `stretch`                          | The varispeed placeholder: right length and position, pitch moved by the ratio       | One message per opened song, naming how many clips and that passing a `stretch` processor (for example `TimeStretch`) fixes the pitch |
-| The engine fails on one clip          | That clip's varispeed placeholder; the song still opens                              | `Audio clip "<name>" could not be stretched with the stretch processor (<error>); it plays with a changed pitch.`                     |
-| The file's algorithm is not `stretch` | The varispeed audio is the final audio: the file asks for it, so nothing is rendered | Nothing                                                                                                                               |
+| Situation                                                            | What plays                                                                           | `workspace.cells.warnings`                                                                                        |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `stretch` given, or omitted with the built-in engine installed       | The engine's render, pitch preserved                                                 | Nothing                                                                                                           |
+| No engine: `signalsmith-stretch` is missing, or `warpStretch: false` | The varispeed placeholder: right length and position, pitch moved by the ratio       | One message per opened song, naming how many clips and how to get an engine                                       |
+| The engine fails on one clip                                         | That clip's varispeed placeholder; the song still opens                              | `Audio clip "<name>" could not be stretched with the stretch processor (<error>); it plays with a changed pitch.` |
+| The file's algorithm is not `stretch`                                | The varispeed audio is the final audio: the file asks for it, so nothing is rendered | Nothing                                                                                                           |
 
 `workspace.deviceOptions` carries `stretch` for a render workspace of your own. `openDawProject` alone (no Workspace) has no engine, so the clip carries its ratio and its varispeed audio.

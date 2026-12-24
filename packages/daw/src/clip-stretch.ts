@@ -103,23 +103,40 @@ export class ClipStretch {
   }
 }
 
+let builtIn: Promise<WaveStretchProcessor | undefined> | undefined;
+
+/**
+ * The engine that keeps the pitch of stretched clips: the app's `stretch` option, else the built-in Signalsmith engine, loaded once per page the first time it is
+ * needed. Undefined when `warpStretch` is `false` or the engine cannot load; the next call tries again.
+ */
+export async function stretchProcessorOf(
+  options: Readonly<{ stretch?: WaveStretchProcessor; warpStretch?: unknown }>,
+): Promise<WaveStretchProcessor | undefined> {
+  if (options.stretch) return options.stretch;
+  if (options.warpStretch === false) return undefined;
+  builtIn ??= import("@audiorective/effects/time-stretch").then(({ TimeStretch }) => TimeStretch.load()).catch(() => (builtIn = undefined));
+  return builtIn;
+}
+
 /**
  * Opening a file that stretches audio clips: the reader gave each such clip varispeed audio (the right length, the pitch moved with the speed).
- * With a `processor` every one is rendered pitch-preserving, one after the other, and swapped in place before the song plays; an engine failure on
- * one clip leaves its varispeed audio and warns. Without one the clips stay as they are and one warning says how to fix the pitch.
+ * Every one is rendered pitch-preserving with `stretchProcessorOf(options)`, one after the other, and swapped in place before the song plays; an engine failure on
+ * one clip leaves its varispeed audio and warns. Without an engine the clips stay as they are and one warning says how to fix the pitch.
  */
 export async function renderOpenedStretches(
   project: Project,
-  processor: WaveStretchProcessor | undefined,
+  options: Parameters<typeof stretchProcessorOf>[0],
   warn: WarnFn,
   isDisposed: () => boolean,
 ): Promise<void> {
   const opened = takeOpenedStretches(project).filter(({ clip }) => findAudioClip(project, clip.id) === clip);
   if (!opened.length) return;
+  const processor = await stretchProcessorOf(options);
+  if (isDisposed()) return;
   if (!processor) {
     warn(
       `${opened.length} audio ${opened.length === 1 ? "clip is" : "clips are"} time-stretched by the file's warp markers and play with the right length and position ` +
-        "but a changed pitch (varispeed). Pass a stretch processor, for example TimeStretch from @audiorective/effects/time-stretch, as the `stretch` option to keep the pitch.",
+        'but a changed pitch (varispeed), because no stretch engine is available. Install the optional package "signalsmith-stretch", or pass a processor as the `stretch` option, to keep the pitch.',
       "stretch.varispeed",
     );
     return;

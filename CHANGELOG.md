@@ -13,8 +13,13 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Changed
+
+- **daw:** Opening a `.dawproject` that stretches audio clips (a Bitwig Studio file, for example) keeps their pitch without the `stretch` option: the Workspace loads the built-in Signalsmith engine when the file needs it. **Behaviour change:** those clips used to play with a changed pitch and a warning. Opening waits for the render, so such a file takes longer to open. `warpStretch: false`, or a page without the `signalsmith-stretch` package, keeps the old behaviour and its warning.
+
 ### Fixed
 
+- **daw:** Turning a warp off (`setClipWarp(id, null)`) no longer holds up the page for seconds on a long clip. The changed-pitch audio it makes is now interpolated instead of filtered.
 - **daw:** Turning a `"stretch"` warp off (`setClipWarp(id, null)`) in a running Workspace keeps the clip's pitch. The clip used to stay on a changed-pitch stand-in, in playback and in exports, with no warning. The Workspace now renders it and swaps the render in, as no Undo step and no new version. `workspace.flush()`, saves and exports wait for the render; `play()` does not. Without a `stretch` option the Workspace loads the built-in Signalsmith engine the first time a clip needs it, unless `warpStretch` is `false`. When no engine is available or a render fails, `cells.warnings` and the export's `warnings` say so. A `"repitch"` warp still keeps its moved pitch.
 - **daw:** Undo and redo no longer double a note. When one author removes or moves a note, someone else puts one back in the same place (same pitch, channel and start), and the first author's step is undone, `undo` returns `conflict` and changes nothing. It used to return `applied` and leave two notes there. `redo` follows the same rule.
 - **daw:** A copy of a trimmed in-memory audio clip (`duplicateClip`, `copyToSlot`, `copyToArrangement`, `copyRange`, `duplicateScene`) keeps the whole recording behind it: `sourceOffset` and `sourceLength` match the original, and `resizeClip` can pull the trimmed edges back out, as it already could for file-backed clips. The copy used to start a new recording at the trimmed window, so extending it threw `Project clip edges must stay inside its recording.` A copy now shares the audio in memory and in the saved `.dawproject` instead of storing it again.

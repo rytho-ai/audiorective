@@ -38,7 +38,7 @@ import { GeneratorPlayback, type GeneratorHost } from "./generator-playback";
 import type { GeneratedNote, GeneratorDefinition } from "./generator";
 import { AudioTrackSession } from "./audio-track-session";
 import { Audition, type AuditionPosition, type RangeAuditionState } from "./audition";
-import { ClipStretch, PitchRenders, renderOpenedStretches, type PreparedClipStretch } from "./clip-stretch";
+import { ClipStretch, PitchRenders, renderOpenedStretches, stretchProcessorOf, type PreparedClipStretch } from "./clip-stretch";
 import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement-loop";
 import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
@@ -136,9 +136,10 @@ export type WorkspaceOptions = {
   /**
    * The stretch engine for audio clips a file stretches (an audio file of one tempo in a song of another, as Bitwig Studio writes it), typed as the
    * player's `stretch` option; `TimeStretch` from `@audiorective/effects/time-stretch` fits. At open every such clip is rendered with it, pitch preserved,
-   * before the song plays; this is not an Undo step and does not change the version. Without it those clips play by varispeed (right length and position,
-   * changed pitch) and `warnings` says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
-   * It also gives a clip its pitch back after its warp is turned off (`project.setClipWarp(id, null)`). For that, the Workspace loads the built-in Signalsmith engine when this option is omitted, unless `warpStretch` is `false`.
+   * before the song plays; this is not an Undo step and does not change the version. It also gives a clip its pitch back after its warp is turned off
+   * (`project.setClipWarp(id, null)`). Default: the built-in Signalsmith engine, loaded the first time a clip needs it. With no engine (the optional
+   * `signalsmith-stretch` package is missing, or `warpStretch` is `false`) those clips play by varispeed (right length and position, changed pitch) and `warnings`
+   * says so once. A render that fails leaves that clip on varispeed with a warning. `prepareAudioClipStretch` takes its own processor.
    */
   stretch?: WaveStretchProcessor;
   /**
@@ -313,8 +314,6 @@ export class Workspace {
   }>;
   private readonly stretch: ClipStretch;
   private readonly pitchRenders: PitchRenders;
-  /** The built-in stretch engine, loaded the first time a clip needs it and no `stretch` option was given. */
-  private builtInStretch?: Promise<(WaveStretchProcessor & { dispose(): void }) | undefined>;
   private readonly sessionCell: ReadonlyCell<ClipLauncher>;
   /** Built on first read of `cells.session`, so an app that never launches clips never copies their audio into buffers. */
   private sessionLauncher?: ClipLauncher;
@@ -472,7 +471,7 @@ export class Workspace {
     this.pitchRenders = new PitchRenders({
       project: () => untracked(() => this.project),
       stretch: this.stretch,
-      processor: () => this.stretchProcessor(),
+      processor: () => stretchProcessorOf(this.options),
       warn: (message, code) => this.warn(message, code),
       // An offline render plays the song as it was captured; the live Workspace has already waited for these renders.
       isDisposed: () => this.disposed || isOfflineContext(context),
@@ -565,7 +564,7 @@ export class Workspace {
     const leading: WorkspaceWarning[] = (options.warnings ?? []).map((message) => makeWarning(message, "file.read"));
     await renderOpenedStretches(
       project,
-      options.stretch,
+      options,
       (message, code) => leading.push(makeWarning(message, code)),
       () => false,
     );
@@ -916,14 +915,6 @@ export class Workspace {
     return placeTake({ ...anchor, projectTime: placed, audioTime: take.startTime }, take, 0);
   }
 
-  /** The app's `stretch` option, else the built-in Signalsmith engine; undefined when that cannot load or `warpStretch: false` turned it off. */
-  private async stretchProcessor(): Promise<WaveStretchProcessor | undefined> {
-    if (this.options.stretch) return this.options.stretch;
-    if (this.options.warpStretch === false) return undefined;
-    this.builtInStretch ??= import("@audiorective/effects/time-stretch").then(({ TimeStretch }) => TimeStretch.load()).catch(() => undefined);
-    return this.builtInStretch;
-  }
-
   private serialize<T>(task: () => Promise<T>): Promise<T> {
     const queued = this.commitTail.then(task);
     this.commitTail = queued.then(
@@ -1116,7 +1107,7 @@ export class Workspace {
     const built = new Map<string, TrackRuntime>();
     let builtRevision = 0;
     try {
-      await renderOpenedStretches(project, stage.options.stretch, stage.warn, () => this.disposed);
+      await renderOpenedStretches(project, stage.options, stage.warn, () => this.disposed);
       // What the tracks below are built from: an edit after this point is applied once the song is swapped in.
       builtRevision = untracked(() => project.cells.revision.value);
       for (const track of project.tracks) {
@@ -3024,7 +3015,6 @@ export class Workspace {
     for (const run of [...this.pending]) run();
     this.audition.stop();
     this.stretch.abortAll();
-    void this.builtInStretch?.then((processor) => processor?.dispose());
     this.clock.dispose();
     this.scheduler.disposeWarps();
     this.levelMeters.dispose();
