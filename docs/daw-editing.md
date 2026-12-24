@@ -192,7 +192,7 @@ type ProjectEditReceipt = Readonly<
 
 ## Several writers on one song
 
-Several people and agents can work on one `Project` in one page. Each names itself as an `author` on `project.edit`, `applyEdits`, `undo` and `redo`, so one writer takes back its own work without touching the others' later edits. `project.cells.historyEntries` lists the steps that can be undone and redone.
+Several people and agents can work on one `Project` in one page. Each names itself as an `author` on `project.edit`, `applyEdits`, `undo` and `redo`, so one writer takes back its own work without touching the others' later edits. `project.cells.historyEntries` lists the steps that can be undone and redone, **next step first**: right after an edit, its entry is `historyEntries.value[0]`. Undo steps come first, then redo steps, and `side` tells them apart. To find the step `undo({ author })` or `redo({ author })` takes, look for the first entry with that `side` and `author`.
 
 An out-of-order undo judges notes and extension data in small units, so writers on one clip or one extension rarely block each other:
 

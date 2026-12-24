@@ -1577,7 +1577,7 @@ export class Project {
     version: ReadonlyCell<ProjectVersion>;
     /** The labels of the next undo and redo, when there is one. */
     history: ReadonlyCell<Readonly<{ undo?: string; redo?: string }>>;
-    /** Every undo step (newest first) and then every redo step (newest first), with the author each one names. JSON-safe `{ id, label, author?, side }` rows, `side` being `"undo"` or `"redo"`. Authors are history only: they are not saved in the file, and not in `cells.version`. */
+    /** Every undo step (newest edit first) and then every redo step (the most recently undone first), with the author each one names. The first `"undo"` row is what `undo()` takes next and the first `"redo"` row is what `redo()` takes next; with `author`, the first row of that author. JSON-safe `{ id, label, author?, side }` rows, `side` being `"undo"` or `"redo"`. Authors are history only: they are not saved in the file, and not in `cells.version`. */
     historyEntries: ReadonlyCell<readonly HistoryEntrySummary[]>;
     /** Re-runs for structural commits and note edits, so it suits a dirty flag; `content.value.midi.get(clipId)` holds that clip's current `notes` and `duration`. Commands such as `duplicateClip`, `resizeClip` and `splitClip` read content untracked, so calling one inside an `effect` does not subscribe it. */
     content: ReadonlyCell<ProjectContent>;
