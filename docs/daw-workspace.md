@@ -61,6 +61,22 @@ await workspace.open(bytes); // Uint8Array, Blob, File or a Project; options: { 
 await workspace.open(new Project({ bpm: 120 })); // File > New: an empty or in-memory song
 ```
 
+### Stop at the end of the song
+
+The transport keeps counting after the last clip, so tails ring out and a recording can go on. To stop there, check the position in the loop that draws the playhead:
+
+```ts
+function drawPlayhead() {
+  const playing = workspace.player.isPlaying.value;
+  const tail = 2; // seconds for reverbs and delays to ring out
+  if (playing && !workspace.loop.cells.enabled.value && workspace.position >= workspace.duration + tail) workspace.stop();
+  requestAnimationFrame(drawPlayhead);
+}
+drawPlayhead();
+```
+
+Playback that starts in the middle of the song starts its effects empty, as in other DAWs: the reverb of a note before that point is not heard. `renderMixRange` plays `prerollSeconds` before its range first, so an export has those tails.
+
 To keep the song across page reloads, see [Save in the browser and reopen](./daw-files.md#save-in-the-browser-and-reopen).
 
 `workspace.cells` holds every observable value as a read-only cell. For a MIDI piano roll, pass `project.tempoMap.secondsToBeat(workspace.position) - clip.time` as its playhead (beats from the clip's start). `workspace.cells.warnings` holds the load notices; never mutate it.

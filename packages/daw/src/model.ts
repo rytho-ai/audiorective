@@ -4530,7 +4530,7 @@ export class Project {
     if (uniform)
       return Object.freeze({ ...rest, time, duration: frames / rate, ...(envelope === unityClipEnvelope ? {} : { envelope }) }) as AudioClip;
     if (!clip.channels) throw new Error("Project clip warp can only be turned off for in-memory audio.");
-    const render = varispeedAudio({ sampleRate: rate, channels: clip.channels }, knots);
+    const render = varispeedAudio({ sampleRate: rate, channels: clip.channels }, knots, "fast");
     const next = Object.freeze({
       kind: "audio" as const,
       id: clip.id,

@@ -25,7 +25,7 @@ export const WORKSPACE_WARNING_CODES = {
   "sidechain.source-missing": "warning",
   /** A sidechain names an input the live insert does not have (a Compressor's `"sidechain"` on a Filter, a rack insert without a Sidechain In module): it keys nothing. */
   "sidechain.input-missing": "warning",
-  /** Stretched audio clips of an opened file play varispeed because no `stretch` processor was given, or a clip whose warp was turned off does because no stretch engine is available. */
+  /** Stretched audio clips of an opened file play varispeed or a clip whose warp was turned off does, because no stretch engine is available. */
   "stretch.varispeed": "warning",
   /** The stretch processor failed on one clip; it plays varispeed. */
   "stretch.render-failed": "warning",

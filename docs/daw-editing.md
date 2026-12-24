@@ -208,6 +208,33 @@ The scope is one `Project` in one page. There is no merging across machines and 
 
 **One selection per writer.** `selectionFor(project, "ann")` returns the selection of the writer named `"ann"`, with the same API. `selectionsOf(project)` is a tracked cell of every writer's state, and `releaseSelection(project, "ann")` removes a writer. An agent tool set built with `author` keeps its own selection here (see [MCP](./mcp.md)).
 
+**Undo and the selection.** Undo leaves the selection alone. To bring back what was selected around each edit, keep it by history entry ID:
+
+```ts
+import { selectionFor } from "@audiorective/daw/selection";
+
+const selection = selectionFor(project);
+const around = new Map<string, { before: readonly string[]; after: readonly string[] }>();
+
+/** Runs `action` as one undo step, then selects the clip IDs it returns. */
+function editAndSelect(label: string, action: () => readonly string[]) {
+  const before = selection.state.value.clipIds;
+  const previous = project.cells.historyEntries.value[0]?.id;
+  const after = project.edit(label, action);
+  selection.selectClips(after);
+  const entry = project.cells.historyEntries.value[0];
+  if (entry && entry.id !== previous) around.set(entry.id, { before, after });
+}
+
+function step(kind: "undo" | "redo") {
+  const result = project[kind]();
+  if (result.status !== "applied") return; // nothing to step, or a conflict: `result.reason` says why
+  const kept = around.get(result.id ?? "");
+  const present = new Set(project.tracks.flatMap((track) => track.clips.map((clip) => clip.id)));
+  if (kept) selection.selectClips((kind === "undo" ? kept.before : kept.after).filter((id) => present.has(id)));
+}
+```
+
 **Notes across clips.** `state.notes` is the selected notes as `{ clipId, noteId }` pairs, so a score or a multi-track piano roll can select notes in several MIDI clips at once. Set it with `selectClipNotes(notes)` or `toggleClipNote(note)`; a missing clip, an audio clip or a missing note throws and changes nothing. `state.noteIds` stays as before: it is always the entries of `notes` that sit in `openClipId`, so `openClip` and `selectNotes` work unchanged (`selectNotes` replaces only the open clip's entries, and opening a different clip clears every selected note).
 
 **A live pointer per writer.** `selection.point({ trackId, beat })` records where that writer is pointing, in the same `state`, so every subscriber can draw it. `point` does not throttle; an app that calls it on every mouse move may throttle itself.

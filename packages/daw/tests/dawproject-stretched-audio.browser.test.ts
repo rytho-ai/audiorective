@@ -4,7 +4,7 @@ import { TimeStretch } from "@audiorective/effects/time-stretch";
 import type { WaveStretchAnchor, WaveStretchProcessor } from "@audiorective/player";
 import { encodeWavBytes } from "@audiorective/core";
 import { Project, Workspace, openDawProject, openWorkspace, renderMixRange, saveDawProject } from "../src";
-import type { AudioClip } from "../src";
+import type { AudioClip, WorkspaceOptions } from "../src";
 import { secondsLane } from "./helpers/seconds-lane";
 
 /**
@@ -31,9 +31,9 @@ async function bitwigFile(edit?: (xml: string) => string, audio?: Float32Array):
   return zipSync(entries);
 }
 
-async function open(bytes: Uint8Array, stretch?: WaveStretchProcessor) {
+async function open(bytes: Uint8Array, stretch?: WaveStretchProcessor, options: Pick<WorkspaceOptions, "warpStretch"> = {}) {
   const context = new AudioContext({ sampleRate: RATE });
-  const workspace = await openWorkspace(context, bytes, { workletUrl: worklet, ...(stretch ? { stretch } : {}) });
+  const workspace = await openWorkspace(context, bytes, { workletUrl: worklet, ...options, ...(stretch ? { stretch } : {}) });
   cleanups.push(async () => {
     workspace.dispose();
     await context.close();
@@ -100,11 +100,19 @@ class FakeStretch implements WaveStretchProcessor {
   }
 }
 
-test("without a stretch processor the clip plays by varispeed: every click lands at frame x ratio, and the warning says how to fix the pitch", async () => {
-  const workspace = await open(await bitwigFile());
+test("without a stretch option the built-in engine keeps the pitch: a 440 Hz source stays at 440 Hz, with no warning", async () => {
+  const sine = Float32Array.from({ length: 4 * SOURCE_RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 440 * i) / SOURCE_RATE));
+  const workspace = await open(await bitwigFile(undefined, sine));
+  expect(workspace.cells.warnings.value.join("\n")).not.toMatch(/stretch|pitch/i);
+  expect(Math.abs(frequency(await mix(workspace, 6), START + RATE, START + 4 * RATE, RATE) - 440)).toBeLessThan(3);
+  expect(workspace.project.cells.history.value.undo).toBeUndefined();
+});
+
+test("without any stretch engine the clip plays by varispeed: every click lands at frame x ratio, and the warning says how to fix the pitch", async () => {
+  const workspace = await open(await bitwigFile(), undefined, { warpStretch: false });
   expect(audioClip(workspace).stretch?.ratio).toBeCloseTo(RATIO, 9);
   expect(workspace.cells.warnings.value.filter((warning) => /time-stretched by the file's warp markers/.test(warning))).toHaveLength(1);
-  expect(workspace.cells.warnings.value.join("\n")).toMatch(/1 audio clip is time-stretched.*changed pitch.*stretch processor.*TimeStretch/s);
+  expect(workspace.cells.warnings.value.join("\n")).toMatch(/1 audio clip is time-stretched.*changed pitch.*signalsmith-stretch.*`stretch` option/s);
   const x = await mix(workspace, 6);
   const starts = clickStarts(x, 0.2);
   expect(starts).toHaveLength(4);
@@ -193,7 +201,7 @@ test.skipIf(!wasmPath)(
     const rendered = audioClip(stretched);
     expect(rendered.channels[0]).toHaveLength(211_680);
     const kept = frequency(await mix(stretched, 6), START + RATE, START + 4 * RATE, RATE);
-    const varispeed = await open(bytes);
+    const varispeed = await open(bytes, undefined, { warpStretch: false });
     const lowered = frequency(await mix(varispeed, 6), START + RATE, START + 4 * RATE, RATE);
     console.log(
       `440 Hz source, ratio 1.2: Rubber Band ${kept.toFixed(2)} Hz, varispeed ${lowered.toFixed(2)} Hz (expected ${(440 / RATIO).toFixed(2)})`,
