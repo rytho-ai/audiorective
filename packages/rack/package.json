@@ -1,6 +1,6 @@
 {
   "name": "@audiorective/rack",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "A patch as plain JSON and a rack that keeps a live module graph equal to it",
   "type": "module",
   "license": "MIT",

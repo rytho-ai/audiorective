@@ -1,6 +1,6 @@
 {
   "name": "@audiorective/analysis",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Analysis by category: onsets, beats, key, loudness, tags, chords and pitch behind one analyzer socket, with a catalog, DDC, Beat This!, S-KEY, EfficientAT and LV-Chordia built in (and madmom as an opt-in non-commercial alternative), your own categories, live meters, and the parts to write your own analyzer",
   "type": "module",
   "license": "MIT",

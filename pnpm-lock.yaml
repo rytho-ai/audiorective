@@ -484,7 +484,7 @@ importers:
   apps/skiff-rack:
     dependencies:
       '@audiorective/clock':
-        specifier: workspace:3.0.0-beta.0
+        specifier: workspace:^
         version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
@@ -496,7 +496,7 @@ importers:
         specifier: workspace:^
         version: link:../../packages/mcp
       '@audiorective/midi':
-        specifier: workspace:3.0.0-beta.0
+        specifier: workspace:^
         version: link:../../packages/midi
       '@audiorective/rack':
         specifier: workspace:^

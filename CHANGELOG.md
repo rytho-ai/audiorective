@@ -13,6 +13,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+## [3.0.0-beta.1] - 2026-12-24
+
 ### Changed
 
 - **daw:** Opening a `.dawproject` that stretches audio clips (a Bitwig Studio file, for example) keeps their pitch without the `stretch` option: the Workspace loads the built-in Signalsmith engine when the file needs it. **Behaviour change:** those clips used to play with a changed pitch and a warning. Opening waits for the render, so such a file takes longer to open. `warpStretch: false`, or a page without the `signalsmith-stretch` package, keeps the old behaviour and its warning.

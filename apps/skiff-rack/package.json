@@ -10,11 +10,11 @@
     "test": "vitest"
   },
   "dependencies": {
-    "@audiorective/clock": "workspace:3.0.0-beta.0",
+    "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",
     "@audiorective/mcp": "workspace:^",
-    "@audiorective/midi": "workspace:3.0.0-beta.0",
+    "@audiorective/midi": "workspace:^",
     "@audiorective/rack": "workspace:^",
     "@audiorective/recorder": "workspace:^",
     "@audiorective/synth": "workspace:^"
