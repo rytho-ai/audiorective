@@ -5,7 +5,7 @@ title: Devtools
 `@audiorective/devtools` measures exact tone levels, clicks and processor latency.
 
 ```sh
-npm install -D @audiorective/devtools
+npm install -D @audiorective/devtools@next
 ```
 
 ## Measure rendered samples

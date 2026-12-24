@@ -4,8 +4,10 @@ The base of audiorective. It holds the audio engine, the processors that own Web
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/core
+npm install @audiorective/core@next
 ```
 
 ## Example

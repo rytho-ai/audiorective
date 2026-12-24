@@ -26,7 +26,7 @@ The skill tells the agent which packages to use and which mistakes to avoid. To 
 Install core in a browser application:
 
 ```sh
-npm install @audiorective/core
+npm install @audiorective/core@next
 ```
 
 Add a button to your page:

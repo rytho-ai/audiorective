@@ -4,10 +4,10 @@ Framework-independent browser widgets: player controls, waveform selection, pian
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/widgets` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/widgets... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/widgets @audiorective/core
+npm install @audiorective/widgets@next @audiorective/core@next
 ```
 
 ## Example

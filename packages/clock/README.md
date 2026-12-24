@@ -4,8 +4,10 @@ One musical transport with look-ahead scheduling: tempo, bars and beats, loops a
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/clock @audiorective/core
+npm install @audiorective/clock@next @audiorective/core@next
 ```
 
 ## Example

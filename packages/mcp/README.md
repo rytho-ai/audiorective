@@ -4,14 +4,12 @@ Lets an AI agent drive an audiorective page. Your page serves a list of tools th
 
 ## Install
 
-Not on npm yet (only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are). Build the server from a checkout of the repository and register it with your agent:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-pnpm --filter @audiorective/mcp build
-claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777   # the server, for your agent
+npm install @audiorective/mcp@next                                          # the page side
+claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777     # the server, for your agent
 ```
-
-`<repo>` is the absolute path of your checkout. The page side (`@audiorective/mcp/page`) is imported from the same workspace package. Once the package is published, this becomes `claude mcp add audiorective -- npx -y @audiorective/mcp --port 7777` for the server and `npm install @audiorective/mcp` for the page side.
 
 ## Example
 

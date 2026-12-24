@@ -7,7 +7,7 @@ Live audio effects, a mixer strip with send buses, an editable effect chain and 
 ## Install
 
 ```bash
-pnpm add @audiorective/effects
+pnpm add @audiorective/effects@next
 ```
 
 ## Pages

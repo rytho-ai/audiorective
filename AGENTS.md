@@ -244,6 +244,9 @@ See the [web publishing guide](apps/web/README.md) for routes, catalog entries, 
 - Publishing runs on a `v*` tag (`.github/workflows/publish.yml`). The tag must equal the
   `package.json` version. A prerelease version (one with `-`, such as `3.0.0-rc.0`) publishes
   under the npm `next` dist-tag and leaves `latest` unchanged; any other version publishes as `latest`.
+- The install commands in `docs/`, the READMEs and the site name `@next` while 3.0 is a prerelease. Drop the tag
+  in the release PR of the first stable 3.0, and check `docs/installation.md` against `npm view` at every release:
+  agents that read "not on npm" there stop using the packages.
 - Before every release, run `pnpm eval:release` and attach its summary to the release PR. It runs the set in `evals/release-set.json` (13 functional evals plus the whole trigger set, sonnet, 3 runs) and exits non-zero when a bar is missed: trigger 100% / 100%, functional expectations met at least 80% with no routing failures. It needs a Claude login, costs about US$7-8, and is not run in CI.
 - When a release adds, changes, or removes a public API, add an entry to
   `CHANGELOG.md` under the new version. The skill ships this file (symlinked at

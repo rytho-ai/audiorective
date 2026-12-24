@@ -4,10 +4,10 @@ A headless step sequencer: pattern strings per lane, played on a `Clock`. Use it
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/sequencer` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/sequencer... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/sequencer @audiorective/clock @audiorective/core
+npm install @audiorective/sequencer@next @audiorective/clock@next @audiorective/core@next
 ```
 
 ## Example
