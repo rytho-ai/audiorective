@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/audiorective/audiorective.git",
+    "url": "git+https://github.com/rytho-ai/audiorective.git",
     "directory": "packages/samples"
   },
   "author": "Chriest Yu <jcppman@gmail.com>",
