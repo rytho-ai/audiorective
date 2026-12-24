@@ -30,7 +30,7 @@ const PACKAGE_OR_DOCS = /^(packages\/|apps\/|docs\/|evals\/|skills\/|notes\/|\.c
 const TOOLING = /^scripts\/(check-[^/]+|gen-api(\.test)?\.mjs|ci-test-scope(\.test)?\.mjs|lib\/[^/]+)$/;
 
 /** Root files that configure only lint, format, git hooks, hosting or the license: the lint job and `pnpm check` cover them. */
-const INERT_ROOT = /^(\.editorconfig|\.gitignore|\.oxlintrc\.json|\.prettierignore|\.prettierrc|lefthook\.yml|vercel\.json|LICENSE)$/;
+const INERT_ROOT = /^(\.editorconfig|\.gitignore|\.oxlintrc\.json|\.prettierignore|\.prettierrc|lefthook\.yml|LICENSE)$/;
 
 const LOCKFILE = "pnpm-lock.yaml";
 

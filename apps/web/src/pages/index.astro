@@ -4,7 +4,7 @@ import { groups, packages, packageGroups } from "../i18n/packages";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import LandingDemo from "../components/landing/LandingDemo";
 import "../styles/landing.css";
-const sourceRef = process.env.GITHUB_SHA || process.env.VERCEL_GIT_COMMIT_SHA || "main";
+const sourceRef = process.env.GITHUB_SHA || "main";
 
 const packageCount = packageGroups.reduce((n, [, items]) => n + items.length, 0);
 import apps from "../data/apps.json";
