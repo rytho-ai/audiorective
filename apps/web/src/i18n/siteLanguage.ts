@@ -42,7 +42,10 @@ export function mountLanguage(control: HTMLElement) {
     if (!panel.hidden && !control.contains(event.target as Node)) setOpen(false);
   });
   control.addEventListener("focusout", (event) => {
-    if (!control.contains(event.relatedTarget as Node | null)) setOpen(false);
+    // Safari does not focus a button that is tapped or clicked, so a tap on a choice arrives here with no next element. Closing then
+    // would hide the choice before its click. A press outside is closed by `pointerdown`.
+    const next = event.relatedTarget as Node | null;
+    if (next && !control.contains(next)) setOpen(false);
   });
   control.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !panel.hidden) {

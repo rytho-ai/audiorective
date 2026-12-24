@@ -199,3 +199,17 @@
     display: none;
   }
 }
+/* The transport is wider than a phone and is cut off there: keep Settings, which holds the language, in reach, and give it the whole width. */
+@media (max-width: 560px) {
+  .transport .settings-btn {
+    position: fixed;
+    right: 8px;
+    z-index: 5;
+    background: var(--bg);
+    box-shadow: 0 0 0 6px var(--bg);
+  }
+  .side[data-kind="settings"] {
+    --side-w: 100vw;
+    z-index: 4; /* over the dock's tabs, which have no room left */
+  }
+}
