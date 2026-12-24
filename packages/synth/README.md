@@ -4,10 +4,10 @@ Modular synth building blocks: oscillator, LFO, envelope, amplifier and noise, e
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/synth` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/synth... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/synth @audiorective/core @audiorective/midi
+npm install @audiorective/synth@next @audiorective/core@next @audiorective/midi@next
 ```
 
 ## Example

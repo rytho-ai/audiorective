@@ -1,6 +1,6 @@
 {
   "name": "@audiorective/samples",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Headless sample library loading and caching",
   "type": "module",
   "license": "MIT",

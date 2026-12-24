@@ -4,10 +4,10 @@ Headless audio take capture: record a microphone or any connected node into PCM 
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/recorder` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/recorder... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/recorder @audiorective/core
+npm install @audiorective/recorder@next @audiorective/core@next
 ```
 
 ## Example

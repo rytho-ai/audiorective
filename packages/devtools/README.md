@@ -4,8 +4,10 @@ Test helpers for audio code: check that a processor declares its latency correct
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install -D @audiorective/devtools @audiorective/core
+npm install -D @audiorective/devtools@next @audiorective/core@next
 ```
 
 ## Example

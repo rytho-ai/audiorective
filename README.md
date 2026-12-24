@@ -28,7 +28,7 @@ The skill tells the agent which packages to use and which mistakes to avoid. To 
 ## Quick start
 
 ```sh
-npm install @audiorective/core
+npm install @audiorective/core@next
 ```
 
 ```ts

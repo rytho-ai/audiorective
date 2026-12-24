@@ -18,7 +18,9 @@ Build browser audio with public `@audiorective/*` packages. Use one engine for t
   Keep the package audio path when adapting the example. Use browser APIs for the device or UI boundary. Check imports, argument types and cleanup against the package guide before returning code.
 - **Debugging?** Look up the message in [Common errors](references/rules-in-depth.md#common-errors) or [Errors by area](references/rules-in-depth.md#errors-by-area-full-prefix-list).
 
-Read only the sections the task needs. A self-contained example can import public Audiorective modules. Respect requests for dependency-free code.
+Read only the sections the task needs. A self-contained example can import public Audiorective modules.
+
+**Nothing installed yet is not a reason to write plain Web Audio.** Every package is on npm: use the ones that own the task, and start the answer with their install command from [Installation](references/installation.md). Write dependency-free code only when the user asks for no libraries.
 
 ## Task guide
 
@@ -27,6 +29,7 @@ Read only the sections the task needs. A self-contained example can import publi
 | Choose packages, set up a client-only app                 | [Installation](references/installation.md), [Client boundary](references/client-boundary.md)                                     |
 | Separate audio from UI, connect multiple views            | [Designing audio apps](references/designing-audio-apps.md), [React](references/react.md)                                         |
 | Play hits, sampled instruments, tracks or loops           | [Choosing playback](references/choosing-playback.md), [Voices](references/core-playback.md)                                      |
+| Load a file, draw its waveform, select and loop a range   | [mountWaveformSelector](references/widgets.md#mount-a-selector) with [WavePlayer](references/player.md)                          |
 | Scratch, change tempo or audition a selection             | [LivePlayer and WavePlayer](references/player.md)                                                                                |
 | Sync a playhead, judge input, calibrate latency           | [TimeMap](references/core-time.md), [Beat grid](references/analysis-music.md#beat-grid)                                          |
 | Schedule beats, steps, patterns and scenes                | [Clock](references/clock.md), [StepSequencer](references/sequencer.md), [ClipLauncher](references/launcher.md)                   |

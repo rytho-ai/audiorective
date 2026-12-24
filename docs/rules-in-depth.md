@@ -56,7 +56,7 @@ export function App() {
 }
 ```
 
-Install: `npm install @audiorective/core @audiorective/react`. A processor owns nodes, exposes them as params, and puts audio behavior in methods. Build nodes as locals before `super()`.
+Install: `npm install @audiorective/core@next @audiorective/react@next`. A processor owns nodes, exposes them as params, and puts audio behavior in methods. Build nodes as locals before `super()`.
 
 ## Version mismatches
 
@@ -64,7 +64,7 @@ The skill and the npm packages install separately, so a project may have an olde
 
 1. Read `references/changelog.md` (the changelog) to find the version that introduced or changed the API.
 2. Check the installed version: `node -p "require('@audiorective/core/package.json').version"`.
-3. If the API postdates the installed version, tell the user to upgrade (`npm i @audiorective/core@latest`, all `@audiorective/*` together) rather than hand-rolling the missing API. APIs under **Unreleased** need a repository build or packed artifact.
+3. If the API postdates the installed version, tell the user to upgrade (`npm i @audiorective/core@next`, all `@audiorective/*` together; `next` while 3.0 is a prerelease) rather than hand-rolling the missing API. APIs under **Unreleased** need a repository build or packed artifact.
 
 ## Choosing a capability: full notes
 

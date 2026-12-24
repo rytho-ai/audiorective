@@ -1,6 +1,6 @@
 {
   "name": "@audiorective/score",
-  "version": "3.0.0-beta.0",
+  "version": "3.0.0-beta.1",
   "description": "Music notation rules as pure functions: staff layout, meters, keys, marks, repeats and MusicXML",
   "type": "module",
   "license": "MIT",

@@ -4,8 +4,10 @@ Ready-made DSP effects with reactive parameters: filter, distortion, delays, equ
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/effects @audiorective/core
+npm install @audiorective/effects@next @audiorective/core@next
 npm install signalsmith-stretch   # optional peer, for TimeStretch and PitchShift's stretch engine
 ```
 

@@ -4,10 +4,10 @@ Music notation rules as pure functions: lay out a staff from MIDI notes, spell a
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/score` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/score... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/score
+npm install @audiorective/score@next
 ```
 
 ## Example

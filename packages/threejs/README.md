@@ -4,8 +4,10 @@ three.js bindings for audiorective: share the engine's `AudioContext` with three
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/threejs @audiorective/core three
+npm install @audiorective/threejs@next @audiorective/core@next three
 ```
 
 Needs three 0.150 or newer.

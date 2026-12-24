@@ -400,7 +400,7 @@ export function createMcpServer(bridge: PageBridge): Server {
   // The page this agent last read through the status tool, to say when it changed since.
   let seen: string | undefined;
   const server = new Server(
-    { name: "audiorective-mcp", version: "3.0.0-beta.0" },
+    { name: "audiorective-mcp", version: "3.0.0-beta.1" },
     { capabilities: { tools: { listChanged: true } }, instructions: INSTRUCTIONS },
   );
   bridge.onChange(() => {

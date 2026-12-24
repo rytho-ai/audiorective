@@ -4,10 +4,10 @@ A small audio and MIDI project model with browser playback and save/open of `.da
 
 ## Install
 
-Not on npm yet (`npm view @audiorective/daw` is a 404; only `core`, `clock`, `effects`, `react`, `threejs`, `playcanvas` and `devtools` are published). Use it from a checkout of the repository, where `pnpm install && pnpm --filter @audiorective/daw... build` builds it with the packages it needs. Once published, install it with:
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
 
 ```sh
-npm install @audiorective/daw @audiorective/core
+npm install @audiorective/daw@next @audiorective/core@next
 ```
 
 ## Example

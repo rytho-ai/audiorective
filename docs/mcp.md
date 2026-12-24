@@ -47,20 +47,19 @@ const bridge = connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx }); /
 
 Pass `audio: ctx` so the agent can tell whether the page can sound, and return `audioBlockedResult(ctx)` from a tool that makes sound (see [Page status](#page-status)).
 
-Run the server and register it with the agent (see `packages/mcp/README.md`). `@audiorective/mcp` is not published to npm yet, so build it from a checkout of this repository (there is no `dist` until you do) and point the agent at the built file; this is what the Staffroom panel shows:
+Run the server and register it with the agent (see `packages/mcp/README.md`). The server runs from npm:
 
 ```sh
-pnpm --filter @audiorective/mcp build
-claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777
+claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
 # Codex, in ~/.codex/config.toml:
 # [mcp_servers.audiorective]
-# command = "node"
-# args = ["<repo>/packages/mcp/dist/cli.js", "--port", "7777"]
+# command = "npx"
+# args = ["-y", "@audiorective/mcp@next", "--port", "7777"]
 ```
 
-`<repo>` is the absolute path of your checkout. Once the package is published, `npx -y @audiorective/mcp --port 7777` will start the same server without a checkout; until then it fails with a 404 from npm.
+From a checkout of this repository, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`. The Staffroom panel shows that form.
 
-Run `node <repo>/packages/mcp/dist/cli.js --help` (`audiorective-mcp --help` once installed) for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
+Run `npx -y @audiorective/mcp@next --help` for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
 
 `mcpTools(workspace, options?)` returns `readonly McpTool[]` that passes straight to `connectMcpBridge`. A `mcpTools` tool never rejects: bad input, a conflict or a failure comes back as `{ content, isError: true }`. **`McpToolResult.data` never reaches the agent**: put every number or fact the agent must see in `content`, as JSON text.
 

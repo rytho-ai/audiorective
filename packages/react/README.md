@@ -4,8 +4,10 @@ React hooks and a context factory for audiorective. The audio processor stays th
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/react @audiorective/core react
+npm install @audiorective/react@next @audiorective/core@next react
 ```
 
 Requires React 18 or 19.

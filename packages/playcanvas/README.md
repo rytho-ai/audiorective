@@ -4,8 +4,10 @@ PlayCanvas bindings for audiorective: share the engine's `AudioContext` with a P
 
 ## Install
 
+The 3.0 line is a prerelease on npm. Install every `@audiorective/*` package with the `next` tag, so they all have the same version:
+
 ```sh
-npm install @audiorective/playcanvas @audiorective/core playcanvas
+npm install @audiorective/playcanvas@next @audiorective/core@next playcanvas
 ```
 
 ## Example
