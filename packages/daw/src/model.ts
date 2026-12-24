@@ -307,12 +307,15 @@ export function audioRecording(source: AudioClipSource): { source: AudioClipSour
     : { source: Object.freeze({ sampleRate: source.sampleRate, channels: channels! }), key: channels!, offset, frames };
 }
 
-/** Codec access: cut a window `[from, to)` frames out of a decoded recording, keeping the recording behind it, for `addAudioClip`. */
+/** Cut a window `[from, to)` frames out of a recording, or out of a window of one, keeping the whole recording behind it, for `addAudioClip`. */
 export function windowOfRecording(recording: ProjectAudio, from: number, to: number): ProjectAudio {
   const window = sliceAudioSource({ sampleRate: recording.sampleRate, channels: recording.channels }, from, to) as PcmAudioSource;
   adoptedWindows.add(window.channels[0]);
   return window;
 }
+
+/** The audio of an in-memory clip for a copy of it: the same window of the same recording, so the copy can reveal what the clip was trimmed by. */
+const sharedPcm = (clip: AudioClip & PcmAudioSource): ProjectAudio => windowOfRecording(clip, 0, clip.channels[0].length);
 
 function audioMediaSource(clip: MediaAudioClip): MediaAudioSource {
   return Object.freeze({ sampleRate: clip.sampleRate, media: clip.media, startFrame: clip.startFrame, frameCount: clip.frameCount });
@@ -1885,18 +1888,18 @@ export class Project {
     const name = this.s.clipNames.get(clip.id);
     if (clip.kind === "audio") {
       if (linked) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
-      // A copy of an in-memory clip is a new recording cut from the window, so a warp's markers count seconds from the window's start; a warped clip's `time` is in beats.
+      // A warped clip's `time` is in beats, and its markers and loop move with it.
       const moved = clip.warp ? movedAudio(clip, time) : undefined;
       const options: AudioClipOptions = {
         name,
         envelope: clip.envelope,
         stretch: sharedStretch(clip.stretch),
         gainAutomation: clip.gainAutomation,
-        ...(moved?.warp ? { warp: shiftClipWarp(moved.warp, 0, clip.media ? 0 : -clip.sourceOffset) } : {}),
+        ...(moved?.warp ? { warp: moved.warp } : {}),
       };
       const built = clip.media
         ? this.buildMediaClip(clip.media, time, { ...options, startFrame: clip.startFrame, frameCount: clip.frameCount })
-        : this.buildAudioClip(clip, time, options);
+        : this.buildAudioClip(sharedPcm(clip), time, options);
       if (!clip.loop) return built;
       return { clip: Object.freeze({ ...built.clip, duration: clip.duration, loop: Object.freeze({ ...(moved?.loop ?? clip.loop) }) }), name };
     }
@@ -4131,6 +4134,7 @@ export class Project {
 
   /**
    * A copy of a timeline clip at `time` (the clip's own unit: seconds for audio, beats for MIDI; 0 or more), on the same track or on `options.trackId`.
+   * An audio copy is a window of the same recording (`sourceOffset` and `sourceLength` match), so `resizeClip` can pull its trimmed edges back out.
    * The copy gets a new ID and is independent; with `linked: true` it shares the source's MIDI notes instead, so `clip.midi.edit` or `setNotes` on any linked clip
    * changes all of them (one Undo step inside `project.edit`). Only MIDI clips link; `linkedClips` lists a clip's group and `makeClipUnique` leaves it.
    * A linked copy has its own ID, position, length, window (`sourceOffset`), name and loop. Playback and offline renders hear an edit on every placement without `needsSync`.
@@ -4151,19 +4155,17 @@ export class Project {
     const name = this.s.clipNames.get(clipId);
     if (clip.kind === "audio") {
       if (linked) throw new Error("Project can link only MIDI clips; an audio clip cannot share content.");
-      // A copy of an in-memory clip is a new recording cut from the window, so its markers count seconds from the window's start.
       const copied = clip.warp ? movedAudio(clip, time) : undefined;
-      const warp = copied?.warp && shiftClipWarp(copied.warp, 0, clip.media ? 0 : -clip.sourceOffset);
       const options = {
         name,
         envelope: clip.envelope,
         stretch: sharedStretch(clip.stretch),
         gainAutomation: clip.gainAutomation,
-        ...(warp ? { warp } : {}),
+        ...(copied?.warp ? { warp: copied.warp } : {}),
       };
       const copy = clip.media
         ? this.addAudioMediaClip(target, clip.media, time, { ...options, startFrame: clip.startFrame, frameCount: clip.frameCount })
-        : this.addAudioClip(target, clip, time, options);
+        : this.addAudioClip(target, sharedPcm(clip), time, options);
       copyVarispeed(clip, copy);
       return clip.loop ? this.looped(copy, copied?.loop ?? clip.loop, clip.duration) : copy;
     }

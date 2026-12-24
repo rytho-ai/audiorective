@@ -39,6 +39,7 @@ Read only the sections the task needs. A self-contained example can import publi
 | Blend impulse responses or model a speaker cabinet        | [Convolver](references/effects-reference.md) with gain controls for blending                                                     |
 | Stretch audio or move a transient while preserving pitch  | [TimeStretch](references/effects-pitch.md#timestretch)                                                                           |
 | Edit effect chains, automate parameters or draw curves    | [EffectChain](references/effects.md), [Automation](references/automation.md)                                                     |
+| Build a timeline of clips to split, move, copy or undo    | Start on [Project](references/daw.md) and [Workspace](references/daw-workspace.md), even for a two-track first version           |
 | Edit a project, launch Session clips, undo or render      | [Project](references/daw.md), [Workspace](references/daw-workspace.md)                                                           |
 | Route DAW inserts, track effects or shared returns        | [Project mixer](references/daw-mixing.md), [setTrackEffects](references/daw-reference.md)                                        |
 | Play before remote recordings finish downloading          | [AudioMedia and pending clips](references/daw.md#play-while-recordings-download)                                                 |

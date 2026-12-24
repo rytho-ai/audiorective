@@ -1,7 +1,7 @@
 import { renderSnapshot } from "../src/model";
 import { describe, expect, test } from "vitest";
 import { unzipSync, zipSync } from "fflate";
-import { AudioMediaWriter, Project, openDawProject, saveDawProject, saveDawProjectTo, sessionFor } from "../src";
+import { AudioMediaWriter, Project, openDawProject, saveDawProject, saveDawProjectTo, sessionFor, warpBeatToSource } from "../src";
 import type { AudioClip, ProjectClip } from "../src";
 import { decodeWav } from "../src/internal/wav";
 
@@ -86,6 +86,49 @@ describe("non-destructive audio clip windows", () => {
     const original = recording();
     const restored = project.resizeClip(first.id, { end: 5 });
     expect(samples(restored)).toEqual([...original]);
+    project.dispose();
+  });
+
+  test("a copy of a trimmed clip keeps the recording, so its edges pull back out", () => {
+    const { project, track, middle } = threePieces();
+    const copy = audio(project.duplicateClip(middle.id, 10));
+    expect(copy).toMatchObject({ time: 10, duration: 1, sourceOffset: 1, sourceLength: 3 });
+    expect(samples(copy)).toEqual(slice(8, 16));
+    expect(samples(project.resizeClip(copy.id, { start: 9, end: 12 }))).toEqual(slice(0, 24));
+    // The copy is independent: the clip it came from did not move.
+    expect(project.tracks[0].clips.find((clip) => clip.id === middle.id)).toMatchObject({ time: 3, duration: 1, sourceOffset: 1 });
+
+    const session = sessionFor(project);
+    const scene = session.addScene("A");
+    const slot = { sceneId: scene.id, trackId: track.id };
+    expect(audio(session.copyToSlot(middle.id, slot))).toMatchObject({ sourceOffset: 1, sourceLength: 3 });
+    const placed = session.copyToArrangement(slot, { atSeconds: 20 });
+    expect(samples(project.resizeClip(placed.id, { start: 19 }))).toEqual(slice(0, 16));
+    project.dispose();
+  });
+
+  test("a copy of a trimmed clip keeps its loop and its warp on the same audio", () => {
+    const { project, middle } = threePieces();
+    project.setClipLoop(middle.id, { startSeconds: 2, endSeconds: 2.5 });
+    const looped = audio(project.duplicateClip(middle.id, 10));
+    expect(looped).toMatchObject({ sourceOffset: 1, loop: { startSeconds: 2, endSeconds: 2.5 } });
+    project.setClipLoop(middle.id, null);
+
+    const warped = audio(project.setClipWarp(middle.id, { mode: "repitch" }));
+    const copy = audio(project.duplicateClip(middle.id, warped.time + 20));
+    expect(samples(copy)).toEqual(samples(warped));
+    expect(warpBeatToSource(copy.warp!, copy.time)).toBeCloseTo(1);
+    expect(warpBeatToSource(copy.warp!, copy.time + copy.duration)).toBeCloseTo(2);
+    project.dispose();
+  });
+
+  test("copies of one recording are saved as one audio file", () => {
+    const { project, middle } = threePieces();
+    project.duplicateClip(middle.id, 10);
+    const bytes = saveDawProject(project);
+    expect(Object.keys(unzipSync(bytes)).filter((name) => name.endsWith(".wav"))).toHaveLength(1);
+    const copy = openDawProject(bytes).project.tracks[0].clips.at(-1)!;
+    expect(audio(copy)).toMatchObject({ time: 10, sourceOffset: 1, sourceLength: 3 });
     project.dispose();
   });
 

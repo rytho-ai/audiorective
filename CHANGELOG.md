@@ -13,6 +13,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Fixed
+
+- **daw:** A copy of a trimmed in-memory audio clip (`duplicateClip`, `copyToSlot`, `copyToArrangement`, `copyRange`, `duplicateScene`) keeps the whole recording behind it: `sourceOffset` and `sourceLength` match the original, and `resizeClip` can pull the trimmed edges back out, as it already could for file-backed clips. The copy used to start a new recording at the trimmed window, so extending it threw `Project clip edges must stay inside its recording.` A copy now shares the audio in memory and in the saved `.dawproject` instead of storing it again.
+
 ## [3.0.0-beta.0] - 2026-12-24
 
 ### Added
