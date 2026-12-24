@@ -25,13 +25,25 @@ The real-time criterion is therefore met by the plugin's own cost but not by the
 ## Limits
 
 - No editor: the DAW shows its own sliders. A web UI is not tried.
-- Linux only. No macOS or Windows build, no AU, no signing.
+- Built and tested on Linux only. The macOS build (VST3 and AU) is prepared but has not run on a Mac yet; no Windows build; no signing for distribution.
 - `plugin/keys.h` (voice allocation) and the final mix are written by hand after `MidiToCv` and `VoiceMix`. No pitch bend or glide.
 - `gen.mjs` handles dsp modules, one cable per input and no feedback loops, and stops with an error on anything else. The other hand-written worklets and native Web Audio nodes have no C version.
 - A save in the same instant as a knob change can miss the new value (seen from a REAPER script; half a second apart is fine).
 - In JavaScript the `dsp()` oscillator took about 30 % longer than the hand-written worklet.
 
-## Run it
+## On a Mac
+
+Needs Apple's command line tools (`xcode-select --install`) and cmake (`brew install cmake`); no Node.
+
+    git clone --depth 1 --branch experiment/vst-probe https://github.com/rytho-ai/audiorective.git audiorective-vst
+    cd audiorective-vst/experiments/vst
+    ./build-mac.sh
+
+It fetches the pinned SDKs, compares the sound with the Linux render, builds one VST3 and one AU for Apple silicon and Intel, installs both for the current user and runs Apple's `auval`. `./build-mac.sh --remove` takes them away again. The plugins are signed for this Mac only; giving them to others needs an Apple developer account.
+
+AU identity: type `aumu`, subtype `Arps`, manufacturer `Ryto`. These are for the experiment; a product needs its own, and they must never change after release.
+
+## Run it on Linux
 
 Needs clang, cmake and a folder with checkouts of [clap](https://github.com/free-audio/clap) 1.2.11, [clap-wrapper](https://github.com/free-audio/clap-wrapper) v0.18.0 and `vst3sdk-pinned` ([vst3sdk](https://github.com/steinbergmedia/vst3sdk) v3.8.0_build_66 with submodules; 3.8.1 does not compile with this wrapper). All three are MIT.
 

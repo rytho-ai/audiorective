@@ -7,6 +7,9 @@
 #include <xmmintrin.h>
 #define FTZ_ON unsigned csr = _mm_getcsr(); _mm_setcsr(csr | 0x8040);
 #define FTZ_OFF _mm_setcsr(csr);
+#elif defined(__aarch64__)
+#define FTZ_ON uint64_t csr; __asm__ volatile("mrs %0, fpcr" : "=r"(csr)); __asm__ volatile("msr fpcr, %0" : : "r"(csr | (1ull << 24)));
+#define FTZ_OFF __asm__ volatile("msr fpcr, %0" : : "r"(csr));
 #else
 #define FTZ_ON
 #define FTZ_OFF

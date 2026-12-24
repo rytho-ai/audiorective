@@ -1,4 +1,4 @@
-// patch.ts -> build/gen/synth.h: every module as C, the cables as copies in signal order, and the table of knobs the DAW sees.
+// patch.ts -> plugin/gen/synth.h: every module as C, the cables as copies in signal order, and the table of knobs the DAW sees.
 import fs from "fs";
 import path from "path";
 import { load, here } from "./load.mjs";
@@ -112,6 +112,6 @@ ${order
   s->frame += n;
 }
 `;
-fs.mkdirSync(path.join(here, "build/gen"), { recursive: true });
-fs.writeFileSync(path.join(here, "build/gen/synth.h"), h);
+fs.mkdirSync(path.join(here, "plugin/gen"), { recursive: true });
+fs.writeFileSync(path.join(here, "plugin/gen/synth.h"), h);
 console.log("modules", order.join(" -> "), "| knobs", knobs.length, "| lines", h.split("\n").length);
