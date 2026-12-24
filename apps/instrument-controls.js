@@ -68,10 +68,11 @@ if ("showPopover" in HTMLElement.prototype) {
       }
     };
   }
+  // The language control keeps its native picker: the menu sits outside the guide's modal dialog, which makes it inert.
+  const themed = (target) => target instanceof HTMLSelectElement && !target.closest(".instrument-language") && !target.multiple && target.size <= 1;
   function pick(event) {
     const select = event.target;
-    if (!(select instanceof HTMLSelectElement) || select.closest(".instrument-language") || select.multiple || select.size > 1 || select.disabled)
-      return;
+    if (!themed(select) || select.disabled) return;
     event.preventDefault();
     event.stopPropagation();
     if (menu.matches(":popover-open")) menu.hidePopover();
@@ -80,7 +81,7 @@ if ("showPopover" in HTMLElement.prototype) {
   document.addEventListener(
     "mousedown",
     (event) => {
-      if (event.button === 0 && event.target.matches("select:not([multiple])") && event.target.size <= 1) event.preventDefault();
+      if (event.button === 0 && themed(event.target)) event.preventDefault();
     },
     true,
   );

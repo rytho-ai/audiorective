@@ -230,4 +230,16 @@ body {
   .set-nav-label {
     display: none;
   }
+  /* The bar is wider than a phone and is cut off there: keep Settings, which holds the language, in reach. */
+  .bar .brand,
+  .bar .brand + .sep {
+    display: none; /* room for Start beside it */
+  }
+  #tb-settings {
+    position: fixed;
+    right: 8px;
+    z-index: 30;
+    background: var(--ui);
+    box-shadow: 0 0 0 6px var(--ui);
+  }
 }
