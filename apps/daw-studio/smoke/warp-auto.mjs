@@ -240,7 +240,8 @@ await run(
     const box = await handle.boundingBox();
     const face = await page.locator('[data-role="warp-face"]').boundingBox();
     const pxPerBeat = face.width / (await clipOf()).duration;
-    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    // The face cuts off the outer half of a handle at its edge, as the last marker is when no analysis placed more: grab the visible part.
+    const start = { x: Math.min(box.x + box.width / 2, face.x + face.width - 4), y: box.y + box.height / 2 };
     const target = 1; // beats later (the snap is a beat)
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
