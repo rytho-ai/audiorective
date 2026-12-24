@@ -4,9 +4,9 @@
   "description": "MCP stdio server that relays an agent's tool calls to an audiorective page over a WebSocket, and the page side that serves the tools",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/mcp#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/mcp#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

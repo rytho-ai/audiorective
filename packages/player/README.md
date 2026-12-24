@@ -45,4 +45,4 @@ try {
 - [Player guide](https://audiorective.rytho.ai/docs/player/)
 - [Choosing playback](https://audiorective.rytho.ai/docs/choosing-playback/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

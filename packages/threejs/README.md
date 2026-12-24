@@ -48,4 +48,4 @@ scene.add(anchor);
 
 - [three.js guide](https://audiorective.rytho.ai/docs/threejs/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

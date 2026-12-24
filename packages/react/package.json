@@ -4,9 +4,9 @@
   "description": "React hooks and context factories for @audiorective/core",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/react#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/react#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

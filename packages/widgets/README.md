@@ -38,4 +38,4 @@ const controls = mountPlayer(document.querySelector<HTMLElement>("#player")!, {
 - [Widgets guide](https://audiorective.rytho.ai/docs/widgets/)
 - [Widgets: advanced](https://audiorective.rytho.ai/docs/widgets-advanced/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

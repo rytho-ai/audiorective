@@ -42,4 +42,4 @@ rack.setParam("amp.level", 0.5);
 - [Rack guide](https://audiorective.rytho.ai/docs/rack/)
 - [Modules](https://audiorective.rytho.ai/docs/modules/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

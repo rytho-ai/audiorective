@@ -39,4 +39,4 @@ async function detectKey(decoded: AudioBuffer) {
 
 - [Analysis guide](https://audiorective.rytho.ai/docs/analysis/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

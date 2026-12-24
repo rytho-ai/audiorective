@@ -41,4 +41,4 @@ button.onclick = async () => {
 - [Automation](https://audiorective.rytho.ai/docs/automation/)
 - [Authoring processors](https://audiorective.rytho.ai/docs/authoring-processors/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

@@ -41,4 +41,4 @@ function Volume() {
 - [React guide](https://audiorective.rytho.ai/docs/react/)
 - [Client-only boundary](https://audiorective.rytho.ai/docs/client-boundary/) for server-rendered frameworks
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

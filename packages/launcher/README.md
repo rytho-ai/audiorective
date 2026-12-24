@@ -40,4 +40,4 @@ launcher.stopAll();
 - [Launcher guide](https://audiorective.rytho.ai/docs/launcher/)
 - [Launcher: advanced](https://audiorective.rytho.ai/docs/launcher-advanced/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

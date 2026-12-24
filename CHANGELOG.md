@@ -13,6 +13,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+## [3.0.0-beta.0] - 2026-12-24
+
 ### Added
 
 - **daw:** `score.writeRange` takes an optional `voice` (1 or 2) and, on a two-staff part, `staff` (0 or 1). With `voice` only the notes of that voice on that staff are replaced, read as they are before the write, and the other voice (a held bass under a new melody) is left alone; the notes written get that voice. Without `voice` every voice of the range is replaced, as before. `writeRange(…, scope)` takes the same.
@@ -359,8 +361,6 @@ predates that API. See the "Version mismatches" note in the skill.
 - **daw, mcp:** an edit that changes nothing no longer advances the song version. A redundant `setTrackVolume`, a `moveClip` to the clip's own position or an operation that leaves the project as it was now keeps `cells.version` where it was (the receipt is `applied` with no `id`, `apply_edits` and `run_operation` report `noop`), so it no longer stales another writer's `expectedVersion`. The version follows the history decision: no history entry, no new version.
 - **daw, mcp:** the clip selector is documented in the operation tables and the `apply_edits` description (`clip` is an object: `{ clipId }` or `{ fromCopy, trackId?, trackName?, name? }`), and the rejection now reads `Edit needs a clip selector such as { clipId: "…" }.` (was `Edit needs a clip selector.`).
 - **effects:** an `Effect` whose wet arm is plain Web Audio nodes and whose build callback declares `latency` now delays its dry path by that latency (minus the arm processor's own latency, if any). Before, `effect.latency` reported the declared value but a bypassed or partly wet effect passed the dry signal earlier, so bypass and `wet: 0.5` were out of time with the wet arm. A declared `Param<number>` latency is followed live; built-in effects (declared `0`) get no extra node.
-
-## [3.0.0-beta.0] - 2026-11-27
 
 ### Added
 

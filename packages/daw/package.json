@@ -4,9 +4,9 @@
   "description": "Audio and MIDI projects, the DAWproject codec and a browser playback runtime",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/daw#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/daw#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

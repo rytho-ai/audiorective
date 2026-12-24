@@ -41,4 +41,4 @@ reopened.dispose();
 - [Score in a song](https://audiorective.rytho.ai/docs/daw-score/)
 - [DAWproject support](https://audiorective.rytho.ai/docs/dawproject-support/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).
