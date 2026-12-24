@@ -385,9 +385,20 @@ export function markVarispeed(clip: AudioClip): void {
 /** Codec access: whether `clip` plays stand-in varispeed audio, not a render. */
 export const isVarispeed = (clip: AudioClip): boolean => !!clip.channels && varispeedBuffers.has(clip.channels[0].buffer);
 
+/**
+ * The backing buffers of stand-in audio a running song made by turning a `"stretch"` warp off: its pitch moved, and a Workspace replaces it with a
+ * pitch-preserving render. A `"repitch"` warp turned off is not here, because its pitch is meant to move.
+ */
+const pitchlessBuffers = new WeakSet<object>();
+
+/** Runtime access: whether `clip` still plays the changed-pitch stand-in left by turning a `"stretch"` warp off. */
+export const awaitsPitchRender = (clip: ProjectClip): clip is AudioClip & { stretch: AudioClipStretch } =>
+  clip.kind === "audio" && !!clip.stretch && !!clip.channels && pitchlessBuffers.has(clip.channels[0].buffer);
+
 /** A copy of a clip plays the same stand-in audio, so it is marked like the clip. */
 function copyVarispeed(from: AudioClip, to: AudioClip): void {
   if (isVarispeed(from)) markVarispeed(to);
+  if (awaitsPitchRender(from)) for (const channel of to.channels ?? []) pitchlessBuffers.add(channel.buffer);
 }
 
 /** A copy of a clip shares the original window of its stretch instead of copying it, so the copy still names the original recording. */
@@ -4396,7 +4407,8 @@ export class Project {
    * follows from the audio they cover.
    * With `null` the clip keeps its position and length in seconds under the current tempo map, and moves out of the beat grid. Playback speed is kept by a
    * varispeed stand-in (a stretch whose render is a resample, with its pitch moving), so it needs in-memory audio and an unlooped clip; a looped warped clip
-   * becomes a looped clip at the speed of the recording. Nothing is rendered: a Workspace renders the pitch-preserving stretch.
+   * becomes a looped clip at the speed of the recording. A running Workspace then replaces the stand-in of a `"stretch"` warp with a
+   * pitch-preserving render, as no Undo step and no new version; `workspace.flush()`, saves and exports wait for it. A `"repitch"` warp keeps its moved pitch.
    * Returns the new clip. A clip that already has this warp (or is already unwarped for `null`) is returned unchanged.
    */
   setClipWarp(clipId: string, warp: ClipWarpInit | null): AudioClip {
@@ -4534,6 +4546,7 @@ export class Project {
       ...(clip.gainAutomation ? { gainAutomation: clip.gainAutomation } : {}),
     }) as AudioClip;
     markVarispeed(next);
+    if (warp.mode === "stretch") for (const channel of render.channels) pitchlessBuffers.add(channel.buffer);
     return next;
   }
 
@@ -4694,14 +4707,19 @@ export class Project {
   }
 
   /**
-   * Opening a file: swap the varispeed audio of a clip the file stretched for the render the Workspace made, in place. Not an Undo step and not a
-   * new version: the clip is the same clip with better audio.
+   * Swap the varispeed audio of a clip (one a file stretched, or one whose warp was turned off) for the render the Workspace made, in place. Not an
+   * Undo step and not a new version: the clip is the same clip with better audio, so the history steps that hold it take the render too.
    */
   private adoptRenderedStretch(expected: AudioClip, rendered: ProjectAudio): void {
     assertProjectActive(this);
     const stretch = expected.stretch;
     if (!stretch) throw new Error("Project clip has no stretch to render.");
     const { where, next } = this.stretchedClip(expected, stretch.ratio, rendered, stretch.anchors ?? []);
+    for (const entry of [...this.undoStack, ...this.redoStack])
+      for (const side of [entry.before, entry.after]) {
+        const placement = side.clips.get(expected.id);
+        if (placement?.clip === expected) (side.clips as Map<string, EditPlacement>).set(expected.id, { ...placement, clip: next });
+      }
     if (where.track) {
       const { track, clip } = where;
       this.commit(
