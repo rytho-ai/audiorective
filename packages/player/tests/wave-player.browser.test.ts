@@ -184,12 +184,11 @@ test("audition, live disjoint range and obsolete one-shot stop agree with actual
   player.setSelection({ start: 3.3, end: 3.9 });
   await player.play();
   await expect.poll(() => peak(analyser)).toBeGreaterThan(0.1);
-  expect(frequency(analyser, context)).toBeGreaterThan(420);
-  expect(frequency(analyser, context)).toBeLessThan(460);
+  // The analyser window still holds silence when sound starts; wait until its pitch settles.
+  await expect.poll(() => Math.abs(frequency(analyser, context) - 440)).toBeLessThan(20);
   player.setLooping(true);
   player.setSelection({ start: 4.5, end: 4.8 });
-  await delay(160);
-  expect(frequency(analyser, context)).toBeGreaterThan(860);
+  await expect.poll(() => frequency(analyser, context)).toBeGreaterThan(860);
   await delay(750);
   expect(player.cells.isPlaying.value).toBe(true);
   expect(player.position).toBeGreaterThanOrEqual(4.5);
