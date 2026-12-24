@@ -15,6 +15,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **daw:** Undo and redo no longer double a note. When one author removes or moves a note, someone else puts one back in the same place (same pitch, channel and start), and the first author's step is undone, `undo` returns `conflict` and changes nothing. It used to return `applied` and leave two notes there. `redo` follows the same rule.
 - **daw:** A copy of a trimmed in-memory audio clip (`duplicateClip`, `copyToSlot`, `copyToArrangement`, `copyRange`, `duplicateScene`) keeps the whole recording behind it: `sourceOffset` and `sourceLength` match the original, and `resizeClip` can pull the trimmed edges back out, as it already could for file-backed clips. The copy used to start a new recording at the trimmed window, so extending it threw `Project clip edges must stay inside its recording.` A copy now shares the audio in memory and in the saved `.dawproject` instead of storing it again.
 
 ## [3.0.0-beta.0] - 2026-12-24

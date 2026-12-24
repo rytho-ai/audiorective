@@ -96,6 +96,51 @@ describe("per-note undo", () => {
     expect(pitches().b).toBe(60);
   });
 
+  test("a note put back by hand is not doubled when the removal is undone", () => {
+    const { project, clip, edit } = song();
+    const list = () => clip.midi.notes.value.map((item) => `${item.id}:${item.pitch}@${item.start}`);
+    edit("A", "A removes b", (draft) => void draft.splice(1, 1));
+    edit("B", "B puts one back", (draft) => void draft.push(note("new", 1) as never));
+    const now = list();
+    const history = project.cells.historyEntries.value;
+    expect(project.undo({ author: "A" })).toMatchObject({ status: "conflict" });
+    expect(list()).toEqual(now);
+    expect(project.cells.historyEntries.value).toEqual(history);
+    // Once B's note is gone, A's step applies again.
+    applied(project.undo({ author: "B" }));
+    applied(project.undo({ author: "A" }));
+    expect(list()).toEqual(["a:60@0", "b:60@1", "c:60@2", "d:60@3"]);
+  });
+
+  test("a step that moves a note back, or adds it again on redo, conflicts when the place was taken", () => {
+    const { project, clip, edit } = song();
+    const at = (start: number, pitch = 60) => clip.midi.notes.value.filter((item) => item.start === start && item.pitch === pitch).length;
+    edit("A", "A moves b", (draft) => void (draft.find((item) => item.id === "b")!.start = 8));
+    edit("B", "B fills the gap", (draft) => void draft.push(note("new", 1) as never));
+    expect(project.undo({ author: "A" })).toMatchObject({ status: "conflict" });
+    expect([at(1), at(8)]).toEqual([1, 1]);
+
+    edit("A", "A adds e", (draft) => void draft.push(note("e", 12) as never));
+    applied(project.undo({ author: "A" }));
+    clip.midi.edit((draft) => void draft.push(note("late", 12) as never));
+    expect(project.redo({ author: "A" })).toMatchObject({ status: "conflict" });
+    expect(at(12)).toBe(1);
+  });
+
+  test("notes nearby, and notes that were already doubled, do not block a step", () => {
+    const { project, clip, edit } = song();
+    const list = () => clip.midi.notes.value.map((item) => item.id);
+    clip.midi.edit((draft) => void draft.push(note("twin", 1) as never));
+    edit("A", "A removes b", (draft) => void draft.splice(1, 1));
+    edit(
+      "B",
+      "B adds others",
+      (draft) => void draft.push(note("up", 1, 61) as never, note("after", 1.5) as never, { ...note("ch", 1), channel: 5 } as never),
+    );
+    applied(project.undo({ author: "A" }));
+    expect([...list()].sort()).toEqual(["a", "after", "b", "c", "ch", "d", "twin", "up"]);
+  });
+
   test("a linked clip shares the list: out-of-order undo patches both clips once", () => {
     const { project, keys, clip, pitches, edit } = song();
     const copy = project.duplicateClip(clip.id, 16, { trackId: keys.id, linked: true }) as MidiClip;

@@ -196,7 +196,7 @@ Several people and agents can work on one `Project` in one page. Each names itse
 
 An out-of-order undo judges notes and extension data in small units, so writers on one clip or one extension rarely block each other:
 
-- **Notes.** An edit's undo conflicts only when a later change touched a note that edit added, removed or changed. Undo restores just those notes, with their ids; other notes of the clip stay as they are now, and so do the notes of a clip linked to it.
+- **Notes.** An edit's undo conflicts only when a later change touched a note that edit added, removed or changed. Undo restores just those notes, with their ids; other notes of the clip stay as they are now, and so do the notes of a clip linked to it. If someone has since put a note where one would come back (same pitch, channel and start), the undo is a conflict, so a note is never doubled.
 - **Extension data.** When the data is a plain JSON object, each top-level key is its own unit. A nested object or an array under a key is one value, and data that is not an object is compared whole.
 - **Still whole.** Everything else the edit changed is compared whole: a clip's position, length, name, loop and track, and a later note edit still conflicts with an edit that only replaced the clip (a loop or range change) or added or removed it.
 

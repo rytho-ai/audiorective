@@ -1060,6 +1060,26 @@ function noteIdsMatch(current: readonly MidiNote[], side: readonly MidiNote[], i
   }
   return true;
 }
+const sameNoteSlot = (a: MidiNote, b: MidiNote): boolean => a.pitch === b.pitch && a.channel === b.channel && Math.abs(a.start - b.start) < 1e-6;
+/**
+ * Whether taking the notes in `ids` from `from` to `to` would put one where another note has since arrived (same pitch, channel and start): the step would double it.
+ * A note that already shared the place in `from` does not count, so doubled notes in the song keep stepping.
+ */
+function noteSlotTaken(current: readonly MidiNote[], from: readonly MidiNote[], to: readonly MidiNote[], ids: readonly string[]): boolean {
+  const wanted = new Set(ids);
+  const was = new Map(from.map((note) => [note.id, note] as const));
+  const others = current.filter((note) => !wanted.has(note.id));
+  return to.some((note) => {
+    if (!wanted.has(note.id)) return false;
+    const left = was.get(note.id);
+    if (left && sameNoteSlot(left, note)) return false;
+    return others.some((other) => {
+      if (!sameNoteSlot(other, note)) return false;
+      const before = was.get(other.id);
+      return !before || !sameNoteSlot(before, note);
+    });
+  });
+}
 /**
  * `current` with the notes in `ids` taken from `side`: one `side` holds is put in place (a changed one where it stands, a missing one appended), one it lacks is dropped,
  * and every other note stays as it is. Returns `current` itself when nothing changes.
@@ -2028,7 +2048,8 @@ export class Project {
    * With `author`, undo that author's newest edit instead, even when others edited after it; an edit that touches anything a later edit also touched is a `conflict`,
    * as is one that added or removed a track a later edit used, or moved kept file content (a `rippleDelete` or inserting `copyRange` on a song opened from a `.dawproject` that keeps content the model does not carry): undo those from the top. With no edit by that author, `rejected` with `nothing-to-undo`.
    * Notes are judged per note: an edit that added, removed or changed notes of a MIDI clip conflicts only when a later change touched one of those notes (every one must still be as the edit left it), and undo puts back only those notes, with their ids,
-   * so other notes of the same clip, changed by anyone since, stay as they are (also in clips that share the note list). The rest of the clip (position, length, name, loop, track) is still compared whole.
+   * so other notes of the same clip, changed by anyone since, stay as they are (also in clips that share the note list). It is also a `conflict` when a note would come back
+   * where someone has since put another one (same pitch, channel and start), so the step never doubles a note. The rest of the clip (position, length, name, loop, track) is still compared whole.
    * An edit that did not change a note but replaced the clip (a loop or range change), one that added or removed the clip, and one that gave it another note list are compared with the whole note list.
    * Extension data is judged per key when it is a plain JSON object before and after the edit (same format version): the edit conflicts only when a later change touched a top-level key it changed, and undo restores only those keys; a nested value is one unit, and an array or other data is compared whole.
    * The history is shared by every caller and holds up to 50 edits. An unrelated change, such as a fader move, does not block an undo, and a mixer edit is judged per value: an edit that set a track's level conflicts with a later change to that level only, not with a later mute, macro or insert change on the same track, which Undo leaves in place (the same for the title and the master level).
@@ -2381,6 +2402,7 @@ export class Project {
     const to = kind === "undo" ? "before" : "after";
     if (
       !this.sideIsCurrent(entry, entry[from]) ||
+      !this.noteSlotsFree(entry, entry[from], entry[to]) ||
       !this.sharersUnchanged(entry, entry[to]) ||
       !this.sideCanApply(entry, entry[to]) ||
       !this.outOfOrderSafe(stack, index)
@@ -2458,6 +2480,26 @@ export class Project {
     if (!touched) return samePlacement(current, side);
     if (!current?.notes || !side?.notes) return false;
     return samePlacement(current, side, false) && noteIdsMatch(current.notes, side.notes, touched);
+  }
+
+  /** Whether every note the step puts back or moves lands where no later note has arrived. */
+  private noteSlotsFree(entry: EditEntry, from: EditSide, to: EditSide): boolean {
+    for (const [id, touched] of entry.notes) {
+      const was = from.clips.get(id);
+      const next = to.clips.get(id);
+      if (!was?.notes || !next?.notes || !(was.clip instanceof MidiClip)) continue;
+      const { midi } = was.clip;
+      if (
+        noteSlotTaken(
+          untracked(() => midi.notes.value),
+          was.notes,
+          next.notes,
+          touched,
+        )
+      )
+        return false;
+    }
+    return true;
   }
 
   /** Whether an extension still holds what `side` captured: the keys the edit changed when it has them listed, the whole record otherwise. */
