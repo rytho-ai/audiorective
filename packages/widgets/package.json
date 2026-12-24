@@ -4,9 +4,9 @@
   "description": "Composable player controls, waveform and MIDI piano-roll display, selection and audio audition widgets",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/widgets#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/widgets#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

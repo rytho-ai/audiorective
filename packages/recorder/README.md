@@ -40,4 +40,4 @@ recorder.dispose();
 
 - [Recorder guide](https://audiorective.rytho.ai/docs/recorder/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

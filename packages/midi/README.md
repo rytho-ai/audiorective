@@ -47,4 +47,4 @@ clip.edit((notes) => {
 
 - [MIDI and piano roll guide](https://audiorective.rytho.ai/docs/midi/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

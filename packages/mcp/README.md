@@ -41,4 +41,4 @@ const bridge = connectMcpBridge([play], "ws://127.0.0.1:7777"); // reconnects un
 
 - [MCP guide](https://audiorective.rytho.ai/docs/mcp/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

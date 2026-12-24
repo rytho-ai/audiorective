@@ -39,4 +39,4 @@ To keep the data in a song with undo and agent operations, add `@audiorective/da
 - [Score guide](https://audiorective.rytho.ai/docs/score/)
 - [Score in a song](https://audiorective.rytho.ai/docs/daw-score/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

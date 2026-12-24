@@ -37,4 +37,4 @@ button.addEventListener("click", async () => {
 - [Clock guide](https://audiorective.rytho.ai/docs/clock/)
 - [Clock: advanced](https://audiorective.rytho.ai/docs/clock-advanced/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

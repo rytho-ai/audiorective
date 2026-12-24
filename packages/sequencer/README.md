@@ -34,4 +34,4 @@ clock.start(context.currentTime + 0.5); // clock.bpm.value = 140 changes tempo
 - [Sequencer guide](https://audiorective.rytho.ai/docs/sequencer/)
 - [Sequencer: advanced](https://audiorective.rytho.ai/docs/sequencer-advanced/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

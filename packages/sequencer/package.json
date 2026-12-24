@@ -4,9 +4,9 @@
   "description": "Headless lane-based step sequencer with pattern notation and built-in sounds",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/sequencer#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/sequencer#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

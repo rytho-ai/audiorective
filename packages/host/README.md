@@ -41,4 +41,4 @@ await host.loadState(state);
 
 - [WebCLAP host guide](https://audiorective.rytho.ai/docs/host/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

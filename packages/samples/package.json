@@ -4,9 +4,9 @@
   "description": "Headless sample library loading and caching",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/samples#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/samples#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",

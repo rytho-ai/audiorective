@@ -47,4 +47,4 @@ keys.noteOn(60);
 - [Synth guide](https://audiorective.rytho.ai/docs/synth/)
 - [Modules](https://audiorective.rytho.ai/docs/modules/)
 
-Part of [audiorective](https://github.com/audiorective/audiorective).
+Part of [audiorective](https://github.com/rytho-ai/audiorective).

@@ -11,8 +11,8 @@
       "description": "Web Audio toolkit for coding agents — reactive primitives, scheduling, parameter automation, DSP effects, and React/three.js/PlayCanvas bindings.",
       "category": "agent-skills",
       "tags": ["web-audio", "audio", "react", "three.js", "spatial-audio"],
-      "homepage": "https://github.com/audiorective/audiorective",
-      "repository": "https://github.com/audiorective/audiorective",
+      "homepage": "https://github.com/rytho-ai/audiorective",
+      "repository": "https://github.com/rytho-ai/audiorective",
       "license": "MIT"
     }
   ]

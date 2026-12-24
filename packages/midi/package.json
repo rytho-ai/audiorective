@@ -4,9 +4,9 @@
   "description": "Pure MIDI note data and browser MIDI take recording",
   "type": "module",
   "license": "MIT",
-  "homepage": "https://github.com/audiorective/audiorective/tree/main/packages/midi#readme",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/midi#readme",
   "bugs": {
-    "url": "https://github.com/audiorective/audiorective/issues"
+    "url": "https://github.com/rytho-ai/audiorective/issues"
   },
   "repository": {
     "type": "git",
