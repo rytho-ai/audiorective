@@ -11,12 +11,20 @@ agent (Claude Code, Codex)  --MCP over stdio-->  audiorective-mcp (Node, started
                           the game page, http://127.0.0.1:5400/?mcp=<port>  (src/agent/)
 ```
 
-1. Build the server once in a checkout (`pnpm --filter @audiorective/mcp build`, no `dist` otherwise) and register it with the agent:
-   `claude mcp add rhythm-game -- node <repo>/packages/mcp/dist/cli.js --port 7777`
-   (Codex: `[mcp_servers.rhythm-game]` with `command = "node"` and `args` in `~/.codex/config.toml`; `@audiorective/mcp` is not on npm yet, so there is no `npx` form).
+1. Add the server to the agent (it needs Node.js):
+
+   ```sh
+   claude mcp add rhythm-game -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add rhythm-game -- npx -y @audiorective/mcp@next --port 7777
+   ```
+
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
+
 2. Start the game (`pnpm --filter @audiorective/rhythm-game dev`) and open `http://127.0.0.1:5400/?mcp` (port 7777) or `?mcp=7788` for another port.
 3. **Click the page once, anywhere.** A browser keeps a new AudioContext suspended until a click or key press on the page; any click or key press anywhere on it is enough (not only Start), including one made through a browser tool, but an MCP tool call cannot make one. Tools that make sound answer with the standard "ask the person to click the page" error until then. `audiorective_status` (added by the server, call it first) shows the page URL and whether audio runs.
 4. Only one page is served at a time (the newest wins); a reload reconnects by itself (backoff up to 10 s) and the server's `tools/list` waits for it.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/rhythm-game/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 No MCP-capable host? `node scripts/mcp-client.mjs --port 7788 list | call <tool> '<json>' | batch '[{"tool":..,"args":..},{"sleep":ms}]'` is a standalone client: it starts the server, waits for the page, then calls tools (default per-call timeout 180 s, a full autoplayer run is about a minute). Use `--wait-ms` for how long the server waits for the page.
 

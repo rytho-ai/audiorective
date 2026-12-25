@@ -234,16 +234,18 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.status.connected": "Connected",
   "settings.mcp.status.failed": "Connection failed",
   "settings.mcp.reason.unreachable":
-    "Cannot reach ws://127.0.0.1:{port}: the relay is not running (the agent starts it from the commands below), the port differs, or this page's origin is not allowed by the relay. The page keeps retrying.",
+    "Nothing answers on 127.0.0.1:{port}. Check that your agent is running and was added with the command below. The page keeps retrying.",
+  "settings.mcp.reason.browserAsks":
+    "Your browser has to let this page reach your agent. Choose Allow when it asks; if it does not ask, press Retry.",
+  "settings.mcp.reason.browserBlocked":
+    "Your browser is blocking this page from reaching your agent. Click the icon left of the address, allow access to apps on this device, then press Retry.",
   "settings.mcp.reason.lost": "The connection dropped (the relay or the agent ended). The page retries on its own.",
   "settings.mcp.reason.replaced": "Another page took over this relay. Press Retry to take it back.",
   "settings.mcp.retry": "Retry",
-  "settings.mcp.claude": "Register with Claude Code",
-  "settings.mcp.codex": "Register with Codex (~/.codex/config.toml)",
+  "settings.mcp.claude": "Add it to Claude Code",
+  "settings.mcp.codex": "Or to Codex",
   "settings.mcp.commands.note":
-    "The relay is not on npm yet: build it once in the audiorective folder with pnpm --filter @audiorective/mcp build, and replace <repo> with that folder. Once registered, the agent starts the relay itself; no separate terminal is needed. Needs Node.js.",
-  "settings.mcp.origin.note":
-    "By default the relay accepts only pages from localhost / 127.0.0.1; a page opened from another address needs --allow-origin <origin> on the relay.",
+    "Run one of these in a terminal, then start a new agent session in the same folder. You need Node.js; the agent downloads and starts the relay by itself. If the browser asks whether this page may reach apps on this device, choose Allow.",
   "settings.mcp.copy": "Copy",
   "settings.mcp.copied": "Copied",
   "settings.mcp.copyFailed": "Could not copy; select the text by hand",

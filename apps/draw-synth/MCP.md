@@ -5,17 +5,19 @@ An agent can drive the synth the way a person does (set the wave, the controls, 
 ## Connect
 
 1. Start the app: `pnpm -C apps/draw-synth dev` (http://127.0.0.1:5406/).
-2. Build the server once in a checkout (no `dist` until built): `pnpm --filter @audiorective/mcp build`.
-3. Register the server with the agent host (it listens on `127.0.0.1:7777`, `--port` changes it):
+2. Add the server to the agent host (it needs Node.js; the server listens on `127.0.0.1:7777`, `--port` changes it):
 
    ```sh
-   claude mcp add audiorective -- node /path/to/audiorective/packages/mcp/dist/cli.js --port 7777
-   # Codex, ~/.codex/config.toml:  [mcp_servers.audiorective]  command = "node"  args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
-   # (@audiorective/mcp is not on npm yet, so there is no `npx` form; once it is published, `npx -y @audiorective/mcp --port 7777` will do.)
+   claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
    ```
 
-4. Open the page with the tools on: `http://127.0.0.1:5406/?mcp` (`?mcp=7790` for another port, `?mcp=ws://host:port` for another host, `&mcptoken=<token>` when the server runs with `--token`). The page reconnects on its own until the server is up. One page at a time: a newer page replaces the older.
-5. The agent calls `audiorective_status` first (added by the server): which page it drives and whether audio runs. Then `tools/list`.
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
+
+3. Open the page with the tools on: `http://127.0.0.1:5406/?mcp` (`?mcp=7790` for another port, `?mcp=ws://host:port` for another host, `&mcptoken=<token>` when the server runs with `--token`). The page reconnects on its own until the server is up. One page at a time: a newer page replaces the older.
+4. The agent calls `audiorective_status` first (added by the server): which page it drives and whether audio runs. Then `tools/list`.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/draw-synth/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 A scripted client for checks (what a host does): `node apps/draw-synth/scripts/mcp-client.mjs --port 7791 list | call <tool> [json] | batch '[{"tool":"set_wave","args":{"preset":"square"}},{"tool":"read_wave"}]'` (options `--wait-ms`, `--timeout-ms`).
 

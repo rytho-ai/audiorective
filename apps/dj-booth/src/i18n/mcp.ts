@@ -22,6 +22,18 @@ export const strings: StringTable = {
     "mcp.set.last": "Last tool call",
     "mcp.set.last.none": "none yet",
     "mcp.set.disconnect": "Disconnect the AI",
+    "mcp.chip.browser": "AI: the browser has to allow it",
+    "mcp.set.add": "Add it to your agent",
+    "mcp.set.add.desc":
+      "Run one of these in a terminal, then start a new agent session in the same folder. You need Node.js; the agent downloads and starts the server by itself. If the browser asks whether this page may reach apps on this device, choose Allow.",
+    "mcp.set.copy": "Copy",
+    "mcp.set.copied": "Copied",
+    "mcp.set.copyFailed": "Select and copy by hand",
+    "mcp.set.copyFor": "Copy the {name} command",
+    "mcp.hint.waiting": "Nothing answers yet. Check that your agent is running and was added with the command above. The page keeps retrying.",
+    "mcp.hint.asks": "Your browser has to let this page reach your agent. Choose Allow when it asks; if it does not ask, turn the switch off and on.",
+    "mcp.hint.blocked":
+      "Your browser is blocking this page from reaching your agent. Click the icon left of the address and allow access to apps on this device.",
   },
   "zh-Hant": {
     "mcp.chip.waiting": "AI：等待連接埠 {port} 上的伺服器",
@@ -43,5 +55,16 @@ export const strings: StringTable = {
     "mcp.set.last": "最近一次工具呼叫",
     "mcp.set.last.none": "尚無",
     "mcp.set.disconnect": "中斷 AI 連線",
+    "mcp.chip.browser": "AI：需要瀏覽器允許",
+    "mcp.set.add": "加到你的 AI 助手",
+    "mcp.set.add.desc":
+      "在終端機執行其中一行，再到同一個資料夾重新開啟 AI 助手。電腦要先裝好 Node.js，伺服器會由 AI 助手自動下載並啟動。如果瀏覽器詢問能不能連到這台裝置上的應用程式，請選「允許」。",
+    "mcp.set.copy": "複製",
+    "mcp.set.copied": "已複製",
+    "mcp.set.copyFailed": "請手動選取複製",
+    "mcp.set.copyFor": "複製 {name} 指令",
+    "mcp.hint.waiting": "還沒有回應。請確認 AI 助手已經開啟，而且是用上方指令加入的。這一頁會自動重連。",
+    "mcp.hint.asks": "需要瀏覽器同意，這一頁才能連到你的 AI 助手。跳出詢問時請選「允許」；如果沒有跳出，請把開關關掉再打開。",
+    "mcp.hint.blocked": "瀏覽器擋住了這一頁和 AI 助手的連線。請點網址左邊的圖示，允許連到這台裝置上的應用程式。",
   },
 };

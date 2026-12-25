@@ -1,7 +1,8 @@
 /**
- * The external agent's side of the UI that needs no DOM: the saved settings, the plain-words status, the connect commands, and the
- * activity log (what each tool call did, in words a person reads). The panel in ui/agent-panel.ts draws it; app/external-session.ts runs it.
+ * The external agent's side of the UI that needs no DOM: the saved settings, the plain-words status, and the activity
+ * log (what each tool call did, in words a person reads). The panel in ui/agent-panel.ts draws it; app/external-session.ts runs it.
  */
+import type { LocalAccess } from "../../agent-connect";
 import type { AgentBridgeStatus } from "./agent-bridge/bridge";
 import type { AgentCall } from "./agent-bridge/types";
 import { t, type MsgId } from "./i18n";
@@ -47,9 +48,6 @@ export function saveSettings(settings: ExternalSettings, storage: Store | undefi
   }
 }
 
-/** Whether the browser still has to ask (`prompt`) or refuses (`denied`) to let this page reach programs on this computer; null when that is not in the way. */
-export type LocalAccess = "prompt" | "denied" | null;
-
 /** Connection status in plain words. A connection the browser itself holds back looks like a relay that is not there, so `access` names the real reason. */
 export function statusText(status: AgentBridgeStatus, port: number, access: LocalAccess = null): { label: string; detail: string } {
   const held = access && (access === "denied" ? t("agent.status.browserBlocked") : t("agent.status.browserAsks"));
@@ -71,45 +69,6 @@ export function statusText(status: AgentBridgeStatus, port: number, access: Loca
               : held || t("agent.status.unreachable", { port }),
       };
   }
-}
-
-const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
-
-/** Whether a page of this origin is served from this computer. */
-export const isLocalOrigin = (origin: string): boolean => LOOPBACK_ORIGIN.test(origin);
-
-/**
- * The command that adds the relay to each agent host; the host then runs it from npm by itself. The relay only accepts loopback page
- * origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
- */
-export function connectCommands(port: number, origin: string = globalThis.location?.origin ?? ""): { claude: string; codex: string } {
-  const allow = origin && origin !== "null" && !isLocalOrigin(origin) ? ` --allow-origin ${origin}` : "";
-  const relay = `npx -y @audiorective/mcp@next --port ${port}${allow}`;
-  return { claude: `claude mcp add staffroom -- ${relay}`, codex: `codex mcp add staffroom -- ${relay}` };
-}
-
-/**
- * Follow the browser's permission for a public page to reach programs on this computer (Chrome's local network access). Calls `changed` with
- * the state now and at every change. A local page needs no permission and a browser without it cannot be asked: both report null.
- */
-export async function watchLocalAccess(
-  changed: (access: LocalAccess) => void,
-  origin: string = globalThis.location?.origin ?? "",
-  permissions: Pick<Permissions, "query"> | undefined = globalThis.navigator?.permissions,
-): Promise<void> {
-  if (!permissions || isLocalOrigin(origin)) return changed(null);
-  // Newer Chrome splits the permission; the page connects to 127.0.0.1, which is the loopback one.
-  for (const name of ["loopback-network", "local-network-access"]) {
-    try {
-      const status = await permissions.query({ name: name as PermissionName });
-      const report = () => changed(status.state === "granted" ? null : status.state);
-      status.onchange = report;
-      return report();
-    } catch {
-      // This browser does not know the name.
-    }
-  }
-  changed(null);
 }
 
 const TOOL_WORDS: Record<string, MsgId> = {

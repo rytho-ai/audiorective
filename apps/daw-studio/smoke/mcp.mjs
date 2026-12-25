@@ -44,27 +44,27 @@ await run("mcp", async ({ newStudio, errors }) => {
   assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
   assert.match(
     await page.locator('[data-role="mcp-cmd-claude"]').innerText(),
-    /^claude mcp add audiorective -- node <repo>\/packages\/mcp\/dist\/cli\.js --port 7777$/,
+    /^claude mcp add audiorective -- npx -y @audiorective\/mcp@next --port 7777$/,
   );
   const port_ = page.locator('[data-setting="mcp-port"]');
   await port_.fill(String(port));
   await port_.press("Enter");
   assert.match(await page.locator('[data-role="mcp-cmd-claude"]').innerText(), new RegExp(`--port ${port}$`));
-  assert.match(await page.locator('[data-role="mcp-cmd-codex"]').innerText(), new RegExp(`"--port", "${port}"\\]`));
+  assert.match(await page.locator('[data-role="mcp-cmd-codex"]').innerText(), new RegExp(`^codex mcp add audiorective -- npx .* --port ${port}$`));
   await page
     .context()
     .grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin })
     .catch(() => undefined);
   await page.locator('[data-role="mcp-copy-claude"]').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
-  if (copied !== null) assert.match(copied, /^claude mcp add audiorective -- node /, "the copy button copies the exact command");
+  if (copied !== null) assert.match(copied, /^claude mcp add audiorective -- npx /, "the copy button copies the exact command");
   assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false, "no chip while off");
 
   // ---- on, with no relay yet: connecting, then a failure that says why
   await page.locator('[data-setting="mcp-enabled"]').click();
   await page.waitForFunction(() => window.app.settings.mcpEnabled.value === true);
   await waitState("failed");
-  assert.match(await page.locator('[data-role="mcp-reason"]').innerText(), new RegExp(`ws://127.0.0.1:${port}`));
+  assert.match(await page.locator('[data-role="mcp-reason"]').innerText(), new RegExp(`127.0.0.1:${port}`));
   assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "連線失敗");
   await shot(page, "01-failed");
 
