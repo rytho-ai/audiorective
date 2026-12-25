@@ -29,8 +29,8 @@ export interface RouteDef {
   mount: Mount;
 }
 
-/** the eight Settings pages, fixed by the Settings design */
-export const SETTINGS_TABS = ["appearance", "decks", "sync", "mixer", "audio", "library", "keyboard", "midi"] as const;
+/** the Settings pages: the eight of the Settings design, and the one that connects an AI agent */
+export const SETTINGS_TABS = ["appearance", "decks", "sync", "mixer", "audio", "library", "keyboard", "midi", "agent"] as const;
 export type SettingsTabId = (typeof SETTINGS_TABS)[number];
 
 /** One card on a Settings page. `mount` fills `el`; build rows with `ui/rows.ts`. */

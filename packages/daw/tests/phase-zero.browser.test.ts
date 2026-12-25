@@ -184,6 +184,14 @@ test("E1 clip on the play position: start offset with and without an envelope st
   }
   expect([...out.none, ...out.gainEnvelope]).toEqual(Array(START_DRAWS).fill(0));
 }, 120000);
+/** Waits for the playhead, not for a time: a seek into slow media holds the playhead until its first read is in, and a busy page makes that hold longer. */
+async function playedTo(ws: Workspace, seconds: number) {
+  const deadline = performance.now() + 5000;
+  while (ws.position < seconds) {
+    if (performance.now() > deadline) throw new Error(`The playhead stayed at ${ws.position} s, before ${seconds} s.`);
+    await sleep(10);
+  }
+}
 test("M2 slow media read: seam and seek dropouts", async () => {
   for (const delay of [0, 60, 250]) {
     class Slow extends AudioMedia {
@@ -196,18 +204,28 @@ test("M2 slow media read: seam and seek dropouts", async () => {
     const r = ramp(n);
     const inter = new Float32Array(n * 2);
     for (let i = 0; i < n; i++) inter[2 * i] = inter[2 * i + 1] = r[i];
-    const p = new Project({ bpm: 120 });
-    const a = p.addTrack("a", "audio");
-    p.addAudioMediaClip(a.id, new Slow(new Blob([inter.buffer]), RATE, 2, n), 0);
-    const { ws, cap } = await open(p);
-    ws.seek(1.5);
-    await ws.play();
-    await played(ws.context, 1000);
-    ws.seek(5.5);
-    await played(ws.context, 1000);
-    ws.stop();
-    await sleep(40);
-    const x = cap.pcm();
+    // The next 2 s of media are read 500 ms before they sound. A page stopped for 280 ms in CI, plus the 250 ms read, was later than that and left a real gap
+    // at 6 s. The clock counts such a stall as a miss, so play again until a pass has none. A gap in a pass without a miss is a defect and fails below.
+    let missed = Infinity;
+    let x!: ReturnType<Capture["pcm"]>;
+    for (let pass = 0; pass < 6 && missed > 0; pass++) {
+      // A new Workspace each time: this one has the media cached and a longer look-ahead.
+      const p = new Project({ bpm: 120 });
+      const a = p.addTrack("a", "audio");
+      p.addAudioMediaClip(a.id, new Slow(new Blob([inter.buffer]), RATE, 2, n), 0);
+      const { ws, cap } = await open(p);
+      ws.seek(1.5);
+      await ws.play();
+      await playedTo(ws, 1.5 + 0.8);
+      ws.seek(5.5);
+      await playedTo(ws, 5.5 + 0.8);
+      missed = ws.transport.misses.value;
+      ws.stop();
+      await sleep(40);
+      cap.stop();
+      x = cap.pcm();
+    }
+    expect(missed, `${delay}ms read: every pass missed a scheduling window`).toBe(0);
     const seq: { from: number; to: number }[] = [];
     let s = -1,
       prev = -2;
@@ -232,7 +250,7 @@ test("M2 slow media read: seam and seek dropouts", async () => {
       expect(run?.to, `${delay}ms read at ${start}s`).toBeGreaterThan((start + 0.6) * RATE);
     }
   }
-}, 30000);
+}, 60000);
 test("opening a file requires an app resolver to fetch its bundle", async () => {
   const context = new AudioContext();
   const p = new Project();

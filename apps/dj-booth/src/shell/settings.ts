@@ -17,6 +17,7 @@ const ICONS: Record<SettingsTabId, string> = {
   library: "M4 5h4v14H4zM10 5h4v14h-4zM16 6l3.5-.8 3 13.6-3.5.8z",
   keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10",
   midi: "M5 4h14v16H5zM9 8v4M12 8v4M15 8v4M8 16h8",
+  agent: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
 };
 
 export function mountSettings(root: HTMLElement, app: App): Dispose {
