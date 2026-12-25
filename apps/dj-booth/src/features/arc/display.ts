@@ -55,7 +55,7 @@ function overview(g: CanvasRenderingContext2D, c: DeckCtl, t: number, color: str
 }
 
 export function drawDeck(g: CanvasRenderingContext2D, c: DeckCtl, i: number, zoom: number, color: string) {
-  const t = c.deck.positionAt(),
+  const t = c.recordAt(),
     s = (324 * zoom) / (6 * c.tempo);
   const key = c.effectiveKey.value,
     percent = (c.tempo - 1) * 100;

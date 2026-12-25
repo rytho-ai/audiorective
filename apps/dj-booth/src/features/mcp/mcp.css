@@ -1,9 +1,13 @@
-/* features/mcp: the "AI connected" chip and the port field. Tokens only; the one colour is --playing for "connected" (a live state). */
-.mcp-chip {
+/* features/mcp: the "AI connected" chip, the thought that takes its place during a mix, and the port field. Tokens only; --playing says "connected" (a live state)
+   and the deck colours name the deck a thought is about. */
+.mcp-dock {
   position: fixed;
   right: 14px;
   bottom: 14px;
   z-index: 40;
+  max-width: min(520px, calc(100vw - 28px));
+}
+.mcp-chip {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -33,6 +37,55 @@
 .mcp-chip .mcp-act {
   padding: 2px 10px;
   font-size: 11px;
+}
+/* one line at a time: two would cover the controls behind them on a phone */
+.mcp-think:not([hidden]) + .mcp-chip {
+  display: none;
+}
+.mcp-think {
+  max-width: 100%;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  color: var(--text-2);
+}
+.mcp-deck {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  display: grid;
+  place-items: center;
+  font: 700 10px var(--font);
+  color: var(--on-colour);
+}
+.mcp-deck[data-deck="A"] {
+  background: var(--deck-a);
+}
+.mcp-deck[data-deck="B"] {
+  background: var(--deck-b);
+}
+.mcp-why {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-why.said {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.35;
+}
+.mcp-when {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mcp-think .mcp-act {
+  flex: none;
+  margin-left: 4px;
+}
+.mcp-deck[hidden],
+.mcp-when[hidden],
+.mcp-act[hidden] {
+  display: none;
 }
 .mcp-port {
   width: 84px;

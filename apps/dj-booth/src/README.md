@@ -21,6 +21,8 @@ engine/                  sound, no DOM
   isolator.ts            the docs/effects.md three-band isolator (Filter crossovers, kill = gain 0)
   strip.ts               channel: TRIM, isolator, colour filter, pre-fader cue tap, Channel (fader + level)
   crossfader.ts          crossfade curves   fx.ts  beat FX send/return   phones.ts  headphone split / second device
+  scratch.ts             a hand on the record as a curve (the scratch figures, backspin, brake), rendered to sound; findSounds() (pure)
+  hand.ts                plays such a gesture on a deck while the deck runs on unheard behind its gate
   engine.ts              createDjEngine(): the whole graph in one createEngine call
   analysis.ts            BeatService: Worker, serial queue, per-call progress cell, cache   beat.worker.ts  Beat This!, S-KEY, EfficientAT tags and LV-Chordia chords in the worker
   tags.ts                what the library keeps of a track's sound tags, the short names (Vocals, Drums, Synth ...), the labels never shown
@@ -30,6 +32,8 @@ engine/                  sound, no DOM
 state/
   deckctl.ts             DeckCtl: deck + track + analysis + grid fixes + cues + loop + tempo fader + sync flag (cells)
   tracks.ts              TrackEntry, decodeTrack(), the demo seed
+  mix-plan.ts            a mix written down in advance: the move type and checkPlan(), which plays it on paper (pure)
+  mix.ts                 MixPlayer (`app.mix`): performs a plan on time, yields to the person's hands, puts EQ and FX back
 ui/                      shared widgets: dom.ts (h, svg, setText, fmtTime), widgets.ts (cmdBtn, svgKnob, levelBar, segmented),
                          wave.ts (WaveView zoom, OverviewView), channel.ts (the five channel knobs), rows.ts (Settings rows), base.css
 i18n/                    feature and shell strings, t(key, params), registerStrings(), tEn()
@@ -90,6 +94,9 @@ Every action is a named command; buttons (`cmdBtn` carries `data-cmd="<id>"` for
 - `app.importer` turns files into library rows; the default keeps them for the session. The library feature replaces it (storage, queue).
 - The library's IndexedDB (`features/library/db.ts`, database version 2) keeps **every analysis variant of a track** (a variant is the beat model, clean-up, key model, tags and chords that made it) in the `variants` store, one record per track and variant (`vid` = track id + variant), so a reload serves a model you switched away from without analysing again. At most `MAX_VARIANTS_PER_TRACK` (6, `variants.ts`) are kept per track; a new result beyond that drops the one written longest ago. Grid fixes, hot cues and edits live on the track record, not on a variant. Deleting a track or clearing the library removes all its variants; the storage figure sums every variant. Version 1 databases (one `analyses` record per track) upgrade on open: each record becomes a variant and the old store is dropped. `pnpm --filter @audiorective/dj-booth smoke:variants` checks the upgrade, the bound and the delete in Chromium.
 - `ctl.loading` (stage import / decode / prepare, title, optional fraction) is set by `addFiles` / `loadInto` / `load` from the drop until the waveform is ready; `analysisProgress(ctl)` (ui/wave.ts) joins it with the beat-analysis state and `progressRow()` draws it, so every layout shows one bar from drop to beats.
+- `app.mix` performs a planned mix. `app.mix.thought` is the reason behind the move that comes up, for any view that shows it.
+  `ctl.recordAt()` is the place under the needle, a scratching hand included; `ctl.hand.openAt()` says whether that hand has the fader open.
+  `node smoke/mix.mjs` (`smoke:mix`) checks it on the built app through the agent's own tools.
 - `ctl.revision` bumps when a deck's audio or grid changed in a way a canvas must redraw for; bump it after any grid fix (nudge, bar 1).
 
 ## Settings and who owns what in P1

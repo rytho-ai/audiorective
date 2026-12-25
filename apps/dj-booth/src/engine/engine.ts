@@ -5,6 +5,7 @@ import { LivePlayer } from "@audiorective/player";
 import { Channel, Limiter } from "@audiorective/effects";
 import { crossfadeGains, type XfAssign, type XfCurve } from "./crossfader";
 import { createFx } from "./fx";
+import { Hand } from "./hand";
 import { createPhones } from "./phones";
 import { Strip } from "./strip";
 
@@ -14,6 +15,11 @@ export function createDjEngine() {
     const deckB = new LivePlayer(ctx);
     const stripA = new Strip(ctx);
     const stripB = new Strip(ctx);
+    // shut while a hand is on the record (hand.ts): the deck runs on behind it
+    const gateA = new GainNode(ctx);
+    const gateB = new GainNode(ctx);
+    const handA = new Hand(ctx, deckA, gateA, stripA.input);
+    const handB = new Hand(ctx, deckB, gateB, stripB.input);
     const xfA = new GainNode(ctx);
     const xfB = new GainNode(ctx);
     const mixBus = new GainNode(ctx);
@@ -24,8 +30,10 @@ export function createDjEngine() {
     const phones = createPhones(ctx, [stripA, stripB], master, limiter.output, mainOut);
 
     defineGraph(() => [
-      [deckA, stripA],
-      [deckB, stripB],
+      [deckA, gateA],
+      [deckB, gateB],
+      [gateA, stripA],
+      [gateB, stripB],
       [stripA, xfA],
       [stripB, xfB],
       [xfA, mixBus],
@@ -47,7 +55,21 @@ export function createDjEngine() {
       xfB.gain.setTargetAtTime(gain(xf.assign.B), ctx.currentTime, 0.004);
     };
 
-    return { deckA, deckB, stripA, stripB, master, limiter, fx: fx.unit, xf, applyCrossfade, phones, nodes: { xfA, xfB, mixBus, mainOut } };
+    return {
+      deckA,
+      deckB,
+      handA,
+      handB,
+      stripA,
+      stripB,
+      master,
+      limiter,
+      fx: fx.unit,
+      xf,
+      applyCrossfade,
+      phones,
+      nodes: { xfA, xfB, mixBus, mainOut },
+    };
   });
 }
 

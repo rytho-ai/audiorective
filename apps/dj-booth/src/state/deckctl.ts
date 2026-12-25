@@ -8,6 +8,7 @@ import type { TrackChord } from "../engine/chords";
 import { MAX_KEY_SHIFT, shiftKey, type TrackKey } from "../engine/key";
 import { analyseBands, type Bands } from "../engine/bands";
 import { barPhase, beatAt, gridBpm, gridConfidence, scaleGrid, snapToStep, timeOfBeat, type BeatGrid, type GridConfidence } from "../engine/grid";
+import type { Hand } from "../engine/hand";
 import type { Strip } from "../engine/strip";
 import { settings } from "../core/settings";
 import type { TrackEntry } from "./tracks";
@@ -99,6 +100,8 @@ export class DeckCtl {
     readonly deck: LivePlayer,
     readonly strip: Strip,
     private readonly beats: BeatService,
+    /** plays scratches, backspins and brakes on this deck */
+    readonly hand: Hand,
   ) {
     this.keylock = cell(settings.keylockOnLoad.value);
     this.keylock.subscribe((v) => (deck.params.keylock.value = v), { immediate: true });
@@ -271,6 +274,10 @@ export class DeckCtl {
   }
 
   // ---------- transport
+  /** the place under the needle at context time `t`: the hand's while one is on the record. For display; audio maths reads `deck.positionAt`. */
+  recordAt(t = this.deck.context.currentTime): number {
+    return this.hand.positionAt(t) ?? this.deck.positionAt(this.deck.cells.playing.value ? t : undefined);
+  }
   playPause() {
     if (!this.track.value) return;
     if (this.deck.cells.playing.value) this.deck.pause();
@@ -400,9 +407,13 @@ export class DeckCtl {
   loopOutPress() {
     const start = this.loopIn.value;
     if (start === null || !this.track.value) return;
-    const g = this.grid;
     const end = Math.min(this.deck.duration, this.snap(this.deck.positionAt()));
     if (end - start < 0.05) return;
+    this.setLoop(start, end);
+  }
+  /** loop `start`..`end` (source seconds) */
+  setLoop(start: number, end: number) {
+    const g = this.grid;
     this.loopIn.value = null;
     // a loop of whole beats keeps its length in beats, so ÷2 / 2× and the size buttons read it; any other length is "manual"
     const beats = g ? (end - start) / g.period : null;
