@@ -12,6 +12,7 @@ import { wrap } from "../app/dom";
 import { fretsCell, map, marksCell, parts, project, spellingCell, syncMine, voicesCell } from "../app/model";
 import { state } from "../app/state";
 import { changedBeats, stepTime } from "../reveal";
+import { tabPlaces } from "../tab";
 import { scheduleRender } from "./render-loop";
 
 /** How long a note the agent wrote keeps the agent's colour. */
@@ -68,7 +69,13 @@ export function revealSince(before: ScoreSnapshot) {
     const known = new Map(was.map((n) => [n.id, n]));
     for (const n of after) if (known.get(n.id)?.pitch !== n.pitch || known.get(n.id)?.start !== n.start) state.recentAgent.set(n.id, now);
     if (!beats.length || document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) state.reveals.delete(p.clipId);
-    else state.reveals.set(p.clipId, { before: old, look: running?.look ?? before, beats, step: 0, startedAt: now });
+    else {
+      const look = running?.look ?? before;
+      const placesBefore = running?.places?.before ?? tabPlaces(p.instrument, old, look.frets, look.marks);
+      const placesAfter = tabPlaces(p.instrument, after, fretsCell.value, marksCell.value);
+      const places = placesBefore && placesAfter ? { places: { before: placesBefore, after: placesAfter } } : {};
+      state.reveals.set(p.clipId, { before: old, look, ...places, beats, step: 0, startedAt: now });
+    }
   }
   if (first === undefined) return;
   setTimeout(scheduleRender, AGENT_GLOW_MS + 100);

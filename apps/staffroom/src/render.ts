@@ -36,7 +36,7 @@ import {
 import {
   drawDrumEvent,
   type DrumEvent,
-  finger,
+  type Fret,
   type InstrumentId,
   INSTRUMENTS,
   isKit,
@@ -83,6 +83,7 @@ import { Hairpin, HAIRPIN_OPEN } from "./hairpin";
 import { instrumentName } from "./names";
 import type { Notation } from "./notation";
 import { systemBreaks } from "./render-fit";
+import { tabPlaces } from "./tab";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -435,12 +436,13 @@ export function renderScore(host: HTMLElement, given: RenderInput): Layout {
   // left by switching the part from a guitar) are neither drawn nor linked.
   const marks = withoutStrayGuitarMarks(given.marks, given.parts);
   const input = marks === given.marks ? given : { ...given, marks };
+  const places = input.parts.map((p) => tabPlaces(p.instrument, p.notes, input.frets, input.marks));
   // A dynamic written between two staves must clear what both staves hold, and the staves only know that once they are drawn.
   // The first pass measures it; if a system needs more room between two rows, it is drawn again with that room added.
   let gaps = new Map<string, number>();
   for (let pass = 0; ; pass++) {
     const need = new Map<string, number>();
-    const layout = drawScore(host, input, gaps, need);
+    const layout = drawScore(host, input, places, gaps, need);
     if (!need.size || pass === 3) return layout;
     gaps = new Map(gaps);
     for (const [key, more] of need) gaps.set(key, (gaps.get(key) ?? 0) + more);
@@ -448,7 +450,14 @@ export function renderScore(host: HTMLElement, given: RenderInput): Layout {
 }
 
 /** Extra room asked for under row `k` of system `s` is kept under the key `"s:k"`, and above its first row under `"s:-1"`. */
-function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<string, number>, need: Map<string, number>): Layout {
+function drawScore(
+  host: HTMLElement,
+  input: RenderInput,
+  /** Where each part's notes are played, for the parts with a tab staff. */
+  places: readonly (ReadonlyMap<string, Fret> | undefined)[],
+  gaps: ReadonlyMap<string, number>,
+  need: Map<string, number>,
+): Layout {
   host.innerHTML = "";
   const { parts, map, width, paint } = input;
   const measures = map.measures.length;
@@ -1403,20 +1412,11 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
               const tuning = row.spec.tab;
               notes = events.map((ev) => {
                 if (ev.rest || ev.tiedFrom) return new GhostNote({ duration: ev.duration + (ev.dots ? "d" : "") });
-                const fixed = new Map<number, { string: number; fret: number }>();
-                const order = ev.keys.map((key, i) => ({ key, i })).sort((a, b) => b.key.pitch - a.key.pitch);
-                order.forEach(({ key }, j) => {
-                  const f = input.frets[key.noteId];
-                  if (f) fixed.set(j, f);
-                });
-                const chosen = finger(
-                  order.map((o) => o.key.pitch),
-                  tuning,
-                  fixed,
-                );
-                const positions = chosen.map((c, j) => {
-                  const f = c ?? { string: 1, fret: order[j].key.pitch - tuning[0] };
-                  fingering.set(order[j].key.noteId, f);
+                const order = [...ev.keys].sort((a, b) => b.pitch - a.pitch);
+                const positions = order.map((key) => {
+                  const c = places[lane.part]?.get(key.noteId);
+                  const f = c ?? { string: 1, fret: key.pitch - tuning[0] };
+                  fingering.set(key.noteId, f);
                   return { str: f.string, fret: c ? f.fret : "?" };
                 });
                 const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
@@ -1425,7 +1425,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 if (tech?.vibrato) note.addModifier(new PlacedVibrato(), 0);
                 tabIds.set(
                   note,
-                  order.map((o) => o.key.noteId),
+                  order.map((key) => key.noteId),
                 );
                 const color = colorFor(
                   ev.keys.map((key) => key.noteId),

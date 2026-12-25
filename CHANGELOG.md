@@ -13,6 +13,14 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Added
+
+- **score:** `fingerNotes(notes, tuning, { fixed, marks })` chooses a string and a fret for every note of a guitar or bass part, so that the hand stays in one position. `finger` still looks at one chord alone. `MAX_FRET` is the highest fret both write (24, was 20).
+
+### Changed
+
+- **score:** `exportMusicXml` fingers a tab staff with `fingerNotes`. Notes without a chosen string used to get their lowest fret one by one, which sent a fast line up and down the neck. Positions in `ScoreDoc.frets` are written as before.
+
 ### Documented
 
 - **clock:** The clock guide shows how to run your own synth, worklet or grain on every step with `clock.clicks(window, { pulse })`, and what to do with a page that plays notes from a timer. The method was only described as a metronome helper.
