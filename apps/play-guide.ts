@@ -76,7 +76,7 @@ export function installGuide(app: string, target: string, action: string) {
           if (panel.open) panel.close();
           else show();
         }
-      } else if (panel.open) event.stopImmediatePropagation();
+      } else if (panel.open && !(event.target instanceof Element && event.target.closest(".instrument-menu"))) event.stopImmediatePropagation();
     },
     true,
   );

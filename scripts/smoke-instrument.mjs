@@ -43,11 +43,15 @@ try {
   const guide = f.locator("dialog");
   const help = f.getByRole("button", { name: "How to play", exact: true });
   await guide.waitFor();
-  const picker = guide.locator(".instrument-language select");
-  await picker.selectOption("zh-Hant");
+  const language = guide.locator(".instrument-language button");
+  const speak = async (name) => {
+    await language.click();
+    await guide.locator(".instrument-menu").getByRole("option", { name, exact: true }).click();
+  };
+  await speak("繁體中文");
   await guide.getByRole("button", { name: "先自己試試" }).waitFor();
   assert.equal(await f.locator("html").getAttribute("lang"), "zh-Hant");
-  await picker.selectOption("en");
+  await speak("English");
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/" + app + "-guide.jpg" });
   await guide.getByRole("button", { name: "Explore first" }).waitFor();
   assert.equal(await guide.locator(".gesture").count(), 1);
