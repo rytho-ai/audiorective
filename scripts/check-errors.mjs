@@ -50,6 +50,10 @@ export const ALLOWLIST = {
     "the sentence `checkBpm` of @audiorective/score returns for a tempo outside its range; documented in docs/daw-score.md Common errors",
   "packages/daw/src/score/tempo.ts::dynamic:problem":
     "the sentence `checkBpm` of @audiorective/score returns for a tempo outside its range; documented in docs/daw-score.md Common errors",
+  "packages/plugin/src/build/errors.ts::dynamic:message":
+    "base constructor of KernelError; its call sites name the module and the place, and docs/plugin.md lists the usual one",
+  "packages/plugin/src/wirePlugin.ts::dynamic:refused.message":
+    "relays the refusal of defineGraph, whose messages are documented in docs/core-engine.md",
   "packages/effects/src/TimeStretch.ts::dynamic:event.data.error": "relays the worker's own message; documented under TimeStretch worker failures",
 };
 

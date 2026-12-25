@@ -1,0 +1,25 @@
+{
+  "name": "@audiorective/mochi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5432 --strictPort",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:plugin": "audiorective-plugin check src/plugin.ts",
+    "build:plugin": "audiorective-plugin build src/plugin.ts --out dist-plugin"
+  },
+  "dependencies": {
+    "@audiorective/core": "workspace:^",
+    "@audiorective/midi": "workspace:^",
+    "@audiorective/plugin": "workspace:^",
+    "@audiorective/synth": "workspace:^"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3",
+    "vitest": "^4.0.18"
+  }
+}

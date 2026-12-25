@@ -1,0 +1,11 @@
+/* Saira Condensed, the lettering of the panel. SIL Open Font License: saira-LICENSE.txt */
+@font-face {
+  font-family: "Saira Condensed";
+  font-weight: 500;
+  src: url("./saira-500.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Saira Condensed";
+  font-weight: 700;
+  src: url("./saira-700.woff2") format("woff2");
+}

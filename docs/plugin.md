@@ -1,0 +1,301 @@
+---
+title: DAW plugins
+---
+
+`@audiorective/plugin` builds an instrument as a VST3, an AU and a WebCLAP from the definition that plays it in a web page. The sound is [`dsp()` modules](./modules.md), which the build turns into C, and the window is your web page. To run other people's plug-ins in a page, see the [WebCLAP host](./host.md).
+
+The package is experimental and not on npm yet: use it from a checkout of the repository. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
+
+## Define an instrument
+
+`definePlugin` takes the modules, the cables between them and the knobs the DAW shows. `openPlugin` opens it for its page, in a browser and in a DAW alike.
+
+```ts fragment: osc.ts is yours
+// plugin.ts
+import { VoiceMix } from "@audiorective/core";
+import { definePlugin } from "@audiorective/plugin";
+import { Env } from "@audiorective/synth";
+import { Osc } from "./osc"; // a module of your own, defined with dsp()
+
+export default definePlugin({
+  kind: "instrument",
+  id: "com.example.beep",
+  name: "Beep",
+  voices: 8,
+  modules: { env: Env, osc: Osc, mix: VoiceMix },
+  cables: ({ keys, env, osc, mix, out }) => [
+    [keys.pitch, osc.pitch],
+    [keys.bend, osc.pitch], // the pitch wheel; without this cable it does nothing
+    [keys.gate, env.gate],
+    [env.env, osc.amp],
+    [osc.out, mix.in],
+    [mix.left, out.left],
+    [mix.right, out.right],
+  ],
+  params: { bright: "osc.bright", attack: "env.attack", glide: "keys.glide" },
+  window: { page: "ui/index.html", width: 640, height: 400 },
+});
+```
+
+```ts fragment: goes with the plugin.ts above
+// ui/main.ts: the same page in a browser and in a DAW
+import { openPlugin } from "@audiorective/plugin";
+import plugin from "../plugin";
+
+const beep = openPlugin(plugin);
+beep.params.bright.subscribe((v) => draw(v), { immediate: true });
+button.onpointerdown = () => beep.noteOn(60);
+button.onpointerup = button.onpointercancel = () => beep.noteOff(60);
+```
+
+## Build it
+
+The command checks a definition and builds the files a DAW loads.
+
+```sh
+audiorective-plugin check plugin.ts                          # can it become a plugin? needs no compiler
+audiorective-plugin build plugin.ts                          # VST3, and an AU too on a Mac
+audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
+```
+
+`buildPlugin` and `checkPlugin` of `@audiorective/plugin/build` do the same from Node.
+
+## Modules and cables
+
+A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule`, `ChannelModule` (level and pan) and `DynamicsCompressorModule` (the browser's compressor) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound. `DynamicsCompressorModule` sounds as the browser's `DynamicsCompressorNode`, not as `Compressor`, which is another compressor.
+
+Cables that end in one jack add up. A signal there is one of, such as the wheel, reaches every voice.
+
+## What the player sends
+
+`keys` has these jacks:
+
+| Jack       | Signal                                                             |
+| ---------- | ------------------------------------------------------------------ |
+| `pitch`    | per voice, 1 per octave, 0 at C4                                   |
+| `gate`     | per voice, 1 while the key is down or the sustain pedal keeps it   |
+| `velocity` | per voice, 0 to 1                                                  |
+| `trig`     | per voice, 1 for 5 ms at every new note                            |
+| `bend`     | the pitch wheel in octaves; cable it to every jack `pitch` goes to |
+| `mod`      | the mod wheel, 0 to 1                                              |
+
+It is set and turned like a module, in `settings: { keys: { … } }` and as knobs in `params`:
+
+- `keys.glide`: seconds from note to note while the key before is still down or kept by the pedal, 0 to 1. Default 0.
+- `keys.bend`: how far the wheel reaches, 0 to 12 semitones. Default 2.
+- `keys.voices`: how many of `voices` play. With 1, or `voices: 1`, the synth plays one note at a time and goes back to a key still held; glide is heard best there.
+
+## What a project keeps
+
+- Every knob in `params`.
+- `data`: samples the sound reads, such as a recording or a drawn wave. `start` is what it holds before the musician gives something.
+- `saved`: any JSON the window wants back, such as the drawing behind a wave. The window reads it from `plugin.saved.value` and writes it with `plugin.saved.set(value)`.
+
+## What a build needs
+
+- VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
+- WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
+- A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
+
+## When you give a plugin to others
+
+A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere; and `LICENSES.txt` in a WebCLAP. Leave it there.
+
+The build cannot know what else you took from others. Tell it, and it goes into the file too:
+
+- A font, picture or sound in the window: put its license beside it, under the name the files begin with. `saira-LICENSE.txt` is for `saira-500.woff2` and `saira-700.woff2`.
+- A kernel you copied: put its notice into the `prelude`, in a comment that begins with `/*!`.
+
+## Limits today
+
+- Instruments only, no effects.
+- Every module is a `dsp()` module, except `VoiceMix`.
+- Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
+- The window works on Linux. On a Mac the plugin shows the DAW's own sliders, and the AU build has not been run yet. Windows is untested.
+
+## Reference
+
+<!-- api: plugin definePlugin openPlugin PluginHandle PluginDefinition wirePlugin -->
+<!-- Generated by `node scripts/gen-api.mjs --write` from the declarations of @audiorective/plugin. Edit the JSDoc in packages/plugin/src, not this block. -->
+
+Describes an instrument once: its modules, how they are wired, the knobs a DAW sees and its window. `openPlugin` plays it in a page, and `@audiorective/plugin/build` makes a VST3, an AU and a WebCLAP of it. Checks everything at once and throws `PluginDefinitionError` with all it found.
+
+```typescript fragment: generated from the declarations
+function definePlugin<
+  const M extends Record<string, AnyModuleType>,
+  const P extends Record<string, ParamPath<M> | PluginParamOptions<ParamPath<M>>>,
+  const D extends Record<string, PluginDataSpec> = {},
+  S extends Json | undefined = undefined,
+>(
+  definition: PluginDefinition<M, P> & {
+    data?: D;
+    saved?: S;
+  },
+): Plugin<
+  PluginParams<M, P>,
+  {
+    [K in keyof M]: Record<string, unknown>;
+  },
+  keyof D & string,
+  S
+>;
+```
+
+Opens a plugin for its page. In a browser it plays the plugin's own modules; in a DAW it talks to the running plugin. The page does not need to know which.
+
+```typescript fragment: generated from the declarations
+function openPlugin<Params, Reports, Data extends string, Saved = undefined>(
+  plugin: Plugin<Params, Reports, Data, Saved>,
+  options?: OpenPluginOptions,
+): PluginHandle<Params, Reports, Data, Saved>;
+```
+
+A plugin that is open: the same in a browser, where the page makes the sound, and in a DAW, where the plugin does.
+
+```typescript fragment: generated from the declarations
+interface PluginHandle<Params, Reports, Data extends string, Saved = undefined> {
+  readonly where: "browser" | "daw";
+  readonly params: Params;
+  set(
+    values: Partial<{
+      [K in keyof Params]: Params[K] extends Param<infer T> ? T : never;
+    }>,
+  ): void;
+  hold(...knobs: (keyof Params & string)[]): PluginHold;
+  noteOn(note: number, velocity?: number): void;
+  noteOff(note: number): void;
+  readonly notes: ReadonlyCell<readonly number[]>;
+  readonly level: ReadonlyCell<number>;
+  readonly reports: {
+    readonly [K in keyof Reports]: ReadonlyCell<Readonly<Record<string, unknown>>>;
+  };
+  readonly data: {
+    readonly [K in Data]: PluginData;
+  };
+  readonly saved: PluginSaved<Saved>;
+  record(options?: { maxSeconds?: number }): PluginRecording;
+  start(): Promise<void>;
+  dispose(): void;
+}
+```
+
+| Member      | What it does                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `where`     | `"browser"`: this page plays it. `"daw"`: the page is the window of the plugin.                                                                        |
+| `params`    | The knobs, as ordinary `Param`s: bind them to widgets or React as any other. The DAW's automation moves them too.                                      |
+| `set()`     | Sets several knobs together, as a preset does.                                                                                                         |
+| `hold()`    | Call when a drag on these knobs begins, and `release()` when it ends: the DAW then writes it as one gesture and does not pull the knob away meanwhile. |
+| `noteOn()`  | Plays a note from the page. In a browser the first one starts the audio, so call it from a click or a key.                                             |
+| `noteOff()` | —                                                                                                                                                      |
+| `notes`     | The notes sounding, the DAW's included.                                                                                                                |
+| `level`     | The loudest sample of the last thirtieth of a second.                                                                                                  |
+| `reports`   | What each module's kernel has `report`ed, merged.                                                                                                      |
+| `data`      | —                                                                                                                                                      |
+| `saved`     | —                                                                                                                                                      |
+| `record()`  | Records what the plugin puts out.                                                                                                                      |
+| `start()`   | Starts the audio in a browser, from a click or a key; does nothing in a DAW.                                                                           |
+| `dispose()` | —                                                                                                                                                      |
+
+What `definePlugin` takes.
+
+```typescript fragment: generated from the declarations
+interface PluginDefinition<M extends Record<string, AnyModuleType>, P extends Record<string, ParamPath<M> | PluginParamOptions<ParamPath<M>>>> {
+  kind: "instrument";
+  id: string;
+  name: string;
+  vendor?: string;
+  description?: string;
+  version?: string;
+  voices: number;
+  modules: M;
+  settings?: {
+    [K in keyof M]?: Partial<ValuesOf<ParamSpecs<M[K]>>>;
+  } & {
+    keys?: Partial<Record<keyof KeyParamSpecs, number>>;
+  };
+  cables: (
+    jacks: {
+      readonly [K in keyof M]: Jacks<M[K]>;
+    } & {
+      readonly keys: KeyJacks;
+      readonly out: OutJacks;
+    },
+  ) => readonly PluginCable[];
+  params: P;
+  data?: Record<string, PluginDataSpec>;
+  saved?: Json;
+  window?: PluginWindowSpec;
+  au?: {
+    manufacturer: string;
+    subtype: string;
+  };
+}
+```
+
+| Member        | What it does                                                                                                                                                                                                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`        | `"instrument"`: it is played with notes.                                                                                                                                                                                                                                         |
+| `id`          | A name of your own in reverse-domain form, `"com.example.mochi"`. DAW projects point at it: never change it after a release.                                                                                                                                                     |
+| `name`        | What the DAW lists.                                                                                                                                                                                                                                                              |
+| `vendor`      | Who made it.                                                                                                                                                                                                                                                                     |
+| `description` | One line about it.                                                                                                                                                                                                                                                               |
+| `version`     | `"1.2.3"`. Default `"0.0.1"`.                                                                                                                                                                                                                                                    |
+| `voices`      | Notes that can sound at once, 1 to 16.                                                                                                                                                                                                                                           |
+| `modules`     | The module types, by the name each has in the plugin.                                                                                                                                                                                                                            |
+| `settings`    | Starting values that differ from a module's own.                                                                                                                                                                                                                                 |
+| `cables`      | The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. |
+| `params`      | The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release.                                                                                                                                                         |
+| `data`        | Samples saved with the project.                                                                                                                                                                                                                                                  |
+| `saved`       | What the window keeps with the project beside knobs and data, such as a drawing before it is smoothed: any JSON value, given here as it is at the start. The sound does not see it.                                                                                              |
+| `window`      | The window. Without it the DAW shows its own sliders.                                                                                                                                                                                                                            |
+| `au`          | The two four-letter codes of an Audio Unit, each with a capital letter. Needed only for an AU; never change them after a release.                                                                                                                                                |
+
+Makes the plugin's modules in `context` and wires them, for a render or a graph of your own. A page uses `openPlugin` instead.
+
+```typescript fragment: generated from the declarations
+function wirePlugin(plugin: Plugin, context: BaseAudioContext, destination?: AudioNode): Promise<WiredPlugin>;
+```
+
+<!-- /api -->
+
+## Exports
+
+Every name below is exported by the entry named in its heading, and nothing else is. `pnpm check:exports` fails when a list and the package's built declarations differ; `node scripts/check-exports.mjs --write` regenerates it.
+
+### `@audiorective/plugin`
+
+```text
+values: PluginDefinitionError, definePlugin, openPlugin, wirePlugin
+types: JackRef, Json, KeyJacks, OpenPluginOptions, OutJacks, ParamPath, Plugin, PluginCable, PluginData, PluginDataSpec,
+  PluginDefinition, PluginHandle, PluginHold, PluginParamInfo, PluginParamOptions, PluginParams, PluginRecording,
+  PluginSamples, PluginSaved, PluginWindowSpec, StereoRef, WiredPlugin
+```
+
+### `@audiorective/plugin/build`
+
+```text
+values: KernelError, buildPlugin, checkPlugin, generateSynth, inlinePage, loadPlugin
+types: BuildPluginOptions, PluginFormat
+```
+
+## Common errors
+
+A definition with faults throws one `PluginDefinitionError` that lists them all, each with the place and what to write instead. `audiorective-plugin check` does the same for kernels that have no C version (`KernelError`).
+
+| Message                                                                                     | Cause                                                                           | Fix                                                                                                          |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `cables: … -> …: … carries … voices and … takes one signal; mix them with a VoiceMix first` | A jack with one signal per voice goes into a jack that takes one                | Put a `VoiceMix` between them                                                                                |
+| `cables: … is a loop; a plugin cannot have one yet`                                         | Cables lead back to where they began                                            | Put the feedback inside one `dsp()` module                                                                   |
+| `…: … is not a dsp() module, so it has no plugin version. Use a module defined with dsp`    | The module is made of browser nodes or a worklet of its own                     | Write it with [`dsp()`](./modules.md), or use one of `@audiorective/effects/modules`                         |
+| `…: "…" stays outside the page, and a plugin window cannot fetch it. …`                     | The page names a file by an address, such as a font or a script of another site | Use a relative script or stylesheet, or a `data:` URL                                                        |
+| `openPlugin: a recording is already running; stop it first`                                 | `record()` while the last take runs                                             | Call `stop()` on it, or wait for `done`                                                                      |
+| `openPlugin: maxSeconds must be above 0 and at most 120; got …`                             | A longer or empty recording                                                     | Pass 120 at most                                                                                             |
+| `The plugin was closed.`                                                                    | An `AbortError`: `done` of a recording when `dispose()` came first              | Nothing to do; the page is gone                                                                              |
+| `…: its default export is not a plugin; write "export default definePlugin({ ... })"`       | The file has no default export, or another one                                  | Export the definition as the default                                                                         |
+| `audiorective-plugin check <plugin.ts> …`                                                   | The command got no file, or a word other than `check` and `build`               | Run one of the two lines it prints                                                                           |
+| `Unknown or empty option …`                                                                 | An option other than `--formats` and `--out`, or one without a value            | Give each its value: `--formats vst3,clap`                                                                   |
+| `There is no format "…"; there is …`                                                        | A name `--formats` does not know                                                | Use `vst3`, `au`, `clap` or `webclap`, with commas and no spaces                                             |
+| `An AU can only be built on a Mac`                                                          | `au` on another system                                                          | Leave it out there                                                                                           |
+| `An AU needs its two codes: …`                                                              | The definition has no `au`                                                      | Add `au: { manufacturer: "Abcd", subtype: "Efgh" }` and never change them after a release                    |
+| `… needs …, which did not start: …`                                                         | cmake, or zig for a WebCLAP, is not installed or not on the path                | Install it; for zig, `AUDIORECTIVE_ZIG` can name it                                                          |
+| `The build ended without …`                                                                 | The compiler made no file of that name                                          | Delete the folder of compiled files (`audiorective-plugin` in the system's temporary folder) and build again |

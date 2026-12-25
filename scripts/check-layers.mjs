@@ -311,6 +311,7 @@ const BIRD = "bird phrases of random length: no tempo, position or pattern to sh
 const OWN_TIMING_ALLOWED = {
   "apps/earshot-gallery/src/engine/processors.ts": { "look-ahead loop": BIRD, "time of the next note": BIRD, "page timer": BIRD },
   "apps/singing-garden/src/main.js": { "time of the next note": "the season changes every 12 seconds, on no beat" },
+  "apps/mochi/src/grain.ts": { "time of the next note": "the grains of one held note, counted in samples inside a dsp() kernel" },
   "apps/dj-booth/src/features/mcp/tools.ts": { "page timer": "moves the crossfader over a few bars and plays no note" },
 };
 

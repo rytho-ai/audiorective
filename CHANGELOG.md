@@ -15,11 +15,14 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **plugin (new, not on npm yet):** `definePlugin` describes an instrument once. `openPlugin` plays it in a page, and `audiorective-plugin build` makes a VST3, an AU and a WebCLAP of it, with the page as the window. See `plugin.md`.
+- **effects:** `@audiorective/effects/modules` holds effects as `dsp()` modules, which a plugin can use: `FilterModule`, `VoiceFilterModule`, `DistortionModule`, `FeedbackDelayModule`, `ChannelModule`, `VoicePanModule` and `DynamicsCompressorModule`, the browser's own compressor.
 - **score:** `fingerNotes(notes, tuning, { fixed, marks })` chooses a string and a fret for every note of a guitar or bass part, so that the hand stays in one position. `finger` still looks at one chord alone. `MAX_FRET` is the highest fret both write (24, was 20).
 
 ### Changed
 
 - **score:** `exportMusicXml` fingers a tab staff with `fingerNotes`. Notes without a chosen string used to get their lowest fret one by one, which sent a fast line up and down the neck. Positions in `ScoreDoc.frets` are written as before.
+- **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead in time order is several times faster; out of order (one track after another into the same `MidiToCv`, or every note-on before the note-offs) it is several times slower, so sort them first.
 
 ### Documented
 
@@ -27,6 +30,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **midi:** `MidiToCv` no longer goes wrong around the 4 ms in which a struck voice's gate is low. A note that took the voice of one already let go sounded at that one's pitch; with one voice, a held note fell silent after a touch of another key. Retracting a note with `cancel()` now also gives back the length of a note that was scheduled later for before it.
 - **clock:** The song clock's outputs (`createSongClock`, and the `song-clock` module of a DAW `Workspace`) are on the song position as soon as a late scheduling window is written. After a short stall at Play or during playback, the `phase` ramp ran off the position until the end of that window, so a modulated filter differed from the offline render.
 
 ## [3.0.0-beta.1] - 2026-12-24

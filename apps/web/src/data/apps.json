@@ -75,6 +75,12 @@
     "category": "Games & Worlds"
   },
   {
+    "slug": "mochi",
+    "title": "Mochi",
+    "packages": ["plugin", "synth", "midi"],
+    "category": "Instruments"
+  },
+  {
     "slug": "draw-synth",
     "title": "Draw Synth",
     "packages": ["synth", "midi", "clock"],

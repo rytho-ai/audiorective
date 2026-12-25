@@ -9,9 +9,11 @@ type Options = {
   labels: { en: string; zh: string; name: string; short: string };
   anchors: string;
   format?: (source: string) => string | undefined;
+  /** Start in the language of the browser. Default true; false starts in English until the person chooses. */
+  followBrowser?: boolean;
 };
 
-export function instrumentLanguage({ key, messages, labels, anchors, format }: Options) {
+export function instrumentLanguage({ key, messages, labels, anchors, format, followBrowser = true }: Options) {
   if (typeof document === "undefined") return (text: string) => text;
   const lang = () => document.documentElement.lang === "zh-Hant";
   let saved: string | null = null;
@@ -20,7 +22,8 @@ export function instrumentLanguage({ key, messages, labels, anchors, format }: O
   } catch {
     // Browser privacy settings can disable storage.
   }
-  document.documentElement.lang = saved === "zh-Hant" || saved === "en" ? saved : /^zh\b/i.test(navigator.language) ? "zh-Hant" : "en";
+  document.documentElement.lang =
+    saved === "zh-Hant" || saved === "en" ? saved : followBrowser && /^zh\b/i.test(navigator.language) ? "zh-Hant" : "en";
 
   // Match numeric readouts separately from plain labels. The digits and units come from the engine.
   const formats = Object.entries(messages)

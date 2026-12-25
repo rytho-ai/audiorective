@@ -27,6 +27,7 @@ export class DrawSynthApp {
     sh.on("step", (s) => this.with((e) => e.pressStep(s.step, s.secondary)));
     sh.on("knob", ({ name, value }) => this.with((e) => e.setKnob(name, value)));
     sh.on("fader", ({ name, value }) => {
+      if (name === "echo") return; // the plugin's
       this.with((e) => e.setFader(name, value));
       if (name === "tempo") sh.setFader("tempo", value, `Speed ${Math.round(bpmOf(value))}`);
     });
