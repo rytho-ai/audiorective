@@ -59,8 +59,21 @@ function release(m, note, since) {
     }
   }
 }
-function noteOff(m, note, since) { if (m[PEDAL] > 0) m[WAIT + note] = 1; else release(m, note, since); }
-function pedal(m, down) { m[PEDAL] = down; if (down === 0) for (let n = 0; n < 128; n++) if (m[WAIT + n] > 0) { m[WAIT + n] = 0; release(m, n, -1); } }
+function noteOff(m, note, since) {
+  if (m[PEDAL] === 0) release(m, note, since);
+  else if (m[WAIT + note] === 0) { m[TICKS] += 1; m[WAIT + note] = m[TICKS]; }
+}
+// the pedal comes up: what waited is let go in the order the keys were
+function pedal(m, down) {
+  m[PEDAL] = down;
+  let left = down === 0 ? 1 : 0;
+  while (left > 0) {
+    let first = -1;
+    for (let n = 0; n < 128; n++) if (m[WAIT + n] > 0 && (first < 0 || m[WAIT + n] < m[WAIT + first])) first = n;
+    if (first < 0) left = 0;
+    else { m[WAIT + first] = 0; release(m, first, -1); }
+  }
+}
 function allOff(m) { for (let n = 0; n < 128; n++) m[WAIT + n] = 0; m[COUNT] = 0; for (let v = 0; v < 16; v++) if (m[v * F + HELD] > 0) drop(m, v); }
 // after a sample was read
 function move(m, v) { if (m[v * F + PULL] > 0) m[v * F + PITCH] += (m[v * F + GOAL] - m[v * F + PITCH]) * m[v * F + PULL]; }
