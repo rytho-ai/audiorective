@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { AudioMedia, Project, Workspace, exportAudioFallbackTo, openWorkspace, saveDawProject } from "../src";
+import { played } from "./helpers/live-capture";
 
 const RATE = 48000;
 const SCALE = 2 ** 20;
@@ -92,10 +93,10 @@ test("N3 real synth note across an unrelated edit, control without edit", async 
     const { ws, cap } = await open(p, { workletUrl: worklet });
     await ws.play();
     const T = Math.round(ws.transport.timeline.beatToTime(0) * RATE);
-    await sleep(900);
+    await played(ws.context, 900);
     if (mode === "edit") p.moveClip(oc.id, o.id, 31);
     if (mode === "removeMidi") p.removeClip(future.id);
-    await sleep(1100);
+    await played(ws.context, 1100);
     ws.stop();
     await sleep(30);
     const x = cap.pcm();
@@ -138,9 +139,9 @@ test("K1 largest sample step caused by each action on a 0.5 DC clip", async () =
       return context.close();
     });
     await ws.play();
-    await sleep(600);
+    await played(ws.context, 600);
     edit(ws, p, a.id, bus.id, clip.id);
-    await sleep(300);
+    await played(ws.context, 300);
     const x = cap.pcm();
     let first = 0;
     while (first < x.l.length && x.l[first] === 0) first++;
@@ -168,7 +169,7 @@ test("E1 clip on the play position: start offset with and without an envelope st
     await sleep(70);
     await ws.play();
     const T = Math.round(ws.transport.timeline.beatToTime(0) * RATE);
-    await sleep(500);
+    await played(ws.context, 500);
     ws.stop();
     await sleep(20);
     cap.stop();
@@ -201,9 +202,9 @@ test("M2 slow media read: seam and seek dropouts", async () => {
     const { ws, cap } = await open(p);
     ws.seek(1.5);
     await ws.play();
-    await sleep(1000);
+    await played(ws.context, 1000);
     ws.seek(5.5);
-    await sleep(1000);
+    await played(ws.context, 1000);
     ws.stop();
     await sleep(40);
     const x = cap.pcm();
@@ -292,7 +293,7 @@ test("a live media failure reports once and the export aborts before writing a Z
   const off = ws.cells.error.subscribe((error) => errors.push(error));
   cleanups.push(off);
   await ws.play();
-  await sleep(2200);
+  await played(ws.context, 2200);
   expect(ws.cells.error.value).toContain(`Audio clip ${clip.id} could not read its media`);
   expect(errors.filter(Boolean)).toHaveLength(1);
   expect(media.failures).toBe(1);

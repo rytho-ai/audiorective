@@ -14,7 +14,7 @@
 import type { SoundFactory } from "@audiorective/core";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace } from "../src";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const TRACKS = 16;
@@ -121,7 +121,7 @@ async function run(seconds: number, gap: number, tempoEveryBeats: number) {
   const began = performance.now();
   await workspace.play();
   const startTime = workspace.transport.timeline.beatToTime(0);
-  await sleep((startTime - context.currentTime + seconds + 0.3) * 1000);
+  await played(context, (startTime - context.currentTime + seconds + 0.3) * 1000);
   workspace.stop();
   const wall = (performance.now() - began) / 1000;
   const { first, data, dropouts } = await capture.stop();

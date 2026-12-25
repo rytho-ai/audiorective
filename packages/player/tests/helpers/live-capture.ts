@@ -97,3 +97,9 @@ export class LiveCapture {
 }
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Waits until `ms` of audio has played on a running context. A loaded machine renders less audio than page time passes, so `sleep` cannot tell. */
+export async function played(context: BaseAudioContext, ms: number): Promise<void> {
+  const until = context.currentTime + ms / 1000;
+  while (context.currentTime < until) await sleep(Math.max(5, (until - context.currentTime) * 1000));
+}
