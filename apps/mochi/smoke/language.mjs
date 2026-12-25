@@ -73,10 +73,11 @@ const run = async (size, touch) => {
     }
     for (const t of [
       "Munch, munch…",
-      "Yum! C4 plays it at its own pitch",
+      "Yum! With Tune at 0, C4 is its own pitch",
       "Big bite: it ate the first 21 seconds",
       "Can't chew that. Try a WAV or an MP3",
       "Nothing to taste in there",
+      "Too small to chew. Try a longer sound",
       "It ate its own song",
       "The browser keeps MIDI to itself",
       "Your keyboard is in. Play!",

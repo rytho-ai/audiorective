@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -133,7 +134,8 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   if (formats.includes("au") && !plugin.au)
     throw new Error(`An AU needs its two codes: add au: { manufacturer: "Abcd", subtype: "Efgh" } to the definition of "${plugin.name}"`);
   const outDir = resolve(options.outDir ?? join(dirname(entry), "dist"));
-  const work = resolve(options.workDir ?? join(tmpdir(), "audiorective-plugin", plugin.id));
+  // cmake keeps to the sources a folder was made for, so another copy of this package gets another one
+  const work = resolve(options.workDir ?? join(tmpdir(), "audiorective-plugin", `${plugin.id}-${createHash("sha256").update(native).digest("hex").slice(0, 8)}`));
   const gen = join(work, "gen");
   await mkdir(gen, { recursive: true });
   await mkdir(outDir, { recursive: true });
