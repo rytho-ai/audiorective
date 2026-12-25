@@ -243,12 +243,12 @@
 }
 @media (max-width: 640px) {
   .face1 .surface {
-    aspect-ratio: 1.15;
+    aspect-ratio: 0.96;
   }
   .face1 .cells,
   .face1 canvas {
-    width: 154.59%;
-    left: -27.295%;
+    width: 185.185%;
+    left: -42.5925%;
   }
 }
 .faces .surface {
