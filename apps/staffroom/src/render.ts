@@ -36,7 +36,7 @@ import {
 import {
   drawDrumEvent,
   type DrumEvent,
-  finger,
+  type Fret,
   type InstrumentId,
   INSTRUMENTS,
   isKit,
@@ -83,6 +83,7 @@ import { Hairpin, HAIRPIN_OPEN } from "./hairpin";
 import { instrumentName } from "./names";
 import type { Notation } from "./notation";
 import { systemBreaks } from "./render-fit";
+import { tabPlaces } from "./tab";
 
 /** The guitar techniques written on a note, as the drawing code wants them. */
 type Technique = { bend?: 1 | 2; slide?: boolean; legato?: boolean; pm?: boolean; vibrato?: boolean };
@@ -231,6 +232,9 @@ const DYNAMIC_PAD = 4;
 /** Air between the lowest glyph of a staff and a hairpin under it (to the nearer stroke). */
 const HAIRPIN_PAD = 4;
 const TAB_SLOT = 100;
+/** How far the sign of a bend ("full" over its arrow) and of a vibrato reach above a tab staff. */
+const TAB_BEND = 28;
+const TAB_VIBRATO = 16;
 /** A numbered line on its own: baseline of the digits from the row's top, and the room below the baseline (two dots under three underlines). */
 const JP_BASELINE = 50;
 const JP_BELOW = 28;
@@ -249,6 +253,8 @@ const REPEAT_ROOM = 30;
 /** The least air kept between the lowest glyph of a system and the highest glyph of the next one, and above the first system. */
 const SYSTEM_GAP = 12;
 const PAGE_EDGE = 4;
+/** The least air kept between two staves of a system: the lowest glyph of the upper one, or its bottom line, and the highest of the lower one. */
+const ROW_GAP = 4;
 /** A tempo word (rit., accel., a tempo) stands this far above the highest glyph under it. */
 const TEMPO_PAD = 5;
 /** Air kept between a hairpin and the dynamic it starts or ends at, and between a fermata and a slur or tie it clears. */
@@ -334,6 +340,19 @@ type Row = {
   jpBandA: number;
   jpBandB: number;
 };
+
+/**
+ * VexFlow's vibrato sign does not keep where it was drawn, so it reports a box at the page's corner and its note seems to reach from there down
+ * to the staff. This one keeps its place.
+ */
+class PlacedVibrato extends Vibrato {
+  override draw(): void {
+    super.draw();
+    const note = this.checkAttachedNote();
+    this.setX(note.getModifierStartXY(ModifierPosition.RIGHT, this.checkIndex()).x);
+    this.setY(note.getYForTopText(this.textLine) + 5);
+  }
+}
 
 const ROMAN = ["I", "II", "III", "IV"];
 function rows(parts: readonly RenderPart[]): Row[] {
@@ -422,12 +441,13 @@ export function renderScore(host: HTMLElement, given: RenderInput): Layout {
   // left by switching the part from a guitar) are neither drawn nor linked.
   const marks = withoutStrayGuitarMarks(given.marks, given.parts);
   const input = marks === given.marks ? given : { ...given, marks };
+  const places = input.parts.map((p) => tabPlaces(p.instrument, p.notes, input.frets, input.marks));
   // A dynamic written between two staves must clear what both staves hold, and the staves only know that once they are drawn.
   // The first pass measures it; if a system needs more room between two rows, it is drawn again with that room added.
   let gaps = new Map<string, number>();
   for (let pass = 0; ; pass++) {
     const need = new Map<string, number>();
-    const layout = drawScore(host, input, gaps, need);
+    const layout = drawScore(host, input, places, gaps, need);
     if (!need.size || pass === 3) return layout;
     gaps = new Map(gaps);
     for (const [key, more] of need) gaps.set(key, (gaps.get(key) ?? 0) + more);
@@ -435,7 +455,14 @@ export function renderScore(host: HTMLElement, given: RenderInput): Layout {
 }
 
 /** Extra room asked for under row `k` of system `s` is kept under the key `"s:k"`, and above its first row under `"s:-1"`. */
-function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<string, number>, need: Map<string, number>): Layout {
+function drawScore(
+  host: HTMLElement,
+  input: RenderInput,
+  /** Where each part's notes are played, for the parts with a tab staff. */
+  places: readonly (ReadonlyMap<string, Fret> | undefined)[],
+  gaps: ReadonlyMap<string, number>,
+  need: Map<string, number>,
+): Layout {
   host.innerHTML = "";
   const { parts, map, width, paint } = input;
   const measures = map.measures.length;
@@ -964,7 +991,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
    * the two staves grows), or above the first staff of the system. The staff above is clear down to its lowest glyph in that span when
    * it is a plain staff; when it carries lyrics or a numbered line under it, down to the end of its row.
    */
-  const roomAbove = (system: number, row: number, edge: number, from: number, to: number) => {
+  const roomAbove = (system: number, row: number, edge: number, from: number, to: number, pad = HAIRPIN_PAD) => {
     let free: number;
     if (row === 0) free = Math.max(4, systemTops[system] - abovePad - 20);
     else {
@@ -975,7 +1002,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       if (bottom === undefined || start === undefined || prev.jp === "only") return;
       free = plain ? Math.max(bottom, ...inkOf(system, row - 1, from, to).map((b) => b.bottom)) : start - gapAt(system, row - 1);
     }
-    const short = free + HAIRPIN_PAD - edge;
+    const short = free + pad - edge;
     const key = `${system}:${row === 0 ? -1 : row - 1}`;
     if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
   };
@@ -1200,6 +1227,19 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     for (const d of dynamicJobs.values()) d.settle();
   };
   /**
+   * Ask for the room each staff needs from the one above it in its system: high notes with their ledger lines, slurs and bend signs stay clear of
+   * the staff above and of what hangs from it, and low notes stay clear of the staff below. A curve drawn between the two staves belongs to both and asks for nothing.
+   */
+  const fitRows = () => {
+    for (let system = 0; system < systems; system++)
+      for (let k = 1; k < list.length; k++) {
+        const above = new Set(inkStore.get(`${system}:${k - 1}`));
+        for (const b of inkStore.get(`${system}:${k}`) ?? []) if (!above.has(b)) roomAbove(system, k, b.top, b.left, b.right, ROW_GAP);
+        const line = topLines.get(`${system}:${k}`);
+        if (line !== undefined && list[k].jp !== "only") roomAbove(system, k, line, -Infinity, Infinity, ROW_GAP);
+      }
+  };
+  /**
    * Ask for the room each system needs from the one above it: its highest glyph (a tempo word, a chord with ledger lines) stays `SYSTEM_GAP`
    * clear of the lowest glyph above it (low ledger notes, dynamics, a pedal line, lyrics), and the first system clear of the page's edge.
    * The room is added above the system (key `"s:-1"`) and the page is drawn again with it (see `renderScore`).
@@ -1390,29 +1430,20 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
               const tuning = row.spec.tab;
               notes = events.map((ev) => {
                 if (ev.rest || ev.tiedFrom) return new GhostNote({ duration: ev.duration + (ev.dots ? "d" : "") });
-                const fixed = new Map<number, { string: number; fret: number }>();
-                const order = ev.keys.map((key, i) => ({ key, i })).sort((a, b) => b.key.pitch - a.key.pitch);
-                order.forEach(({ key }, j) => {
-                  const f = input.frets[key.noteId];
-                  if (f) fixed.set(j, f);
-                });
-                const chosen = finger(
-                  order.map((o) => o.key.pitch),
-                  tuning,
-                  fixed,
-                );
-                const positions = chosen.map((c, j) => {
-                  const f = c ?? { string: 1, fret: order[j].key.pitch - tuning[0] };
-                  fingering.set(order[j].key.noteId, f);
+                const order = [...ev.keys].sort((a, b) => b.pitch - a.pitch);
+                const positions = order.map((key) => {
+                  const c = places[lane.part]?.get(key.noteId);
+                  const f = c ?? { string: 1, fret: key.pitch - tuning[0] };
+                  fingering.set(key.noteId, f);
                   return { str: f.string, fret: c ? f.fret : "?" };
                 });
                 const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
                 const tech = techOf(ev.keys.map((key) => key.noteId));
                 if (tech?.bend) note.addModifier(new Bend([{ type: Bend.UP, text: tech.bend === 1 ? "1/2" : "full" }]), 0);
-                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                if (tech?.vibrato) note.addModifier(new PlacedVibrato(), 0);
                 tabIds.set(
                   note,
-                  order.map((o) => o.key.noteId),
+                  order.map((key) => key.noteId),
                 );
                 const color = colorFor(
                   ev.keys.map((key) => key.noteId),
@@ -1451,7 +1482,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 const tech = ev.rest || ev.tiedFrom || lane.drum ? undefined : techOf(ev.keys.map((key) => key.noteId));
                 if (tech?.bend)
                   note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
-                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                if (tech?.vibrato) note.addModifier(new PlacedVibrato(), 0);
                 if (!ev.rest && !ev.tiedFrom) {
                   const ids = ev.keys.map((key) => key.noteId);
                   for (const mark of Object.keys(ARTICULATION_CODE))
@@ -1608,6 +1639,14 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
       if (list[0].jp !== "only" && (voltas.some((v) => m >= v.from && m <= v.to) || here.segno || here.coda || here.fine || here.toCoda || here.jump))
         addInk(0, { x: staves[0].getX(), y: staves[0].getYForLine(0) - 40, w: staves[0].getWidth(), h: 22 }, false);
       for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
+      // The bend and vibrato signs over a tab staff: VexFlow counts them in no box.
+      for (const [n, ids] of tabIds) {
+        const tech = techOf(ids);
+        const k = inkRows.get(n);
+        if (k === undefined || !(tech?.bend || tech?.vibrato)) continue;
+        const h = tech.bend ? TAB_BEND : TAB_VIBRATO;
+        addInk(k, { x: n.getAbsoluteX() - 6, y: staves[k].getYForLine(0) - h, w: 46, h }, false);
+      }
       for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
       for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
       list.forEach((_, k) => {
@@ -1878,7 +1917,11 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
             const added =
               pending.system === system
                 ? [new StaveTie({ firstNote: pending.note, lastNote: note, firstIndexes: from, lastIndexes: indexes })]
-                : [new StaveTie({ firstNote: pending.note, firstIndexes: from }), new StaveTie({ lastNote: note, lastIndexes: indexes })];
+                : // Over a system break each half has one note; VexFlow still wants as many places at its open end.
+                  [
+                    new StaveTie({ firstNote: pending.note, firstIndexes: from, lastIndexes: from }),
+                    new StaveTie({ lastNote: note, firstIndexes: indexes, lastIndexes: indexes }),
+                  ];
             added.forEach((t, i) => curveInk(t, pending.system === system || i === 1 ? system : pending.system, k));
             ties.push(...added);
           }
@@ -1942,6 +1985,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   settleLines();
   if (scratch) scratch.host.remove();
   for (const items of syllables.values()) for (const item of items) reach(item.system, item.y - 11, item.y + 4);
+  fitRows();
   fitSystems();
   // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
   for (const open of jpSpans.values()) jpRanges.push({ ...open, continues: false });

@@ -51,6 +51,8 @@ export class McpLink {
     this.status.value = "waiting";
     this.bridge = connectMcpBridge(this.tools, `ws://127.0.0.1:${port}`, {
       audio: this.audio,
+      // the person has just pasted the line and is watching: look again soon, not after a long back-off
+      maxReconnectMs: 1500,
       onStatus: (up) => {
         // a close after "replaced" also reports false: keep the replaced state
         if (up) this.status.value = "connected";

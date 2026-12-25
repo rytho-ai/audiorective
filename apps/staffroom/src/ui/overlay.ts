@@ -11,7 +11,7 @@ import { type RestSel, state } from "../app/state";
 import { AGENT } from "../authors";
 import { t } from "../i18n";
 import { xAt } from "../render";
-import { measureAtBeat, measureAtTick } from "@audiorective/score";
+import { measureAtBeat, measureAtTick, toTicks } from "@audiorective/score";
 import { type Box, chipSpot } from "./chip-spot";
 
 export function staffBox(part: number, staff: number, measure: number) {
@@ -37,6 +37,19 @@ export function renderOverlay() {
     const box = hit && staffBox(hit.part, hit.staff, hit.measure);
     if (hit && box)
       html.push(`<div class="selbox" style="left:${hit.x - 12}px;top:${box.top - 6}px;width:24px;height:${box.bottom - box.top + 12}px"></div>`);
+  }
+  // whole measures the person selected: one box a system
+  if (state.selection?.kind === "notes" && state.selection.measures) {
+    const { part, measures } = state.selection;
+    for (const system of state.layout.systems) {
+      const [from, to] = [Math.max(measures[0], system.first), Math.min(measures[1], system.last)];
+      const a = from <= to ? partBox(part, from) : undefined;
+      const b = from <= to ? partBox(part, to) : undefined;
+      if (a && b)
+        html.push(
+          `<div class="measuresel" style="left:${a.x + 1}px;top:${a.top - 22}px;width:${b.x + b.width - a.x - 2}px;height:${a.bottom - a.top + 36}px"></div>`,
+        );
+    }
   }
   // input cursor
   if (state.input) {
@@ -77,8 +90,19 @@ export function renderOverlay() {
       );
     }
   }
+  // the agent writing: its cursor on the notes that are changing
+  for (const [clipId, r] of state.reveals) {
+    const beat = r.beats[r.step];
+    const at = xAt(state.layout, toTicks(beat));
+    const b = partBox(
+      parts().findIndex((p) => p.clipId === clipId),
+      measureAtBeat(map(), beat)?.index ?? 0,
+    );
+    if (at && b)
+      html.push(`<div class="agentwrite" style="left:${at.x - 5}px;top:${b.top - 26}px;height:${b.bottom - b.top + 40}px"><span>Agent</span></div>`);
+  }
   // agent pointer
-  const ap = others.value[AGENT]?.pointer;
+  const ap = state.reveals.size ? undefined : others.value[AGENT]?.pointer;
   if (ap) {
     const part = parts().findIndex((p) => p.trackId === ap.trackId);
     const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);

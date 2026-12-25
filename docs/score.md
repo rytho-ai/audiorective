@@ -31,6 +31,17 @@ A staff holds up to two voices, 1 (stems up) and 2 (stems down). A note held whi
 
 Positions in the score are ticks, 48 to a quarter note, so a sixteenth, a 32nd and a 32nd triplet are all whole ticks. `toTicks` and `toBeats` convert. An instrument's notation data (clefs, transposition, tablature tuning, the vibrato it plays by itself) is the `INSTRUMENTS` table; an app can read it or pass its own `StaffSpec`.
 
+A tab staff needs a string and a fret for every note. `fingerNotes(notes, tuning, { fixed, marks })` chooses them for a whole part, so a run stays in one hand position. Pass the positions a person chose as `fixed`: they are kept, and the notes around them follow. Pass the part's marks as `marks`, so a slide stays on its string. Finger the whole part at once, not measure by measure, or the hand jumps at every bar line.
+
+```ts
+import { fingerNotes, INSTRUMENTS, isTab } from "@audiorective/score";
+
+const tuning = INSTRUMENTS.guitar.staves.find(isTab)!.tab;
+const run = [72, 69, 67, 64, 62, 60].map((pitch, i) => ({ id: `n${i}`, pitch, start: i / 2, duration: 0.5 }));
+const places = fingerNotes(run, tuning);
+console.log(run.map(({ id }) => places.get(id))); // { string, fret } for each note, string 1 is the highest
+```
+
 A drum part uses a drum map instead of pitches: `layoutDrumStaff(notes, map)` writes the hands as one voice and the feet as another, and `parseDrumPattern("hh: xxxxxxxx | sd: ..x...x. | bd: x...x...")` turns a one-line pattern into notes. `GM_DRUMS` is the default map; pass your own `DrumMap` to any drum function.
 
 ## Numbered notation (jianpu)
@@ -481,27 +492,29 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: ACCEL_TARGET, DRUM_CELLS, DRUM_PATTERNS, DRUM_RING_SECONDS, DURATIONS, FERMATA_HOLD, GM_DRUMS, GUITAR_MARK_IDS,
-  INSTRUMENTS, KEY_NAMES, LEVELS, LEVEL_FACTOR, LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MIN_BPM, MIN_FIFTHS,
-  OVERLAP, PEDAL_LIFT_BEATS, RAMP_STEP_BEATS, RIT_TARGET, SUSTAIN_CONTROLLER, TICKS_PER_BEAT, acceptsGuitarMarks,
-  alterText, asciiName, assignVoices, beatOfPosition, beatsOf, bpmText, buildMeasureMap, buildMeasureMapFor,
-  builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan, clearVoiceSpan, commandApplies, controllerPoints,
-  curveHash, defineMark, describeMarkData, describeMeter, describeTempo, drawDrumEvent, drumForKey, emptyMarks, evalAt,
-  finger, firstPlayedBeat, fitToDuration, instancesIn, isGuitarMark, isKit, isTab, isThroughout, jianpuHeader, jumpText,
-  keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff, layoutJianpu, layoutStaff, lineOf, locate, lyricStep,
-  lyricTargets, marksAt, measureAtBeat, measureAtTick, measureSpan, meterText, neighbourKey, onStaff, parseDrumPattern,
-  parseSpelledName, pitchForLetter, pitchName, pitchOfName, planDrumEntry, planRange, playbackOf, playbackOrder,
-  playedTempo, positionOfBeat, proposeKeyAndMeter, readScore, resolveSpelling, signatureName, signatureText, soundOf,
-  spell, spellingFits, spellingOf, spellingsOf, staffMiddle, supportedSignature, sweepMarks, sweepRecords, syllablesOf,
-  toBeats, toTicks, tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan, validFifths, validateData, verseCount,
-  voicesOnStaff, withLine, withMeasureMarks, withNoteMark, withRangeMark, withoutStrayGuitarMarks, writtenAt, writtenKey
-types: BeatsAnalysis, ControllerEvent, ControllerPoint, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression, Fret,
-  Instrument, InstrumentId, Jianpu, JianpuAccidental, JianpuElement, JianpuHeader, JianpuMeasure, JianpuOptions,
-  JianpuPitch, JianpuTuplet, JianpuVoice, JumpKind, KeyAndMeterProposal, KeyData, KeyMode, Layer, LayerInput, LayerNote,
-  LayerResult, Layers, LyricCursor, LyricData, LyricKey, LyricLine, MarkInstance, MarkRegistry, MarksData, Measure,
-  MeasureMap, MeasureMarks, MeasurePosition, NoteLike, PatternOptions, PlaybackContext, PlaybackEvent, PlaybackResult,
-  Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan, ReadPart, RepeatMarks, ScoreSettings, Signature,
-  SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling, StaffCommand, StaffSpec, TempoDipEvent,
-  TempoPoint, TempoRampEvent, TempoResetEvent, UnrollPlan, Voice, VoiceNote, WantedNote, WrittenEvent
+  INSTRUMENTS, KEY_NAMES, LEVELS, LEVEL_FACTOR, LYRIC_MARK, MAJOR_KEYS, MAX_BPM, MAX_FIFTHS, MAX_FRET, MIN_BPM,
+  MIN_FIFTHS, OVERLAP, PEDAL_LIFT_BEATS, RAMP_STEP_BEATS, RIT_TARGET, SUSTAIN_CONTROLLER, TICKS_PER_BEAT,
+  acceptsGuitarMarks, alterText, asciiName, assignVoices, beatOfPosition, beatsOf, bpmText, buildMeasureMap,
+  buildMeasureMapFor, builtinRegistry, checkBpm, checkMeasureMarks, clampBpm, clearSpan, clearVoiceSpan, commandApplies,
+  controllerPoints, curveHash, defineMark, describeMarkData, describeMeter, describeTempo, drawDrumEvent, drumForKey,
+  emptyMarks, evalAt, finger, fingerNotes, firstPlayedBeat, fitToDuration, instancesIn, isGuitarMark, isKit, isTab,
+  isThroughout, jianpuHeader, jumpText, keyForShortcut, keyLabel, keyName, layerClip, layoutDrumStaff, layoutJianpu,
+  layoutStaff, lineOf, locate, lyricStep, lyricTargets, marksAt, measureAtBeat, measureAtTick, measureSpan, meterText,
+  neighbourKey, onStaff, parseDrumPattern, parseSpelledName, pitchForLetter, pitchName, pitchOfName, planDrumEntry,
+  planRange, playbackOf, playbackOrder, playedTempo, positionOfBeat, proposeKeyAndMeter, readScore, resolveSpelling,
+  signatureName, signatureText, soundOf, spell, spellingFits, spellingOf, spellingsOf, staffMiddle, supportedSignature,
+  sweepMarks, sweepRecords, syllablesOf, toBeats, toTicks, tonicName, trimRepeats, uniformMap, unrollNotes, unrollPlan,
+  validFifths, validateData, verseCount, voicesOnStaff, withLine, withMeasureMarks, withNoteMark, withRangeMark,
+  withoutStrayGuitarMarks, writtenAt, writtenKey
+types: BeatsAnalysis, ControllerEvent, ControllerPoint, DrumEvent, DrumMap, DrumPiece, DynamicsMode, Expression,
+  FingerNote, FingerOptions, Fret, Instrument, InstrumentId, Jianpu, JianpuAccidental, JianpuElement, JianpuHeader,
+  JianpuMeasure, JianpuOptions, JianpuPitch, JianpuTuplet, JianpuVoice, JumpKind, KeyAndMeterProposal, KeyData, KeyMode,
+  Layer, LayerInput, LayerNote, LayerResult, Layers, LyricCursor, LyricData, LyricKey, LyricLine, MarkInstance,
+  MarkRegistry, MarksData, Measure, MeasureMap, MeasureMarks, MeasurePosition, NoteLike, PatternOptions,
+  PlaybackContext, PlaybackEvent, PlaybackResult, Point, Problem, ProblemCode, RangeMark, RangeNote, RangePlan,
+  ReadPart, RepeatMarks, ScoreSettings, Signature, SignatureChange, Sound, SourceNote, Spelled, SpelledName, Spelling,
+  StaffCommand, StaffSpec, TempoDipEvent, TempoPoint, TempoRampEvent, TempoResetEvent, UnrollPlan, Voice, VoiceNote,
+  WantedNote, WrittenEvent
 ```
 
 ### `@audiorective/score/musicxml`

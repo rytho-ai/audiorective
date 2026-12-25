@@ -3,6 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <title>Staffroom</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link
@@ -482,21 +483,41 @@
                 </div>
                 <button class="prim" id="copyConnect" data-i18n="agent.start.copy"></button>
                 <p class="hint" data-i18n="agent.start.hint"></p>
-                <div class="cmd"><code id="cmdStart"></code></div>
               </div>
-              <div class="extrow">
-                <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span><span data-i18n="agent.connect"></span></button>
-                <label class="portfield"
-                  >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" data-i18n-aria="agent.portLabel"
-                /></label>
-              </div>
-              <p class="hint porthint" id="extPortHint"></p>
               <div class="extstatus" id="extStatus" data-state="off">
                 <span class="statusdot"></span>
                 <b id="extStatusLabel"></b>
-                <button class="howbtn" id="extHowBtn" aria-expanded="false" aria-controls="extHow" data-i18n="agent.how"></button>
                 <button class="ghostbtn" id="extReconnect" hidden data-i18n="agent.reconnect"></button>
+                <button class="ghostbtn" id="extStop" data-i18n="agent.stop"></button>
                 <p class="hint" id="extStatusDetail"></p>
+              </div>
+              <button class="howbtn" id="extHowBtn" aria-expanded="false" aria-controls="extHow" data-i18n="agent.advanced"></button>
+              <div class="exthow" id="extHow" hidden>
+                <div class="extrow">
+                  <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span><span data-i18n="agent.connect"></span></button>
+                  <label class="portfield"
+                    >port <input id="extPort" type="text" inputmode="numeric" value="7777" autocomplete="off" data-i18n-aria="agent.portLabel"
+                  /></label>
+                </div>
+                <p class="hint porthint" id="extPortHint"></p>
+                <p class="hint" data-i18n="agent.start.line"></p>
+                <div class="cmd"><code id="cmdStart"></code></div>
+                <p class="hint" data-i18n="agent.how.intro"></p>
+                <ol class="howsteps">
+                  <li>
+                    <span data-i18n="agent.how.register"></span>
+                    <div class="cmd">
+                      <b>Claude Code</b><code id="cmdClaude"></code
+                      ><button class="ghostbtn" data-copy="#cmdClaude" data-i18n="agent.copy" data-i18n-aria="agent.copyClaude"></button>
+                    </div>
+                    <div class="cmd">
+                      <b>Codex</b><code id="cmdCodex"></code
+                      ><button class="ghostbtn" data-copy="#cmdCodex" data-i18n="agent.copy" data-i18n-aria="agent.copyCodex"></button>
+                    </div>
+                  </li>
+                  <li data-i18n-html="agent.how.use"></li>
+                </ol>
+                <p class="hint" id="extOrigin"></p>
               </div>
             </div>
             <div class="dsec">
@@ -506,24 +527,6 @@
                 <button data-mode="live" aria-pressed="false"><span data-i18n="agent.mode.live"></span></button>
               </div>
               <p class="hint modehint"></p>
-            </div>
-            <div class="dsec exthow" id="extHow" hidden>
-              <p class="hint" data-i18n="agent.how.intro"></p>
-              <ol class="howsteps">
-                <li>
-                  <span data-i18n="agent.how.register"></span>
-                  <div class="cmd">
-                    <b>Claude Code</b><code id="cmdClaude"></code
-                    ><button class="ghostbtn" data-copy="#cmdClaude" data-i18n="agent.copy" data-i18n-aria="agent.copyClaude"></button>
-                  </div>
-                  <div class="cmd">
-                    <b>Codex</b><code id="cmdCodex"></code
-                    ><button class="ghostbtn" data-copy="#cmdCodex" data-i18n="agent.copy" data-i18n-aria="agent.copyCodex"></button>
-                  </div>
-                </li>
-                <li data-i18n-html="agent.how.use"></li>
-              </ol>
-              <p class="hint" id="extOrigin"></p>
             </div>
           </section>
           <section class="dock-pane" id="paneAgent" role="tabpanel" aria-labelledby="tabAgent" hidden>

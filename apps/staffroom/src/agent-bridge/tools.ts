@@ -86,12 +86,19 @@ function withClipId(project: Project, args: unknown, nested: boolean): unknown {
 
 const partName = (project: Project, part: Part) => project.tracks.find((t) => t.id === part.trackId)?.name ?? part.instrument;
 
-/** The person's selection as a part (index) and a measure (from 1): their selected note, or their input pointer. Null when they have none. */
-function personSelection(project: Project): { part: number | null; measure: number } | null {
+/** The person's selection as a part (index) and a measure (from 1), with `toMeasure` when they selected whole measures: those, their selected note, or their input pointer. Null when they have none. */
+function personSelection(project: Project): { part: number | null; measure: number; toMeasure?: number } | null {
   const mine = selectionsOf(project).value[YOU];
   if (!mine) return null;
   const parts = readParts(project);
   const map = measureMapOf(project, parts);
+  if (mine.range && mine.pointer) {
+    // Whole measures: the pointer names the part, whether or not the measures hold notes.
+    const from = measureAtBeat(map, mine.range.startBeat);
+    const to = measureAtBeat(map, mine.range.endBeat - 1e-6);
+    const part = parts.findIndex((p) => p.trackId === mine.pointer!.trackId);
+    if (from && to && part >= 0) return { part, measure: from.index + 1, toMeasure: to.index + 1 };
+  }
   const note = mine.notes[0];
   if (note) {
     const clip = midiClip(project, note.clipId);
@@ -258,7 +265,7 @@ export function agentTools(host: AgentBridgeHost): AgentTool[] {
     name: "score_status",
     category: "read",
     description:
-      "Short, read-only. Returns the mode now (live or propose; the person can change it at any time), whether your proposals are waiting and for which parts and measures, what the person did with them since your last call (accepted, rejected, dropped because they edited those measures), the person's selection as part and measure, and the parts (index, name, instrument, clip ID). Call it instead of score_guide to learn the mode, and after propose_measures instead of sleeping or re-reading the score.",
+      "Short, read-only. Returns the mode now (live or propose; the person can change it at any time), whether your proposals are waiting and for which parts and measures, what the person did with them since your last call (accepted, rejected, dropped because they edited those measures), the person's selection as part and measure (with toMeasure when they selected whole measures), and the parts (index, name, instrument, clip ID). Call it instead of score_guide to learn the mode, and after propose_measures instead of sleeping or re-reading the score.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     async call() {
       const value = untracked(() => {

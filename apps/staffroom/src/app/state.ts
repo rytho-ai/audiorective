@@ -8,14 +8,31 @@ import type { AgentBridgeStatus } from "../agent-bridge/bridge";
 import type { AgentMode } from "../agent-bridge";
 import type { LocalAccess } from "../../../agent-connect";
 import { ActivityLog } from "../external-agent";
+import type { Fret, SourceNote } from "@audiorective/score";
+import type { ScoreSnapshot } from "../ui/agent-reveal";
 import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
 import { DURATIONS, type KeyAndMeterProposal, TICKS_PER_BEAT } from "@audiorective/score";
 import type { Workspace } from "@audiorective/daw/runtime";
 
-/** `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note. */
-type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string };
+/**
+ * `anchor` is the note a Shift+click range grows from; `ids` then holds every note between the anchor and the clicked note.
+ * `measures` (first and last, from 0) is set when whole measures were selected: `ids` holds the notes that start in them.
+ */
+type NoteSel = { kind: "notes"; part: number; staff: number; ids: string[]; anchor?: string; measures?: readonly [number, number] };
+/**
+ * An agent's edit being shown along a part: the notes as they were, the beats that changed, and how far the showing has come. `places` is where
+ * the old and the new notes are played on a tab staff, so that the mix shown on the way is not fingered as if it were a line of its own.
+ */
+type Reveal = {
+  before: readonly SourceNote[];
+  look: ScoreSnapshot;
+  places?: { before: ReadonlyMap<string, Fret>; after: ReadonlyMap<string, Fret> };
+  beats: readonly number[];
+  step: number;
+  startedAt: number;
+};
 /** `voice` is the voice of the rest on a staff written in two voices: typing over it writes into that voice. */
 export type RestSel = { kind: "rest"; part: number; staff: number; start: number; voice?: 1 | 2 };
 /** `voice` is the voice the cursor writes in (see `entryVoice`); without it the cursor writes in voice 1 and leaves a second voice alone. */
@@ -79,6 +96,8 @@ export const state = {
   /** How many files the Download menu has made so far (the guide's last cue waits for the next one). */
   downloads: 0,
   recentAgent: new Map<string, number>(),
+  /** The agent edits being shown now, by clip ID (see ui/agent-reveal.ts). */
+  reveals: new Map<string, Reveal>(),
   lastPitch: new Map<string, number>(),
 };
 

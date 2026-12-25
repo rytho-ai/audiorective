@@ -13,7 +13,7 @@ import {
   type EffectSlot,
   type WorkspaceOptions,
 } from "../src";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const cleanups: Array<() => unknown> = [];
@@ -204,19 +204,19 @@ describe("modulation of a track's effects", () => {
     expect(read()).toMatchObject({ base: 1, low: 0.5, high: 1.5 });
     await workspace.context.resume();
     await workspace.play();
-    await sleep(400);
+    await played(workspace.context, 400);
     // the run gate is 1 while playing: 1 + 0.25 * 2
     expect(read().heard).toBeCloseTo(1.5, 2);
     project.setTrackModulationDepth(track.id, "clock.run", "a1.gain", 0.5);
-    await sleep(150);
+    await played(workspace.context, 150);
     expect(read().heard).toBeCloseTo(2, 2);
     // the knob writes the base; the route adds on top
     project.setDeviceParameter(effectDeviceId(track.id, "a1"), "gain", 0.5);
-    await sleep(150);
+    await played(workspace.context, 150);
     expect(read().base).toBeCloseTo(0.5, 3);
     expect(read().heard).toBeCloseTo(1.5, 2);
     workspace.stop();
-    await sleep(100);
+    await played(workspace.context, 100);
     // stopped: the song clock's run gate is low, so nothing is added
     expect(read().heard).toBeCloseTo(0.5, 2);
   });
@@ -229,11 +229,11 @@ describe("modulation of a track's effects", () => {
     const capture = await LiveCapture.on(context, workspace.output);
     await workspace.play();
     const startTime = workspace.transport.timeline.beatToTime(0);
-    await sleep((startTime - context.currentTime + 0.5) * 1000);
+    await played(workspace.context, (startTime - context.currentTime + 0.5) * 1000);
     project.edit("Route", () => project.addTrackModulationRoute(track.id, { from: "clock.run", to: "a1.gain", depth: 0.25 }));
-    await sleep(700);
+    await played(workspace.context, 700);
     project.edit("Unroute", () => project.removeTrackModulationRoute(track.id, "clock.run", "a1.gain"));
-    await sleep(700);
+    await played(workspace.context, 700);
     workspace.stop();
     const { first, data, dropouts } = await capture.stop();
     expect(dropouts.filter((gap) => gap.endFrame > startTime * RATE).length).toBe(0);
@@ -282,7 +282,7 @@ describe("modulation of a track's effects", () => {
       const before = workspace.transport.misses.value;
       await workspace.play();
       startTime = workspace.transport.timeline.beatToTime(0);
-      await sleep((startTime - context.currentTime + 1.4) * 1000);
+      await played(workspace.context, (startTime - context.currentTime + 1.4) * 1000);
       missed = workspace.transport.misses.value - before;
       workspace.stop();
     }

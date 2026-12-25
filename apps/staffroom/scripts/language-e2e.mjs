@@ -170,11 +170,10 @@ async function scanEverywhere(page, h, scan, arg) {
   await add("analysis dialog");
   await page.locator("#analysisCancel").click();
   await openSettings(page);
-  await page.locator("#extToggle").click(); // failing to connect shows a status and a hint
+  if (!(await page.isVisible("#extHow"))) await page.locator("#extHowBtn").click();
+  await page.locator("#extToggle").click(); // waiting to connect shows a status and a hint
   await page.waitForTimeout(400);
   await add("settings with the agent on");
-  await page.locator("#extHowBtn").click();
-  await add("how to connect");
   await page.locator("#tabAgent").click();
   await add("agent tab");
   await page.locator("#tabSettings").click();

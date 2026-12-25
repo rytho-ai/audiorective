@@ -65,6 +65,7 @@ function renderConnection() {
     .querySelectorAll<HTMLButtonElement>("[data-agent-pick]")
     .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.agentPick === ext.agent)));
   $("#cmdStart").textContent = startCommands("staffroom", ext.port, t("agent.start.prompt"))[ext.agent];
+  $("#extStatus").hidden = !ext.on;
   $("#extHowBtn").setAttribute("aria-expanded", String(ext.showHow));
   $("#extHow").hidden = !ext.showHow;
   const cmd = connectCommands("staffroom", ext.port);
@@ -118,6 +119,7 @@ export function bindAgentPanel() {
   ["pointerup", "pointerleave", "pointercancel"].forEach((e) => peek.addEventListener(e, () => setPeek(false)));
 
   $("#extToggle").addEventListener("click", () => setExternalOn(!state.external.on));
+  $("#extStop").addEventListener("click", () => setExternalOn(false));
   $("#extReconnect").addEventListener("click", reconnectExternal);
   $("#agentReconnect").addEventListener("click", reconnectExternal);
   $("#extHowBtn").addEventListener("click", () => {
@@ -139,7 +141,10 @@ export function bindAgentPanel() {
     try {
       await navigator.clipboard.writeText($("#cmdStart").textContent ?? "");
     } catch {
+      // The line is under Advanced: show it, to be copied by hand.
       copied = false;
+      state.external.showHow = true;
+      refreshPanel();
     }
     start.textContent = t(copied ? "agent.start.copied" : "agent.copyFailed");
     clearTimeout(startLabel);

@@ -1,52 +1,68 @@
 // features/mcp: lets an AI agent drive the booth through `@audiorective/mcp`. The page connects out to a server on 127.0.0.1 (the agent
-// starts it); the agent's tools are generated from the command registry (tools.ts). Off until the person turns it on in Settings > Audio
+// starts it); the agent's tools are generated from the command registry (tools.ts). Off until the person turns it on in Settings > AI agent
 // (or opens the page with ?mcp[=port]). While on, a chip at the bottom right says whether an AI is connected and has a Disconnect button.
 import type { Feature } from "../../core/features";
 import { t } from "../../i18n";
 import { settings } from "../../core/settings";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
-import { buttonRow, group, infoRow, toggleRow } from "../../ui/rows";
-import { connectCommands } from "../../../../agent-connect";
+import { segmented } from "../../ui/widgets";
+import { group, infoRow, toggleRow } from "../../ui/rows";
+import { cell } from "@audiorective/core";
+import { connectCommands, startCommands } from "../../../../agent-connect";
 import { DEFAULT_PORT, McpLink, mcpEnabled, mcpPort, urlOverride, type McpStatus } from "./link";
 import { strings } from "../../i18n/mcp";
 import { buildTools } from "./tools";
 import "./mcp.css";
 
 let link: McpLink | null = null;
+/** which agent the line to copy starts */
+const agent = cell<"claude" | "codex">("claude");
 
 export const feature: Feature = {
   strings,
   settings: [
     {
       id: "mcp.access",
-      tab: "audio",
-      order: 900,
+      tab: "agent",
       mount(el) {
         const scope = new Scope();
-        const status = infoRow({ label: t("mcp.set.status"), value: "" });
+        const label = h("span", { class: "row-label", "data-role": "mcp-status" });
+        const stop = h("button", { class: "btn row-button", type: "button", "data-role": "mcp-stop" }, t("mcp.chip.disconnect"));
+        scope.on(stop, "click", disconnect);
         const last = infoRow({ label: t("mcp.set.last"), value: "" });
         const hint = h("span", { class: "row-desc", role: "status", "data-role": "mcp-hint", hidden: true });
-        status.querySelector(".row-text")!.append(hint);
+        const status = h("div", { class: "set-row", "data-setting": "mcp.status" }, h("div", { class: "row-text" }, label, hint), stop);
+        const code = h("code", { class: "mcp-cmd mcp-start-cmd", "data-role": "mcp-start-cmd" });
+        const advanced = h(
+          "details",
+          { class: "mcp-adv", "data-role": "mcp-advanced" },
+          h("summary", {}, t("mcp.set.advanced")),
+          toggleRow(scope, { id: "mcp.enabled", label: t("mcp.set.enable"), desc: t("mcp.set.enable.desc"), cell: mcpEnabled }),
+          portRow(scope),
+          h("div", { class: "set-row mcp-cmds" }, h("span", { class: "row-label" }, t("mcp.start.line")), code),
+          last,
+          commandsRow(scope),
+        ) as HTMLDetailsElement;
+        const start = startRow(scope, code, () => (advanced.open = true));
         const render = () => {
           const l = link;
           if (!l) return;
-          status.update?.(t(`mcp.status.${l.status.value}`) + (l.status.value === "off" ? "" : ` · 127.0.0.1:${l.currentPort}`));
+          label.textContent = t(`mcp.status.${l.status.value}`);
+          status.hidden = l.status.value === "off";
           const held = l.status.value === "waiting" && l.access.value;
-          hint.textContent = held ? t(held === "denied" ? "mcp.hint.blocked" : "mcp.hint.asks") : t("mcp.hint.waiting");
-          hint.hidden = l.status.value !== "waiting";
+          hint.textContent = held
+            ? t(held === "denied" ? "mcp.hint.blocked" : "mcp.hint.asks")
+            : l.status.value === "waiting"
+              ? t("mcp.hint.waiting")
+              : l.status.value === "connected" && l.last.value
+                ? t("mcp.chip.last", { tool: l.last.value.tool })
+                : "";
+          hint.hidden = !hint.textContent;
+          start.hidden = l.status.value === "connected"; // nothing left to paste
           last.update?.(l.last.value ? `${l.last.value.tool} · ${new Date(l.last.value.at).toLocaleTimeString()}` : t("mcp.set.last.none"));
         };
-        group(
-          el,
-          t("mcp.set.title"),
-          toggleRow(scope, { id: "mcp.enabled", label: t("mcp.set.enable"), desc: t("mcp.set.enable.desc"), cell: mcpEnabled }),
-          portRow(scope),
-          commandsRow(scope),
-          status,
-          last,
-          buttonRow({ id: "mcp.disconnect", label: t("mcp.set.disconnect"), button: t("mcp.chip.disconnect"), onClick: () => disconnect() }),
-        );
+        group(el, t("mcp.set.title"), start, status, advanced);
         if (link) {
           scope.sub(link.status, render);
           scope.sub(link.last, render);
@@ -110,7 +126,47 @@ function portRow(scope: Scope) {
   return row;
 }
 
-/** the command that adds the server to the person's own agent, for each agent, with a copy button; it follows the port */
+/** one line that starts the person's agent and brings it to this page; copying it also lets the agent in */
+function startRow(scope: Scope, code: HTMLElement, showLine: () => void) {
+  const button = h("button", { class: "btn on mcp-start-btn", type: "button", "data-role": "mcp-start" }, t("mcp.start.copy"));
+  const render = () => (code.textContent = startCommands("dj-booth", mcpPort.value, t("mcp.start.prompt"))[agent.value]);
+  scope.sub(agent, render);
+  scope.sub(mcpPort, render);
+  let timer = 0;
+  scope.on(button, "click", async () => {
+    // listen first: the agent may be there before the person looks back at the page
+    mcpEnabled.value = true;
+    const done = await navigator.clipboard.writeText(code.textContent ?? "").then(
+      () => true,
+      () => false,
+    );
+    if (!done) showLine(); // to be copied by hand
+    button.textContent = t(done ? "mcp.start.copied" : "mcp.set.copyFailed");
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => (button.textContent = t("mcp.start.copy")), 4000);
+  });
+  return h(
+    "div",
+    { class: "set-row mcp-cmds", "data-setting": "mcp.start" },
+    h(
+      "div",
+      { class: "mcp-start-head" },
+      h("div", { class: "row-text" }, h("span", { class: "row-label" }, t("mcp.start.title")), h("span", { class: "row-desc" }, t("mcp.start.desc"))),
+      segmented(
+        scope,
+        t("mcp.start.title"),
+        [
+          { value: "claude", label: "Claude Code" },
+          { value: "codex", label: "Codex" },
+        ],
+        agent,
+      ),
+    ),
+    button,
+  );
+}
+
+/** the command that adds the server for good to the person's own agent, for each agent, with a copy button; it follows the port */
 function commandsRow(scope: Scope) {
   const command = (id: "claude" | "codex", name: string) => {
     const code = h("code", { class: "mcp-cmd", "data-role": `mcp-cmd-${id}` });

@@ -36,7 +36,7 @@ import {
 import { YOU } from "../authors";
 import { t } from "../i18n";
 import { instrumentName } from "../names";
-import { INSTRUMENTS, isTab } from "@audiorective/score";
+import { INSTRUMENTS, isTab, measureSpan } from "@audiorective/score";
 import { createScore } from "../templates";
 import { notationExt, notationMetadata, offersNumbered, setNotationOperation } from "../notation";
 import { state } from "./state";
@@ -102,10 +102,21 @@ export const parts = () => readParts(project);
   }
 }
 
-/** Mirror "you"'s note selection into the Project's per-writer selection. */
-export function syncMine(part: number | null, ids: readonly string[]) {
-  const clipId = part === null ? undefined : parts()[part]?.clipId;
-  mine.selectClipNotes(clipId ? ids.map((noteId) => ({ clipId, noteId })) : []);
+/** Whether the per-writer selection now names whole measures (a range and the pointer that says in which part). */
+let measuresShown = false;
+/** Mirror "you"'s note selection into the Project's per-writer selection; `measures` (first and last, from 0) when whole measures are selected. */
+export function syncMine(part: number | null, ids: readonly string[], measures?: readonly [number, number]) {
+  const of = part === null ? undefined : parts()[part];
+  mine.selectClipNotes(of ? ids.map((noteId) => ({ clipId: of.clipId, noteId })) : []);
+  if (of && measures) {
+    const [startBeat] = measureSpan(map(), measures[0]);
+    mine.point({ trackId: of.trackId, beat: startBeat });
+    mine.selectRange({ startBeat, endBeat: measureSpan(map(), measures[1])[1] });
+  } else if (measuresShown) {
+    mine.selectRange(null);
+    mine.point(null);
+  }
+  measuresShown = !!(of && measures);
 }
 /** The piece's measures: the Project's meter laid over the parts' length. */
 export const map = () => measureMapOf(project, parts());
