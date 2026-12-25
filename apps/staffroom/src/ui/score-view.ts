@@ -5,7 +5,7 @@
  */
 
 import { proposals } from "../app/agent-session";
-import { revealedNotes } from "../reveal";
+import { revealedNotes, WAITING } from "../reveal";
 import { AGENT_GLOW_MS, drawnNotes } from "./agent-reveal";
 import { notesKept, proposedId, proposedSpelling } from "../proposals";
 import { scoreHost, wrap } from "../app/dom";
@@ -15,7 +15,7 @@ import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
 import { placeLyricField } from "../edit/lyrics";
 import { type RenderPart, renderScore } from "../render";
-import { measureSpan, type SourceNote, type Spelling } from "@audiorective/score";
+import { type Fret, type MarksData, measureSpan, type SourceNote, type Spelling } from "@audiorective/score";
 import { fitMenus } from "./menus";
 import { renderOverlay } from "./overlay";
 import { renderStatus } from "./status";
@@ -65,17 +65,29 @@ function spellings(): Readonly<Record<string, Spelling>> {
 }
 
 /** Spelling, frets and marks as drawn: the song's, and for notes an agent's edit has not taken off the staff yet, what they had. */
-function looks() {
+function looks(drawn: readonly RenderPart[]) {
   const spelling = spellings();
   const frets = fretsCell.value;
   const marks = marksCell.value;
   const old = [...state.reveals.values()].map((r) => r.look);
   if (!old.length) return { spelling, frets, marks };
-  return {
-    spelling: Object.assign({}, ...old.map((o) => o.spelling), spelling) as typeof spelling,
-    frets: Object.assign({}, ...old.map((o) => o.frets), frets) as typeof frets,
-    marks: { ...marks, notes: Object.assign({}, ...old.map((o) => o.marks.notes), marks.notes) as typeof marks.notes },
-  };
+  const places: Record<string, Fret> = { ...frets };
+  const spelled: Record<string, Spelling> = Object.assign({}, ...old.map((o) => o.spelling), spelling);
+  const marked: Record<string, MarksData["notes"][string]> = Object.assign({}, ...old.map((o) => o.marks.notes), marks.notes);
+  for (const p of drawn) {
+    const reveal = state.reveals.get(p.clipId);
+    if (!reveal) continue;
+    const edge = reveal.beats[reveal.step + 1] ?? Infinity;
+    for (const n of p.notes) {
+      const id = n.id.startsWith(WAITING) ? n.id.slice(WAITING.length) : n.id;
+      const place = (n.start < edge ? reveal.places?.after : reveal.places?.before)?.get(id);
+      if (place) places[n.id] = place;
+      if (id === n.id) continue;
+      if (reveal.look.spelling[id]) spelled[n.id] = reveal.look.spelling[id];
+      if (reveal.look.marks.notes[id]) marked[n.id] = reveal.look.marks.notes[id];
+    }
+  }
+  return { spelling: spelled, frets: places, marks: { ...marks, notes: marked } };
 }
 
 export function render() {
@@ -98,7 +110,7 @@ export function render() {
     parts: rp,
     map: map(),
     width,
-    ...looks(),
+    ...looks(rp),
     repeats: repeatsCell.value,
     registry,
     key: keyCell.value.fifths,

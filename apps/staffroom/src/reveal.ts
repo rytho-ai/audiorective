@@ -21,6 +21,9 @@ export function changedBeats(before: readonly SourceNote[], after: readonly Sour
   return [...beats].sort((a, b) => a - b);
 }
 
+/** Goes in front of the ID of an old note that still waits when the edit kept that ID and has already written the note at an earlier place. */
+export const WAITING = "was:";
+
 /**
  * The staff while the writing has reached `beats[step]`: the new notes up to there, the old ones after. A new note that would run into an old
  * one still waiting to go is drawn short, so the two never share a voice.
@@ -30,6 +33,7 @@ export function revealedNotes(before: readonly SourceNote[], after: readonly Sou
   if (edge === undefined) return [...after];
   const waiting = before.filter((n) => n.start >= edge);
   const kept = new Set(after.map((n) => n.id));
+  const written = new Set(after.filter((n) => n.start < edge).map((n) => n.id));
   const leaving = waiting.filter((n) => !kept.has(n.id)).map((n) => n.start);
   return [
     ...after
@@ -38,7 +42,7 @@ export function revealedNotes(before: readonly SourceNote[], after: readonly Sou
         const next = Math.min(...leaving.filter((start) => start < n.start + n.duration));
         return Number.isFinite(next) ? { ...n, duration: next - n.start } : n;
       }),
-    ...waiting,
+    ...waiting.map((n) => (written.has(n.id) ? { ...n, id: WAITING + n.id } : n)),
   ];
 }
 

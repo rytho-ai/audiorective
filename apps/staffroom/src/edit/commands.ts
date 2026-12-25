@@ -35,6 +35,7 @@ import {
   isKit,
   isTab,
   keyForShortcut,
+  MAX_FRET,
   measureAtBeat,
   neighbourKey,
   onStaff,
@@ -292,7 +293,7 @@ export function changePitch(delta: number | ((pitch: number) => number), spellAs
             const note = clip.midi.notes.value.find((n) => n.id === id);
             if (!f || !note) continue;
             const fret = note.pitch - tuning[f.string - 1];
-            if (fret >= 0 && fret <= 20) d[id] = { string: f.string, fret };
+            if (fret >= 0 && fret <= MAX_FRET) d[id] = { string: f.string, fret };
             else delete d[id];
           }
         });
@@ -462,7 +463,7 @@ export function enterFret(digit: number) {
     now - state.lastFret.at < 700 &&
     state.lastFret.part === state.input.part &&
     state.lastFret.digit > 0 &&
-    state.lastFret.digit * 10 + digit <= 24
+    state.lastFret.digit * 10 + digit <= MAX_FRET
   ) {
     fret = state.lastFret.digit * 10 + digit;
     pos = state.lastFret.pos;
@@ -488,7 +489,7 @@ export function moveString(dir: 1 | -1) {
     if (!f || !note) continue;
     const string = f.string + dir;
     const fret = string >= 1 && string <= tuning.length ? note.pitch - tuning[string - 1] : -1;
-    if (fret < 0 || fret > 20) return toast(t("cmd.stringCannot"));
+    if (fret < 0 || fret > MAX_FRET) return toast(t("cmd.stringCannot"));
     next[id] = { string, fret };
   }
   project.edit(t("cmd.changeString"), () => fretsCell.update((d) => Object.assign(d, next)), { author: YOU });

@@ -30,6 +30,18 @@ describe("revealedNotes", () => {
     expect([at(0), at(1), at(2)]).toEqual([1, 2, 3]);
   });
 
+  it("tells a note that moved forward from its old self while both are on the staff", () => {
+    const [from, to] = [
+      [note("k", 64, 0), note("x", 76, 2)],
+      [note("k", 64, 0), note("x", 52, 1)],
+    ];
+    expect(revealedNotes(from, to, changedBeats(from, to), 0).map((n) => [n.id, n.pitch])).toEqual([
+      ["k", 64],
+      ["x", 52],
+      ["was:x", 76],
+    ]);
+  });
+
   it("ends with the score as it is", () => {
     expect(revealedNotes(before, after, beats, beats.length - 1)).toEqual(after);
   });
