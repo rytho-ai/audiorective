@@ -20,27 +20,30 @@ const native = process.env.PLUGIN_NATIVE ?? path.join(path.dirname(rewrite), "no
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "compare-"));
 const page = `import Module from ${JSON.stringify(rewrite)}; import { original, cases } from ${JSON.stringify(casesFile)}; import { defineGraph } from "@audiorective/core";
 const FRAMES = 24000;
-function signal(kind, rate) {
-  const x = new Float32Array(FRAMES); let s = 7;
+function signal(kind, rate, side) {
+  const x = new Float32Array(FRAMES); let s = 7 + side * 1000;
   for (let i = 0; i < FRAMES; i++) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0; const noise = s / 2 ** 31 - 1;
-    x[i] = kind === "noise" ? 0.5 * noise : kind === "click" ? (i === 100 ? 1 : 0) : kind === "burst" ? (i < 6000 ? 0.8 * noise : 0) : 0.6 * (((i * 110) / rate) % 1) * 2 - 0.6;
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0; const noise = s / 2 ** 31 - 1, t = i / rate, hit = t % 0.11;
+    x[i] = kind === "noise" ? 0.5 * noise : kind === "click" ? (i === 100 ? 1 : 0) : kind === "burst" ? (i < 6000 ? 0.8 * noise : 0)
+      : kind === "steps" ? [0.02, 0.9, 0.1, 0.5, 0.005, 1.6][Math.floor((i / FRAMES) * 6)] * Math.sin(2 * Math.PI * (220 + side * 110) * t)
+      : kind === "drums" ? Math.exp(-hit * 40) * (0.9 * Math.sin(2 * Math.PI * 60 * hit * (1 + Math.exp(-hit * 60))) + 0.3 * noise * (side ? 0.3 : 1))
+      : kind === "silence" ? 0 : 0.6 * (((i * 110) / rate) % 1) * 2 - 0.6;
   }
   return x;
 }
-const source = (c, x) => { const b = new AudioBuffer({ length: x.length, sampleRate: c.sampleRate }); b.copyToChannel(x, 0); const n = new AudioBufferSourceNode(c, { buffer: b }); n.start(); return n; };
+const source = (c, x) => { const b = new AudioBuffer({ numberOfChannels: x.length, length: FRAMES, sampleRate: c.sampleRate }); x.forEach((d, i) => b.copyToChannel(d, i)); const n = new AudioBufferSourceNode(c, { buffer: b }); n.start(); return n; };
 export async function run() {
   const out = [];
   for (const k of cases) {
-    const rate = k.rate ?? 48000, x = signal(k.signal, rate), move = new Float32Array(FRAMES), one = { name: k.name, rate, settings: k.settings, jack: k.move?.jack, limit: k.limit ?? (k.move ? -80 : -100) };
+    const rate = k.rate ?? 48000, stereo = "left" in Module.describe().jacks, sides = stereo ? 2 : 1, x = Array.from({ length: sides }, (_, i) => signal(k.signal, rate, i)), move = new Float32Array(FRAMES), one = { name: k.name, rate, settings: k.settings, jack: k.move?.jack, limit: k.limit ?? (k.move ? -80 : -100) };
     if (k.move) for (let i = 0; i < FRAMES; i++) move[i] = k.move.depth * Math.sin((2 * Math.PI * k.move.hz * i) / rate);
     try {
-      const a = new OfflineAudioContext(1, FRAMES, rate), o = original(a, k.settings); source(a, x).connect(o.input); if (k.move) source(a, move).connect(o.control[k.move.jack]); o.output.connect(a.destination);
-      one.was = Array.from((await a.startRendering()).getChannelData(0));
-      const b = new OfflineAudioContext(1, FRAMES, rate); await Module.load(b); const m = new Module(b, { params: k.settings });
-      const s = source(b, x), v = k.move && source(b, move);
-      const g = defineGraph(() => [[s, m.jacks.in], [m.jacks.out, b.destination], ...(v ? [[v, m.jacks[k.move.jack]]] : [])], { context: b }); if (g.refused.value.length) throw new Error(g.refused.value[0].message); await m.settled();
-      one.now = Array.from((await b.startRendering()).getChannelData(0)); one.x = Array.from(x); one.move = Array.from(move);
+      const a = new OfflineAudioContext(sides, FRAMES, rate), o = original(a, k.settings); source(a, x).connect(o.input); if (k.move) source(a, [move]).connect(o.control[k.move.jack]); o.output.connect(a.destination);
+      const all = (r) => x.flatMap((_, i) => Array.from(r.getChannelData(i))); one.was = all(await a.startRendering()); one.sides = sides;
+      const b = new OfflineAudioContext(sides, FRAMES, rate); await Module.load(b); const m = new Module(b, { params: k.settings });
+      const split = new ChannelSplitterNode(b, { numberOfOutputs: 2 }), merge = new ChannelMergerNode(b, { numberOfInputs: 2 }); const s = source(b, x); s.connect(split); if (stereo) merge.connect(b.destination); const v = k.move && source(b, [move]);
+      const g = defineGraph(() => [...(stereo ? [[split, m.jacks.left, { output: 0 }], [split, m.jacks.right, { output: 1 }], [m.jacks.outLeft, merge, { input: 0 }], [m.jacks.outRight, merge, { input: 1 }]] : [[s, m.jacks.in], [m.jacks.out, b.destination]]), ...(v ? [[v, m.jacks[k.move.jack]]] : [])], { context: b }); if (g.refused.value.length) throw new Error(g.refused.value[0].message); await m.settled();
+      one.now = all(await b.startRendering()); one.x = x.flatMap((d) => Array.from(d)); one.move = Array.from(move);
     } catch (e) { one.error = String(e.message ?? e); }
     out.push(one);
   }
@@ -87,10 +90,12 @@ if (spec)
   try {
     const c = kernelToC(spec, "part", { states: 1, live: false, reportBase: 0 }).c;
     fs.writeFileSync(dir + "/part.h", c);
-    const kind = spec.inputs.findIndex((p) => p.key === "in");
+    const at = (list, names) => names.map((k) => list.findIndex((p) => p.key === k));
+    const stereo = spec.inputs.some((p) => p.key === "left");
+    const [ins, outs] = [at(spec.inputs, stereo ? ["left", "right"] : ["in"]), at(spec.outputs, stereo ? ["outLeft", "outRight"] : ["out"])];
     fs.writeFileSync(
       dir + "/m.c",
-      `#include "rt.h"\n#include <stdio.h>\n#include <stdlib.h>\nvoid host_report(int a,int b,int c,double d){}\n#include "part.h"\nstatic part_t p;\nint main(int c,char**a){double sr=atof(a[1]);int n=atoi(a[2]),mv=atoi(a[3]);float*x=malloc(n*8);if(fread(x,4,n*2,stdin)!=(size_t)n*2)return 1;part_tables();char*mem=malloc(part_room(&p,1,sr)+1);part_init(&p,1,sr,mem);for(int i=4;i<c;i++)p.par[i-4]=(float)atof(a[i]);for(int b=0;b<n;b+=128){int k=n-b<128?n-b:128;memcpy(p.in[${kind}][0],x+b,k*4);if(mv>=0)memcpy(p.in[mv][0],x+n+b,k*4);part_process(&p,1,b,k);fwrite(p.out[${spec.outputs.findIndex((o) => o.key === "out")}][0],4,k,stdout);}return 0;}`,
+      `#include "rt.h"\n#include <stdio.h>\n#include <stdlib.h>\nvoid host_report(int a,int b,int c,double d){}\n#include "part.h"\nstatic part_t p;\nint main(int c,char**a){enum{S=${ins.length}};static const int in[]={${ins}},out[]={${outs}};double sr=atof(a[1]);int n=atoi(a[2]),mv=atoi(a[3]);float*x=malloc(n*4*(S+1)),*y=calloc(n*S,4);if(fread(x,4,n*(S+1),stdin)!=(size_t)n*(S+1))return 1;part_tables();char*mem=malloc(part_room(&p,1,sr)+1);part_init(&p,1,sr,mem);for(int i=4;i<c;i++)p.par[i-4]=(float)atof(a[i]);for(int b=0;b<n;b+=128){int k=n-b<128?n-b:128;for(int s=0;s<S;s++)memcpy(p.in[in[s]][0],x+n*s+b,k*4);if(mv>=0)memcpy(p.in[mv][0],x+n*S+b,k*4);part_process(&p,1,b,k);for(int s=0;s<S;s++)memcpy(y+n*s+b,p.out[out[s]][0],k*4);}fwrite(y,4,n*S,stdout);return 0;}`,
     );
     execFileSync("cc", ["-std=gnu11", "-O2", "-ffp-contract=off", "-w", "-I" + native, "-I" + dir, "-o", dir + "/m", dir + "/m.c", "-lm"], {
       stdio: "pipe",
@@ -123,7 +128,7 @@ const results = heard.map((h) => {
       const ch = Module.describe().params[p.key].choices;
       return String(ch ? ch.indexOf(v) : Number(v));
     });
-    const raw = execFileSync(exe, [h.rate, h.x.length, h.jack ? spec.inputs.findIndex((p) => p.key === h.jack) : -1, ...par].map(String), {
+    const raw = execFileSync(exe, [h.rate, h.x.length / h.sides, h.jack ? spec.inputs.findIndex((p) => p.key === h.jack) : -1, ...par].map(String), {
       input: Buffer.from(new Float32Array([...h.x, ...h.move]).buffer),
       maxBuffer: 1e9,
     });
