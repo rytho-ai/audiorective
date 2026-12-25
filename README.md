@@ -134,16 +134,16 @@ All packages use the `@audiorective/` scope and are released together under one 
 | [Skiff Rack](./apps/skiff-rack)                 | A modular synth                                         | rack, synth, clock                           |
 | [Slab Sampler](./apps/slab-sampler)             | A performance sampler with skip-back capture            | pads, clock, recorder, effects               |
 | [Earshot Gallery](./apps/earshot-gallery)       | A walkable gallery with spatial audio                   | core, threejs, react                         |
-| [Draw to Music](./apps/draw-to-music)           | Paint and erase a score                                 | core, effects                                |
+| [Draw to Music](./apps/draw-to-music)           | Paint and erase a score                                 | core, clock, effects                         |
 | [Sound Clay](./apps/sound-clay)                 | Shape and fire playable pottery                         | core, effects, threejs                       |
 | [Singing Garden](./apps/singing-garden)         | Arrange a spatial choir                                 | core, clock, effects, threejs                |
 | [Brass Rain](./apps/brass-rain)                 | Conduct a suspended percussion sculpture                | core, effects, threejs                       |
-| [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                  | core                                         |
+| [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                  | core, clock                                  |
 | [Light Table](./apps/light-table)               | Patch a tabletop instrument                             | core                                         |
 | [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                           | core                                         |
 | [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                              | core, effects                                |
-| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, threejs                                |
-| [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, threejs, effects                       |
+| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, clock, threejs                         |
+| [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, clock, threejs, effects                |
 | [Sound Loom](./apps/sound-loom)                 | Scratch a song and knit a pattern                       | core, clock, effects                         |
 | [Glassblower](./apps/glassblower)               | Shape glass and tune it with water                      | core, effects, threejs                       |
 | [Sonic Kaleidoscope](./apps/sonic-kaleidoscope) | Compose with mirrored sound fragments                   | core, clock, effects                         |

@@ -1,4 +1,6 @@
+import { Clock } from "@audiorective/clock";
 import {
+  ac,
   mount,
   button,
   slide,
@@ -36,7 +38,6 @@ mount({
       color = 0,
       tracks = [],
       cur,
-      head = 0,
       width = 14,
       dirty = true,
       seed = 1;
@@ -216,6 +217,51 @@ mount({
         5,
         true,
       );
+    // The scan line crosses the page in ten beats and plays every quarter beat. A stroke also sounds where it begins.
+    const PAGE_BEATS = 10,
+      STEP = 0.25,
+      xOf = (beat) => ((beat % PAGE_BEATS) * 1000) / PAGE_BEATS;
+    const transport = new Clock({ context: ac, bpm: (60 * 122 * PAGE_BEATS) / 1000, meter: [PAGE_BEATS, 4] });
+    transport.attach({
+      schedule(window, timing) {
+        for (const { when, pulse } of transport.clicks(window, { pulse: STEP })) {
+          const x = xOf(pulse * STEP);
+          for (const hit of crossings(x)) play(hit, x, when);
+        }
+        const { start, end } = window.beat;
+        for (const s of tracks) {
+          const x = s.points[0].x,
+            at = (x * PAGE_BEATS) / 1000;
+          if (x < 0 || x >= 1000 || x % (xOf(STEP) || 1) === 0 || grab?.items.includes(s)) continue;
+          for (let page = max(0, floor((start - at) / PAGE_BEATS)); page * PAGE_BEATS + at < end; page++) {
+            const beat = page * PAGE_BEATS + at;
+            if (beat >= start) play({ s, n: pitch(s.points[0].y) }, x, timing.beatToTime(beat));
+          }
+        }
+      },
+    });
+    function play({ s, n }, x, when) {
+      const vol = 0.078 + s.w * 0.002,
+        pan = x / 650 - 0.77,
+        delay = max(0, when - ac.currentTime);
+      tone(hz(n), s.brush ? 1.6 : 0.51, vol, s.brush ? "sine" : "triangle", pan, 0, delay);
+      tone(hz(n) * 2.002, 0.26, vol * 0.29, "sine", pan, 0, delay);
+    }
+    /** The strokes under the scan line at `x`, one for each pitch. */
+    function crossings(x) {
+      const hits = new Map();
+      for (const s of tracks) {
+        if (grab?.items.includes(s)) continue;
+        s.points.forEach((b, i) => {
+          const a = s.points[i - 1] || b;
+          if (x < min(a.x, b.x) - 2 || x > max(a.x, b.x) + 2) return;
+          const y = a.y + (b.y - a.y) * clamp((x - a.x) / (b.x - a.x || 1)),
+            n = pitch(y);
+          if (!hits.has(n)) hits.set(n, { s, n, y });
+        });
+      }
+      return hits.values();
+    }
     const piece = document.createElement("canvas");
     piece.width = paper.width;
     piece.height = paper.height;
@@ -262,6 +308,13 @@ mount({
       }
     }
     return {
+      start() {
+        transport.start(ac.currentTime + 0.05);
+        transport.refresh();
+      },
+      dispose() {
+        transport.dispose();
+      },
       down(p) {
         if (erasing) {
           save();
@@ -285,7 +338,7 @@ mount({
         grab = null;
         dirty = true;
       },
-      draw(dt) {
+      draw() {
         if (dirty) redraw();
         c.drawImage(paper, 0, 0, 1000, 500);
         if (grab) {
@@ -297,31 +350,9 @@ mount({
           c.restore();
         }
         if (rubber) dot(rubber.x, rubber.y, width, "#fffdf9aa", "#704938", 1.5);
-        const prev = head;
-        head = (head + dt * 122) % 1000;
+        const head = xOf(transport.beat);
         line(head, 0, head, 500, "#be3c31", 1.3);
-        const used = new Set();
-        for (const s of tracks) {
-          if (grab?.items.includes(s)) continue;
-          const p = s.points;
-          for (let i = 0; i < p.length; i++) {
-            const a = p[i - 1] || p[i],
-              b = p[i];
-            const crossing = prev <= head && prev < a.x && head >= a.x;
-            if (!crossing && (head < min(a.x, b.x) - 2 || head > max(a.x, b.x) + 2)) continue;
-            const y = a.y + (b.y - a.y) * clamp((head - a.x) / (b.x - a.x || 1));
-            const n = clamp(round((500 - y) / 42), 0, 12);
-            if (used.has(n)) continue;
-            used.add(n);
-            dot(head, y, 6, "#fffbea", s.col, 2);
-            if (dt && (floor(prev / 25) !== floor(head / 25) || (i === 0 && crossing))) {
-              const vol = 0.078 + s.w * 0.002,
-                pan = head / 650 - 0.77;
-              tone(hz(n), s.brush ? 1.6 : 0.51, vol, s.brush ? "sine" : "triangle", pan);
-              tone(hz(n) * 2.002, 0.26, vol * 0.29, "sine", pan);
-            }
-          }
-        }
+        for (const { s, y } of crossings(head)) dot(head, y, 6, "#fffbea", s.col, 2);
         info(grab ? Math.round(hz(grab.n)) + " Hz" : tracks.length + " strokes");
       },
     };

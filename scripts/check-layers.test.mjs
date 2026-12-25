@@ -168,14 +168,23 @@ test("daw runtime may import the listed capability packages (analysis among them
   );
 });
 
-test("apps must not write their own look-ahead loop", () => {
+test("apps must not time repeating sound by hand", () => {
+  const app = "apps/toy/src/main.js";
+  const kinds = (source, file = app) => run({ [file]: source }).map((v) => v.rule.match(/their own (.+) \(docs/)?.[1]);
   const loop = "// steps\nwhile (due < ac.currentTime + 0.065) {\n  pluck(due);\n}";
-  const found = run({ "apps/loom/src/main.js": loop });
-  assert.equal(found.length, 1, JSON.stringify(found));
-  assert.equal(found[0].line, 2);
-  assert.match(found[0].rule, /@audiorective\/clock/);
-  assert.deepEqual(run({ "apps/loom/src/main.js": "while (drops.length && drops[0].at < ac.currentTime - 0.94) drops.shift();" }), []);
-  assert.deepEqual(run({ "apps/earshot-gallery/src/engine/processors.ts": loop }), []);
+  assert.deepEqual(kinds(loop), ["look-ahead loop"]);
+  assert.equal(run({ [app]: loop })[0].line, 2);
+  // as Glass Trumpet, Music Pinball, Glass Piano and Guitar Studio had it
+  assert.deepEqual(kinds("next = now + duration;\nsetInterval(advance, 12);"), ["time of the next note", "page timer"]);
+  assert.deepEqual(kinds("note.next += period * passes;"), ["time of the next note"]);
+  assert.deepEqual(kinds("setInterval(() => {\n  if (playing) schedule();\n}, 30);"), ["page timer"]);
+  assert.deepEqual(kinds("demo = window.setInterval(next, 295);"), ["page timer"]);
+  // clock reads, meters and hold-to-repeat controls are not notes
+  assert.deepEqual(kinds("while (drops.length && drops[0].at < ac.currentTime - 0.94) drops.shift();"), []);
+  assert.deepEqual(kinds("setInterval(changeBreath, 16);\nsetInterval(showLatency, 1000);\nconst nextRow = row + 1;"), []);
+  // an exception covers one kind in one file
+  assert.deepEqual(kinds(loop, "apps/earshot-gallery/src/engine/processors.ts"), []);
+  assert.deepEqual(kinds("nextSky = ac.currentTime + 12;\nsetInterval(schedule, 60);", "apps/singing-garden/src/main.js"), ["page timer"]);
 });
 
 test("repository at HEAD is clean", () => {

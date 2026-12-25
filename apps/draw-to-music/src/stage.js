@@ -280,4 +280,30 @@ function mount(app) {
 
 // A stereo electric piano, soft bass, brushed hats and staggered echoes.
 
-export { c, sin, cos, abs, sqrt, round, floor, hypot, min, max, random, T, clamp, dist, seq, hz, dot, line, tone, chime, button, slide, info, mount };
+export {
+  ac,
+  c,
+  sin,
+  cos,
+  abs,
+  sqrt,
+  round,
+  floor,
+  hypot,
+  min,
+  max,
+  random,
+  T,
+  clamp,
+  dist,
+  seq,
+  hz,
+  dot,
+  line,
+  tone,
+  chime,
+  button,
+  slide,
+  info,
+  mount,
+};
