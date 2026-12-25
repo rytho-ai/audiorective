@@ -5,7 +5,13 @@ import path from "path";
 import { fileURLToPath } from "url";
 export const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "../..");
-const src = { core: "core/src/index.ts", synth: "synth/src/index.ts", midi: "midi/src/index.ts", "midi/web": "midi/src/web.ts" };
+const src = {
+  core: "core/src/index.ts",
+  synth: "synth/src/index.ts",
+  midi: "midi/src/index.ts",
+  "midi/web": "midi/src/web.ts",
+  effects: "effects/src/index.ts",
+};
 /** Resolves @audiorective/* to the sources of this repo; `record` keeps the spec of every dsp module. */
 export const repo = (record) => ({
   name: "repo",

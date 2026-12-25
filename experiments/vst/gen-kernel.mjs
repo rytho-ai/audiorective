@@ -49,8 +49,8 @@ export function parseFn(fn) {
   while (ts.isParenthesizedExpression(e)) e = e.expression;
   return e;
 }
-/** `states`: how many voices it holds. `live: false`: its tables never change, so every instance shares one copy that `<name>_tables()` fills once. */
-export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, live = true } = {}) {
+/** `sampleRate`: fixes it for kernels whose memory or constants depend on it. `states`: how many voices it holds. `live: false`: its tables never change, so every instance shares one copy that `<name>_tables()` fills once. */
+export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, live = true, sampleRate } = {}) {
   const { kernel, inputs, outputs, params, mods, type } = spec;
   const fail = (n, w) => {
     throw new Unsupported(`${type}: ${w}: \`${n.getText().slice(0, 90)}\``);
@@ -70,7 +70,7 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 
     if (ts.isFunctionDeclaration(st)) preFn.set(st.name.text, st);
   }
   const constText = [...preConst].map(([k, v]) => `const ${k}=${v.node.initializer.getText()};`).join("");
-  const evalConst = (name) => new Function(constText + `return ${name}`)();
+  const evalConst = (name) => new Function("sampleRate", constText + `return ${name}`)(sampleRate);
   // ---- state: the shape is read off one real state() call
   const fields = new Map();
   const shape = (v, where) => {
@@ -88,7 +88,12 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 
     throw new Unsupported(`${type}: state ${where} has a value of a kind not handled (${Object.prototype.toString.call(v)})`);
   };
   if (kernel.state) {
-    const s = kernel.state();
+    const s = sampleRate
+      ? new Function(
+          "sampleRate",
+          `${kernel.prelude ?? ""}; return (${/^(function\b|\()/.test(kernel.state.toString().trim()) ? "" : ""}${kernel.state.toString()})()`,
+        )(sampleRate)
+      : kernel.state();
     for (const k in s) fields.set(k, shape(s[k], k));
   }
   const tables = Object.entries(kernel.tables ?? {}).map(([name, t], i) => ({
