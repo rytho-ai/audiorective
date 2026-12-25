@@ -13,10 +13,11 @@
   "files": [
     "dist",
     "native",
+    "cli.js",
     "README.md"
   ],
   "bin": {
-    "audiorective-plugin": "./dist/cli.js"
+    "audiorective-plugin": "./cli.js"
   },
   "exports": {
     ".": {

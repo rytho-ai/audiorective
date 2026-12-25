@@ -152,7 +152,7 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
     noteOn(note, velocity) {
       down.set(note, velocity);
       heard.notes([...down.keys()]);
-      if (live) return press(note, velocity);
+      if (live && context!.state === "running") return press(note, velocity);
       waiting.set(note, { velocity, on: performance.now() });
       begin();
       wake();

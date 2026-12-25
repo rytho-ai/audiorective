@@ -68,8 +68,7 @@ The real-time criterion is therefore met by the plugin's own cost but not by the
 
 Needs Apple's command line tools (`xcode-select --install`) and cmake (`brew install cmake`); no Node.
 
-    git clone --depth 1 --branch feat/plugin https://github.com/rytho-ai/audiorective.git audiorective-vst
-    cd audiorective-vst/experiments/vst
+    cd experiments/vst   # in a checkout of this repository
     ./build-mac.sh
 
 It fetches the pinned SDKs, compares the sound with the Linux render, builds a VST3 and an AU of each instrument for Apple silicon and Intel, installs both for the current user and runs Apple's `auval`. `./build-mac.sh --remove` takes them away again. The plugins are signed for this Mac only; giving them to others needs an Apple developer account.

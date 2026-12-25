@@ -41,6 +41,7 @@ import plugin from "../plugin";
 const beep = openPlugin(plugin);
 beep.params.bright.subscribe((v) => draw(v), { immediate: true });
 button.onpointerdown = () => beep.noteOn(60);
+button.onpointerup = button.onpointercancel = () => beep.noteOff(60);
 ```
 
 ```sh

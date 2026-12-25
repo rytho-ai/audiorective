@@ -9,6 +9,8 @@ const off = shell.on("knob", ({ name, value }) => engine.setKnob(name, value)); 
 shell.destroy();
 ```
 
+`createShell(root, { variant: "plugin" })` is the window of a plugin: the ring is one octave of keys, an Echo fader takes the place of Tempo, and the chassis fills the window. The default is `"app"`.
+
 `src/main.ts` mounts the shell and wires the engine (`src/app.ts`) to it. The CSS is plain global CSS (`src/shell/styles.css`, it also styles `html, body`). Fonts come from Google Fonts via `index.html` (Noto Sans TC, Saira Condensed); keep that link. The chassis is a fixed 640 x 834 box scaled to fit the window (`min(w/680, (h-40)/874, 1.25)`), so it works from 400 px wide up. The help line at the bottom is part of the shell (hidden when the window is under 640 px high).
 
 Run: `pnpm -C apps/draw-synth dev` (http://127.0.0.1:5406). `?demo` runs the shell on fake data (see below). `?debug` logs every event to the console (`[shell] name payload`).
@@ -36,9 +38,12 @@ Run: `pnpm -C apps/draw-synth dev` (http://127.0.0.1:5406). `?demo` runs the she
 | `harmStroke` | `HarmStroke`                                                  | pointer on the dish in harmonics mode                                                                        |
 | `step`       | `{ step: 0..15, secondary: boolean }`                         | pointer down on a ring segment; `secondary` = right button (the engine clears the step, primary advances it) |
 | `knob`       | `{ name: 'fuzz'\|'smooth'\|'morph'\|'release', value: 0..1 }` | dragging a knob dot or its arc                                                                               |
-| `fader`      | `{ name: 'drive'\|'volume'\|'tempo', value: 0..1 }`           | dragging a fader                                                                                             |
+| `fader`      | `{ name: 'drive'\|'volume'\|'tempo'\|'echo', value: 0..1 }`   | dragging a fader                                                                                             |
 | `fmRatio`    | `-1 \| 1`                                                     | the FM ratio pill: left click = +1 (next), right click = -1 (previous). The shell does not know the ratios   |
 | `fmDepth`    | `0..1`                                                        | the FM depth slider                                                                                          |
+| `grab`       | a knob, a fader or `'fmDepth'`                                | a hand took it                                                                                               |
+| `drop`       | the same                                                      | and let it go                                                                                                |
+| `key`        | `{ key: 0..11, on: boolean }`                                 | plugin variant: a key of the ring, 0 = C, pressed or let go                                                  |
 
 ### Strokes
 
@@ -77,6 +82,7 @@ Mappings (chassis units, centre `CX,CY = 320,406`):
 | `setStatus(text \| null)`                  | the status line under the chassis; `null` restores the idle hint `Press ▶ in the centre to start · draw on the glass dish or the strip below`                                                                                          |
 | `showNotice(kind, text)` / `clearNotice()` | a small banner at the top of the chassis (`'error'` red, `'info'` amber) with a close button, for things like "audio could not start". Empty text hides it                                                                              |
 | `getState()`                               | `{ tool, mode, playing, knobs, faders, fmDepth, canUndo, canRedo }`. Defaults: `fuzz`, `wave`, not playing, knobs `0.7 / 0.25 / 0.62 / 0.4` (fuzz, smooth, morph, release), faders `0.27 / 0.66 / 0.44` (drive, volume, tempo), depth 0 |
+| `setKeys(keys)`                            | plugin variant: a set of 0..11, the keys that sound                                                                                                                                                                                     |
 | `destroy()`                                | removes listeners, the animation loop and the DOM                                                                                                                                                                                       |
 
 While a wave stroke is in progress the dish shows a bright cursor dot at the last reported index of the wave the engine has set; if the engine does not echo the new wave the dot stays on the old line.

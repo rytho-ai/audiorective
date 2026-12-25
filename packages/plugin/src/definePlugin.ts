@@ -40,7 +40,7 @@ export interface KeyJacks {
 }
 /** What `keys` can be set to, in `settings` and as knobs in `params` (`"keys.glide"`). */
 export type KeyParamSpecs = {
-  /** Seconds from one note to the next while the voice still sounds. Default 0. Heard best with one voice. */
+  /** Seconds from one note to the next while the key before is still down or kept by the pedal. Default 0. Heard best with one voice. */
   glide: ModuleParamSpecOf<number>;
   /** Semitones the pitch wheel reaches, 0 to 12. Default 2. */
   bend: ModuleParamSpecOf<number>;
@@ -64,7 +64,7 @@ type AtPath<M, S> = S extends `${infer K}.${infer P}`
     : never
   : never;
 
-/** A knob the DAW shows, when its name or range differs from the module's. */
+/** A knob the DAW shows, when its name differs from the module's. */
 export interface PluginParamOptions<Path extends string = string> {
   /** The param it turns, `"module.param"`. */
   param: Path;
@@ -256,11 +256,18 @@ export function definePlugin<
         return { module, jack };
       },
     });
-  const all = Object.fromEntries([
+  const known: Record<string, Record<string, JackRef>> = Object.fromEntries([
     ["keys", refs("keys", KEY_JACKS)],
     ["out", refs("out", OUT_JACKS)],
     ...Object.entries(about).map(([k, a]) => [k, refs(k, Object.keys(a.jacks))]),
-  ]) as Parameters<typeof d.cables>[0];
+  ]);
+  const all = new Proxy(known, {
+    get(modules, k) {
+      if (typeof k !== "string" || k in modules) return modules[k as string];
+      bad(`cables: there is no module "${k}"; there is ${Object.keys(modules).join(", ")}`);
+      return new Proxy({}, { get: (_, jack) => (jack === PAIR ? k : { module: k, jack }) });
+    },
+  }) as Parameters<typeof d.cables>[0];
   const before = problems.length;
   // a stereo cable is two cables from here on
   const sides = (module: string, direction: "in" | "out"): readonly [string, string] | undefined => {
@@ -285,6 +292,7 @@ export function definePlugin<
       );
       return [];
     }
+    if (!(from in known) || !(to in known)) return []; // said already
     const [out, into] = [sides(from, "out"), sides(to, "in")];
     if (!out) bad(`cables: ${from} -> ${to}: ${from} has no stereo output (left and right, or outLeft and outRight); name its jacks one by one`);
     if (!into) bad(`cables: ${from} -> ${to}: ${to} has no stereo input (left and right, or inLeft and inRight); name its jacks one by one`);
@@ -356,7 +364,10 @@ export function definePlugin<
   for (const [id, spec] of Object.entries((d.data ?? {}) as Record<string, PluginDataSpec>)) {
     if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(id)) bad(`data.${id}: the name must be letters and digits, starting with a letter`);
     const [module, table] = spec.table.split(".") as [string, string];
-    if (!about[module]) bad(`data.${id}: there is no module "${module}"`);
+    if (!about[module]) {
+      bad(`data.${id}: there is no module "${module}"; there is ${Object.keys(about).join(", ")}`);
+      continue;
+    }
     if (spec.length) {
       const l = at(spec.length, `data.${id}.length`);
       if (l.spec && l.module !== module) bad(`data.${id}.length: "${spec.length}" is not a param of ${module}, whose table this is`);

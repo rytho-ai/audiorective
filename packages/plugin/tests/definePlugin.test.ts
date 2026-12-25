@@ -33,6 +33,20 @@ describe("definePlugin", () => {
     ]);
     expect(problems({})).toEqual([]);
   });
+  it("names a module that is not there, once and with the rest", () => {
+    const cables = ({ keys, osk, osc, mix, out }: any) => [
+      [keys.pitch, osk.pitch],
+      [osk.out, mix.in],
+      [osk, mix],
+      [osc.out, mix.in],
+      [mix, out],
+    ];
+    const all = problems({ version: "1", cables, data: { wave: { table: "osk.wave", start: [0, 1] } } });
+    expect(all).toHaveLength(3);
+    expect(all.join("\n")).toMatch(
+      /version[^]*cables: there is no module "osk"; there is keys, out, env, osc, mix[^]*data\.wave: there is no module "osk"/,
+    );
+  });
   it("lists every problem at once", () => {
     const all = problems({ id: "nope", voices: 40, params: { a: "osc.nothing", b: "gone.x" }, au: { manufacturer: "abcd", subtype: "Ok12" } });
     expect(all).toHaveLength(5);

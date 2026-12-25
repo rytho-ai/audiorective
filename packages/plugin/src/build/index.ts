@@ -183,6 +183,8 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     await run("cmake", ["-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
     await run("cmake", ["--build", cmake, "--parallel", "8"], "Compiling");
     const out = join(cmake, "out");
+    if (plugin.window && process.platform === "linux" && !existsSync(join(out, "plugin-webview")))
+      log("without a window: WebKitGTK 4.1 is not on this computer, so the DAW will show its own sliders. Install it and build again");
     const suffix = { vst3: ".vst3", au: ".component", clap: ".clap" } as const;
     for (const f of desktop as Exclude<PluginFormat, "webclap">[]) {
       // by its name: the folder may still hold the plugin under an earlier one

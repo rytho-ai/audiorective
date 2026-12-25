@@ -143,7 +143,7 @@ describe("openPlugin in a browser", () => {
     const plugin = openPlugin(beep);
     const heard = listen(plugin);
     plugin.noteOn(60, 1);
-    if (ms) await wait(ms);
+    if (ms) await wait(ms); // page time: how long a hand holds the key
     plugin.noteOff(60);
     await expect.poll(() => heard.most, { timeout: 3000 }).toBeGreaterThan(0.05);
     await expect.poll(() => plugin.level.value, { timeout: 5000 }).toBeLessThan(1e-3);
@@ -156,7 +156,7 @@ describe("openPlugin in a browser", () => {
     await context.suspend();
     const heard = listen(plugin);
     plugin.noteOn(60, 1);
-    await wait(200);
+    await wait(200); // page time: how long a hand holds the key, while the audio stands still
     plugin.noteOff(60);
     await context.resume();
     await expect.poll(() => heard.most, { timeout: 3000 }).toBeGreaterThan(0.05);
@@ -164,10 +164,11 @@ describe("openPlugin in a browser", () => {
     await context.suspend();
     plugin.noteOn(64, 1);
     plugin.noteOff(64);
-    await wait(1200);
+    await wait(1200); // page time: the audio stands still
     heard.most = 0;
     await context.resume();
-    await wait(500);
+    const from = context.currentTime;
+    await expect.poll(() => context.currentTime - from, { timeout: 5000 }).toBeGreaterThan(0.4);
     expect(heard.most).toBeLessThan(1e-3);
     plugin.dispose();
     await context.close();
@@ -177,7 +178,7 @@ describe("openPlugin in a browser", () => {
     plugin.noteOn(60, 0.5);
     plugin.noteOff(60);
     plugin.noteOn(60, 0.9);
-    await wait(1500);
+    await wait(1500); // page time: longer than the tap could sound, and its context is the plugin's own
     expect(plugin.notes.value).toEqual([60]);
     expect(plugin.level.value).toBeGreaterThan(0.05);
     plugin.noteOff(60);
@@ -193,7 +194,7 @@ describe("openPlugin in a browser", () => {
       if (ms) await wait(ms);
       plugin.dispose();
     }
-    await wait(300);
+    await wait(300); // page time: for the complaint that must not come
     removeEventListener("unhandledrejection", hear);
     expect(said).toEqual([]);
   });

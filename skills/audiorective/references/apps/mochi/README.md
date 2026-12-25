@@ -18,7 +18,7 @@ All packages below use the `@audiorective/` scope.
 
 [plugin.ts](./src/plugin.ts) is the whole instrument: eight voices, five modules, their cables and twelve knobs. [GrainCloud](./src/grain.ts) starts up to 80 grains a second in every voice and reports each one, which [Rabbit](./src/rabbit.ts) draws as a bubble that leaves the place it was taken from.
 
-[main.ts](./src/main.ts) opens the definition with `openPlugin`. In a browser that plays the modules in the page. In a DAW the same page is the window and the plugin plays. Only [web.ts](./src/web.ts) belongs to the app alone: the language, the MIDI keyboard and the guide.
+[main.ts](./src/main.ts) opens the definition with `openPlugin`. In a browser that plays the modules in the page. In a DAW the same page is the window and the plugin plays. Two files belong to the app alone: [web.ts](./src/web.ts) has the MIDI keyboard and the guide, and [i18n](./src/i18n/index.ts) the language.
 
 ## Patterns to Explore
 

@@ -45,6 +45,7 @@ import plugin from "../plugin";
 const beep = openPlugin(plugin);
 beep.params.bright.subscribe((v) => draw(v), { immediate: true });
 button.onpointerdown = () => beep.noteOn(60);
+button.onpointerup = button.onpointercancel = () => beep.noteOff(60);
 ```
 
 ## Build it
@@ -80,7 +81,7 @@ Cables that end in one jack add up. A signal there is one of, such as the wheel,
 
 It is set and turned like a module, in `settings: { keys: { … } }` and as knobs in `params`:
 
-- `keys.glide`: seconds from note to note while the voice still sounds, 0 to 1. Default 0.
+- `keys.glide`: seconds from note to note while the key before is still down or kept by the pedal, 0 to 1. Default 0.
 - `keys.bend`: how far the wheel reaches, 0 to 12 semitones. Default 2.
 - `keys.voices`: how many of `voices` play. With 1, or `voices: 1`, the synth plays one note at a time and goes back to a key still held; glide is heard best there.
 
@@ -94,7 +95,7 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
 - WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
-- A window on Linux: WebKitGTK 4.1, on the computer that runs the plugin. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
+- A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
 
 ## When you give a plugin to others
 
