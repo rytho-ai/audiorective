@@ -39,4 +39,5 @@ Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay o
 ```
 pnpm --filter @audiorective/dj-booth typecheck
 pnpm --filter @audiorective/dj-booth smoke:variants     # the IndexedDB variant store, in Chromium
+pnpm --filter @audiorective/dj-booth smoke:mix          # a mix an agent plans over MCP, on the built app
 ```

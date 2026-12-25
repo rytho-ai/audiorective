@@ -39,6 +39,12 @@ Use the scratch controls on `LivePlayer` for variable-speed playback. The ARC-2 
 
 [LivePlayer scratching](../../player.md#scratch) · [`jog()`](./src/features/arc/controller.ts)
 
+### Let an agent mix on the beat
+
+An agent answers in seconds, and a beat lasts under one. DJ Booth lets it hand over the whole mix in advance with the `schedule_mix` tool: each move has a time in the playing track and a reason. The booth performs the moves on time and shows each reason on screen. Touch a control or a deck and it stays yours for the rest of the plan.
+
+[Connect an agent](../../mcp.md) · [`mixTools()`](./src/features/mcp/mix-tools.ts) · [`checkPlan()`](./src/state/mix-plan.ts) · [`MixPlayer`](./src/state/mix.ts)
+
 ### Show what the EQ controls
 
 In Frequency mode, the blue layer shows the bass that the LOW knob can cut. DJ Booth uses the same three-band filter design to analyze the waveform and to process the live mix.
