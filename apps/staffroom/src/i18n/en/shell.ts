@@ -154,13 +154,15 @@ export const shell: Messages<typeof zh> = {
   "agent.reconnect": "Reconnect",
   "agent.how": "How to connect",
   "agent.how.intro":
-    "The agent (for example Claude Code) reads and edits the score through the relay, a small local program. The relay has to be built from source; the package is not on npm yet.",
-  "agent.how.build": "Build it once in the audiorective folder:",
+    "The agent reads and edits the score through the relay, a small program on your computer. You need Node.js; the agent downloads and starts the relay by itself.",
   "agent.copy": "Copy",
-  "agent.how.register":
-    "Register it with Claude Code (replace <code>&lt;repo path&gt;</code> with that folder; other agents that support MCP use the same node command):",
+  "agent.how.register": "Add it to your agent: run one of these in a terminal.",
+  "agent.how.allow":
+    'Turn on "Allow an external agent to connect" above. If the browser asks whether this page may reach apps on this device, choose Allow.',
+  "agent.copyClaude": "Copy the Claude Code command",
+  "agent.copyCodex": "Copy the Codex command",
   "agent.how.use":
-    'Start a new Claude Code session, turn on "Allow an external agent to connect", and once it is connected ask it to call <code>score_status</code> and then read the score.',
+    "Start a new agent session in the same folder. Once it is connected, ask it to call <code>score_status</code> and then read the score.",
   "agent.proposal": "Agent proposal",
   "agent.acceptAll": "Accept all",
   "agent.dropAll": "Reject all",

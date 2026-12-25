@@ -14,8 +14,10 @@ export const agent: Messages<typeof zh> = {
   "agent.status.replaced": 'Replaced by another page: only one page can be connected at a time; press "Reconnect" to take it back',
   "agent.status.lost": "The connection dropped and the relay may have shut down; the page will keep retrying",
   "agent.status.unreachable":
-    "Cannot reach the relay: nothing is listening on 127.0.0.1:{port}; start it in a terminal first. The page will keep retrying",
-  "agent.repoPath": "<repo path>",
+    'Nothing answers on 127.0.0.1:{port}. Check that your agent is running and was added with the command under "How to connect". The page will keep retrying',
+  "agent.status.browserAsks": 'Your browser has to let this page reach your agent. Choose Allow when it asks; if it does not ask, press "Reconnect"',
+  "agent.status.browserBlocked":
+    'Your browser is blocking this page from reaching your agent. Click the icon left of the address, allow access to apps on this device, then press "Reconnect"',
   "agent.op.other": "Operation {name}",
   "agent.op.run": "Run an operation",
   "agent.where": "{name}, measures {measures}",

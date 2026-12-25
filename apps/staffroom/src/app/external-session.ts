@@ -6,7 +6,7 @@
  */
 
 import type { AgentBridge, AgentTool } from "../agent-bridge";
-import { describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
+import { describeCall, loadSettings, relayUrl, saveSettings, validPort, watchLocalAccess } from "../external-agent";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { proposals } from "./agent-session";
@@ -117,6 +117,13 @@ export function startExternalSession(revealed: Promise<void>) {
   const saved = loadSettings();
   state.external.on = saved.on;
   state.external.port = saved.port;
+  void watchLocalAccess((access) => {
+    const allowed = state.external.access && !access;
+    state.external.access = access;
+    // The person just allowed it: connect now instead of at the next retry.
+    if (allowed && state.external.on && state.external.status.state !== "connected") void connect();
+    refreshPanel();
+  });
   if (saved.on) void revealed.then(() => state.external.on && void connect());
   refreshPanel();
   refreshChat();

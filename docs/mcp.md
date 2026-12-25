@@ -57,7 +57,7 @@ claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
 # args = ["-y", "@audiorective/mcp@next", "--port", "7777"]
 ```
 
-From a checkout of this repository, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`. The Staffroom panel shows that form.
+From a checkout of this repository, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
 
 Run `npx -y @audiorective/mcp@next --help` for the command line options. The server reads its command line strictly: an unknown flag or a stray argument prints the usage to stderr and exits with status 2.
 
@@ -171,10 +171,10 @@ connectMcpBridge(tools, "ws://127.0.0.1:7777", { audio: ctx });
 
 The server refuses any page whose **origin** is not allowed, so another web page in the same browser cannot take the DAW page's place. A **pairing token** is optional extra protection, and the app limits what the agent may do with **permissions**.
 
-**Origins.** The server accepts only loopback origins by default (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`). Name any other origin of your app with `--allow-origin` (repeatable) or `allowedOrigins` in `PageBridge.listen`. A rejected page sees only a failed connection, so check the server's stderr for the reason.
+**Origins.** The server accepts only loopback origins by default (`http://localhost:*`, `http://127.0.0.1:*`, `http://[::1]:*`). Name any other origin of your app with `--allow-origin` (repeatable) or `allowedOrigins` in `PageBridge.listen`. A rejected page sees only a failed connection, so check the server's stderr for the reason. On a public page Chrome also asks the person whether the page may reach apps on this device, and the connection fails until they allow it.
 
 ```sh
-claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port 7777 --allow-origin https://app.example.com
+claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777 --allow-origin https://app.example.com
 ```
 
 **Pairing token (optional, off by default).** Add one when the page is served from a non-loopback origin (a LAN address or a tunnel) or the machine is shared: start the server with `--token <token>`, `AUDIORECTIVE_MCP_TOKEN=<token>` or `--token auto`, then pass the same token to the page:

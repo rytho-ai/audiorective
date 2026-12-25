@@ -177,13 +177,12 @@ describe("the English wording", () => {
     expect(droppedLabel("grace note")).toBe("Grace notes");
     expect(droppedLabel("dynamic sf (kept as f)")).toBe("Dynamic sf (kept as f)");
   });
-  it("keeps the connect commands the same in both languages apart from the folder placeholder", async () => {
+  it("keeps the connect commands the same in both languages", async () => {
     const { connectCommands } = await import("../src/external-agent");
     const zhCmd = connectCommands(7777, "http://localhost:5431");
     setLanguage("en");
     const enCmd = connectCommands(7777, "http://localhost:5431");
-    expect(enCmd.build).toBe(zhCmd.build);
-    expect(enCmd.register.replace("<repo path>", "X")).toBe(zhCmd.register.replace("<repo 路徑>", "X"));
+    expect(enCmd).toEqual(zhCmd);
   });
 });
 

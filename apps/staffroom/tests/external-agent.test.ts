@@ -11,6 +11,7 @@ import {
   statusText,
   toolWords,
   validPort,
+  watchLocalAccess,
 } from "../src/external-agent";
 import type { AgentCall } from "../src/agent-bridge";
 
@@ -67,16 +68,26 @@ describe("status in plain words", () => {
     expect(failed("lost").detail).toContain("中斷");
     expect(failed("replaced").detail).toContain("另一個頁面");
   });
-  it("puts the port in the connect commands", () => {
-    const c = connectCommands(7790, "http://127.0.0.1:5431");
-    expect(c.build).toBe("pnpm --filter @audiorective/mcp build");
-    expect(c.register).toBe("claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port 7790");
+  it("says when the browser, not the relay, holds the connection back", () => {
+    const failed = { state: "failed", reason: "unreachable" } as const;
+    expect(statusText(failed, 7777, "prompt").detail).toContain("選「允許」");
+    expect(statusText({ state: "connecting", reason: null }, 7777, "prompt").detail).toContain("選「允許」");
+    expect(statusText(failed, 7777, "denied").detail).toContain("瀏覽器擋住了");
+    // Another page took the relay: that is the reason, whatever the permission says.
+    expect(statusText({ state: "failed", reason: "replaced" }, 7777, "prompt").detail).toContain("另一個頁面");
+    expect(statusText({ state: "connected", reason: null }, 7777, "prompt").detail).toContain("已連線");
+  });
+  it("gives one command per agent that runs the relay from npm, with the port", () => {
+    expect(connectCommands(7790, "http://127.0.0.1:5431")).toEqual({
+      claude: "claude mcp add staffroom -- npx -y @audiorective/mcp@next --port 7790",
+      codex: "codex mcp add staffroom -- npx -y @audiorective/mcp@next --port 7790",
+    });
   });
   it("lets the relay accept a page that is not on this machine, and only then", () => {
-    for (const local of ["http://localhost:5431", "http://127.0.0.1:8080", "http://[::1]:3000"])
-      expect(connectCommands(7777, local).register).not.toContain("--allow-origin");
-    expect(connectCommands(7777, "https://example.com").register).toMatch(/--port 7777 --allow-origin https:\/\/example\.com$/);
-    expect(connectCommands(7777, "null").register).not.toContain("--allow-origin");
+    for (const local of ["http://localhost:5431", "http://127.0.0.1:8080", "http://[::1]:3000", "null"])
+      for (const command of Object.values(connectCommands(7777, local))) expect(command).not.toContain("--allow-origin");
+    for (const command of Object.values(connectCommands(7777, "https://example.com")))
+      expect(command).toMatch(/--port 7777 --allow-origin https:\/\/example\.com$/);
   });
 });
 
@@ -117,5 +128,46 @@ describe("the activity log", () => {
     expect(log.entries.map((e) => e.at)).toEqual([3, 4, 5]);
     log.clear();
     expect(log.entries).toEqual([]);
+  });
+});
+
+describe("watchLocalAccess", () => {
+  const ORIGIN = "https://example.com";
+  /** A browser that knows `names`, all in one permission whose state the test sets. */
+  function browser(names: string[], first: PermissionState) {
+    const status = { state: first, onchange: null as (() => void) | null };
+    const asked: string[] = [];
+    const query = async ({ name }: { name: string }) => {
+      asked.push(name);
+      if (!names.includes(name)) throw new TypeError(name);
+      return status as unknown as PermissionStatus;
+    };
+    return { status, asked, permissions: { query } as unknown as Pick<Permissions, "query"> };
+  }
+
+  it("follows the permission from asking to allowed", async () => {
+    const { status, permissions } = browser(["loopback-network"], "prompt");
+    const seen: unknown[] = [];
+    await watchLocalAccess((access) => seen.push(access), ORIGIN, permissions);
+    status.state = "denied";
+    status.onchange?.();
+    status.state = "granted";
+    status.onchange?.();
+    expect(seen).toEqual(["prompt", "denied", null]);
+  });
+
+  it("asks by the older name, and reports nothing in a browser that has neither", async () => {
+    const seen: unknown[] = [];
+    await watchLocalAccess((access) => seen.push(access), ORIGIN, browser(["local-network-access"], "prompt").permissions);
+    await watchLocalAccess((access) => seen.push(access), ORIGIN, browser([], "prompt").permissions);
+    expect(seen).toEqual(["prompt", null]);
+  });
+
+  it("does not ask on a page served from this computer", async () => {
+    const { asked, permissions } = browser(["loopback-network"], "prompt");
+    const seen: unknown[] = [];
+    await watchLocalAccess((access) => seen.push(access), "http://localhost:5431", permissions);
+    expect(seen).toEqual([null]);
+    expect(asked).toEqual([]);
   });
 });

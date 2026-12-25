@@ -47,13 +47,17 @@ export function saveSettings(settings: ExternalSettings, storage: Store | undefi
   }
 }
 
-/** Connection status in plain words. */
-export function statusText(status: AgentBridgeStatus, port: number): { label: string; detail: string } {
+/** Whether the browser still has to ask (`prompt`) or refuses (`denied`) to let this page reach programs on this computer; null when that is not in the way. */
+export type LocalAccess = "prompt" | "denied" | null;
+
+/** Connection status in plain words. A connection the browser itself holds back looks like a relay that is not there, so `access` names the real reason. */
+export function statusText(status: AgentBridgeStatus, port: number, access: LocalAccess = null): { label: string; detail: string } {
+  const held = access && (access === "denied" ? t("agent.status.browserBlocked") : t("agent.status.browserAsks"));
   switch (status.state) {
     case "off":
       return { label: t("agent.status.off"), detail: "" };
     case "connecting":
-      return { label: t("agent.status.connecting"), detail: t("agent.status.connectingTo", { port }) };
+      return { label: t("agent.status.connecting"), detail: held || t("agent.status.connectingTo", { port }) };
     case "connected":
       return { label: t("agent.status.connected"), detail: t("agent.status.connectedDetail") };
     case "failed":
@@ -64,24 +68,48 @@ export function statusText(status: AgentBridgeStatus, port: number): { label: st
             ? t("agent.status.replaced")
             : status.reason === "lost"
               ? t("agent.status.lost")
-              : t("agent.status.unreachable", { port }),
+              : held || t("agent.status.unreachable", { port }),
       };
   }
 }
 
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 
+/** Whether a page of this origin is served from this computer. */
+export const isLocalOrigin = (origin: string): boolean => LOOPBACK_ORIGIN.test(origin);
+
 /**
- * The two commands that put an agent on the page: build the relay once in a checkout, then register it with the agent host. The relay
- * only accepts loopback page origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
- * The package is not on npm yet, so there is no `npx` form.
+ * The command that adds the relay to each agent host; the host then runs it from npm by itself. The relay only accepts loopback page
+ * origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
  */
-export function connectCommands(port: number, origin: string = globalThis.location?.origin ?? ""): { build: string; register: string } {
-  const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ` --allow-origin ${origin}` : "";
-  return {
-    build: "pnpm --filter @audiorective/mcp build",
-    register: `claude mcp add staffroom -- node ${t("agent.repoPath")}/packages/mcp/dist/cli.js --port ${port}${allow}`,
-  };
+export function connectCommands(port: number, origin: string = globalThis.location?.origin ?? ""): { claude: string; codex: string } {
+  const allow = origin && origin !== "null" && !isLocalOrigin(origin) ? ` --allow-origin ${origin}` : "";
+  const relay = `npx -y @audiorective/mcp@next --port ${port}${allow}`;
+  return { claude: `claude mcp add staffroom -- ${relay}`, codex: `codex mcp add staffroom -- ${relay}` };
+}
+
+/**
+ * Follow the browser's permission for a public page to reach programs on this computer (Chrome's local network access). Calls `changed` with
+ * the state now and at every change. A local page needs no permission and a browser without it cannot be asked: both report null.
+ */
+export async function watchLocalAccess(
+  changed: (access: LocalAccess) => void,
+  origin: string = globalThis.location?.origin ?? "",
+  permissions: Pick<Permissions, "query"> | undefined = globalThis.navigator?.permissions,
+): Promise<void> {
+  if (!permissions || isLocalOrigin(origin)) return changed(null);
+  // Newer Chrome splits the permission; the page connects to 127.0.0.1, which is the loopback one.
+  for (const name of ["loopback-network", "local-network-access"]) {
+    try {
+      const status = await permissions.query({ name: name as PermissionName });
+      const report = () => changed(status.state === "granted" ? null : status.state);
+      status.onchange = report;
+      return report();
+    } catch {
+      // This browser does not know the name.
+    }
+  }
+  changed(null);
 }
 
 const TOOL_WORDS: Record<string, MsgId> = {
