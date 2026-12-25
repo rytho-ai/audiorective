@@ -113,6 +113,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 | Example                                                  | What it shows                                          | Main packages                    |
 | -------------------------------------------------------- | ------------------------------------------------------ | -------------------------------- |
+| [One Engine, Four Faces](./apps/web/src/demos/faces)     | Edit one running beat in four interfaces               | clock, sequencer, pads           |
 | [MIDI Piano Roll](./apps/web/src/demos/midi)             | Record and edit a looping MIDI performance             | midi, widgets                    |
 | [Chop Sampler](./apps/web/src/demos/waveform)            | Slice a loop and play the pieces on pads               | widgets, player, pads            |
 | [Step Sequencer](./apps/web/src/demos/sequencer)         | Program a 16-step beat and test latency compensation   | clock, core, react               |
