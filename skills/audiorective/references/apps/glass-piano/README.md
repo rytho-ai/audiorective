@@ -8,6 +8,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages  | Role in Glass Piano                                               |
 | --------- | ----------------------------------------------------------------- |
+| `clock`   | Keep both hands of a piece on one tempo and position.             |
 | `core`    | Load and play pitched samples and shape the release of each note. |
 | `threejs` | Connect the 3D piano renderer to the audio engine.                |
 
@@ -33,6 +34,6 @@ Store the voice returned by `playSound` for each strike. Glass Piano defers rele
 
 ### Keep a duet in time across slow frames
 
-The scheduler translates score positions into audio times and queues notes up to 2.5 seconds ahead. Both hands can play a chord together even if the next frame arrives late.
+A `Clock` with a look-ahead of 2.5 seconds hands out the notes of the score. It takes back the ones still waiting when the song moves, stops or changes tempo. Both hands can play a chord together even if the next frame arrives late.
 
-[Audio time](../../core-time.md) · [`schedule()`](./src/main.js)
+[Clock](../../clock.md) · [`schedule()`](./src/main.js)

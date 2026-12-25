@@ -631,6 +631,12 @@ h3 {
   touch-action: manipulation;
   overflow-x: clip;
 }
+/* A drag along a staff selects measures, not the text of the page. */
+#score,
+#overlay {
+  user-select: none;
+  -webkit-user-select: none;
+}
 #score svg {
   display: block;
 }
@@ -722,6 +728,20 @@ h3 {
     top 0.28s,
     width 0.28s;
 }
+/* The agent writing: a line that moves along the staff with the notes it changes. */
+.agentwrite {
+  position: absolute;
+  width: 26px;
+  border-left: 2px solid var(--agent);
+  background: linear-gradient(90deg, var(--agent-soft), transparent);
+}
+.measuresel {
+  position: absolute;
+  border-radius: 8px;
+  background: var(--you-soft);
+  box-shadow: inset 0 0 0 1.5px var(--you);
+}
+.agentwrite span,
 .agentcur span {
   position: absolute;
   left: -1.5px;
@@ -1489,6 +1509,27 @@ body:not([data-agent="on"]) #history .dot,
 
 /* agent: connection panel, how to connect, activity log */
 
+.connectbox {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s3) 0;
+}
+.connectbox[hidden] {
+  display: none;
+}
+.connectbox .prim {
+  min-height: 40px;
+  font-size: 13px;
+}
+.connectbox .hint {
+  margin: 0;
+}
+/* The command is there to be seen, not read: a few lines, the rest scrolls. */
+#cmdStart {
+  max-height: 68px;
+  overflow: auto;
+  color: var(--muted);
+}
 .extrow {
   display: flex;
   align-items: center;
@@ -1531,6 +1572,15 @@ body:not([data-agent="on"]) #history .dot,
   margin-top: var(--s3);
   font-size: 13px;
 }
+.extstatus[hidden] {
+  display: none;
+}
+#extStop {
+  margin-left: auto;
+}
+#extBox > .howbtn {
+  margin-top: var(--s3);
+}
 .extstatus .hint {
   flex-basis: 100%;
   margin: 0;
@@ -1563,13 +1613,6 @@ body:not([data-agent="on"]) #history .dot,
   color: var(--you-text);
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-/* the dot between the status and the button belongs to the status, so the button's underline does not run under it */
-#extStatusLabel::after {
-  content: "\00b7";
-  margin-left: var(--s2);
-  color: var(--muted);
-  font-weight: 400;
 }
 .howbtn::after {
   content: "";

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { LivePlayer, type LivePlayerOptions } from "../src/LivePlayer";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 
 const contexts: AudioContext[] = [];
 async function rig(options: LivePlayerOptions = {}) {
@@ -87,7 +87,7 @@ describe("LivePlayer pitch", () => {
           const { ctx, player, capture } = await rig({ keylock, rate, pitch });
           await player.load(sine(ctx, 8));
           player.play();
-          await sleep(1500);
+          await played(ctx, 1500);
           const { data } = await capture.stop();
           const sr = ctx.sampleRate;
           const f = freq(data[0]!, Math.round(sr * 0.8), Math.round(sr * 1.4), sr);
@@ -107,7 +107,7 @@ describe("LivePlayer pitch", () => {
     const { ctx, player, capture } = await rig({ keylock: true, pitch: 1 });
     await player.load(sine(ctx, 6));
     player.play();
-    await sleep(1400);
+    await played(ctx, 1400);
     const { data } = await capture.stop();
     const sr = ctx.sampleRate;
     const f = freq(data[0]!, Math.round(sr * 0.7), Math.round(sr * 1.3), sr);
@@ -118,10 +118,10 @@ describe("LivePlayer pitch", () => {
     const { ctx, player, capture } = await rig({ pitch: 12 });
     await player.load(sine(ctx, 10));
     player.play();
-    await sleep(700);
+    await played(ctx, 700);
     const t = ctx.currentTime + 0.05;
     player.params.rate.setValueAtTime(1, t).linearRampToValueAtTime(1.2, t + 1.5);
-    await sleep(2400);
+    await played(ctx, 2400);
     const { first, data } = await capture.stop();
     const sr = ctx.sampleRate;
     const start = Math.round(t * sr) - first;
@@ -142,7 +142,7 @@ describe("LivePlayer pitch", () => {
       const log: { t: number; pos: number }[] = [];
       const sampler = setInterval(() => log.push({ t: ctx.currentTime, pos: player.positionAt() }), 5);
       player.play();
-      await sleep(2500);
+      await played(ctx, 2500);
       clearInterval(sampler);
       const t0 = ctx.currentTime - 1;
       const span = player.positionAt(t0 + 1) - player.positionAt(t0);
@@ -161,16 +161,16 @@ describe("LivePlayer pitch", () => {
     const log: { t: number; pos: number }[] = [];
     const sampler = setInterval(() => log.push({ t: ctx.currentTime, pos: player.positionAt() }), 5);
     player.play();
-    await sleep(900);
+    await played(ctx, 900);
     expect(modeOf(player)).toBe("bp");
     player.params.pitch.value = 7;
-    await sleep(1000);
+    await played(ctx, 1000);
     expect(modeOf(player)).toBe("ss");
     player.params.pitch.value = -3.5; // ss to ss: the stretcher is re-tuned in place
-    await sleep(1000);
+    await played(ctx, 1000);
     expect(modeOf(player)).toBe("ss");
     player.params.pitch.value = 0;
-    await sleep(1000);
+    await played(ctx, 1000);
     expect(modeOf(player)).toBe("bp");
     expect(player.cells.playing.value).toBe(true);
     clearInterval(sampler);
@@ -184,15 +184,15 @@ describe("LivePlayer pitch", () => {
     const { player, ctx } = await rig({ pitch: 5 });
     await player.load(sine(ctx, 6));
     player.play();
-    await sleep(300);
+    await played(ctx, 300);
     player.params.keylock.value = true;
-    await sleep(300);
+    await played(ctx, 300);
     expect(modeOf(player)).toBe("ss");
     player.params.keylock.value = false;
-    await sleep(300);
+    await played(ctx, 300);
     expect(modeOf(player)).toBe("ss");
     player.params.pitch.value = 0;
-    await sleep(300);
+    await played(ctx, 300);
     expect(modeOf(player)).toBe("bp");
   }, 10000);
 
@@ -202,16 +202,16 @@ describe("LivePlayer pitch", () => {
     player.seek(3);
     player.setLoop({ start: 3, end: 4.5 });
     player.play();
-    await sleep(800);
+    await played(ctx, 800);
     expect(player.positionAt()).toBeGreaterThanOrEqual(3);
     expect(player.positionAt()).toBeLessThan(4.5);
     player.pause();
     const held = player.positionAt();
-    await sleep(200);
+    await played(ctx, 200);
     expect(player.positionAt()).toBe(held);
     player.setLoop(null);
     player.scrub(1);
-    await sleep(1200);
+    await played(ctx, 1200);
     const { data } = await capture.stop();
     player.scrub(null);
     const sr = ctx.sampleRate;
@@ -226,10 +226,10 @@ describe("LivePlayer pitch", () => {
     expect(player.cells.stretchReady.value).toBe(false);
     await player.load(sine(ctx, 6));
     player.play();
-    await sleep(1400);
+    await played(ctx, 1400);
     expect(modeOf(player)).toBe("bp");
     player.params.pitch.value = -12;
-    await sleep(300);
+    await played(ctx, 300);
     expect(modeOf(player)).toBe("bp");
     expect(player.params.pitch.value).toBe(-12);
     const { data } = await capture.stop();
@@ -244,7 +244,7 @@ describe("LivePlayer pitch", () => {
     await player.load(sine(ctx, 6));
     player.params.pitch.value = 40;
     player.play();
-    await sleep(1400);
+    await played(ctx, 1400);
     const { data } = await capture.stop();
     const sr = ctx.sampleRate;
     const f = freq(data[0]!, Math.round(sr * 0.7), Math.round(sr * 1.3), sr);

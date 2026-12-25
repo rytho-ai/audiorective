@@ -16,7 +16,7 @@ import {
   type DeviceParameterRecord,
   type WorkspaceOptions,
 } from "../src";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const cleanups: Array<() => unknown> = [];
@@ -113,7 +113,7 @@ describe("a rack patch as a track insert", () => {
     const capture = await LiveCapture.on(context, workspace.output);
     await workspace.play();
     const startTime = workspace.transport.timeline.beatToTime(0);
-    await sleep((startTime - context.currentTime + 1.2) * 1000);
+    await played(context, (startTime - context.currentTime + 1.2) * 1000);
     workspace.stop();
     const { first, data } = await capture.stop();
     const offset = Math.round(startTime * RATE) - first;
@@ -396,7 +396,7 @@ describe("a patch as a track instrument", () => {
     workspace.trackMixerOutput(track.id)!.connect(analyser);
     await context.resume();
     const note = workspace.playNote(track.id, { pitch: 60, duration: 1, velocity: 1 });
-    await sleep(300);
+    await played(context, 300);
     const data = new Float32Array(2048);
     analyser.getFloatTimeDomainData(data);
     expect(Math.max(...data.map(Math.abs))).toBeGreaterThan(0.005);
@@ -432,7 +432,7 @@ describe("a patch keeps the numbers it was written with", () => {
     const { project, track, workspace, context } = await start((p, t) => p.setTrackEffects(t.id, [rackSlot({ id: "r", patch, parameters: [row] })]));
     await context.resume();
     await workspace.play();
-    await sleep(700);
+    await played(context, 700);
     workspace.stop();
     const slot = project.tracks[0].effects[0] as { patch: Patch; parameters: DeviceParameterRecord[] };
     expect(slot.patch).toEqual(patch);
@@ -475,7 +475,7 @@ describe("a patch keeps the numbers it was written with", () => {
       project.dispose();
       await context.close();
     });
-    await sleep(700);
+    await played(context, 700);
     expect(project.tracks[0].patch!.patch).toEqual(patch);
     expect(workspace.patchRack({ trackId: track.id })!.patch.value).toEqual(patch);
   });

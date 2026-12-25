@@ -1,6 +1,7 @@
 import { t as translateLabel } from "./i18n";
 import { attach as attachThree } from "@audiorective/threejs";
-import { loadAudioBuffer, playSound } from "@audiorective/core";
+import { loadAudioBuffer, playSound, timeMapOf } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 import { attachRenderer, openAudio, channel } from "./audio.js";
 const B = await import("three");
 const $ = (id) => document.getElementById(id),
@@ -689,6 +690,7 @@ let ac,
   master,
   meter,
   current,
+  transport,
   peak = 0,
   ready,
   attacks = 0,
@@ -716,6 +718,8 @@ async function audio(unlock = true) {
     echo.delayTime.value = 0.114;
     wet.gain.value = 0.114;
     strip.output.connect(echo).connect(wet).connect(limiter);
+    transport = new Clock({ context: ac, bpm: +$("bpm").value, lookAhead: 0.4 }); // longer than a slow frame of the scene
+    transport.attach({ schedule });
   }
   if (unlock) ac.resume();
   return (ready ??= Promise.all(
@@ -730,15 +734,15 @@ async function audio(unlock = true) {
     }),
   ));
 }
+function end({ g, s, lfo }, t = ac.currentTime) {
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0, t, 0.031);
+  s.stop(t + 0.21);
+  lfo?.stop(t + 0.21);
+}
 function release() {
-  if (current) {
-    let t = ac.currentTime;
-    current.g.gain.cancelScheduledValues(t);
-    current.g.gain.setTargetAtTime(0, t, 0.031);
-    current.s.stop(t + 0.21);
-    current.lfo?.stop(t + 0.21);
-    current = null;
-  }
+  if (current) end(current);
+  current = null;
   noteOn = 0;
 }
 const curve = [
@@ -750,15 +754,12 @@ for (let j = 0; j < 1200; j++) {
   const u = j / 60;
   curve.push({ time: 0.21 + u, value: 8 * (1 - Math.exp(-u / 0.12)) * Math.sin(2 * Math.PI * 5.2 * (u + 0.21)) });
 }
-function sound(n, mask, accent = 1) {
-  release();
-  active = mask;
-  noteOn = n;
+/** Blows a note at an audio time, with the breath it is blown at, and returns its voice. */
+function blow(n, breathing, t = ac.currentTime, accent = 1) {
   attacks++;
   const actual = n - 2,
     k = 2 * Math.round(actual / 2),
-    sample = samples.get(k),
-    t = ac.currentTime;
+    sample = samples.get(k);
   const g = ac.createGain(),
     filter = ac.createBiquadFilter();
   let s, lfo;
@@ -783,15 +784,16 @@ function sound(n, mask, accent = 1) {
     vib.gain.setValueAtTime(0, t);
     vib.gain.setTargetAtTime(8, t + 0.21, 0.12);
     lfo.connect(vib).connect(s.detune);
-    lfo.start();
+    lfo.start(t);
     s.connect(filter);
-    s.start();
+    s.start(t);
   }
-  filter.frequency.value = sample ? 1200 + 55 * Number($("volume").value) : 1600;
+  filter.frequency.value = sample ? 1200 + 55 * breathing : 1600;
+  g.gain.value = 0;
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime((sample ? sample.gain : 0.22) * accent, t + 0.024);
   filter.connect(g).connect(master);
-  current = { s, g, lfo, filter, sample, at: t, base: n };
+  return { s, g, lfo, filter, sample, at: t, base: n };
 }
 // Interpolate continuously between pitch landmarks, without restarting the voice.
 const openNotes = [60, 67, 72, 76, 79, 82, 84],
@@ -825,13 +827,18 @@ setInterval(changeBreath, 16);
 function lowering(mask) {
   return drops.reduce((n, v, i) => n + (mask.includes(String(i + 1)) ? v : 0), 0);
 }
-function setForce(value, automatic = false) {
-  force = clamp(value, 0, 100);
-  if (!automatic) manualForce = force;
+function showForce(value) {
+  force = value;
   slider.value = force;
   partial = Math.round((force * (openNotes.length - 1)) / 100);
-  const strength = force / 100;
-  if (master) master.gain.setTargetAtTime(force ? 0.21 + 0.65 * sqrtSafe(strength) : 0, ac.currentTime, 0.022);
+}
+function pressure(value, t) {
+  master.gain.setTargetAtTime(value ? 0.21 + 0.65 * sqrtSafe(value / 100) : 0, t, 0.022);
+}
+function setForce(value, automatic = false) {
+  showForce(clamp(value, 0, 100));
+  if (!automatic) manualForce = force;
+  if (master) pressure(force, ac.currentTime);
   if (current?.sample) current.filter.frequency.setTargetAtTime(1200 + 55 * force, ac.currentTime, 0.04);
 }
 function sync() {
@@ -843,7 +850,8 @@ function sync() {
     return;
   }
   if (!current) {
-    sound(n, active);
+    current = blow(n, force);
+    noteOn = n;
     return;
   }
   if (n === noteOn) return;
@@ -1013,12 +1021,31 @@ const melodies = [
     [0, 1],
   ],
 ];
-let step = 0,
-  next = 0,
-  endNote = 0;
+// The player's fingers and breath follow what is heard. A stop takes back what is still waiting.
+const waiting = new Set();
+function whenHeard(when, show) {
+  const drop = timeMapOf(ac).atHeard(when, () => {
+    waiting.delete(drop);
+    show();
+  });
+  waiting.add(drop);
+  return () => {
+    waiting.delete(drop);
+    drop();
+  };
+}
+function hold() {
+  waiting.forEach((drop) => drop());
+  waiting.clear();
+  if (!transport || !playing) return;
+  transport.stop();
+  last = undefined;
+  master.gain.cancelScheduledValues(ac.currentTime);
+}
 function stop() {
   direction = 0;
   token++;
+  hold();
   playing = false;
   held.clear();
   continuous = false;
@@ -1030,31 +1057,58 @@ function stop() {
   $("air").classList.remove("on");
   $("play").textContent = "▶ Play";
 }
-function advance() {
-  if (!playing || !ac) return;
-  let now = ac.currentTime;
-  if (now >= next) {
-    const tune = melodies[$("song").selectedIndex];
-    if (step === tune.length) {
-      stop();
-      return;
-    }
-    const [n, len] = tune[step++],
-      duration = (len * 60) / +$("bpm").value;
-    next = now + duration;
-    endNote = now + duration * (len < 1 ? 0.81 : 0.9);
-    if (n) {
-      const mask = combos[n - 60],
-        index = openNotes.indexOf(n + lowering(mask));
-      setForce(center(index), true);
-      sound(n, mask, step % 4 === 1 ? 1 : 0.84);
-    } else {
-      release();
-      active = "";
-    }
-  } else if (now > endNote && current) release();
+let last;
+function schedule(window, timing) {
+  const { start, end: until } = window.beat;
+  let beat = 0;
+  melodies[$("song").selectedIndex].forEach(([n, len], step) => {
+    const from = beat;
+    beat += len;
+    if (from < start || from >= until) return;
+    const when = max(timing.beatToTime(from), ac.currentTime);
+    // A faster tempo can bring this note forward into the end of the last one.
+    if (last?.off > when) end(last.voice, when);
+    last = undefined;
+    if (!n) return;
+    const mask = combos[n - 60],
+      breathing = center(openNotes.indexOf(n + lowering(mask))),
+      off = timing.beatToTime(from + len * (len < 1 ? 0.81 : 0.9)),
+      voice = blow(n, breathing, when, step % 4 === 0 ? 1 : 0.84);
+    pressure(breathing, when);
+    end(voice, off);
+    last = { voice, off };
+    const shown = [
+      whenHeard(when, () => {
+        showForce(breathing);
+        active = mask;
+        noteOn = n;
+      }),
+      whenHeard(off, () => {
+        noteOn = 0;
+      }),
+    ];
+    window.own(
+      {
+        cancel(time) {
+          shown.forEach((drop) => drop());
+          end(voice, time);
+        },
+        onEnded: (done) => (voice.s.playing ? voice.s.playing.subscribe((on) => on || done()) : voice.s.addEventListener("ended", done)),
+      },
+      when,
+    );
+  });
+  if (beat < start || beat >= until) return;
+  const finish = timing.beatToTime(beat);
+  window.own({ cancel: whenHeard(finish, stop), onEnded() {} }, finish);
 }
-setInterval(advance, 12);
+function begin() {
+  hold();
+  playing = true;
+  // Queue the first notes now instead of at the next tick, which a slow frame can hold up.
+  transport.start(ac.currentTime + 0.05);
+  transport.refresh();
+}
 $("play").onclick = async () => {
   if (playing) {
     stop();
@@ -1065,19 +1119,18 @@ $("play").onclick = async () => {
   $("play").textContent = "Loading…";
   await audio();
   if (token !== id) return;
-  playing = true;
-  step = 0;
-  next = 0;
+  begin();
   $("play").textContent = "■ Stop";
-  advance();
 };
 $("song").onchange = () => {
-  if (playing) {
-    step = 0;
-    next = 0;
-  }
+  if (playing) begin();
 };
-$("bpm").oninput = () => ($("speed").textContent = $("bpm").value + " BPM");
+$("bpm").oninput = () => {
+  $("speed").textContent = $("bpm").value + " BPM";
+  if (!transport) return;
+  transport.bpm.value = +$("bpm").value;
+  transport.refresh();
+};
 async function press(id, value) {
   if (playing) stop();
   if (!value && (mic || pending)) closeMic();

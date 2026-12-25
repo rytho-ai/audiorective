@@ -3,6 +3,7 @@ import type { ResetReason } from "@audiorective/clock";
 import { AudioRecorder } from "@audiorective/recorder";
 import { AudioMedia, Project, Workspace } from "../src";
 import { fillSession } from "./session-slots";
+import { played } from "./helpers/live-capture";
 
 const RATE = 48000;
 const SCALE = 2 ** 20;
@@ -129,7 +130,7 @@ test("a default anchor taken right after play() places a later take with 0 frame
     await ws.play();
     const anchor = ws.takeAnchor();
     const t = context.currentTime + 0.4;
-    await sleep(500);
+    await played(ws.context, 500);
     expect(frameError(ws.takePosition(anchor, { startTime: t }), trueProjectTime(ws, t)), `run ${run}`).toBe(0);
     ws.stop();
   }
@@ -142,7 +143,7 @@ test("an anchor taken during the start lead, an explicit audioTime and one taken
   await ws.play();
   const when = ws.transport.timeline.beatToTime(2);
   const t = when + 0.5;
-  await sleep(700);
+  await played(ws.context, 700);
   const truth = trueProjectTime(ws, t);
   expect(truth).toBeCloseTo(1.5, 6);
   const lead = ws.takeAnchor(when - 0.01);
@@ -176,10 +177,10 @@ test("take placement after a seek restart and on a stopped transport", async () 
   await ws.play();
   media.delay = 80;
   ws.seek(5);
-  await sleep(500);
+  await played(ws.context, 500);
   const when = ws.transport.timeline.beatToTime(10);
   const t = when + 0.3;
-  await sleep(400);
+  await played(ws.context, 400);
   const anchor = ws.takeAnchor(when - 0.01);
   expect(frameError(ws.takePosition(anchor, { startTime: t }), trueProjectTime(ws, t))).toBe(0);
   expect(trueProjectTime(ws, t)).toBeCloseTo(5.3, 6);
@@ -200,7 +201,7 @@ test("an anchor taken while a seek waits for media is rejected at placement", as
   media.delay = 300;
   ws.seek(5);
   const anchor = ws.takeAnchor();
-  await sleep(700);
+  await played(ws.context, 700);
   expect(() => ws.takePosition(anchor, { startTime: context.currentTime })).toThrow(/waited for media/);
 });
 
@@ -231,15 +232,15 @@ test("a transient media failure clears after pause, seek and play retry the read
   const clip = p.addAudioMediaClip(a.id, media, 0);
   const { ws, cap } = await open(p);
   await ws.play();
-  await sleep(300);
+  await played(ws.context, 300);
   expect(ws.cells.error.value).toContain(`Audio clip ${clip.id} could not read its media`);
   expect(media.reads.length).toBe(1);
-  await sleep(300);
+  await played(ws.context, 300);
   expect(media.reads.length).toBe(1);
   ws.pause();
   ws.seek(0);
   await ws.play();
-  await sleep(400);
+  await played(ws.context, 400);
   const x = cap.pcm();
   expect(level(x.l, x.l.length - 9600, x.l.length)).toBeGreaterThan(0.3);
   expect(ws.cells.error.value).toBeNull();
@@ -255,11 +256,11 @@ test("seeking while playing retries a failed clip", async () => {
   p.addAudioMediaClip(a.id, media, 0);
   const { ws, cap } = await open(p);
   await ws.play();
-  await sleep(200);
+  await played(ws.context, 200);
   expect(ws.cells.error.value).not.toBeNull();
   failing = false;
   ws.seek(1);
-  await sleep(600);
+  await played(ws.context, 600);
   const x = cap.pcm();
   expect(level(x.l, x.l.length - 9600, x.l.length)).toBeGreaterThan(0.3);
   expect(ws.cells.error.value).toBeNull();
@@ -273,14 +274,14 @@ test("a clip that keeps failing is retried by the next play, not every tick", as
   p.addAudioMediaClip(a.id, media, 0);
   const { ws } = await open(p);
   await ws.play();
-  await sleep(500);
+  await played(ws.context, 500);
   const first = media.reads.length;
   expect(first).toBeGreaterThan(0);
-  await sleep(500);
+  await played(ws.context, 500);
   expect(media.reads.length).toBe(first);
   ws.pause();
   await ws.play();
-  await sleep(300);
+  await played(ws.context, 300);
   expect(media.reads.length).toBe(first * 2);
   expect(ws.cells.error.value).not.toBeNull();
 });
@@ -293,19 +294,19 @@ test("a removed or replaced clip does not inherit the failure, even with the sam
   const clip = p.addAudioMediaClip(a.id, bad, 0);
   const { ws, cap } = await open(p);
   await ws.play();
-  await sleep(300);
+  await played(ws.context, 300);
   expect(ws.cells.error.value).not.toBeNull();
   p.removeClip(clip.id);
   await ws.flush();
   expect(ws.cells.error.value).toBeNull();
   p.addAudioMediaClip(a.id, bad, 0, { id: clip.id });
   await ws.flush();
-  await sleep(300);
+  await played(ws.context, 300);
   expect(ws.cells.error.value).not.toBeNull();
   p.removeClip(clip.id);
   p.addAudioMediaClip(a.id, dcMedia(), 0, { id: clip.id });
   await ws.flush();
-  await sleep(600);
+  await played(ws.context, 600);
   const x = cap.pcm();
   expect(level(x.l, x.l.length - 9600, x.l.length)).toBeGreaterThan(0.3);
   expect(ws.cells.error.value).toBeNull();
@@ -344,7 +345,7 @@ async function seekRig() {
 test("seek while playing into slow media keeps the transport playing and resumes at the exact frame", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 250;
   const seekFrame = Math.round(r.context.currentTime * RATE);
@@ -376,7 +377,7 @@ test("seek while playing into slow media keeps the transport playing and resumes
 test("repeated seeks during the wait play only the last target", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 250;
   r.ws.seek(4.5);
@@ -384,7 +385,7 @@ test("repeated seeks during the wait play only the last target", async () => {
   r.ws.seek(6.5);
   await sleep(40);
   r.ws.seek(5.5);
-  await sleep(1000);
+  await played(r.context, 1000);
   expect(r.states).toEqual([]);
   expect(r.resets).not.toContain("pause");
   r.ws.pause();
@@ -398,19 +399,19 @@ test("repeated seeks during the wait play only the last target", async () => {
 test("pause during the wait stays paused at the target and plays from it later", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 250;
   r.ws.seek(5.5);
   await sleep(60);
   r.ws.pause();
-  await sleep(600);
+  await played(r.context, 600);
   expect(r.states).toEqual(["paused"]);
   expect(r.ws.position).toBeCloseTo(5.5, 3);
   expect(runs(r.cap.pcm().l).map(({ from }) => from)).not.toContain(frames(5.5));
   r.media.delay = 0;
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.ws.stop();
   await sleep(40);
   expect(
@@ -421,13 +422,13 @@ test("pause during the wait stays paused at the target and plays from it later",
 test("stop during the wait stops at zero and nothing sounds", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 250;
   r.ws.seek(5.5);
   await sleep(60);
   r.ws.stop();
-  await sleep(600);
+  await played(r.context, 600);
   expect(r.states).toEqual(["stopped"]);
   expect(r.ws.position).toBe(0);
   expect(runs(r.cap.pcm().l).map(({ from }) => from)).not.toContain(frames(5.5));
@@ -436,14 +437,14 @@ test("stop during the wait stops at zero and nothing sounds", async () => {
 test("play during the wait resolves once audio has resumed at the target", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 250;
   r.ws.seek(5.5);
   await sleep(40);
   await r.ws.play();
   expect(r.states).toEqual([]);
-  await sleep(300);
+  await played(r.context, 300);
   r.ws.stop();
   await sleep(40);
   expect(
@@ -454,13 +455,13 @@ test("play during the wait resolves once audio has resumed at the target", async
 test("a failed read during the wait reports once, keeps the transport playing and never retries per tick", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.clear();
   r.media.delay = 100;
   r.media.fail = (start) => start >= frames(5);
   r.media.reads.length = 0;
   r.ws.seek(5.5);
-  await sleep(800);
+  await played(r.context, 800);
   expect(r.ws.cells.error.value).toContain("could not read its media");
   expect(r.ws.transport.state.value).toBe("playing");
   expect(r.states).toEqual([]);
@@ -471,11 +472,11 @@ test("a failed read during the wait reports once, keeps the transport playing an
 test("dispose during the wait leaves no error and no transition", async () => {
   const r = await seekRig();
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.media.delay = 200;
   r.ws.seek(5.5);
   r.ws.dispose();
-  await sleep(600);
+  await played(r.context, 600);
   expect(r.ws.cells.error.value).toBeNull();
 });
 
@@ -487,7 +488,7 @@ test("a seek that waits for media cancels an armed take like any seek", async ()
   cleanups.push(detach);
   await recorder.ready;
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.media.delay = 250;
   const take = recorder.record({ when: r.context.currentTime + 2 });
   const outcome = take.then(
@@ -506,7 +507,7 @@ test("a quantized take requested during the seek wait settles with AbortError in
   cleanups.push(r.ws.transport.attach(recorder));
   await recorder.ready;
   await r.ws.play();
-  await sleep(300);
+  await played(r.context, 300);
   r.media.delay = 250;
   r.ws.seek(5.5);
   r.clear();
@@ -531,11 +532,11 @@ test("a launch queued during the seek wait is still audible", async () => {
   fillSession(p, b.id, [{ sampleRate: RATE, channels: [dc, dc] }]);
   const { ws, cap } = await open(p);
   await ws.play();
-  await sleep(300);
+  await played(ws.context, 300);
   media.delay = 250;
   ws.seek(5.5);
   ws.cells.session.value.tracks[b.id].clips[0]!.launch({ quantize: "4n" });
-  await sleep(1500);
+  await played(ws.context, 1500);
   const x = cap.pcm();
   expect(level(x.l, x.l.length - RATE / 2, x.l.length)).toBeGreaterThan(0.1);
   expect(ws.transport.state.value).toBe("playing");

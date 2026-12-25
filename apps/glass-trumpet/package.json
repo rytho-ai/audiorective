@@ -9,6 +9,7 @@
     "smoke": "node ../../scripts/smoke-instrument.mjs"
   },
   "dependencies": {
+    "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
     "three": "^0.182.0",
     "@audiorective/threejs": "workspace:^",

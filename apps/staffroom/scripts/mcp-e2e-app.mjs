@@ -126,16 +126,24 @@ try {
     expect(await page.isVisible("#extHow"), "connection steps hidden after opening How to connect");
     expect((await page.locator("#srcSeg, .chips, #chatForm").count()) === 0, "the old source switch, task chips or chat box are back");
     expect((await page.getAttribute('#modeSeg button[data-mode="propose"]', "aria-pressed")) === "true", "the default mode is not 先提議");
-    expect((await page.textContent("#cmdRegister")).includes("packages/mcp/dist/cli.js --port 7777"), "register command lacks the default port");
-    expect((await page.textContent("#cmdBuild")) === "pnpm --filter @audiorective/mcp build", "build command");
+    expect((await page.textContent("#cmdClaude")) === "claude mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777", "Claude Code command");
+    expect((await page.textContent("#cmdCodex")) === "codex mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777", "Codex command");
   });
 
-  await step("setting the port updates the commands, and the switch connects to the relay (已連線)", async () => {
+  await step("setting the port updates the commands, and 複製並連線 copies the line and connects to the relay (已連線)", async () => {
     await page.fill("#extPort", String(relayPort));
     await page.press("#extPort", "Enter");
-    expect((await page.textContent("#cmdRegister")).includes(`--port ${relayPort}`), "command did not follow the port");
-    await page.click("#extToggle");
+    expect((await page.textContent("#cmdClaude")).includes(`--port ${relayPort}`), "command did not follow the port");
+    // 複製並連線: one click copies the line that starts the agent and lets it in.
+    await page.click('[data-agent-pick="codex"]');
+    expect((await page.textContent("#cmdStart")).startsWith("codex -c "), "the line did not follow the chosen agent");
+    await page.click('[data-agent-pick="claude"]');
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.click("#copyConnect");
+    const line = await h(() => navigator.clipboard.readText());
+    expect(line.startsWith("claude '") && line.includes(`"--port","${relayPort}"`) && line === (await page.textContent("#cmdStart")), line);
     await until(() => document.querySelector("#extStatusLabel").textContent === "已連線");
+    expect(!(await page.isVisible("#connectBox")), "the line to paste still shows once the agent is connected");
     expect((await h(() => document.querySelector("#agentSt").textContent)) === "已連線", "top chip does not say 已連線");
     const saved = await h(() => JSON.parse(localStorage.getItem("staffroom.externalAgent")));
     expect(saved.on === true && saved.port === relayPort, JSON.stringify(saved));
@@ -149,6 +157,7 @@ try {
     const r = await op("score.read");
     expect(!r.isError && r.text.includes(cello.clipId), r.text.slice(0, 200));
     await until(() => document.querySelector("#chat").innerText.includes("讀樂譜"));
+    await until(() => document.querySelector("#agentStatusDetail").textContent.includes("讀樂譜"));
   });
 
   await step(
@@ -251,7 +260,53 @@ try {
     const line = await logText();
     expect(/大提琴 第 3 小節/.test(line), `log does not say which part and measure:\n${line}`);
     expect(await page.locator("#history li:first-child .dot.agent").count(), "newest history line is not in the agent colour");
-    expect((await page.locator("#overlay .agentcur").count()) === 1, "agent cursor vanished");
+    // The pointer comes back once the edit has been shown.
+    await until(() => document.querySelectorAll("#overlay .agentcur").length === 1);
+  });
+
+  await step("a drag along a staff selects whole measures, and score_status tells the agent which", async () => {
+    const at = await h((part) => {
+      const { staves } = window.__score.layout;
+      const r = document.getElementById("wrap").getBoundingClientRect();
+      const [a, b] = [0, 1].map((m) => staves.find((s) => s.part === part && s.measure === m));
+      return { x0: r.left + a.x + a.width * 0.6, x1: r.left + b.x + b.width * 0.5, y: r.top + (a.top + a.bottom) / 2 };
+    }, cello.index);
+    await page.mouse.move(at.x0, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x0 + 10, at.y);
+    await page.mouse.move(at.x1, at.y, { steps: 6 });
+    await page.mouse.up();
+    await until(() => document.querySelectorAll("#overlay .measuresel").length === 1);
+    expect((await h(() => String(getSelection()))) === "", "the drag must not select the page's text");
+    const { selection } = JSON.parse((await call("score_status")).text);
+    expect(JSON.stringify(selection) === JSON.stringify({ part: cello.index, measure: 1, toMeasure: 2 }), JSON.stringify(selection));
+    await page.keyboard.press("Escape");
+    await until(() => document.querySelectorAll("#overlay .measuresel").length === 0);
+  });
+
+  await step("an edit out of sight: the page scrolls to it and the notes change one after another, then the score is as written", async () => {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await h(() => scrollTo(0, 0));
+    await page.waitForTimeout(2700); // the page stays put just after the person used it
+    const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 48 + (i % 5), start: 24 + i / 2, duration: 0.5 }));
+    await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 32, notes });
+    await until(() => document.querySelectorAll("#overlay .agentwrite").length === 1);
+    expect((await celloNotes(24, 32)).length === 16, "the song does not have the whole edit while it is being shown");
+    const drawn = (part) => window.__score.layout.hits.filter((x) => x.part === part && !x.rest && x.measure >= 6).length;
+    const early = await h(drawn, cello.index);
+    expect(early < 16, `all ${early} notes were drawn at once`);
+    await until(() => document.querySelectorAll("#overlay .agentwrite").length === 0);
+    expect((await h(drawn, cello.index)) === 16, "the staff does not show the whole edit at the end");
+    await page.waitForTimeout(500);
+    const seen = await h((part) => {
+      const s = window.__score.layout.staves.find((x) => x.part === part && x.measure === 7);
+      const top = document.getElementById("wrap").getBoundingClientRect().top;
+      return top + s.bottom > 0 && top + s.top < innerHeight;
+    }, cello.index);
+    expect(seen, "the page did not scroll to the edit");
+    await call("undo");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await h(() => scrollTo(0, 0));
   });
 
   await step("the playback copy follows the written score after the agent's edit", async () => {

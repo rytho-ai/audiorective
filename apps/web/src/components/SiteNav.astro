@@ -12,7 +12,7 @@ const links = [
 
 <nav data-bilingual={bilingual || undefined} data-zh-label={ui.menu.zh} class="site-nav" aria-label={ui.menu.en}>
   <a class="brand" href="/">
-    <img src="/logo.svg" alt="" width="32" height="32" />
+    <img src="/rytho-logo.png" alt="Rytho.ai" width="107" height="24" />
     <span class="wordmark">audiorective<span aria-hidden="true">/</span></span>
   </a>
   <ul>
@@ -43,7 +43,7 @@ const links = [
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 14px;
     font: 600 28px/1 var(--display);
     letter-spacing: -0.02em;
     color: var(--fg);
@@ -51,11 +51,11 @@ const links = [
   }
   .brand img {
     display: block;
-    width: 32px;
-    height: 32px;
+    width: auto;
+    height: 24px;
   }
   .wordmark {
-    /* Centre the visible Barlow glyphs against the tile, keeping the slash on the same baseline. */
+    /* Centre the visible Barlow glyphs against the logo, keeping the slash on the same baseline. */
     transform: translateY(-1px);
   }
   .wordmark span {

@@ -12,6 +12,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages  | Role in Glass Trumpet                                        |
 | --------- | ------------------------------------------------------------ |
+| `clock`   | Time the notes, breath and valves of the pieces.             |
 | `core`    | Load and play trumpet samples and bend a sounding note.      |
 | `effects` | Route the instrument through a shared output channel.        |
 | `threejs` | Connect the animated player and trumpet to the audio engine. |
@@ -41,6 +42,12 @@ Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for eac
 Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
 
 [Voice control](../../docs/core-playback.md#voices) · [`sync()`](./src/main.js)
+
+### Let the player follow the music
+
+A `Clock` queues each note of a piece with its breath pressure and its release. The fingers and the breath meter move through `atHeard`, when the listener hears the note. The tempo slider moves the notes still waiting.
+
+[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`schedule()`](./src/main.js)
 
 ## Run locally
 

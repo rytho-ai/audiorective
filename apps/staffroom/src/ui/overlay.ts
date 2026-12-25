@@ -11,7 +11,8 @@ import { type RestSel, state } from "../app/state";
 import { AGENT } from "../authors";
 import { t } from "../i18n";
 import { xAt } from "../render";
-import { measureAtBeat, measureAtTick } from "@audiorective/score";
+import { measureAtBeat, measureAtTick, toTicks } from "@audiorective/score";
+import { type Box, chipSpot } from "./chip-spot";
 
 export function staffBox(part: number, staff: number, measure: number) {
   return state.layout?.staves.find((s) => s.part === part && s.staff === staff && s.measure === measure);
@@ -36,6 +37,19 @@ export function renderOverlay() {
     const box = hit && staffBox(hit.part, hit.staff, hit.measure);
     if (hit && box)
       html.push(`<div class="selbox" style="left:${hit.x - 12}px;top:${box.top - 6}px;width:24px;height:${box.bottom - box.top + 12}px"></div>`);
+  }
+  // whole measures the person selected: one box a system
+  if (state.selection?.kind === "notes" && state.selection.measures) {
+    const { part, measures } = state.selection;
+    for (const system of state.layout.systems) {
+      const [from, to] = [Math.max(measures[0], system.first), Math.min(measures[1], system.last)];
+      const a = from <= to ? partBox(part, from) : undefined;
+      const b = from <= to ? partBox(part, to) : undefined;
+      if (a && b)
+        html.push(
+          `<div class="measuresel" style="left:${a.x + 1}px;top:${a.top - 22}px;width:${b.x + b.width - a.x - 2}px;height:${a.bottom - a.top + 36}px"></div>`,
+        );
+    }
   }
   // input cursor
   if (state.input) {
@@ -62,15 +76,33 @@ export function renderOverlay() {
         byMeasure.set(m, u ? { ...u, top: Math.min(u.top, b.top), bottom: Math.max(u.bottom, b.bottom) } : { ...b });
       }
     }
+    const taken: Box[] = [
+      ...state.layout.ink,
+      ...state.layout.staves.map((s) => ({ left: s.x, right: s.x + s.width, top: s.top, bottom: s.bottom })),
+    ];
     for (const [m, b] of byMeasure) {
-      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`);
+      const chip = chipSpot(b.x + 4, b.x + b.width - 4, b.top - 38, taken);
+      // The chip sits on the box's upper edge, so the box grows with it over the high notes.
+      const top = Math.min(b.top - 22, chip.y + 16);
+      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${top}px;width:${b.width - 4}px;height:${b.bottom + 14 - top}px"></div>`);
       html.push(
-        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="${t("proposal.acceptMeasure")}">✓</button><button data-drop="${m}" title="${t("proposal.dropMeasure")}">✕</button></div>`,
+        `<div class="propchip" style="left:${chip.x}px;top:${chip.y}px"><button data-accept="${m}" title="${t("proposal.acceptMeasure")}">✓</button><button data-drop="${m}" title="${t("proposal.dropMeasure")}">✕</button></div>`,
       );
     }
   }
+  // the agent writing: its cursor on the notes that are changing
+  for (const [clipId, r] of state.reveals) {
+    const beat = r.beats[r.step];
+    const at = xAt(state.layout, toTicks(beat));
+    const b = partBox(
+      parts().findIndex((p) => p.clipId === clipId),
+      measureAtBeat(map(), beat)?.index ?? 0,
+    );
+    if (at && b)
+      html.push(`<div class="agentwrite" style="left:${at.x - 5}px;top:${b.top - 26}px;height:${b.bottom - b.top + 40}px"><span>Agent</span></div>`);
+  }
   // agent pointer
-  const ap = others.value[AGENT]?.pointer;
+  const ap = state.reveals.size ? undefined : others.value[AGENT]?.pointer;
   if (ap) {
     const part = parts().findIndex((p) => p.trackId === ap.trackId);
     const b = partBox(part, measureAtBeat(map(), ap.beat)?.index ?? 0);

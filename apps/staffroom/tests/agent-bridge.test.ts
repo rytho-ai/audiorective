@@ -330,6 +330,10 @@ describe("score_status", () => {
     expect((await status()).selection).toEqual({ part: 1, measure: 4 });
     mine.point(null);
     expect((await status()).selection).toBeNull();
+    // Whole measures, notes or not: the range says which, the pointer in which part.
+    mine.point({ trackId: readParts(project)[1].trackId, beat: 4 });
+    mine.selectRange({ startBeat: 4, endBeat: 12 });
+    expect((await status()).selection).toEqual({ part: 1, measure: 2, toMeasure: 3 });
   });
 
   it("is read-only and works in both modes without changing the version", async () => {

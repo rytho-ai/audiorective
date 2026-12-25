@@ -1,6 +1,6 @@
 // External agent over MCP: the 設定 toggle opens the bridge to the local @audiorective/mcp relay; a real MCP client (the official SDK, over
 // stdio, exactly how Claude Code / Codex talk to the relay) lists and calls the studio's tools; the page changes under the assistant's id.
-//  - UI: 設定 > 外部 agent（MCP）: toggle, port, status (未連線 / 連線中… / 已連線 / 連線失敗), copyable commands, top-bar chip
+//  - UI: 設定 > 外部 agent（MCP）: toggle, port, status (未連線 / 等待你的 agent / 已連線 / 連線失敗), copyable commands, top-bar chip
 //  - tools: the library's tools + add_comment / reply_comment / resolve_comment / list_comments; edits are one Undo step each, authored Assistant
 //  - listen reports truePeakDbTP; analyze_beats finds the tempo of a rendered drum loop (needs the small model, else that step is skipped)
 //  - turning the toggle off disconnects
@@ -42,31 +42,41 @@ await run("mcp", async ({ newStudio, errors }) => {
   assert.equal(await page.evaluate(() => window.app.settings.mcpPort.value), 7777);
   assert.equal(await status(), "off");
   assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
+  assert.equal(await page.locator('[data-setting="mcp-port"]').isVisible(), false, "the port and the commands start under Advanced");
+  await page.locator('[data-role="mcp-advanced"] > summary').click();
   assert.match(
     await page.locator('[data-role="mcp-cmd-claude"]').innerText(),
-    /^claude mcp add audiorective -- node <repo>\/packages\/mcp\/dist\/cli\.js --port 7777$/,
+    /^claude mcp add daw-studio -- npx -y @audiorective\/mcp@next --port 7777$/,
   );
   const port_ = page.locator('[data-setting="mcp-port"]');
   await port_.fill(String(port));
   await port_.press("Enter");
   assert.match(await page.locator('[data-role="mcp-cmd-claude"]').innerText(), new RegExp(`--port ${port}$`));
-  assert.match(await page.locator('[data-role="mcp-cmd-codex"]').innerText(), new RegExp(`"--port", "${port}"\\]`));
+  assert.match(await page.locator('[data-role="mcp-cmd-codex"]').innerText(), new RegExp(`^codex mcp add daw-studio -- npx .* --port ${port}$`));
   await page
     .context()
     .grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin })
     .catch(() => undefined);
   await page.locator('[data-role="mcp-copy-claude"]').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
-  if (copied !== null) assert.match(copied, /^claude mcp add audiorective -- node /, "the copy button copies the exact command");
+  if (copied !== null) assert.match(copied, /^claude mcp add daw-studio -- npx /, "the copy button copies the exact command");
   assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false, "no chip while off");
 
-  // ---- on, with no relay yet: connecting, then a failure that says why
-  await page.locator('[data-setting="mcp-enabled"]').click();
+  // ---- 複製並連線: one click copies the line that starts the agent and lets it in; with no relay yet the page waits, which is no failure
+  await page.locator('[data-seg="mcp-agent"] [data-value="codex"]').click();
+  assert.match(await page.locator('[data-role="mcp-start-cmd"]').innerText(), /^codex -c /);
+  await page.locator('[data-seg="mcp-agent"] [data-value="claude"]').click();
+  await page.locator('[data-role="mcp-start"]').click();
+  const line = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
+  if (line !== null) {
+    assert.ok(line.startsWith("claude '") && line.includes(`"--port","${port}"`), line);
+    assert.equal(line, await page.locator('[data-role="mcp-start-cmd"]').textContent());
+  }
   await page.waitForFunction(() => window.app.settings.mcpEnabled.value === true);
-  await waitState("failed");
-  assert.match(await page.locator('[data-role="mcp-reason"]').innerText(), new RegExp(`ws://127.0.0.1:${port}`));
-  assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "連線失敗");
-  await shot(page, "01-failed");
+  await waitState("connecting");
+  assert.match(await page.locator('[data-role="mcp-reason"]').innerText(), /終端機/);
+  assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "等待你的 agent");
+  await shot(page, "01-waiting");
 
   // ---- the relay starts (an MCP client spawns it over stdio, like Claude Code would): the page connects by itself
   const client = new Client({ name: "studio-smoke", version: "0" });
@@ -75,6 +85,7 @@ await run("mcp", async ({ newStudio, errors }) => {
   try {
     await waitState("connected", 30_000);
     assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "已連線");
+    assert.equal(await page.locator('[data-role="mcp-start"]').isVisible(), false, "nothing left to paste once connected");
     assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), true, "the top bar shows the connected agent");
     await shot(page, "02-connected");
 
@@ -97,6 +108,7 @@ await run("mcp", async ({ newStudio, errors }) => {
     // ---- read, then a small edit: one Undo step under the assistant's id, logged
     const read = await client.callTool({ name: "read_project", arguments: {} });
     assert.ok(read.content[0].text.includes("Bass"), "read_project shows the open song");
+    assert.match(await page.locator('[data-role="mcp-reason"]').innerText(), /read_project/, "the panel says what the agent did last");
     const info = await page.evaluate(() => {
       const p = window.app.project;
       const t = p.tracks.find((x) => x.name === "Bass");
@@ -332,7 +344,7 @@ await run("mcp", async ({ newStudio, errors }) => {
     void song;
 
     // ---- off: disconnects, the chip goes away
-    await page.locator('[data-setting="mcp-enabled"]').click();
+    await page.locator('[data-role="mcp-stop"]').click();
     await waitState("off");
     assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false);
     assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");

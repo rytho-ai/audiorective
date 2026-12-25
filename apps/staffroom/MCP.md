@@ -6,43 +6,45 @@ The agent always works on the **written** score (what the person edits and saves
 
 ## Connect
 
-1. Build the relay once in a checkout (no `dist` until built): `pnpm --filter @audiorective/mcp build`.
-2. Register it with the agent host. It listens on `127.0.0.1:7777`; `--port` changes it. The package is not on npm yet (`@audiorective/mcp` returns 404 from the registry), so use the local build. A page not served from this machine needs `--allow-origin <its origin>`: the relay accepts loopback origins only by default.
+The quick way: open Staffroom, go to Settings (the gear), choose Claude Code or Codex and press **複製並連線** / "Copy and connect". Paste the line in a terminal: the agent opens, joins the page and reads the score. The line works in bash, zsh and PowerShell 7.3 or later, connects one session and saves nothing in the agent's settings. The steps below add the relay for good.
+
+1. Add the relay to the agent host. The host runs it from npm by itself (it needs Node.js). It listens on `127.0.0.1:7777`; `--port` changes it.
 
    ```sh
-   # from this repository
-   claude mcp add staffroom -- node /path/to/audiorective/packages/mcp/dist/cli.js --port 7777
-   # Codex, ~/.codex/config.toml
-   #   [mcp_servers.staffroom]
-   #   command = "node"
-   #   args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
+   claude mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777
    ```
 
+   A page not served from this machine needs `--allow-origin <its origin>` at the end: the relay accepts loopback origins only by default. For the public site that is `--allow-origin https://audiorective.rytho.ai`.
+
+   To run the relay of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
+
+2. Start a new agent session.
 3. Open the Staffroom page and, in Settings (the gear), turn on 允許外部 Agent 連線 / "Allow an external agent to connect" (see "In the page" below). The page connects to `ws://127.0.0.1:<port>` and reconnects on its own until the relay is up. One page at a time: a newer page replaces the older, and the older one reports "replaced".
 4. The agent calls `score_status` (short: the mode, its proposals, the person's selection, the parts), reads `score_guide` once for the manual, then calls `run_operation` with `score.read`.
 
 ### In the page
 
-The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode and the "How to connect" steps with the two commands to run; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
+The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode, "Copy and connect" and the commands that add the relay for good; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
 
-1. Build the relay and register it as in "Connect" above (the block shows both commands with the port you set and a copy button; the register command adds `--allow-origin <origin>` when the page is not served from this machine). The default port is 7777; type another in the port box and press Enter, and the command follows it. It must match the `--port` the relay was registered with.
-2. Turn on **允許外部 Agent 連線** in Settings. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload.
+1. Add the relay as in "Connect" above. "Advanced" shows the switch, the port and the command for Claude Code and for Codex, each with a copy button, the port you set and, when the page is not served from this machine, `--allow-origin <origin>`. The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was added with.
+2. Turn on **允許外部 Agent 連線** in Settings. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload. On a public address Chrome asks once whether the page may reach apps on this device: choose Allow. Until then, or when it is blocked, the status says so.
 3. Choose **先提議** (the default) or **直接寫入** with the mode switch. The agent reads it on every call, so it takes effect at once.
 
 What the status says:
 
-| status   | meaning                                                                                                                                                                                                                                                                              |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 未連線   | the switch is off; nothing is served and the relay answers that no page is connected                                                                                                                                                                                                 |
-| 連線中   | trying to reach `ws://127.0.0.1:<port>`                                                                                                                                                                                                                                              |
-| 已連線   | the relay has the page; the agent can call the tools                                                                                                                                                                                                                                 |
-| 連線失敗 | the reason is written under it: the relay is not reachable (nothing listens on the port; the page retries by itself), the connection was lost (the relay stopped), or the page was replaced by another one. **重新連線** tries again now, and takes the relay back from another page |
+| status         | meaning                                                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 未連線         | the switch is off; nothing is served and the relay answers that no page is connected                                                                                               |
+| 等待你的 Agent | the page looks for the relay on `ws://127.0.0.1:<port>` and connects by itself once the agent has started it; also after the agent left, and while the browser asks for permission |
+| 已連線         | the relay has the page; the line under it says what the agent did last                                                                                                             |
+| 連線失敗       | the browser does not let the page reach this computer, or another page took the relay. **重新連線** tries again now, and takes the relay back from another page                    |
 
 While connected, every call is one line in the log: the tool in plain words, its arguments in one line, ok or the error text, and for an edit the part and measures that changed. The newest is at the bottom and the log keeps the last 60.
 
-Proposals from `propose_measures` go to one store: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes it wrote flash in the agent colour, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
+Proposals from `propose_measures` go to one store: purple boxes in the score, ✓ ✕ per measure, 全部接受 / 全部拒絕 and 按住看原本 in the card, which also shows the agent's reason. Accepting writes as author "agent" (one undo step per accept), and a person's edit in a proposed measure drops that measure's proposal. In 直接寫入 the agent's edits are steps of the author "agent": **撤回 Agent 上一批** takes back its last step, the history list shows them in the agent colour, the notes change along the staff one after another under the agent's cursor and stay in the agent colour for a few seconds, the page scrolls to them unless the person is using it, and its `select` pointer is drawn as the agent cursor. The page does not stop the agent from editing where you are working; the guide tells it to read your selection first.
 
-To connect Claude Code to the page you have open: build the relay, run `claude mcp add staffroom -- node <repo>/packages/mcp/dist/cli.js --port 7777`, start a new Claude Code session, turn on 允許外部 Agent 連線 in Settings in the page, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
+To connect Claude Code to the page you have open: run `claude mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777`, start a new Claude Code session, turn on 允許外部 Agent 連線 in Settings in the page, then ask Claude Code to call `score_status`, read `score_guide` once and read the score.
 
 Code wiring: `src/app/external-session.ts` builds `agentTools({ project, mode, proposals, save })` and `installAgentBridge({ tools, project, url, onStatus, onCall })`. The host supplies the written Project, a `mode()` getter and a `ProposalSink` that writes to `src/proposals.ts`. The sink also answers `status()` (open proposals and what the person did with the answered ones, each reported once), which `score_status` reads. `export_midi` saves the file through the browser's download.
 
@@ -79,7 +81,7 @@ One short JSON line, for example:
 
 - `pending`: this agent's proposals the person has not answered, by part index and measure (from 1).
 - `lastProposal`: what the person did since the last `score_status` call, by part: `accepted`, `rejected`, or `dropped` (the person edited that measure, which drops its proposal). `null` when nothing was answered. Each answer is reported once.
-- `selection`: the person's selected note or input cursor as part index (null when the cursor is on the ruler) and measure; `null` when they have none.
+- `selection`: the person's selected note or input cursor as part index (null when the cursor is on the ruler) and measure, with `toMeasure` (the last one) when they selected whole measures; `null` when they have none. A person selects whole measures by dragging along a staff.
 - `parts`: index, name, instrument and clip ID of every part.
 
 `read_notes` and the `clipId` inside `run_operation` arguments take a part's index as well as its clip ID. Every tool description is under 600 characters with the essentials first, because a client may cut a long one (the library's own `apply_edits` text is about 17,000, so Staffroom replaces it with a short one; the operation types it lists are in the tool's input schema, and a wrong field answers with the allowed list).
@@ -120,7 +122,7 @@ Write
 - Every edit is one undo step under the author "agent". undo takes back only your newest edit; the person's own edits stay. If the person changed what your edit touched, undo answers conflict and does nothing.
 
 Working beside the person
-- The person may be editing at the same time. Read selection in read_project before you write and stay out of the measure they are in. Pass expectedVersion when you have it; a conflict means re-read and plan again.
+- The person may be editing at the same time. Read selection in score_status before you write. When they say "this", "here" or "these measures", they mean the selection (measure to toMeasure of that part). Stay out of the measure they are in unless that is what they asked you to change. Pass expectedVersion when you have it; a conflict means re-read and plan again.
 - Say what you changed in measures and parts, not in note IDs.
 
 Modes

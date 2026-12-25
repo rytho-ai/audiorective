@@ -16,7 +16,8 @@
  * counted in `skipped`.
  */
 import { UNKNOWN_POSITION, drumForKey, layoutDrumStaff, type DrumEvent, type DrumKey } from "../drums";
-import { finger, isKit, isTab, writtenKey, type Clef, type Fret, type StaffSpec } from "../instruments";
+import { fingerNotes } from "../fingering";
+import { isKit, isTab, writtenKey, type Clef, type Fret, type StaffSpec } from "../instruments";
 import type { MarksData } from "../marks";
 import { TICKS_PER_BEAT, type Measure } from "../meter";
 import { layoutStaff, type WrittenKey } from "../notation";
@@ -584,22 +585,16 @@ export function exportMusicXmlReport(doc: ScoreDoc, options: ExportOptions = {})
 
     // frets for the tab staff
     const tabSpec = specs.find(isTab);
-    const fretFor = (ev: Event): (Fret | undefined)[] => {
-      const keys = ev.keys;
-      const stated = keys.map((k) => doc.frets[k.noteId]);
-      if (!tabSpec) return keys.map(() => undefined);
-      if (options.fingering === "explicit") return stated;
-      const tuning = tabSpec.tab;
-      const fixed = new Map<number, Fret>();
-      keys.forEach((k, i) => {
-        if (stated[i]) fixed.set(i, stated[i]!);
-      });
-      return finger(
-        keys.map((k) => k.pitch - transpose),
-        tuning,
-        fixed,
-      );
-    };
+    const fingering =
+      tabSpec && options.fingering !== "explicit"
+        ? fingerNotes(
+            part.notes.map((n) => ({ ...n, id: n.key })),
+            tabSpec.tab,
+            { fixed: doc.frets, marks: marks.notes },
+          )
+        : undefined;
+    const fretFor = (ev: Event): (Fret | undefined)[] =>
+      ev.keys.map((k) => (tabSpec ? (fingering ? fingering.get(k.noteId) : doc.frets[k.noteId]) : undefined));
 
     // ---- the part's measures
     const total = measures.length;
