@@ -18,6 +18,13 @@ export interface AutoGainEntry {
   note: string;
 }
 
+type Log = Record<string, AutoGainEntry>;
+/** the TRIM of `c` belongs to the track on it: auto gain has measured that track, or is not running at all */
+export function levelSettled(app: App, c: DeckCtl): boolean {
+  const log = (app as unknown as { autoGainLog?: Log }).autoGainLog;
+  return !log || log[c.id]?.trackId === c.track.value?.id;
+}
+
 export function installAutoGain(app: App): () => void {
   const worker = new Worker(new URL("./loudness.worker.ts", import.meta.url), { type: "module" });
   let nextId = 1;
@@ -30,7 +37,7 @@ export function installAutoGain(app: App): () => void {
   const measured = new Map<DeckCtl, AudioBuffer>();
   const applied = new Map<DeckCtl, number>();
   /** last result per deck, readable from outside (checks, MCP state) */
-  const last: Record<string, AutoGainEntry> = {};
+  const last: Log = {};
   (app as unknown as { autoGainLog: typeof last }).autoGainLog = last;
 
   const measure = (b: AudioBuffer): Promise<LoudnessReply> =>

@@ -9,6 +9,7 @@ import { camelot, matchShift, shiftText } from "../engine/key";
 import { createDjEngine, type DjEngine } from "../engine/engine";
 import { PlayHistory } from "../state/history";
 import { DeckCtl } from "../state/deckctl";
+import { MixPlayer } from "../state/mix";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
 import { Commands } from "./commands";
 import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection } from "./features";
@@ -34,8 +35,8 @@ export class App {
   readonly engine: DjEngine = createDjEngine();
   readonly ctx = this.engine.core.context as AudioContext;
   readonly beats = new BeatService();
-  readonly A = new DeckCtl("A", this.engine.deckA, this.engine.stripA, this.beats);
-  readonly B = new DeckCtl("B", this.engine.deckB, this.engine.stripB, this.beats);
+  readonly A = new DeckCtl("A", this.engine.deckA, this.engine.stripA, this.beats, this.engine.handA);
+  readonly B = new DeckCtl("B", this.engine.deckB, this.engine.stripB, this.beats, this.engine.handB);
   readonly decks = [this.A, this.B] as const;
   /** tracks played in the set (features/history counts them; the library shows them) */
   readonly history = new PlayHistory();
@@ -43,6 +44,8 @@ export class App {
   readonly commands = new Commands();
   /** which deck the other follows with SYNC */
   readonly master = cell<"A" | "B" | null>(null);
+  /** performs a mix that was planned in advance, move by move (an agent hands one over) */
+  readonly mix = new MixPlayer(this);
 
   readonly library = cell<TrackEntry[]>([]);
   /** the row the browse keys and "load selected" act on */
@@ -181,9 +184,9 @@ export class App {
     }
     for (const fn of this.frameFns) fn();
   }
-  /** a deck's playhead as it is heard now: what waveforms and counters show */
+  /** a deck's playhead as it is heard now, under a scratching hand too: what waveforms, platters and counters show */
   position(c: DeckCtl): number {
-    return c.deck.positionAt(c.deck.cells.playing.value ? this.now : undefined);
+    return c.recordAt(this.now);
   }
 
   // ---------- master and sync
