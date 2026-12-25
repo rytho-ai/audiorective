@@ -338,6 +338,8 @@ export function definePlugin<
     const { module, param, spec } = at(o.param, `params.${id}`);
     if (turned.has(o.param)) bad(`params.${id}: "${o.param}" is already turned by "${turned.get(o.param)}"`);
     turned.set(o.param, id);
+    if (spec && !spec.choices && typeof spec.default === "number" && !(Number.isFinite(spec.min ?? 0) && Number.isFinite(spec.max ?? 1)))
+      bad(`params.${id}: a knob goes from one number to another, and ${o.param} goes from ${spec.min} to ${spec.max}; give the param finite bounds`);
     if (spec)
       params.push({
         id,

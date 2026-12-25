@@ -1,4 +1,4 @@
-import { VoiceMix, defineModule, dsp, jack } from "@audiorective/core";
+import { VoiceMix, defineModule, dsp, jack, param } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
 import { generateSynth } from "../src/build/generate";
 import { definePlugin } from "../src/index";
@@ -67,6 +67,31 @@ describe("generateSynth", () => {
     expect(line("const T = [sampleRate, 1];", "return { a: new Float32Array(4) }", "io.outputs.out = T[0]")).toMatch(
       /not a number; make it in state/,
     );
+  });
+  it("writes knob bounds of any size as C, and refuses endless ones", () => {
+    const knob = (min: number, max: number) => {
+      const Wide = defineModule({
+        type: "wide",
+        title: "Wide",
+        params: { q: param.number({ default: 1, min, max }) },
+        jacks: { left: jack.audioOut(), right: jack.audioOut() },
+        dsp: dsp({ sample: new Function("io", "io.outputs.left = io.outputs.right = io.params.q") as never }),
+      });
+      return definePlugin({
+        kind: "instrument",
+        id: "com.example.wide",
+        name: "Wide",
+        voices: 1,
+        modules: { wide: Wide },
+        cables: ({ wide, out }) => [[wide, out]],
+        params: { q: "wide.q" },
+      });
+    };
+    const line = generateSynth(knob(-3.4e38, 1e21))
+      .split("\n")
+      .find((l) => l.includes('"wide.q"'))!;
+    expect(line).toContain("-3.4e+38, 1e+21, 1.0}");
+    expect(() => knob(0, Infinity)).toThrow(/wide\.q goes from 0 to Infinity; give the param finite bounds/);
   });
   it("says which module is not a dsp() module", () => {
     const Native = defineModule({

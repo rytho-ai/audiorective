@@ -17,7 +17,8 @@ const kernelToC = convert as (spec: DspSpec, name: string | undefined, options: 
 
 const MIX = "voice-mix"; // core's VoiceMix is built from native nodes; its C is written by hand below
 const quote = (s: string) => JSON.stringify(s);
-const real = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
+/** A number as C writes it. A large whole one comes as 3.4e+38, which takes no ".0". */
+const real = (x: number) => (/[.e]/.test(String(x)) ? String(x) : `${x}.0`);
 
 /** The note rules as C, for `native/keys.h`. */
 function keysC(): string {
