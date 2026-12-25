@@ -176,6 +176,9 @@ function pushKey(k: Keys, note: number, t: number): void {
 export function strikeOn(k: Keys, v: number, note: number, velocity: number, t: number): void {
   k.waiting[note] = 0;
   if (k.voices === 1) pushKey(k, note, t);
+  else if (v === 0) k.stacked = 0;
+  // a key under the one that sounds has a voice of its own from now on
+  else for (let i = k.stacked - 1; i >= 0; i--) if (k.stack[i]! === note) unstack(k, i);
   strike(k, v, note, velocity, t);
 }
 /** Returns the voice. */
@@ -189,16 +192,18 @@ export function heldSince(k: Keys, note: number): number {
   let since = -1;
   if (k.voices > 1) {
     for (let v = 0; v < MAX; v++) if (k.held[v]! > 0 && k.note[v]! === note && k.since[v]! > since) since = k.since[v]!;
-  } else {
-    for (let i = 0; i < k.stacked; i++) if (k.stack[i]! === note) since = k.stackSince[i]!;
+  }
+  if (k.voices === 1 || k.stacked > 1) {
+    for (let i = 0; i < k.stacked; i++) if (k.stack[i]! === note && k.stackSince[i]! > since) since = k.stackSince[i]!;
   }
   return since;
 }
 /** `since`: only the strike of that very time, or -1 for every one of the key. */
 function release(k: Keys, note: number, since: number): void {
   if (k.voices > 1) {
-    for (let v = 0; v < MAX; v++) if (k.held[v]! > 0 && k.note[v]! === note && (since < 0 || k.since[v]! === since)) silence(k, v);
-    return;
+    for (let v = k.stacked > 1 ? 1 : 0; v < MAX; v++)
+      if (k.held[v]! > 0 && k.note[v]! === note && (since < 0 || k.since[v]! === since)) silence(k, v);
+    if (k.stacked < 2) return;
   }
   for (let i = k.stacked - 1; i >= 0; i--)
     if (k.stack[i]! === note && (since < 0 || k.stackSince[i]! === since)) {
@@ -208,6 +213,7 @@ function release(k: Keys, note: number, since: number): void {
       else if (top) {
         const below = k.stack[k.stacked - 1]!;
         k.note[0] = below;
+        k.since[0] = k.stackSince[k.stacked - 1]!;
         if (k.due[0]! >= 0)
           k.duePitch[0] = pitchOf(below); // still waiting to sound: it sounds as the key below
         else moveTo(k, 0, pitchOf(below), 1);
@@ -218,7 +224,8 @@ function release(k: Keys, note: number, since: number): void {
 function sounds(k: Keys, note: number, since: number): number {
   if (k.voices > 1) {
     for (let v = 0; v < MAX; v++) if (k.held[v]! > 0 && k.note[v]! === note && k.since[v]! === since) return 1;
-  } else {
+  }
+  if (k.voices === 1 || k.stacked > 1) {
     for (let i = 0; i < k.stacked; i++) if (k.stack[i]! === note && k.stackSince[i]! === since) return 1;
   }
   return 0;
@@ -255,8 +262,9 @@ export function allNotesOff(k: Keys): void {
 export function setVoices(k: Keys, voices: number): void {
   if (voices === k.voices) return;
   for (let v = 0; v < MAX; v++) if (v >= voices && k.held[v]! > 0) silence(k, v);
-  k.stacked = 0;
   k.voices = voices;
+  if (k.stacked > 1) return; // struck while there was one voice: it still goes back to the keys below
+  k.stacked = 0;
   if (voices === 1 && k.held[0]! > 0) {
     k.stack[0] = k.note[0]!;
     k.stackSince[0] = k.since[0]!;

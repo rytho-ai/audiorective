@@ -22,7 +22,7 @@ predates that API. See the "Version mismatches" note in the skill.
 ### Changed
 
 - **score:** `exportMusicXml` fingers a tab staff with `fingerNotes`. Notes without a chosen string used to get their lowest fret one by one, which sent a fast line up and down the neck. Positions in `ScoreDoc.frets` are written as before.
-- **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead is several times faster.
+- **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead in time order is several times faster; out of order (one track after another into the same `MidiToCv`, or every note-on before the note-offs) it is several times slower, so sort them first.
 
 ### Documented
 
