@@ -16,3 +16,17 @@ test("the pattern survives removal of all views and edits flow in both direction
   await button(/Machine/).click();
   await expect.element(step).toHaveAttribute("aria-pressed", "false");
 });
+
+test("film mode hides the controls and keeps the pattern through a manual cut", async () => {
+  render(<Faces />);
+  const key = (code: string, key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { code, key }));
+  const step = page.getByRole("button", { name: /^kick 2$/ });
+  await step.click();
+  await page.getByRole("button", { name: "Film", exact: true }).click();
+  await expect.element(page.getByRole("button", { name: /Exit film/ })).toBeInTheDocument();
+  key("Digit2", "2");
+  await expect.element(page.getByRole("region", { name: "Orbit" })).toBeInTheDocument();
+  await expect.element(step).toHaveAttribute("aria-pressed", "true");
+  key("Escape", "Escape");
+  await expect.element(page.getByRole("button", { name: "Film", exact: true })).toBeVisible();
+});

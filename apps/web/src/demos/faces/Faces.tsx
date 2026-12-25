@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef, useReducer } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useReducer } from "react";
 import { createBeat, colors, voices, type Beat } from "./engine";
-import { orbit, point, type Scene } from "./views";
+import { orbit, point, width, height, type Scene } from "./views";
+import { connect } from "./transition";
 import "./faces.css";
 
-const modes = ["Machine", "Orbit", "Sculpture", "Playground", "All four", "No UI"];
+const modes = ["Machine", "Orbit", "Sculpture", "Resonator", "All four", "No UI"];
 const platforms = ["React", "Canvas 2D", "Three.js", "PlayCanvas"];
 const slots = Array.from({ length: 64 }, (_, i) => i);
 type Props = { beat: Beat; face: number; step: number; update: () => void };
@@ -17,7 +18,7 @@ function Panel({ beat, face, step, update }: Props) {
       scene: Scene | undefined,
       frame = 0;
     async function init(target: HTMLCanvasElement) {
-      const build = face === 1 || fallback ? orbit : face === 2 ? (await import("./sculpture")).sculpture : (await import("./playground")).playground;
+      const build = face === 1 || fallback ? orbit : face === 2 ? (await import("./sculpture")).sculpture : (await import("./resonator")).resonator;
       if (done) return;
       scene = build(target, beat);
       function draw() {
@@ -54,7 +55,13 @@ function Panel({ beat, face, step, update }: Props) {
               <b>
                 AR<span>–</span>16
               </b>
-              <span>RHYTHM PROGRAMMER</span>
+              <span>RHYTHM COMPUTER</span>
+              <div className="counter">
+                <span>{beat.clock.bpm.value}</span>
+                {String(Math.max(0, step + 1)).padStart(2, "0")}
+              </div>
+              <em />
+              <em />
               <i />
             </div>
             <div className="numbers">
@@ -86,7 +93,7 @@ function Panel({ beat, face, step, update }: Props) {
                 aria-label={voices[v] + " " + (n + 1)}
                 aria-pressed={beat.active(i)}
                 className={step === n ? "lit" : ""}
-                style={{ left: x + "%", top: y + "%", width: size + "%", color: colors[v] }}
+                style={{ left: (x / width) * 100 + "%", top: (y / height) * 100 + "%", width: (size / width) * 100 + "%", color: colors[v] }}
                 onClick={() => {
                   beat.toggle(i);
                   update();
@@ -103,6 +110,47 @@ export default function Faces() {
   const [beat, setBeat] = useState<Beat>();
   const [mode, setMode] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [film, setFilm] = useState(() => new URLSearchParams(location.search).has("film"));
+  const [tour, setTour] = useState(false);
+  const last = useRef(0);
+  const startBeat = useRef(0);
+  useLayoutEffect(() => {
+    const prev = last.current;
+    last.current = mode;
+    if (beat && main.current) return connect(main.current, beat, prev, mode);
+  }, [beat, mode]);
+  function select(next: number) {
+    setTour(false);
+    setMode(next);
+  }
+  async function take() {
+    if (!beat || busy.current) return;
+    if (tour) {
+      setTour(false);
+      return;
+    }
+    setFilm(true);
+    setMode(0);
+    if (!playing) await play();
+    startBeat.current = playing ? Math.ceil(beat.clock.beat / 4) * 4 : 0;
+    setTour(true);
+  }
+  useEffect(() => {
+    if (!beat || !tour || !playing) return;
+    let frame = 0;
+    function follow() {
+      if (!beat) return;
+      const bar = Math.floor((beat.clock.beat - startBeat.current) / 4);
+      if (bar >= 0) setMode(Math.min(5, Math.floor(bar / 2)));
+      if (bar >= 12) {
+        setTour(false);
+        return;
+      }
+      frame = requestAnimationFrame(follow);
+    }
+    follow();
+    return () => cancelAnimationFrame(frame);
+  }, [beat, playing, tour]);
   const [step, setStep] = useState(-1);
   const [error, setError] = useState("");
   const [, update] = useReducer((x) => x + 1, 0);
@@ -117,8 +165,10 @@ export default function Faces() {
     if (!beat || busy.current) return;
     busy.current = true;
     try {
-      if (playing) beat.clock.stop();
-      else await beat.start();
+      if (playing) {
+        setTour(false);
+        beat.clock.stop();
+      } else await beat.start();
       setPlaying(!playing);
       setError("");
     } catch {
@@ -142,9 +192,14 @@ export default function Faces() {
   }, [beat, playing]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.target instanceof HTMLInputElement) return;
-      if (/^[1-6]$/.test(e.key)) setMode(+e.key - 1);
-      if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.repeat || (e.target instanceof HTMLInputElement && e.code === "Space")) return;
+      if (/^[1-6]$/.test(e.key)) select(+e.key - 1);
+      if (e.code === "KeyF" || e.code === "Escape") {
+        setFilm(e.code === "KeyF" && !film);
+        setTour(false);
+      }
+      if (e.code === "KeyT") void take();
+      if (e.code === "Space" && (film || !(e.target instanceof HTMLButtonElement))) {
         e.preventDefault();
         void play();
       }
@@ -154,7 +209,18 @@ export default function Faces() {
   });
   if (!beat) return null;
   return (
-    <main ref={main} className="faces">
+    <main ref={main} className={film ? "faces film" : "faces"}>
+      {film && (
+        <button
+          className="exit-film"
+          onClick={() => {
+            setFilm(false);
+            setTour(false);
+          }}
+        >
+          Exit film · F
+        </button>
+      )}
       <header>
         <div>
           <h1>
@@ -189,6 +255,12 @@ export default function Faces() {
           >
             Reset
           </button>
+          <button title="Clean stage (F), Space to play, T for an automatic tour" onClick={() => setFilm(true)}>
+            Film
+          </button>
+          <button onClick={() => void take()} title="Play the six views in sequence (T)">
+            Tour
+          </button>
           {document.fullscreenEnabled && (
             <button
               aria-label="Toggle fullscreen"
@@ -202,7 +274,7 @@ export default function Faces() {
       {error && <p role="alert">{error}</p>}
       <div className="modes">
         {modes.map((name, i) => (
-          <button key={name} aria-pressed={mode === i} onClick={() => setMode(i)}>
+          <button key={name} aria-pressed={mode === i} onClick={() => select(i)}>
             <small>0{i + 1}</small> {name}
           </button>
         ))}
@@ -223,7 +295,7 @@ export default function Faces() {
             </span>
           ))}
         </div>
-        <span>Tap a step to edit · 1–6 switch views</span>
+        <span>Tap to edit · 1–6 views · F film · T tour</span>
         <a href="/docs/sequencer/">Sequencer guide ↗</a>
         <a href="https://github.com/rytho-ai/audiorective/tree/main/apps/web/src/demos/faces">Source ↗</a>
       </footer>

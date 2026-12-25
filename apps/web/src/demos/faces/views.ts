@@ -1,94 +1,120 @@
 import { colors, voices, type Beat } from "./engine";
-
 export type Scene = { render(): void; destroy(): void };
-// Positions in a 100 x 45 stage, shared by the rendering and accessible hit areas.
-export function point(face: number, row: number, n: number) {
-  if (face === 1) {
-    const angle = (n * Math.PI) / 8,
-      r = 19 - row * 3.85;
-    return [50 + r * Math.sin(angle), (22.5 - r * Math.cos(angle)) / 0.45, 3.7];
+export const width = 1600,
+  height = 900;
+export const angle = (n: number) => (n * Math.PI) / 8 - Math.PI / 2;
+export const radius = (v: number) => 323 - v * 64;
+export const wave = (x: number, v: number) => 450 + (v - 1.5) * 114 + 157 * Math.sin(x * 0.0049 + v * 0.46 - 2.7);
+export const center = (n: number) => 450 + 116 * Math.cos((n * Math.PI) / 8);
+// One 16:9 coordinate system for hit testing, artwork and transitions.
+export function point(face: number, v: number, n: number) {
+  if (face === 1) return [800 + Math.cos(angle(n)) * radius(v), 450 + Math.sin(angle(n)) * radius(v), 52];
+  if (face === 2) {
+    const x = 122 + n * 90.5;
+    return [x, wave(x, v), 74];
   }
-  if (face === 2) return [8 + n * 5.6, 50 + (row - 1.5) * 16 + Math.sin(n * 0.4 + row * 0.33) * 12, 5.4];
-  if (face === 3) return [6.5 + n * 5.6 + row, 30 + row * 18, 5.4];
-  return [12 + n * 5.43 + Math.floor(n / 4) * 0.65, 31 + row * 18, 5.04];
+  if (face === 3) return [163 + 85 * n, center(n) - 99 + 66 * v, 69];
+  return [297 + 72 * n + Math.floor(n / 4) * 11, 365 + 99 * v, 64];
 }
-export function resize(canvas: HTMLCanvasElement) {
-  const width = Math.max(100, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2)));
-  if (canvas.width === width && canvas.height === Math.round(width * 0.45)) return false;
-  canvas.width = width;
-  canvas.height = Math.round(width * 0.45);
-  return true;
+export function resolution(canvas: HTMLCanvasElement) {
+  return Math.max(16, Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2)));
 }
+
 export function orbit(canvas: HTMLCanvasElement, beat: Beat): Scene {
   const c = canvas.getContext("2d")!;
-  function disk(x: number, y: number, r: number, color: string, fill = true) {
+  function circle(x: number, y: number, r: number, color: string, w = 0) {
     c.beginPath();
-    c.arc(x, y, r, 0, 2 * Math.PI);
-    if (fill) {
+    c.arc(x, y, r, 0, Math.PI * 2);
+    if (w) {
+      c.strokeStyle = color;
+      c.lineWidth = w;
+      c.stroke();
+    } else {
       c.fillStyle = color;
       c.fill();
-    } else {
-      c.strokeStyle = color;
-      c.stroke();
     }
   }
+  function label(s: string, x: number, y: number, size: number, color: string, bold = false) {
+    c.fillStyle = color;
+    c.font = bold ? "600 " + size + "px 'Barlow Condensed'" : size + "px 'IBM Plex Mono',monospace";
+    c.fillText(s, x, y);
+  }
+  const ivory = "#fff3d8",
+    accent = "#ffb344";
   return {
     render() {
-      resize(canvas);
-      c.setTransform(canvas.width / 100, 0, 0, canvas.height / 45, 0, 0);
-      c.clearRect(0, 0, 100, 45);
-      const phase = beat.phase,
-        theta = (phase * Math.PI) / 8;
-      c.lineWidth = 0.09;
-      c.strokeStyle = "#354957";
-      c.beginPath();
-      c.moveTo(3, 22.5);
-      c.lineTo(97, 22.5);
-      c.stroke();
-      for (let k = 0; k < 128; k++) {
-        const a = (k * Math.PI) / 64;
-        disk(50 + 21.6 * Math.sin(a), 22.5 - 21.6 * Math.cos(a), k % 8 ? 0.065 : 0.17, k % 8 ? "#657780" : "#edeade");
+      const pixels = resolution(canvas);
+      if (canvas.width !== pixels) {
+        canvas.width = pixels;
+        canvas.height = Math.round((pixels * height) / width);
       }
+      c.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
+      c.clearRect(0, 0, width, height);
+      const phase = beat.phase,
+        step = Math.floor(phase);
+      c.textAlign = "center";
       c.save();
-      c.translate(50, 22.5);
-      c.rotate(theta);
-      const gradient = c.createLinearGradient(-10, -18, 0, -18);
-      gradient.addColorStop(0, "#83e5e500");
-      gradient.addColorStop(1, "#83e5e52e");
+      c.translate(800, 450);
+      for (let i = 0; i < 256; i++) {
+        const n = i / 16,
+          a = angle(n);
+        c.fillStyle = i % 16 ? "#bba17680" : ivory;
+        if (i % 16 === 0) {
+          label(String(n + 1).padStart(2, "0"), Math.cos(a) * 392, Math.sin(a) * 392 + 7, 20, step === n ? accent : ivory);
+          c.fillStyle = "#ffe8bf27";
+          c.rotate(a);
+          c.fillRect(95, 0, 255, 1.2);
+          c.rotate(-a);
+        }
+        c.rotate(a);
+        c.fillRect(367, 0, i % 16 ? (i % 2 ? -5 : -8) : -16, i % 16 ? 1.4 : 3);
+        c.rotate(-a);
+      }
+      circle(0, 0, 348, "#fff1cc50", 1);
+      c.rotate(angle(phase));
+      const gradient = c.createLinearGradient(0, -180, 0, 0);
+      gradient.addColorStop(0, "#ffb34400");
+      gradient.addColorStop(1, "#ffb34465");
       c.fillStyle = gradient;
       c.beginPath();
       c.moveTo(0, 0);
-      c.arc(0, 0, 21, -2.3, -Math.PI / 2);
+      c.arc(0, 0, 348, -0.55, 0);
       c.fill();
-      c.fillStyle = "#baeee8";
-      c.fillRect(-0.055, -21, 0.11, 15);
+      c.shadowBlur = 16;
+      c.shadowColor = accent;
+      c.fillStyle = accent;
+      c.fillRect(90, -2, 265, 4);
       c.restore();
-      c.textAlign = "center";
-      c.fillStyle = "#e5fff9";
-      c.font = "4.5px monospace";
-      c.fillText(String(Math.floor(phase) + 1).padStart(2, "0"), 50, 23.5);
-      c.font = "1px monospace";
-      c.fillText("STEP", 50, 26);
+      circle(800, 450, 94, "#0d0b09");
+      circle(800, 450, 94, accent, 2);
+      label(String(step + 1).padStart(2, "0"), 800, 477, 102, ivory, true);
+      label("STEP", 800, 507, 16, accent);
       for (let v = 0; v < 4; v++) {
-        disk(50, 22.5, 19 - v * 3.85, colors[v] + "78", false);
-        c.fillStyle = colors[v];
-        c.font = "1.25px monospace";
-        const x = v < 2 ? 15 : 85,
-          y = v % 2 ? 28 : 15;
-        c.fillText(voices[v].toUpperCase(), x, y);
+        const color = colors[v],
+          x = v < 2 ? 225 : 1375,
+          y = v % 2 ? 545 : 275;
+        label("0" + (v + 1), x - 105, y, 19, color);
+        label(voices[v].toUpperCase(), x, y, 38, ivory, true);
+        c.fillStyle = "#fff3d836";
+        c.fillRect(x - 124, y + 143, 248, 1);
+        circle(800, 450, radius(v), color + "94", 2);
         for (let n = 0; n < 16; n++) {
           const [px, py] = point(1, v, n),
-            on = beat.active(v * 16 + n),
-            now = Math.floor(phase) === n;
-          c.fillStyle = on ? colors[v] : "#273844";
-          c.fillRect(x - 8.7 + n * 1.1, y + 1.8, 0.8, now ? 2 : 0.85);
-          if (on) {
-            c.shadowColor = colors[v];
-            c.shadowBlur = canvas.width * 0.012;
+            active = beat.active(v * 16 + n);
+          const h = active ? (n === step ? 85 : 52) : 7;
+          c.fillStyle = active ? color : "#ffffff36";
+          c.fillRect(x - 126 + 16 * n, y + 73 - h / 2, 10, h);
+          if (active) {
+            c.shadowColor = color;
+            c.shadowBlur = canvas.width * (n === step ? 0.03 : 0.015);
+            circle(px, py, 20, color);
+            c.shadowBlur = 0;
+            circle(px, py, 26, n === step ? ivory : color + "99", 2);
+            circle(px - 5, py - 6, 6, ivory);
+          } else {
+            circle(px, py, 10, "#16110c");
+            circle(px, py, 10, color, 2);
           }
-          disk(px, py * 0.45, on ? 1.24 : 0.77, on ? colors[v] : "#152430");
-          c.shadowBlur = 0;
-          disk(px, py * 0.45, now ? 1.66 : 1.03, now ? "white" : colors[v] + "99", false);
         }
       }
     },

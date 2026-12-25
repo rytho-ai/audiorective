@@ -24,6 +24,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const DEMOS = {
   faces: async (page) => {
     await page.locator(".faces .go").click();
+    await page.keyboard.press("f");
     await page.keyboard.press("5");
     await page.waitForFunction(
       () => document.querySelectorAll(".faces canvas").length === 3 && [...document.querySelectorAll(".faces canvas")].every((c) => c.width > 300),

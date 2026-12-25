@@ -4,7 +4,7 @@ import { StepSequencer } from "@audiorective/sequencer";
 import { createDrumKit } from "../sequencer/audio/drumKit";
 
 export const voices = ["kick", "snare", "hat", "clap"] as const;
-export const colors = ["#ff7046", "#ffc44e", "#65d7bb", "#a79bff"];
+export const colors = ["#ffac29", "#ff6720", "#ffe2a0", "#cc8639"];
 export const preset = { kick: "X..x..X...X...x.", snare: "....X.......X...", hat: "x.x.x.xx..x.x.xx", clap: "....x....x..x..." };
 
 export function createBeat() {
