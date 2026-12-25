@@ -7,7 +7,18 @@
  */
 import type { Project } from "@audiorective/daw/project";
 import { type WriteRangeResult } from "@audiorective/daw/score";
-import { onStaff, voicesOnStaff, type InstrumentId, type SourceNote, type Voice } from "@audiorective/score";
+import {
+  INSTRUMENTS,
+  onStaff,
+  planRange,
+  resolveSpelling,
+  spellingFits,
+  voicesOnStaff,
+  type InstrumentId,
+  type SourceNote,
+  type Spelling,
+  type Voice,
+} from "@audiorective/score";
 import type { ProposalScope } from "./agent-bridge/types";
 import { AGENT } from "./authors";
 import { t } from "./i18n";
@@ -77,6 +88,42 @@ export function notesKept(
   return notes.filter(
     (n) => n.start < from - 1e-9 || n.start >= to - 1e-9 || !here(n) || (voiceOf !== undefined && (voiceOf.get(n.id) ?? 1) !== voice),
   );
+}
+
+/** The ID a proposed note has while it is only drawn: the `i`th note of a measure (0-based) of a part. */
+export const proposedId = (clipId: string, measure: number, i: number): string => `p:${clipId}:${measure}:${i}`;
+
+/**
+ * How the notes of a proposed measure are written, by `proposedId`, so the preview shows the names accepting would store: the name the agent
+ * gave, else the spelling (`stored`) of the note it stays or becomes when that still fits. A note with neither is absent and follows the key.
+ */
+export function proposedSpelling(
+  clipId: string,
+  measure: number,
+  proposed: Pick<ProposedMeasure, "notes" | "scope">,
+  notes: readonly SourceNote[],
+  instrument: InstrumentId,
+  [from, to]: readonly [number, number],
+  stored: Readonly<Record<string, Spelling>>,
+  explicit: Readonly<Record<string, Voice>>,
+): Record<string, Spelling> {
+  const shift = INSTRUMENTS[instrument].transpose;
+  const stays = new Set(notesKept(notes, instrument, proposed.scope, from, to, explicit).map((n) => n.id));
+  const replaced = notes.filter((n) => !stays.has(n.id));
+  // The same matching as the write, so a note inherits here exactly what it keeps there.
+  const { keep } = planRange(replaced, from, to, proposed.notes);
+  const out: Record<string, Spelling> = {};
+  proposed.notes.forEach((n, i) => {
+    const written = n.pitch + shift;
+    if (n.name) {
+      out[proposedId(clipId, measure, i)] = resolveSpelling(written, n.name);
+      return;
+    }
+    const same = keep.find((k) => k.pitch === n.pitch && Math.abs(replaced.find((r) => r.id === k.id)!.start - n.start) < 1e-2);
+    const choice = same && stored[same.id];
+    if (choice && spellingFits(written, choice)) out[proposedId(clipId, measure, i)] = choice;
+  });
+  return out;
 }
 
 /** What became of one proposed measure: the person accepted it, rejected it, or edited it (which drops the proposal). */
