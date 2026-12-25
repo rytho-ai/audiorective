@@ -49,7 +49,8 @@ export function parseFn(fn) {
   while (ts.isParenthesizedExpression(e)) e = e.expression;
   return e;
 }
-export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_")) {
+/** `states`: how many voices it holds. `live: false`: its tables never change, so every instance shares one copy that `<name>_tables()` fills once. */
+export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, live = true } = {}) {
   const { kernel, inputs, outputs, params, mods, type } = spec;
   const fail = (n, w) => {
     throw new Unsupported(`${type}: ${w}: \`${n.getText().slice(0, 90)}\``);
@@ -94,10 +95,13 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_")) {
     name,
     i,
     len: t.length,
-    data: Float32Array.from({ length: t.length }, (_, k) => {
-      const v = t.init ? t.init(k, t.length) : 0;
-      return v - v === 0 ? v : 0;
-    }),
+    init: t.init,
+    data: live
+      ? Float32Array.from({ length: t.length }, (_, k) => {
+          const v = t.init ? t.init(k, t.length) : 0;
+          return v - v === 0 ? v : 0;
+        })
+      : undefined,
   }));
   const reports = [];
   const repId = (p) => {
@@ -550,6 +554,16 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_")) {
   const m = mk({ ret: false });
   if (f.parameters.length) m.bindPattern(f.parameters[0].name, { t: "sym", sym: "io" });
   const body = ts.isBlock(f.body) ? m.st(f.body) : m.ex(f.body).c + ";";
+  // a shared table: its init function becomes C and runs once
+  if (!live)
+    for (const t of tables) {
+      if (!t.init) continue;
+      const fi = parseFn(t.init);
+      const mi = mk({ ret: true, helper: true });
+      fi.parameters.forEach((p, i) => mi.scope[0].set(p.name.text, { t: "num", c: `a${i}`, lv: 1 }));
+      const b = ts.isBlock(fi.body) ? mi.st(fi.body) : `return ${mi.N(mi.ex(fi.body), fi.body)};`;
+      topC.push(`static double ${P}_i${t.i}(double a0, double a1) { (void)a0; (void)a1; ${b} }`);
+    }
   // ---- the C file: same block loop as the library's generated worklet
   const moved = (k) => mods.filter((x) => x.param === k);
   const parExpr = params.map((p, i) => {
@@ -568,20 +582,22 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_")) {
   const c = `/* generated from the dsp kernel "${type}" */
 typedef struct { ${[...fields].map(([k, v]) => (v.t === "arr" ? `${v.el} ${id(k)}[${v.len}];` : `${v.t === "bool" ? "int" : "double"} ${id(k)};`)).join(" ") || "int unused;"} } ${P}_state;
 static const ${P}_state ${P}_INIT = { ${[...fields].map(([, v]) => v.init).join(", ") || "0"} };
-typedef struct { float in[${NI}][MAXV][128], out[${NO}][MAXV][128], par[${NP}]; int conn[${NI}], nv, live[MAXV]; double sr; ${P}_state st[MAXV]; ${NT ? `Table tab[${NT}]; ${tables.map((t) => `float t${t.i}[8][${t.len}];`).join(" ")}` : ""} } ${P}_t;
+typedef struct { float in[${NI}][MAXV][128], out[${NO}][MAXV][128], par[${NP}]; int conn[${NI}], nv, live[MAXV]; double sr; ${P}_state st[${states}]; ${NT ? `Table tab[${NT}]; ${live ? tables.map((t) => `float t${t.i}[8][${t.len}];`).join(" ") : ""}` : ""} } ${P}_t;
 ${tables
-  .map(
-    (t) =>
-      `static const float ${P}_t${t.i}[${t.len}] = {${Array.from(t.data, (x) => num(x) + "f")
-        .join(",")
-        .replaceAll(")f", ")")}};`,
+  .map((t) =>
+    !live
+      ? `static float ${P}_t${t.i}[${t.len}];`
+      : `static const float ${P}_t${t.i}[${t.len}] = {${Array.from(t.data, (x) => num(x) + "f")
+          .join(",")
+          .replaceAll(")f", ")")}};`,
   )
   .join("\n")}
 ${topC.join("\n")}
+${live ? "" : `static void ${P}_tables(void) { ${tables.map((t) => (t.init ? `for (int i = 0; i < ${t.len}; i++) { const double v = ${P}_i${t.i}((double)i, ${t.len}.0); ${P}_t${t.i}[i] = v - v == 0 ? (float)v : 0.0f; }` : "")).join(" ")} }`}
 static inline void ${P}_kernel(${P}_t *m, ${P}_state *s, int voice${inputs.map((_, i) => `, double in_${i}`).join("")}${params.map((_, i) => `, double par_${i}`).join("")}${outputs.map((_, i) => `, double *o_${i}`).join("")}) {
 ${body.replace(/\bout_(\d+)\b/g, "(*o_$1)")}
 }
-static void ${P}_init(${P}_t *m, int voices, double sr) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; for(int v=0;v<MAXV;v++){m->st[v]=${P}_INIT;m->live[v]=1;} ${params.map((p, i) => `m->par[${i}]=${num(p.default)};`).join(" ")} ${tables.map((t) => `memcpy(m->t${t.i}[0],${P}_t${t.i},sizeof ${P}_t${t.i}); tab_init(&m->tab[${t.i}],&m->t${t.i}[0][0],${t.len});`).join(" ")} }
+static void ${P}_init(${P}_t *m, int voices, double sr) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; for(int v=0;v<${states};v++){m->st[v]=${P}_INIT;m->live[v]=1;} ${params.map((p, i) => `m->par[${i}]=${num(p.default)};`).join(" ")} ${tables.map((t) => (live ? `memcpy(m->t${t.i}[0],${P}_t${t.i},sizeof ${P}_t${t.i}); tab_init(&m->tab[${t.i}],&m->t${t.i}[0][0],${t.len});` : `tab_init(&m->tab[${t.i}],${P}_t${t.i},${t.len});`)).join(" ")} }
 static void ${P}_process(${P}_t *m, int act, double frame0, int n) {
   if(act<1)act=1; if(act>m->nv)act=m->nv;
   for(int v=act;v<m->nv;v++) if(m->live[v]){m->st[v]=${P}_INIT;m->live[v]=0;}

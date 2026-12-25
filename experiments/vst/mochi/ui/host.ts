@@ -1,0 +1,46 @@
+// What the page needs from whoever makes the sound: the plugin, or audiorective in this very page.
+export interface Knob {
+  id: string;
+  label: string;
+  unit: string;
+  log: number;
+  choices: string[];
+  min: number;
+  max: number;
+  def: number;
+}
+export interface Events {
+  /** Every knob as 0..1, in table order: sent at the start and whenever the DAW moves one. */
+  knobs(values: number[]): void;
+  /** Grains that really started: slot number and the packed report of grain.ts. */
+  grains(list: [number, number][]): void;
+  /** The loudest sample since the last call. */
+  level(peak: number): void;
+  /** Notes sounding now. */
+  notes(list: number[]): void;
+}
+export interface Host {
+  /** `phase`: a drag begins, moves, ends, so the DAW can write automation. */
+  set(i: number, value: number, phase: "begin" | "move" | "end"): void;
+  note(n: number, velocity: number): void;
+}
+export const toValue = (k: Knob, n: number) =>
+  k.choices.length ? Math.round(n * (k.choices.length - 1)) : k.log ? k.min * (k.max / k.min) ** n : k.min + (k.max - k.min) * n;
+export const toNorm = (k: Knob, v: number) =>
+  k.choices.length ? v / (k.choices.length - 1) : k.log ? Math.log(v / k.min) / Math.log(k.max / k.min) : (v - k.min) / (k.max - k.min);
+
+/** The plugin window: short text messages through the web view (plugin/view_linux.c). */
+export function pluginHost(e: Events): Host {
+  const post = (s: string) => (window as any).webkit.messageHandlers.host.postMessage(s);
+  (window as any).fromPlugin = (m: { p?: number[]; g?: [number, number][]; l?: number; n?: number[] }) => {
+    if (m.p) e.knobs(m.p);
+    if (m.n) e.notes(m.n);
+    if (m.g) e.grains(m.g);
+    if (m.l !== undefined) e.level(m.l);
+  };
+  post("r");
+  return {
+    set: (i, v, phase) => post(`${phase === "begin" ? "b" : phase === "end" ? "e" : "p"} ${i} ${v.toFixed(6)}`),
+    note: (n, v) => post(`${v > 0 ? "n" : "o"} ${n} ${v.toFixed(3)}`),
+  };
+}

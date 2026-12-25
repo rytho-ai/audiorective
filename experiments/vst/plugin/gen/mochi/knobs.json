@@ -1,0 +1,14 @@
+[
+  { "id": "grains.sound", "label": "Snack", "unit": "", "log": 0, "choices": ["choir", "bells", "strings", "bubbles"], "min": 0, "max": 3, "def": 0 },
+  { "id": "grains.position", "label": "Position", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.3 },
+  { "id": "grains.spray", "label": "Spray", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.12 },
+  { "id": "grains.size", "label": "Grain size", "unit": "s", "log": 1, "choices": [], "min": 0.02, "max": 0.5, "def": 0.16 },
+  { "id": "grains.density", "label": "Density", "unit": "", "log": 1, "choices": [], "min": 2, "max": 80, "def": 22 },
+  { "id": "grains.tune", "label": "Tune", "unit": "st", "log": 0, "choices": [], "min": -12, "max": 12, "def": 0 },
+  { "id": "grains.sparkle", "label": "Sparkle", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.15 },
+  { "id": "grains.spread", "label": "Spread", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.7 },
+  { "id": "env.attack", "label": "Attack", "unit": "s", "log": 1, "choices": [], "min": 0.001, "max": 1, "def": 0.06 },
+  { "id": "env.release", "label": "Release", "unit": "s", "log": 1, "choices": [], "min": 0.02, "max": 2, "def": 0.7 },
+  { "id": "space.space", "label": "Space", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.45 },
+  { "id": "space.volume", "label": "Volume", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.6 }
+]

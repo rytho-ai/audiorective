@@ -5,7 +5,7 @@ import path from "path";
 import { chromium } from "playwright-core";
 import { bundle, here } from "../load.mjs";
 import { notes, FRAMES } from "./notes.mjs";
-const js = fs.readFileSync(await bundle("src/patch.ts", "patch.web.mjs"));
+const js = fs.readFileSync(await bundle(`${process.argv[2] ?? "src"}/patch.ts`, `${process.argv[2] ?? "src"}.web.mjs`));
 const srv = http.createServer((q, r) => {
   const j = q.url === "/p.mjs";
   r.setHeader("content-type", j ? "text/javascript" : "text/html");
@@ -18,9 +18,9 @@ page.on("console", (m) => console.log("page:", m.text()));
 await page.goto(`http://127.0.0.1:${srv.address().port}/`);
 const out = await page.evaluate(
   async ([notes, FRAMES]) => {
-    const { buildInBrowser } = await import("/p.mjs");
+    const { build, patch } = await import("/p.mjs");
     const c = new OfflineAudioContext(2, FRAMES, 48000);
-    const m = await buildInBrowser(c);
+    const m = await build(patch, c);
     for (const [at, n, v] of notes) {
       const when = (at - 0.5) / 48000;
       if (v) m.keys.noteOn(n, { velocity: v / 127, when });
@@ -39,7 +39,7 @@ const out = await page.evaluate(
   },
   [notes, FRAMES],
 );
-fs.writeFileSync(path.join(here, "build/browser.f32"), Buffer.concat(out.ch.map((c) => Buffer.from(c, "base64"))));
+fs.writeFileSync(path.join(here, `build/browser-${process.argv[2] ?? "src"}.f32`), Buffer.concat(out.ch.map((c) => Buffer.from(c, "base64"))));
 console.log("browser render ms", out.ms.toFixed(0));
 await br.close();
 srv.close();

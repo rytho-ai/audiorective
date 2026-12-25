@@ -1,0 +1,189 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Mochi</title>
+    <style>
+      :root {
+        --ink: #40302b;
+        --soft: #8d7a70;
+        --line: #dccfbf;
+        --paper: #f6efe4;
+        --jelly: 255 158 138;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--paper);
+        color: var(--ink);
+        overflow: hidden;
+        font:
+          600 13px/1.2 ui-rounded,
+          "Noto Sans CJK TC",
+          "PingFang TC",
+          "Noto Sans TC",
+          system-ui,
+          sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      body {
+        display: grid;
+        place-items: center;
+      }
+      #stage {
+        position: relative;
+        width: 860px;
+        height: 600px;
+        transform-origin: center;
+      }
+      canvas {
+        position: absolute;
+        inset: 0;
+        width: 860px;
+        height: 600px;
+        touch-action: none;
+      }
+      #snacks {
+        position: absolute;
+        left: 26px;
+        top: 92px;
+        display: grid;
+        gap: 12px;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      .snack {
+        width: 74px;
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+        padding: 8px 0 7px;
+        border-radius: 18px;
+        color: var(--soft);
+        transition:
+          background 0.15s,
+          transform 0.12s;
+      }
+      .snack:hover {
+        background: #fffaf2;
+      }
+      .snack:active {
+        transform: scale(0.94);
+      }
+      .snack[aria-pressed="true"] {
+        background: #fffaf2;
+        color: var(--ink);
+        box-shadow:
+          0 1px 0 var(--line),
+          0 6px 16px rgb(90 60 40 / 0.08);
+      }
+      #knobs {
+        position: absolute;
+        right: 24px;
+        top: 74px;
+        display: grid;
+        grid-template-columns: 66px 66px;
+        gap: 16px 6px;
+      }
+      .knob {
+        display: grid;
+        justify-items: center;
+        gap: 5px;
+        cursor: ns-resize;
+        touch-action: none;
+        color: var(--soft);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .knob svg {
+        width: 46px;
+        height: 46px;
+        overflow: visible;
+      }
+      .knob .t {
+        fill: none;
+        stroke: var(--line);
+        stroke-width: 5;
+        stroke-linecap: round;
+      }
+      .knob .v {
+        fill: none;
+        stroke: rgb(var(--jelly));
+        stroke-width: 5;
+        stroke-linecap: round;
+      }
+      .knob circle {
+        fill: #fffaf2;
+        filter: drop-shadow(0 2px 3px rgb(90 60 40 / 0.18));
+      }
+      .knob .d {
+        fill: var(--ink);
+        filter: none;
+      }
+      .knob:hover,
+      .knob.on {
+        color: var(--ink);
+      }
+      .knob:first-child:nth-last-child(odd) {
+        grid-column: 1 / -1;
+      }
+      #keys {
+        position: absolute;
+        left: 50%;
+        bottom: 20px;
+        transform: translateX(-50%);
+        display: flex;
+      }
+      .key {
+        width: 36px;
+        height: 62px;
+        margin: 0 2px;
+        border-radius: 10px 10px 18px 18px;
+        background: #fffaf2;
+        box-shadow:
+          inset 0 0 0 1px var(--line),
+          0 3px 0 var(--line);
+        touch-action: none;
+      }
+      .key.b {
+        width: 26px;
+        height: 38px;
+        margin: 0 -13px;
+        z-index: 1;
+        background: #6d5a52;
+        box-shadow: 0 3px 0 #54443d;
+        border-radius: 8px 8px 13px 13px;
+      }
+      .key.on {
+        background: rgb(var(--jelly));
+        transform: translateY(3px);
+        box-shadow: inset 0 0 0 1px rgb(var(--jelly));
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="c" role="img"></canvas>
+      <div id="snacks" role="group"></div>
+      <div id="knobs"></div>
+      <div id="keys"></div>
+    </main>
+    <!--SCRIPT-->
+  </body>
+</html>

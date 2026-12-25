@@ -1,20 +1,23 @@
-// patch.ts -> plugin/gen/synth.h: every module as C, the cables as copies in signal order, and the table of knobs the DAW sees.
+// <folder>/patch.ts -> plugin/gen/<folder>/synth.h: every module as C, the cables as copies in signal order, and the table of knobs the DAW sees.
+// node gen.mjs [src | mochi]
 import fs from "fs";
 import path from "path";
 import { load, here } from "./load.mjs";
 import { toC } from "./gen-kernel.mjs";
+const folder = process.argv[2] ?? "src";
 const {
   mod: { patch },
   specs,
-} = await load();
-const typeOf = Object.fromEntries(Object.entries(patch.modules).map(([k, T]) => [k, T.type]));
+} = await load(`${folder}/patch.ts`, `${folder}.node.mjs`);
+const mixes = patch.mixes; // VoiceMix, folded to one signal: written by hand below
 const spec = (k) => {
-  const s = specs.get(typeOf[k]);
+  const s = specs.get(patch.modules[k]?.type);
   if (!s) throw new Error(`module "${k}" is not a dsp module, so it has no C version`);
   return s;
 };
+const voicesOf = (k) => (k in mixes || [...spec(k).inputs, ...spec(k).outputs].some((p) => p.voices) ? patch.voices : 1);
 const C = new Map();
-for (const k in patch.modules) if (!C.has(spec(k).type)) C.set(spec(k).type, toC(spec(k)));
+for (const k in patch.modules) if (!C.has(spec(k).type)) C.set(spec(k).type, toC(spec(k), undefined, { states: voicesOf(k), live: false }));
 const nameOf = (k) => C.get(spec(k).type).name;
 const cables = patch.cables.map(([a, b]) => {
   const [fm, fj] = a.split("."),
@@ -22,8 +25,9 @@ const cables = patch.cables.map(([a, b]) => {
   return { fm, fj, tm, tj };
 });
 const KEYS = ["pitch", "gate", "velocity"]; // what plugin/keys.h makes, after MidiToCv
+const all = [...Object.keys(patch.modules), ...Object.keys(mixes)];
 const order = [],
-  left = new Set(Object.keys(patch.modules));
+  left = new Set(all);
 while (left.size) {
   const next = [...left].find((k) => cables.every((c) => c.tm !== k || !left.has(c.fm)));
   if (!next) throw new Error("the patch has a feedback loop");
@@ -35,65 +39,116 @@ const port = (list, key, what) => {
   if (i < 0) throw new Error(`no jack ${what}`);
   return i;
 };
-const from = (c) => (c.fm === "keys" ? `s->keys.out[${KEYS.indexOf(c.fj)}]` : `s->${c.fm}.out[${port(spec(c.fm).outputs, c.fj, c.fm + "." + c.fj)}]`);
-const used = new Set();
-for (const c of cables)
-  if (c.tm !== "mix") {
-    const k = `${c.tm}.${c.tj}`;
-    if (used.has(k)) throw new Error(`two cables into ${k}: not handled`);
-    used.add(k);
+/** Where a source writes: C text of `float x[voices][128]`, and whether it carries voices. */
+const source = (m, j) => {
+  if (m === "keys")
+    return {
+      c: `s->keys.out[${port(
+        KEYS.map((key) => ({ key })),
+        j,
+        "keys." + j,
+      )}]`,
+      voices: true,
+    };
+  if (m in mixes) {
+    if (j !== "left" && j !== "right") throw new Error(`no jack ${m}.${j}`);
+    return { c: `s->${m}.out`, voices: false };
   }
+  const i = port(spec(m).outputs, j, `${m}.${j}`);
+  return { c: `s->${m}.out[${i}]`, voices: spec(m).outputs[i].voices };
+};
+const used = new Set();
+const copy = (c) => {
+  const what = `${c.tm}.${c.tj}`;
+  if (used.has(what)) throw new Error(`two cables into ${what}: not handled`);
+  used.add(what);
+  const a = source(c.fm, c.fj);
+  const i = c.tm in mixes ? 0 : port(spec(c.tm).inputs, c.tj, what);
+  const voices = c.tm in mixes || spec(c.tm).inputs[i].voices;
+  if (a.voices !== voices) throw new Error(`${c.fm}.${c.fj} -> ${what}: one side carries voices and the other does not`);
+  const to = c.tm in mixes ? `s->${c.tm}.in` : `s->${c.tm}.in[${i}]`;
+  return `  for (int v = 0; v < ${voices ? "VOICES" : 1}; v++) memcpy(${to}[v], ${a.c}[v], (size_t)n * 4);\n`;
+};
 const f = (x) => (Number.isInteger(+x) ? `${+x}.0` : String(+x));
-const mixDefs = { level: { key: "level", min: 0, max: 1, default: patch.mix.level } };
+const start = (m, p) => {
+  const v = patch.set[m]?.[p.key];
+  return typeof v === "string" ? patch.modules[m].describe().params[p.key].choices.indexOf(v) : +(v ?? p.default);
+};
 const knobs = patch.knobs.map((id) => {
   const [m, k] = id.split(".");
-  const d = m === "mix" ? { label: "Volume" } : patch.modules[m].describe().params[k];
-  const p = m === "mix" ? mixDefs[k] : spec(m).params.find((x) => x.key === k);
+  if (m in mixes) return { id, label: "Volume", unit: "", log: 0, choices: [], min: 0, max: 1, def: mixes[m].level, at: `s->${m}.level` };
+  const d = patch.modules[m].describe().params[k];
+  const i = spec(m).params.findIndex((x) => x.key === k);
+  const p = spec(m).params[i];
   return {
     id,
     label: d.label ?? k,
     unit: d.unit && d.unit !== "normalized" ? d.unit : "",
     log: d.scale === "log" ? 1 : 0,
+    choices: d.choices ?? [],
     min: p.min,
     max: p.max,
-    def: +(patch.set[m]?.[k] ?? p.default),
-    at: m === "mix" ? "s->level" : `s->${m}.par[${spec(m).params.findIndex((x) => x.key === k)}]`,
+    def: start(m, p),
+    at: `s->${m}.par[${i}]`,
   };
 });
-const last = cables.filter((c) => c.tm === "mix");
-if (last.length !== 1) throw new Error("one cable into the mix expected");
-const h = `/* generated by gen.mjs from src/patch.ts; do not edit */
+const [outL, outR] = patch.outs.map((o) => {
+  const a = source(...o.split("."));
+  if (a.voices) throw new Error(`${o} carries voices; mix them first`);
+  return a.c;
+});
+const watch = Object.keys(patch.modules).flatMap((k) => C.get(spec(k).type).reports);
+const q = JSON.stringify;
+const h = `/* generated by gen.mjs from ${folder}/patch.ts; do not edit */
 #include "rt.h"
 #include "keys.h"
+#define PLUG_NAME ${q(patch.name)}
+#define PLUG_ID ${q(patch.id)}
+#define PLUG_ABOUT ${q(patch.about)}
+/* reports in key order: ${watch.join(", ") || "none"} */
 ${[...C.values()].map((x) => x.c).join("\n")}
 #define VOICES ${patch.voices}
 #define KNOBS ${knobs.length}
-typedef struct { const char *id, *label, *unit; int log; double min, max, def; } Knob;
+typedef struct { const char *id, *label, *unit; int log, steps; const char *names[8]; double min, max, def; } Knob;
 static const Knob KNOB[KNOBS] = {
-${knobs.map((k) => `  {${[k.id, k.label, k.unit].map((x) => JSON.stringify(x)).join(", ")}, ${k.log}, ${f(k.min)}, ${f(k.max)}, ${f(k.def)}},`).join("\n")}
+${knobs.map((k) => `  {${[k.id, k.label, k.unit].map(q).join(", ")}, ${k.log}, ${k.choices.length}, {${k.choices.map(q).join(", ") || "0"}}, ${f(k.min)}, ${f(k.max)}, ${f(k.def)}},`).join("\n")}
 };
+typedef struct { float in[VOICES][128], out[1][128], level, was; } Mix;
+/* the level moves in a straight line across a quantum */
+static void mix_process(Mix *m, int at, int n) { for (int i = 0; i < n; i++) { float x = 0; for (int v = 0; v < VOICES; v++) x += m->in[v][i]; m->out[0][i] = x * (m->was + (m->level - m->was) * (float)(at + i + 1) / 128.0f); } }
 typedef struct { Keys keys; ${Object.keys(patch.modules)
   .map((k) => `${nameOf(k)}_t ${k};`)
-  .join(" ")} float level, level0; double sr, glide, knob[KNOBS]; int64_t frame; } Synth;
+  .join(" ")} ${Object.keys(mixes)
+  .map((k) => `Mix ${k};`)
+  .join(" ")} double sr, glide, knob[KNOBS]; int64_t frame; } Synth;
+/* fills the shared tables; once, before the first synth is made */
+static void synth_tables(void) { ${[...C.values()].map((x) => `${x.name}_tables();`).join(" ")} }
 static void synth_put(Synth *s) { ${knobs.map((k, i) => `${k.at} = (float)s->knob[${i}];`).join(" ")} }
+static void synth_was(Synth *s) { ${Object.keys(mixes)
+  .map((k) => `s->${k}.was = s->${k}.level;`)
+  .join(" ")} }
 static void synth_init(Synth *s, double sr) {
   memset(s, 0, sizeof *s); s->sr = sr; s->glide = 1 - exp(-128 / (0.01 * sr)); keys_init(&s->keys, VOICES, sr);
   ${Object.keys(patch.modules)
     .map(
       (k) =>
-        `${nameOf(k)}_init(&s->${k}, VOICES, sr);` +
-        Object.entries(patch.set[k] ?? {})
-          .map(([p, v]) => ` s->${k}.par[${spec(k).params.findIndex((x) => x.key === p)}] = (float)${f(v)};`)
+        `${nameOf(k)}_init(&s->${k}, ${voicesOf(k)}, sr);` +
+        Object.keys(patch.set[k] ?? {})
+          .map((p) => spec(k).params.findIndex((x) => x.key === p))
+          .map((i) => ` s->${k}.par[${i}] = (float)${f(start(k, spec(k).params[i]))};`)
           .join(""),
     )
     .join("\n  ")}
+  ${Object.entries(mixes)
+    .map(([k, v]) => `s->${k}.level = (float)${f(v.level)};`)
+    .join(" ")}
   for (int i = 0; i < KNOBS; i++) s->knob[i] = KNOB[i].def;
-  synth_put(s); s->level0 = s->level;
+  synth_put(s); synth_was(s);
 }
 /* n frames that stay inside one 128-frame quantum of the engine's own count, as the browser renders them. target: the knob values wanted now. */
 static void synth_process(Synth *s, const double *target, float *l, float *r, int n) {
   const int at = (int)(s->frame & 127);
-  if (at == 0) { s->level0 = s->level; for (int i = 0; i < KNOBS; i++) { double d = target[i] - s->knob[i]; s->knob[i] = fabs(d) < 1e-6 * (KNOB[i].max - KNOB[i].min) ? target[i] : s->knob[i] + d * s->glide; } synth_put(s); }
+  if (at == 0) { synth_was(s); for (int i = 0; i < KNOBS; i++) { double d = target[i] - s->knob[i]; s->knob[i] = KNOB[i].steps || fabs(d) < 1e-6 * (KNOB[i].max - KNOB[i].min) ? target[i] : s->knob[i] + d * s->glide; } synth_put(s); }
   const double f0 = (double)s->frame;
   keys_render(&s->keys, n);
 ${order
@@ -101,17 +156,17 @@ ${order
     (k) =>
       cables
         .filter((c) => c.tm === k)
-        .map(
-          (c) =>
-            `  for (int v = 0; v < VOICES; v++) memcpy(s->${k}.in[${port(spec(k).inputs, c.tj, k + "." + c.tj)}][v], ${from(c)}[v], (size_t)n * 4);\n`,
-        )
-        .join("") + `  ${nameOf(k)}_process(&s->${k}, VOICES, f0, n);`,
+        .map(copy)
+        .join("") + (k in mixes ? `  mix_process(&s->${k}, at, n);` : `  ${nameOf(k)}_process(&s->${k}, ${voicesOf(k)}, f0, n);`),
   )
   .join("\n")}
-  for (int i = 0; i < n; i++) { float x = 0; for (int v = 0; v < VOICES; v++) x += ${from(last[0])}[v][i]; l[i] = r[i] = x * (s->level0 + (s->level - s->level0) * (float)(at + i + 1) / 128.0f); }
+  memcpy(l, ${outL}[0], (size_t)n * 4); memcpy(r, ${outR}[0], (size_t)n * 4);
   s->frame += n;
 }
 `;
-fs.mkdirSync(path.join(here, "plugin/gen"), { recursive: true });
-fs.writeFileSync(path.join(here, "plugin/gen/synth.h"), h);
-console.log("modules", order.join(" -> "), "| knobs", knobs.length, "| lines", h.split("\n").length);
+const out = path.join(here, "plugin/gen", folder);
+fs.mkdirSync(out, { recursive: true });
+fs.writeFileSync(path.join(out, "synth.h"), h);
+// the same table for the page
+fs.writeFileSync(path.join(out, "knobs.json"), JSON.stringify(knobs.map(({ at, ...k }) => k)) + "\n");
+console.log(patch.name, "| modules", order.join(" -> "), "| knobs", knobs.length, "| lines", h.split("\n").length);

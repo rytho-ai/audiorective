@@ -1,8 +1,33 @@
 # VST3 probe
 
+Two instruments: a plain test synth (`src/`) and **Mochi** (`mochi/`), a granular synth whose window is a web page. Mochi comes first here; the rest of the page is about the test synth and the machinery both share.
+
+## Mochi
+
+A jelly rabbit that eats sounds and sings them back in grains. Keys -> grains (8 voices, up to 16 grains each) -> room.
+
+| Part of the rabbit    | What it is                                                                  |
+| --------------------- | --------------------------------------------------------------------------- |
+| Marks round the edge  | the peaks of the sound itself; the lit ones are where grains are taken from |
+| Drag on the body      | position in the sound; towards the middle, grains come from everywhere      |
+| Left and right ear    | length and number of grains                                                 |
+| Bubbles and stars     | the grains the engine really started; stars are the ones an octave up       |
+| Mouth and inner light | the output level                                                            |
+| Snacks                | the four sounds, made by formulas, so no audio file ships                   |
+
+The same page plays alone in a browser (`build/mochi/index.html`, sound by audiorective) and as the plugin window (sound by the generated C). In the plugin the page runs in a process of its own and talks to the plugin over a socket; the audio thread only touches lock-free queues. A drag in the page reaches the DAW as a parameter gesture, and the DAW's automation moves the page.
+
+Checked on Linux, 2026-12-25: at most -142 dB from the browser over the 10 s tune; identical at block sizes 32 to 4096; state survives; pluginval strictness 10 passes, its editor tests included; the slowest block takes 71 us of 2667; killing the page's process while a note sounds does not touch the sound, and closing the window leaves no process behind. REAPER 7.86 shows the window, and drags in it arrive as parameter changes.
+
+Not there yet: a window on macOS and Windows (they show the DAW's sliders), loading your own sound, resizing, and typing on the computer keyboard inside a DAW is untested. The window needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`), which many Linux desktops have.
+
+Build: `node gen.mjs mochi && node mochi/build-ui.mjs`, then the cmake lines below.
+
+## The test synth
+
 An experiment, not a package: an audiorective synth, written once as a list of modules and cables (`src/patch.ts`), built in the browser by audiorective and turned into a VST3 by `gen.mjs`.
 
-    src/patch.ts -> gen.mjs (dsp kernels and cables to C) -> plugin/plugin.c (CLAP) -> clap-wrapper -> VST3
+    <folder>/patch.ts -> gen.mjs (dsp kernels and cables to C) -> plugin/plugin.c (CLAP) -> clap-wrapper -> VST3
 
 Signal: keys -> VCO -> VCF -> VCA -> velocity VCA -> mix, with one envelope on the filter and the amplifier; 8 voices, 10 knobs. `src/vco.ts` is the oscillator of `@audiorective/synth` rewritten as a `dsp()` kernel. No package was changed.
 
@@ -39,9 +64,9 @@ Needs Apple's command line tools (`xcode-select --install`) and cmake (`brew ins
     cd audiorective-vst/experiments/vst
     ./build-mac.sh
 
-It fetches the pinned SDKs, compares the sound with the Linux render, builds one VST3 and one AU for Apple silicon and Intel, installs both for the current user and runs Apple's `auval`. `./build-mac.sh --remove` takes them away again. The plugins are signed for this Mac only; giving them to others needs an Apple developer account.
+It fetches the pinned SDKs, compares the sound with the Linux render, builds a VST3 and an AU of each instrument for Apple silicon and Intel, installs both for the current user and runs Apple's `auval`. `./build-mac.sh --remove` takes them away again. The plugins are signed for this Mac only; giving them to others needs an Apple developer account.
 
-AU identity: type `aumu`, subtype `Arps`, manufacturer `Ryto`. These are for the experiment; a product needs its own, and they must never change after release.
+AU identity: type `aumu`, subtype `Arps` (`Moch` for Mochi), manufacturer `Ryto`. These are for the experiment; a product needs its own, and they must never change after release.
 
 ## Run it on Linux
 
@@ -49,7 +74,7 @@ Needs clang, cmake and a folder with checkouts of [clap](https://github.com/free
 
     pnpm install                      # in the repo root
     npm install                       # here
-    node gen.mjs
+    node gen.mjs src; node gen.mjs mochi; node mochi/build-ui.mjs
     cmake -S . -B build/cmake -DSDKS=<folder> -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake --parallel
 
-The plugin is in `build/cmake/out`. Checks: `clang -O2 -rdynamic -o build/native test/native.c -ldl -lm` then `node test/vco.mjs`; `CHROME=<chrome> node test/browser.mjs` then `python test/vst.py` (needs pedalboard); `test/reaper.sh <REAPER folder> <output folder>`; `test/realtime.c`.
+The plugin is in `build/cmake/out`. Checks: `clang -O2 -rdynamic -o build/native test/native.c -ldl -lm` then `node test/vco.mjs`; `CHROME=<chrome> node test/browser.mjs` then `python test/vst.py` (needs pedalboard); `test/reaper.sh <REAPER folder> <output folder>`; `test/realtime.c`; `test/view.c` for the window.

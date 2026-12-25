@@ -12,6 +12,7 @@ int main(int c, char **a) {
   if (c < 3) return 2;
   int at[256], n = 0, k, v; FILE *f = fopen(a[1], "r"); if (!f) return puts("no notes file"), 2;
   while (n < 256 && fscanf(f, "%d %d %d", &at[n], &k, &v) == 3) { ev[n] = (clap_event_midi_t){{sizeof *ev, 0, 0, CLAP_EVENT_MIDI, 0}, 0, {(uint8_t)(v ? 0x90 : 0x80), (uint8_t)k, (uint8_t)v}}; n++; } fclose(f);
+  probe_init("");
   clap_host_t host = {CLAP_VERSION_INIT, NULL, "render", "", "", "", hx, hn, hn, hn};
   const clap_plugin_factory_t *fac = probe_factory(CLAP_PLUGIN_FACTORY_ID); const clap_plugin_t *p = fac->create_plugin(fac, &host, DESC.id);
   p->init(p); p->activate(p, 48000, 1, 512); p->start_processing(p);

@@ -1,6 +1,5 @@
 // The synth: one list of modules and cables. The browser builds it with audiorective; gen.mjs turns the same list into C.
-import { VoiceMix, defineGraph, defineModule, jack, param } from "@audiorective/core";
-import { MidiToCv } from "@audiorective/midi/web";
+import { defineModule, jack, param } from "@audiorective/core";
 import { Env, Vca } from "@audiorective/synth";
 import { vcfKernel } from "../../../apps/skiff-rack/src/engine/kernels";
 import { DspVco } from "./vco";
@@ -29,6 +28,9 @@ export const Vcf = defineModule({
 });
 
 export const patch = {
+  name: "Audiorective Probe Synth",
+  id: "ai.rytho.audiorective.vst-probe",
+  about: "A synth written with audiorective",
   voices: 8,
   modules: { vco: DspVco, env: Env, vcf: Vcf, vca: Vca, vel: Vca },
   set: {
@@ -38,7 +40,7 @@ export const patch = {
     vca: { level: 0, cv: 1 },
     vel: { level: 0, cv: 1 },
   } as Record<string, Record<string, number | boolean>>,
-  mix: { level: 0.25 },
+  mixes: { mix: { level: 0.25 } } as Record<string, { level: number }>,
   cables: [
     ["keys.pitch", "vco.voct"],
     ["keys.gate", "env.gate"],
@@ -50,21 +52,9 @@ export const patch = {
     ["keys.velocity", "vel.cv"],
     ["vel.out", "mix.in"],
   ] as [string, string][],
+  outs: ["mix.left", "mix.left"] as [string, string],
   /** What the DAW shows as parameters. */
   knobs: ["vcf.cutoff", "vcf.reso", "vcf.drive", "vcf.cvamt", "env.attack", "env.decay", "env.sustain", "env.release", "vco.fine", "mix.level"],
 };
 
-export async function buildInBrowser(context: BaseAudioContext) {
-  const types = { keys: MidiToCv, ...patch.modules, mix: VoiceMix } as Record<string, any>;
-  const m: Record<string, any> = {};
-  for (const T of new Set(Object.values(types))) await T.load(context);
-  for (const [k, T] of Object.entries(types)) m[k] = new T(context, { voices: patch.voices, params: k === "mix" ? patch.mix : patch.set[k] });
-  const at = (s: string) => {
-    const [a, b] = s.split(".") as [string, string];
-    return m[a].jacks[b];
-  };
-  const graph = defineGraph(() => [...patch.cables.map(([a, b]) => [at(a), at(b)]), [m.mix, context.destination]] as never, { context });
-  if (graph.refused.value.length) throw new Error(graph.refused.value[0]!.message);
-  for (const x of Object.values(m)) await x.settled();
-  return m;
-}
+export { build } from "./build";
