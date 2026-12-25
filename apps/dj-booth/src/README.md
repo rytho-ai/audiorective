@@ -62,7 +62,7 @@ export const feature: Feature = {
   clears it on every switch). Read state from `app` and the decks (cells, `app.onFrame`), change it only through `app.commands.run`.
 - **A route**: `routes: [...]`; the shell adds a tab after Perform, sorted by `order`.
 - **A Settings section**: `settings: [...]` with `tab` one of `SETTINGS_TABS` (appearance, decks, sync, mixer, audio, library, keyboard,
-  midi). The shell renders the tab list, page header and empty state; the section fills `el` using `ui/rows.ts` (`group`, `segRow`,
+  midi, agent). The shell renders the tab list, page header and empty state; the section fills `el` using `ui/rows.ts` (`group`, `segRow`,
   `toggleRow`, `infoRow`, `buttonRow`). Text is translated with `t()` when the section mounts (the whole shell remounts on a language switch).
 - **A command**: `commands: (app) => CommandDef[]`.
 - **An i18n key**: `strings` in `src/i18n/<feature>.ts`, namespaced by the feature ("simple._", "settings.decks._"). Missing keys fall back to

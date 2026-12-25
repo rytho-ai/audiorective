@@ -93,6 +93,21 @@
   overflow: auto;
   color: var(--muted);
 }
+.mcp-adv {
+  border-top: 1px solid var(--line-soft);
+}
+.mcp-adv > summary {
+  padding: 12px 18px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mcp-adv > summary:hover {
+  color: var(--text);
+}
+.set-row[hidden] {
+  display: none;
+}
 @media (max-width: 640px) {
   .mcp-cmd-row {
     grid-template-columns: minmax(0, 1fr) auto;

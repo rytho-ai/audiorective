@@ -449,3 +449,23 @@
   overflow: auto;
   color: var(--muted);
 }
+.st-mcp-block {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.st-mcp-block[hidden] {
+  display: none;
+}
+.st-adv > summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.st-adv > summary:hover {
+  color: var(--text);
+}
+.st-adv > .st-cmdblock {
+  margin-top: 8px;
+}

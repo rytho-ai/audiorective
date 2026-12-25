@@ -48,8 +48,7 @@ function command(d: Dispose, name: string, label: string, text: () => string): H
 const agent = cell<"claude" | "codex">("claude");
 
 /** One line that starts the agent and brings it to this page; copying it also lets the agent in. Gone once the agent is here. */
-function startBlock(d: Dispose): HTMLElement {
-  const code = h("pre", { class: "st-cmd st-start-cmd", "data-role": "mcp-start-cmd" });
+function startBlock(d: Dispose, code: HTMLElement, showLine: () => void): HTMLElement {
   const label = cell<"copy" | "copied" | "failed">("copy");
   let timer: ReturnType<typeof setTimeout> | undefined;
   const button = h("button", {
@@ -59,6 +58,7 @@ function startBlock(d: Dispose): HTMLElement {
       // Listen first: the agent may be there before the person looks back at the page.
       settings.mcpEnabled.value = true;
       label.value = (await copyText(code.textContent ?? "")) ? "copied" : "failed";
+      if (label.value === "failed") showLine(); // to be copied by hand
       clearTimeout(timer);
       timer = setTimeout(() => (label.value = "copy"), 4000);
     },
@@ -77,7 +77,6 @@ function startBlock(d: Dispose): HTMLElement {
     ),
     button,
     h("div", { class: "st-note" }, t("settings.mcp.start.note")),
-    code,
   );
   d.add(
     effect(() => {
@@ -96,6 +95,8 @@ function startBlock(d: Dispose): HTMLElement {
 export function mcpRows(d: Dispose): HTMLElement[] {
   const status = h("span", { class: "st-mcp-status", "data-role": "mcp-status" });
   const reason = h("div", { class: "st-note", "data-role": "mcp-reason" });
+  const stop = h("button", { class: "pill sm", "data-role": "mcp-stop", onclick: () => (settings.mcpEnabled.value = false) }, t("settings.mcp.stop"));
+  const statusBlock = h("div", { class: "st-mcp-block" });
   const retry = h("button", { class: "pill sm", "data-role": "mcp-retry", onclick: () => mcpReconnect() });
   d.add(
     effect(() => {
@@ -103,6 +104,7 @@ export function mcpRows(d: Dispose): HTMLElement[] {
       const access = mcpAccess.value;
       // An agent that is not there yet is not an error: the person starts it, so the page waits.
       const waiting = state === "connecting" || (state === "failed" && why !== "replaced" && access !== "denied");
+      statusBlock.hidden = state === "off";
       status.dataset.state = waiting ? "connecting" : state;
       status.textContent = t(`settings.mcp.status.${waiting ? "waiting" : state}`);
       reason.textContent =
@@ -123,20 +125,19 @@ export function mcpRows(d: Dispose): HTMLElement[] {
       retry.hidden = state !== "failed" || (why !== "replaced" && !access);
     }),
   );
-  return [
-    startBlock(d),
+  statusBlock.append(h("div", { class: "st-line" }, status, h("span", { class: "st-numwrap" }, retry, stop)), reason);
+  const line = h("pre", { class: "st-cmd st-start-cmd", "data-role": "mcp-start-cmd" });
+  const advanced = h(
+    "details",
+    { class: "st-adv", "data-role": "mcp-advanced" },
+    h("summary", {}, t("settings.mcp.advanced")),
     row(t("settings.mcp.enable"), toggle(d, settings.mcpEnabled, "mcp-enabled"), t("settings.mcp.enable.note")),
     row(t("settings.mcp.port"), numberField(d, settings.mcpPort, { min: 1024, max: 65535, name: "mcp-port" }), t("settings.mcp.port.note")),
-    row(t("settings.mcp.status"), h("span", { class: "st-numwrap" }, status, retry)),
-    row("", reason),
+    row(t("settings.mcp.start.line"), null),
+    line,
     row(t("settings.mcp.forGood"), null, t("settings.mcp.commands.note")),
-    row(
-      "",
-      command(d, "claude", t("settings.mcp.claude"), () => connectCommands("daw-studio", settings.mcpPort.value).claude),
-    ),
-    row(
-      "",
-      command(d, "codex", t("settings.mcp.codex"), () => connectCommands("daw-studio", settings.mcpPort.value).codex),
-    ),
-  ];
+    command(d, "claude", t("settings.mcp.claude"), () => connectCommands("daw-studio", settings.mcpPort.value).claude),
+    command(d, "codex", t("settings.mcp.codex"), () => connectCommands("daw-studio", settings.mcpPort.value).codex),
+  ) as HTMLDetailsElement;
+  return [startBlock(d, line, () => (advanced.open = true)), statusBlock, advanced];
 }

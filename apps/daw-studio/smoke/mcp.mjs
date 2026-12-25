@@ -42,6 +42,8 @@ await run("mcp", async ({ newStudio, errors }) => {
   assert.equal(await page.evaluate(() => window.app.settings.mcpPort.value), 7777);
   assert.equal(await status(), "off");
   assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
+  assert.equal(await page.locator('[data-setting="mcp-port"]').isVisible(), false, "the port and the commands start under Advanced");
+  await page.locator('[data-role="mcp-advanced"] > summary').click();
   assert.match(
     await page.locator('[data-role="mcp-cmd-claude"]').innerText(),
     /^claude mcp add daw-studio -- npx -y @audiorective\/mcp@next --port 7777$/,
@@ -342,7 +344,7 @@ await run("mcp", async ({ newStudio, errors }) => {
     void song;
 
     // ---- off: disconnects, the chip goes away
-    await page.locator('[data-setting="mcp-enabled"]').click();
+    await page.locator('[data-role="mcp-stop"]').click();
     await waitState("off");
     assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false);
     assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
