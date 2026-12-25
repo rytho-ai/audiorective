@@ -27,6 +27,33 @@ describe("fingerNotes", () => {
     expect(found.filter((f, i) => i > 0 && Math.abs(f.fret - found[i - 1].fret) > 5).length).toBeLessThanOrEqual(1);
   });
 
+  it("plays a pentatonic run down and up across all six strings without moving the hand", () => {
+    const run = line([74, 72, 69, 67, 65, 62, 60, 57, 55, 53, 50, 53, 55, 57, 60, 62], 0.25);
+    const found = places(run);
+    sounds(run, found);
+    const frets = found.map((f) => f.fret);
+    expect(Math.max(...frets) - Math.min(...frets)).toBe(3);
+    expect(new Set(found.map((f) => f.string)).size).toBe(6);
+  });
+
+  it("plays a written guitar lick the way its author did", () => {
+    // The lick of Staffroom's guitar template: fifth position, with a bend, a pull-off, a slide and palm-muted notes.
+    const lick = notes([
+      [62, 0, 1],
+      [60, 1, 0.5],
+      [62, 1.5, 0.5],
+      [64, 2, 1],
+      [67, 3, 1],
+      [55, 4, 0.5],
+      [55, 4.5, 0.5],
+      [57, 5, 0.5],
+      [55, 5.5, 0.5],
+      [62, 6, 2],
+    ]);
+    const marks = { n0: { "guitar.bend": { semitones: 2 } }, n1: { "guitar.legato": {} }, n3: { "guitar.slide": {} }, n9: { "guitar.vibrato": {} } };
+    expect(text(places(lick, { marks }))).toBe("3:7 3:5 3:7 2:5 2:8 4:5 4:5 4:7 4:5 3:7");
+  });
+
   it("does not jump between the top of the neck and an open string", () => {
     // Fret 17, then G3, then fret 13: the G is played up there, not on the open third string.
     const found = places(line([81, 67, 77]));
@@ -119,6 +146,20 @@ describe("fingerNotes", () => {
     const found = places(list, { marks: { n0: { "guitar.slide": {} } } });
     expect(found[1].string).toBe(found[0].string);
     expect(found[2].string).not.toBe(found[0].string);
+  });
+
+  it("does not count the slide itself as a move of the hand, so it starts a slide near where the hand is", () => {
+    // From fret 12, a slide of a fourth and back to fret 12: E4 is played at fret 9, not at fret 5, seven frets away.
+    const list = notes([
+      [79, 0, 0.25],
+      [77, 0.25, 0.25],
+      [76, 0.5, 1.25],
+      [64, 1.75, 0.25],
+      [69, 2, 0.5],
+      [76, 2.75, 0.5],
+      [74, 3.25, 0.25],
+    ]);
+    expect(text(places(list, { marks: { n3: { "guitar.slide": {} } } }).slice(2, 5))).toBe("1:12 3:9 3:14");
   });
 
   it("slides an octave on one string, and never into an open string", () => {
