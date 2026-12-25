@@ -36,7 +36,7 @@ int main(int c, char **v) {
   W *plug = gtk_plug_new(parent); view = webkit_web_view_new(); void *m = webkit_web_view_get_user_content_manager(view);
   g_signal_connect_data(m, "script-message-received::host", (Callback)said, NULL, NULL, 0); webkit_user_content_manager_register_script_message_handler(m, "host");
   g_signal_connect_data(view, "context-menu", (Callback)no_menu, NULL, NULL, 0); g_signal_connect_data(plug, "destroy", (Callback)gtk_main_quit, NULL, NULL, 0);
-  gtk_window_set_default_size(plug, w, h); gtk_widget_set_size_request(view, w, h); gtk_container_add(plug, view); const char *lang = getenv("LC_ALL"); if (!lang || !*lang) lang = getenv("LANG"); webkit_web_view_load_html(view, page, lang && !strncmp(lang, "zh", 2) ? "https://mochi.local/?lang=zh" : "https://mochi.local/"); gtk_widget_show_all(plug);
+  gtk_window_set_default_size(plug, w, h); gtk_widget_set_size_request(view, w, h); gtk_container_add(plug, view); webkit_web_view_load_html(view, page, "https://mochi.local/"); gtk_widget_show_all(plug);
   fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK); g_unix_fd_add(0, 1 | 16, more, NULL); /* in, hang-up */
   gtk_main(); return 0;
 }

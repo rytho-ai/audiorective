@@ -17,6 +17,8 @@ A jelly rabbit that eats sounds and sings them back in grains. Keys -> grains (8
 
 The same page plays alone in a browser (`build/mochi/index.html`, sound by audiorective) and as the plugin window (sound by the generated C). In the plugin the page runs in a process of its own and talks to the plugin over a socket; the audio thread only touches lock-free queues. A drag in the page reaches the DAW as a parameter gesture, and the DAW's automation moves the page.
 
+The lettering is [Fredoka](https://github.com/hafontia/Fredoka-One) (SIL Open Font License, `mochi/ui/fredoka-LICENSE.txt`), built into the page.
+
 **Your own sound.** Click the fifth snack to pick a file, or drop one on the page in a browser. The page decodes it (WAV and MP3 tested), mixes it to mono at 48 kHz, evens the loudness and keeps up to 21.8 s; C4 plays it at its own pitch. The plugin saves the samples in the DAW's project, about 2 MB at the full length. Swapping crossfades over 5 ms. In REAPER on Linux a file dragged onto the plugin window goes to REAPER, not to the rabbit, so there it is the click.
 
 **The red button** records the rabbit's own output (mono, up to 21.8 s, then it stops by itself) and feeds it straight back as the fifth snack, replacing what was there. Pressed again and again, the sound eats itself. The audio thread only writes into a buffer made beforehand; a take whose window was closed is dropped.

@@ -7,68 +7,36 @@ import { OWN_MAX, readSound, readTake, type Own } from "./sound";
 declare const PLUGIN: boolean;
 
 const KNOBS = knobTable as Knob[];
-const zh = /^zh/i.test(new URLSearchParams(location.search).get("lang") ?? navigator.language);
-const T = zh
-  ? {
-      choir: "合唱",
-      bells: "鈴鐺",
-      strings: "弦樂",
-      bubbles: "泡泡",
-      yours: "你的聲音",
-      hint: PLUGIN ? "點這裡挑一個聲音檔給牠吃" : "把聲音檔拖給牠，或點這裡挑一個",
-      eating: "嚼嚼…",
-      yum: "好吃！C4 是原本的音高",
-      cut: "太長了，只吃前 21 秒",
-      bad: "這個咬不動，試試 WAV 或 MP3",
-      silent: "這裡面沒有聲音",
-      record: "錄下來",
-      recording: "停止，讓牠吃掉",
-      take: "錄音",
-      again: "吃下自己的聲音了！",
-      size: "顆粒長短",
-      density: "顆粒多寡",
-      position: "取聲位置",
-      spray: "散開",
-      tune: "音高",
-      sparkle: "閃亮",
-      spread: "左右",
-      attack: "起音",
-      release: "餘音",
-      space: "空間",
-      volume: "音量",
-      feed: "餵牠",
-      rabbit: "麻糬兔：拖曳身體選聲音位置，拉耳朵改顆粒",
-    }
-  : {
-      choir: "Choir",
-      bells: "Bells",
-      strings: "Strings",
-      bubbles: "Bubbles",
-      yours: "Your sound",
-      hint: PLUGIN ? "Click to pick a sound file for it" : "Drop a sound file on it, or click to pick one",
-      eating: "Munch…",
-      yum: "Yum! C4 plays it as it was",
-      cut: "Too long: it ate the first 21 seconds",
-      bad: "Can't bite that. Try a WAV or MP3",
-      silent: "There is no sound in it",
-      record: "Record",
-      recording: "Stop and let it eat this",
-      take: "Take",
-      again: "It ate its own voice!",
-      size: "Grain size",
-      density: "Density",
-      position: "Position",
-      spray: "Spray",
-      tune: "Tune",
-      sparkle: "Sparkle",
-      spread: "Width",
-      attack: "Attack",
-      release: "Release",
-      space: "Space",
-      volume: "Volume",
-      feed: "Feed it",
-      rabbit: "Mochi the rabbit: drag its body to pick the place in the sound, pull its ears to change the grains",
-    };
+const T = {
+  choir: "Choir",
+  bells: "Bells",
+  strings: "Strings",
+  bubbles: "Bubbles",
+  yours: "Yours",
+  hint: PLUGIN ? "Pick a sound file to feed it" : "Drop a sound file on Mochi, or click to pick one",
+  eating: "Munch, munch…",
+  yum: "Yum! C4 plays it at its own pitch",
+  cut: "Big bite: it ate the first 21 seconds",
+  bad: "Can't chew that. Try a WAV or an MP3",
+  silent: "Nothing to taste in there",
+  record: "Record",
+  recording: "Stop, and Mochi eats the take",
+  take: "Take",
+  again: "It ate its own song",
+  size: "Grain size",
+  density: "Density",
+  position: "Position",
+  spray: "Spray",
+  tune: "Tune",
+  sparkle: "Sparkle",
+  spread: "Width",
+  attack: "Attack",
+  release: "Release",
+  space: "Space",
+  volume: "Volume",
+  feed: "Feed it",
+  rabbit: "Mochi the rabbit. Drag its body to pick a place in the sound; pull its ears to change the grains",
+};
 type Key = keyof typeof T;
 const at = (id: string) => KNOBS.findIndex((k) => k.id === id);
 const name = (i: number) => T[KNOBS[i]!.id.split(".")[1] as Key];
@@ -110,7 +78,7 @@ const rabbit = new Rabbit($("c") as HTMLCanvasElement, {
   ear: (which, n) => move(which === "left" ? SIZE : DENSITY, n),
   text: (what) =>
     what === "body"
-      ? `${name(POSITION)} ${shown(POSITION, values[POSITION]!)}　${name(SPRAY)} ${shown(SPRAY, values[SPRAY]!)}`
+      ? `${name(POSITION)} ${shown(POSITION, values[POSITION]!)}   ${name(SPRAY)} ${shown(SPRAY, values[SPRAY]!)}`
       : what === "left"
         ? `${name(SIZE)} ${shown(SIZE, values[SIZE]!)}`
         : `${name(DENSITY)} ${shown(DENSITY, values[DENSITY]!)}`,
@@ -129,7 +97,7 @@ const middle = (b: HTMLElement): [number, number] => {
   const r = b.getBoundingClientRect(),
     s = stage.getBoundingClientRect(),
     z = s.width / 860;
-  return [(r.left + r.width / 2 - s.left) / z, (r.top + 30 * z - s.top) / z];
+  return [(r.left + r.width / 2 - s.left) / z, (r.top + 24 * z - s.top) / z];
 };
 const choose = (i: number) => {
   move(SOUND, toNorm(KNOBS[SOUND]!, i), "begin");
@@ -142,7 +110,7 @@ const snacks = KNOBS[SOUND]!.choices.map((c, i) => {
   b.title = i === YOURS ? T.hint : `${T.feed}: ${T[c as Key]}`;
   const p = document.createElement("canvas");
   p.width = p.height = 88;
-  Object.assign(p.style, { position: "static", width: "44px", height: "44px" });
+  Object.assign(p.style, { width: "38px", height: "38px" });
   const g = p.getContext("2d")!;
   picture(g, i);
   const label = document.createElement("span");
@@ -221,12 +189,17 @@ rec.onclick = () => {
 
 // knobs
 const arc = (a: number, b: number) => {
-  const p = (t: number) => `${(23 + 19 * Math.sin(t)).toFixed(2)} ${(23 - 19 * Math.cos(t)).toFixed(2)}`;
-  return `M${p(a)}A19 19 0 ${b - a > Math.PI ? 1 : 0} 1 ${p(b)}`;
+  const p = (t: number) => `${(23 + 20.5 * Math.sin(t)).toFixed(2)} ${(23 - 20.5 * Math.cos(t)).toFixed(2)}`;
+  return `M${p(a)}A20.5 20.5 0 ${b - a > Math.PI ? 1 : 0} 1 ${p(b)}`;
 };
 const A = 2.36;
 const dials = new Map<number, HTMLElement>();
-for (const id of ["space.volume", "grains.tune", "grains.sparkle", "grains.spread", "space.space", "env.attack", "env.release"]) {
+const PLACES: Record<string, string[]> = {
+  grains: ["grains.tune", "grains.sparkle", "grains.spread"],
+  shape: ["env.attack", "env.release", "space.space"],
+  master: ["space.volume"],
+};
+for (const [place, id] of Object.entries(PLACES).flatMap(([p, ids]) => ids.map((x) => [p, x] as const))) {
   const i = at(id),
     k = KNOBS[i]!;
   const el = document.createElement("div");
@@ -236,7 +209,7 @@ for (const id of ["space.volume", "grains.tune", "grains.sparkle", "grains.sprea
   el.setAttribute("aria-label", name(i));
   el.setAttribute("aria-valuemin", "0");
   el.setAttribute("aria-valuemax", "100");
-  el.innerHTML = `<svg viewBox="0 0 46 46"><path class="t" d="${arc(-A, A)}"/><path class="v"/><circle cx="23" cy="23" r="13"/><circle class="d" r="2.2"/></svg><span></span>`;
+  el.innerHTML = `<svg viewBox="0 0 46 46"><path class="t" d="${arc(-A, A)}"/><path class="v"/><circle class="bead" cx="23" cy="23" r="15"/><ellipse cx="18" cy="14.5" rx="4.6" ry="2.4" transform="rotate(-32 18 14.5)" fill="#fff" opacity=".6"/><circle class="d" r="2.3"/></svg><span></span>`;
   let y = 0,
     from = 0;
   el.onpointerdown = (e) => {
@@ -263,7 +236,7 @@ for (const id of ["space.volume", "grains.tune", "grains.sparkle", "grains.sprea
     const d = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02 }[e.key];
     if (d) (e.preventDefault(), once(values[i]! + d));
   };
-  $("knobs").append(el);
+  $(place).append(el);
   dials.set(i, el);
 }
 function paint(i: number) {
@@ -274,8 +247,8 @@ function paint(i: number) {
       t = -A + 2 * A * n;
     el.querySelector(".v")!.setAttribute("d", Math.abs(t - zero) < 0.01 ? "" : arc(Math.min(zero, t), Math.max(zero, t)));
     const d = el.querySelector(".d")!;
-    d.setAttribute("cx", String(23 + 8 * Math.sin(t)));
-    d.setAttribute("cy", String(23 - 8 * Math.cos(t)));
+    d.setAttribute("cx", String(23 + 10 * Math.sin(t)));
+    d.setAttribute("cy", String(23 - 10 * Math.cos(t)));
     const live = el.classList.contains("on") || el.classList.contains("hover");
     el.querySelector("span")!.textContent = live ? shown(i, n) : name(i);
     el.setAttribute("aria-valuenow", String(Math.round(n * 100)));
@@ -298,7 +271,7 @@ const row = "awsedftgyhujkolp;'";
 const keys = new Map<number, HTMLElement>();
 let mouse = -1;
 const play = (n: number, v: number) => host.note(n, v);
-for (let n = 60; n <= 77; n++) {
+for (let n = 60; n <= 84; n++) {
   const el = document.createElement("div");
   el.className = "key" + ([1, 3, 6, 8, 10].includes(n % 12) ? " b" : "");
   el.dataset.n = String(n);

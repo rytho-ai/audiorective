@@ -78,6 +78,7 @@ export class Rabbit {
   private playing: number[] = [];
   private blink = 2;
   private chew = 0;
+  private lift = 0;
   private words = { text: "", until: 0 };
   private last = 0;
   private time = 0;
@@ -252,14 +253,31 @@ export class Rabbit {
     g.clearRect(0, 0, 860, 600);
     g.translate(CX, CY);
     g.lineCap = g.lineJoin = "round";
-    // the shadow it sits on, tinted as light through jelly is
+    // the room: a soft light behind it and the table it sits on, both in its colour
+    const back = g.createRadialGradient(0, -20, 60, 0, -20, 300);
+    back.addColorStop(0, this.tint(0.62, 0.75));
+    back.addColorStop(1, this.tint(0.8, 0));
+    g.fillStyle = back;
+    g.fillRect(-CX, -CY, 860, 600);
+    const top = 96; // the far edge of the table
+    g.beginPath();
+    g.ellipse(430 - CX, top + 620, 1150, 620, 0, 0, 7);
+    const wood = g.createLinearGradient(0, top, 0, 600 - CY);
+    wood.addColorStop(0, this.tint(0.5));
+    wood.addColorStop(1, this.tint(0.2));
+    g.fillStyle = wood;
+    g.fill();
+    g.lineWidth = 2;
+    g.strokeStyle = this.tint(0.82);
+    g.stroke();
+    // its shadow, tinted as light through jelly is
     const sh = g.createRadialGradient(0, 0, 10, 0, 0, 190);
-    sh.addColorStop(0, this.tint(-0.35, 0.4));
-    sh.addColorStop(0.7, this.tint(-0.3, 0.16));
+    sh.addColorStop(0, this.tint(-0.35, 0.62));
+    sh.addColorStop(0.72, this.tint(-0.3, 0.3));
     sh.addColorStop(1, this.tint(-0.3, 0));
     g.save();
-    g.translate(0, R * 0.86 + 2);
-    g.scale(1, 0.13);
+    g.translate(8, R * 0.86);
+    g.scale(1, 0.14);
     g.fillStyle = sh;
     g.beginPath();
     g.arc(0, 0, 190, 0, 7);
@@ -310,6 +328,7 @@ export class Rabbit {
     g.ellipse(-49, 11, 7, 5.5, 0, 0, 7);
     g.fill();
     g.restore();
+    this.drawPaws(g);
     this.drawFace(g);
     this.drawFlying(g, dt);
     this.drawPlace(g);
@@ -462,6 +481,27 @@ export class Rabbit {
     this.flying = this.flying.filter((f) => f.t < 1);
   }
 
+  /** Two paws, padding while it holds a note. */
+  private drawPaws(g: CanvasRenderingContext2D) {
+    this.lift += ((this.playing.length ? 1 : 0) - this.lift) * 0.18;
+    for (const k of [-1, 1]) {
+      const up = this.lift * 9 * Math.max(0, Math.sin(this.time * 9 + (k * Math.PI) / 2));
+      g.save();
+      g.translate(k * 50, R * 0.83 - up);
+      const c = g.createRadialGradient(-7, -8, 2, 0, 0, 30);
+      c.addColorStop(0, this.tint(0.8));
+      c.addColorStop(1, this.tint(0.12));
+      g.fillStyle = c;
+      g.strokeStyle = this.tint(0.72, 0.9);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(0, 0, 27, 16, 0, 0, 7);
+      g.fill();
+      g.stroke();
+      g.restore();
+    }
+  }
+
   private drawFace(g: CanvasRenderingContext2D) {
     const s = this.squash.x,
       lx = this.look.x.x * 7,
@@ -574,7 +614,7 @@ export class Rabbit {
     g.textAlign = "center";
     const w = g.measureText(text).width + 26;
     let x = 0,
-      y = R * 0.86 + 26;
+      y = R * 0.86 + 30;
     if (!saying && part && part !== "body") {
       const e = this.earAt(part);
       x = e.tx + (part === "left" ? -w / 2 - 34 : w / 2 + 34);

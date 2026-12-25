@@ -23,7 +23,10 @@ const peaks = [0, 1, 2, 3].map((k) => {
   return p.map((x) => +(x / top).toFixed(3));
 });
 fs.writeFileSync(path.join(gen, "peaks.json"), JSON.stringify(peaks) + "\n");
-const shell = fs.readFileSync(path.join(here, "mochi/ui/index.html"), "utf8");
+const font = fs.readFileSync(path.join(here, "mochi/ui/fredoka.woff2")).toString("base64");
+const shell = fs
+  .readFileSync(path.join(here, "mochi/ui/index.html"), "utf8")
+  .replace("/*FONT*/", `@font-face { font-family: Fredoka; font-weight: 300 700; src: url(data:font/woff2;base64,${font}) format("woff2"); }`);
 for (const PLUGIN of [true, false]) {
   const r = await esbuild.build({
     entryPoints: [path.join(here, "mochi/ui/main.ts")],

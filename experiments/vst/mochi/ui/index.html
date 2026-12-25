@@ -1,15 +1,17 @@
 <!doctype html>
-<html>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width" />
     <title>Mochi</title>
     <style>
+      /*FONT*/
       :root {
-        --ink: #40302b;
-        --soft: #8d7a70;
-        --line: #dccfbf;
-        --paper: #f6efe4;
+        --ink: #43302b;
+        --quiet: rgb(67 48 43 / 0.66);
+        --line: rgb(67 48 43 / 0.13);
+        --cream: #fffcf6;
+        --paper: #f8f1e7;
         --jelly: 255 158 138;
       }
       * {
@@ -23,10 +25,8 @@
         color: var(--ink);
         overflow: hidden;
         font:
-          600 13px/1.2 ui-rounded,
-          "Noto Sans CJK TC",
-          "PingFang TC",
-          "Noto Sans TC",
+          500 13px/1.15 Fredoka,
+          ui-rounded,
           system-ui,
           sans-serif;
         user-select: none;
@@ -42,19 +42,23 @@
         height: 600px;
         transform-origin: center;
       }
-      canvas {
+      #c {
         position: absolute;
         inset: 0;
         width: 860px;
         height: 600px;
         touch-action: none;
       }
-      #snacks {
+      h1 {
         position: absolute;
-        left: 26px;
-        top: 64px;
-        display: grid;
-        gap: 8px;
+        left: 28px;
+        top: 20px;
+        margin: 0;
+        font-size: 44px;
+        font-weight: 600;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        pointer-events: none;
       }
       button {
         font: inherit;
@@ -64,38 +68,70 @@
         padding: 0;
         cursor: pointer;
       }
+      #snacks {
+        position: absolute;
+        left: 24px;
+        top: 88px;
+        width: 82px;
+        padding: 5px;
+        display: grid;
+        gap: 1px;
+        border-radius: 26px;
+        background: rgb(255 252 246 / 0.82);
+        box-shadow:
+          0 0 0 1px var(--line),
+          0 10px 24px rgb(90 55 40 / 0.07);
+      }
       .snack {
-        width: 74px;
         display: grid;
         justify-items: center;
-        gap: 4px;
-        padding: 8px 0 7px;
-        border-radius: 18px;
-        color: var(--soft);
-        transition:
-          background 0.15s,
-          transform 0.12s;
+        gap: 1px;
+        padding: 3px 0 5px;
+        border-radius: 21px;
+        color: var(--quiet);
+        transition: background 0.2s;
       }
-      .snack:hover {
-        background: #fffaf2;
+      .snack canvas {
+        width: 38px;
+        height: 38px;
+        transition: transform 0.18s cubic-bezier(0.3, 1.8, 0.5, 1);
       }
-      .snack:active {
-        transform: scale(0.94);
+      .snack:hover canvas {
+        transform: scale(1.12) rotate(-5deg);
+      }
+      .snack:active canvas {
+        transform: scale(0.9);
       }
       .snack[aria-pressed="true"] {
-        background: #fffaf2;
+        background: rgb(var(--jelly) / 0.26);
         color: var(--ink);
-        box-shadow:
-          0 1px 0 var(--line),
-          0 6px 16px rgb(90 60 40 / 0.08);
       }
-      #knobs {
+      .snack span {
+        max-width: 66px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .set {
         position: absolute;
-        right: 24px;
-        top: 74px;
+        right: 22px;
+        width: 192px;
         display: grid;
-        grid-template-columns: 66px 66px;
-        gap: 16px 6px;
+        grid-template-columns: repeat(3, 64px);
+        row-gap: 9px;
+      }
+      .set h2 {
+        grid-column: 1 / -1;
+        margin: 0 0 0 7px;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      #grains {
+        top: 88px;
+      }
+      #shape {
+        top: 232px;
       }
       .knob {
         display: grid;
@@ -103,131 +139,140 @@
         gap: 5px;
         cursor: ns-resize;
         touch-action: none;
-        color: var(--soft);
+        color: var(--quiet);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
+        border-radius: 16px;
       }
       .knob svg {
-        width: 46px;
-        height: 46px;
+        width: 54px;
+        height: 54px;
         overflow: visible;
       }
-      .knob .t {
-        fill: none;
-        stroke: var(--line);
-        stroke-width: 5;
-        stroke-linecap: round;
-      }
+      .knob .t,
       .knob .v {
         fill: none;
-        stroke: rgb(var(--jelly));
-        stroke-width: 5;
+        stroke-width: 3.5;
         stroke-linecap: round;
       }
-      .knob circle {
-        fill: #fffaf2;
-        filter: drop-shadow(0 2px 3px rgb(90 60 40 / 0.18));
+      .knob .t {
+        stroke: var(--line);
+      }
+      .knob .v {
+        stroke: color-mix(in srgb, rgb(var(--jelly)) 82%, var(--ink));
+      }
+      .knob .bead {
+        fill: url(#bead);
+        filter: drop-shadow(0 3px 3px rgb(90 55 40 / 0.2));
       }
       .knob .d {
         fill: var(--ink);
-        filter: none;
       }
       .knob:hover,
       .knob.on {
         color: var(--ink);
       }
-      .knob:first-child:nth-last-child(odd) {
-        grid-column: 1 / -1;
+      .knob.on .bead {
+        filter: drop-shadow(0 1px 1px rgb(90 55 40 / 0.25));
       }
-      #keys {
+      #master {
         position: absolute;
-        left: 50%;
+        right: 26px;
         bottom: 20px;
-        transform: translateX(-50%);
-        display: flex;
+        color: var(--ink);
       }
-      .key {
-        width: 36px;
-        height: 62px;
-        margin: 0 2px;
-        border-radius: 10px 10px 18px 18px;
-        background: #fffaf2;
-        box-shadow:
-          inset 0 0 0 1px var(--line),
-          0 3px 0 var(--line);
-        touch-action: none;
+      #master .knob,
+      #rec {
+        width: 78px;
+        color: var(--ink);
       }
-      .key.b {
-        width: 26px;
-        height: 38px;
-        margin: 0 -13px;
-        z-index: 1;
-        background: #6d5a52;
-        box-shadow: 0 3px 0 #54443d;
-        border-radius: 8px 8px 13px 13px;
-      }
-      .key.on {
-        background: rgb(var(--jelly));
-        transform: translateY(3px);
-        box-shadow: inset 0 0 0 1px rgb(var(--jelly));
-      }
-      :focus-visible {
-        outline: 2px solid var(--ink);
-        outline-offset: 3px;
+      #master svg {
+        width: 58px;
+        height: 58px;
       }
       #rec {
         position: absolute;
         left: 26px;
-        bottom: 22px;
-        width: 74px;
+        bottom: 20px;
         display: grid;
         justify-items: center;
-        gap: 6px;
-        color: var(--soft);
+        gap: 5px;
         font-variant-numeric: tabular-nums;
       }
-      #rec:hover,
-      #rec[aria-pressed="true"] {
-        color: var(--ink);
-      }
       #rec svg {
-        width: 44px;
-        height: 44px;
+        width: 58px;
+        height: 58px;
+        padding: 5px;
+        overflow: visible;
         transition: transform 0.12s;
       }
       #rec:active svg {
-        transform: scale(0.92);
+        transform: scale(0.93);
       }
       #rec .ring {
-        fill: #fffaf2;
-        stroke: var(--line);
-        stroke-width: 3;
+        fill: var(--cream);
+        filter: drop-shadow(0 3px 3px rgb(90 55 40 / 0.2));
       }
       #rec .full {
         fill: none;
-        stroke: #e5484d;
-        stroke-width: 3;
+        stroke: #dc3f46;
+        stroke-width: 3.2;
         stroke-linecap: round;
         transform: rotate(-90deg);
         transform-origin: center;
       }
       #rec rect {
-        fill: #e5484d;
+        fill: #dc3f46;
         transition: all 0.15s;
       }
-      .snack span {
-        max-width: 70px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+      #keys {
+        position: absolute;
+        left: 50%;
+        bottom: 22px;
+        transform: translateX(-50%);
+        display: flex;
+      }
+      .key {
+        width: 37px;
+        height: 78px;
+        margin: 0 1.5px;
+        border-radius: 9px 9px 17px 17px;
+        background: linear-gradient(#fbf3e8, var(--cream) 30%);
+        box-shadow:
+          inset 0 -3px 0 rgb(67 48 43 / 0.06),
+          0 4px 0 rgb(67 48 43 / 0.16);
+        touch-action: none;
+        transition: transform 0.05s;
+      }
+      .key.b {
+        width: 26px;
+        height: 47px;
+        margin: 0 -13px;
+        z-index: 1;
+        background: linear-gradient(#4d3630, #654a42);
+        border-radius: 7px 7px 13px 13px;
+        box-shadow:
+          inset 0 -4px 0 rgb(255 255 255 / 0.09),
+          0 3px 0 rgb(67 48 43 / 0.35);
+      }
+      .key.on {
+        background: color-mix(in srgb, rgb(var(--jelly)) 88%, var(--ink));
+        transform: translateY(4px);
+        box-shadow: inset 0 3px 0 rgb(67 48 43 / 0.12);
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
       }
     </style>
   </head>
   <body>
     <main id="stage">
       <canvas id="c" role="img"></canvas>
-      <div id="snacks" role="group"></div>
-      <div id="knobs"></div>
+      <h1>mochi</h1>
+      <div id="snacks" role="group" aria-label="Snacks"></div>
+      <section id="grains" class="set"><h2>Grains</h2></section>
+      <section id="shape" class="set"><h2>Shape</h2></section>
       <button id="rec" aria-pressed="false">
         <svg viewBox="0 0 44 44">
           <circle class="ring" cx="22" cy="22" r="19" />
@@ -237,7 +282,15 @@
         <span></span>
       </button>
       <div id="keys"></div>
+      <div id="master"></div>
       <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff" hidden />
+      <svg width="0" height="0" style="position: absolute">
+        <radialGradient id="bead" cx="0.36" cy="0.3" r="0.8">
+          <stop offset="0" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 30%, #fff)" />
+          <stop offset="0.45" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 80%, #fff)" />
+          <stop offset="1" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 88%, #43302b)" />
+        </radialGradient>
+      </svg>
     </main>
     <!--SCRIPT-->
   </body>
