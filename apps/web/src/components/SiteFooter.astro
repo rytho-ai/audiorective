@@ -1,12 +1,12 @@
 ---
 import { ui } from "../i18n/site";
-/** The site-wide footer: the mark and wordmark, one line, and GitHub. BaseLayout renders it under every page that asks for it. */
+/** The site-wide footer: the Rytho.ai logo and wordmark, one line, and GitHub. BaseLayout renders it under every page that asks for it. */
 ---
 
 <footer class="site-footer">
   <div class="footer-row">
     <a href="/" class="footer-brand">
-    <img src="/logo.svg" alt="" width="24" height="24" />
+    <img src="/rytho-logo.png" alt="Rytho.ai" width="80" height="18" />
     audiorective
   </a>
   <span data-zh={ui.footer.zh}>{ui.footer.en}</span>
@@ -33,15 +33,15 @@ import { ui } from "../i18n/site";
   .footer-brand {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 12px;
     font: 600 22px var(--display);
     color: var(--fg);
     text-decoration: none;
   }
   .footer-brand img {
     display: block;
-    width: 24px;
-    height: 24px;
+    width: auto;
+    height: 18px;
   }
   .footer-link {
     color: var(--fg-dim);
