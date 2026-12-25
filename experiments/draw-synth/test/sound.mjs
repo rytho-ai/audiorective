@@ -4,7 +4,7 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "playwright";
-import { notes, FRAMES } from "../../vst/test/notes.mjs";
+import { notes, FRAMES } from "./notes.mjs";
 const entry = `
 import { wirePlugin } from "@audiorective/plugin";
 import plugin from "./plugin";
