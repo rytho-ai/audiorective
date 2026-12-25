@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Mochi</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="stage">
+      <canvas id="c" role="img"></canvas>
+      <h1>mochi</h1>
+      <div id="snacks" role="group" aria-label="Snacks"></div>
+      <div id="flavour" role="group" aria-label="Flavour">
+        <button id="prev" aria-label="Previous flavour">
+          <svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button id="name" aria-haspopup="menu" aria-expanded="false"></button>
+        <button id="next" aria-label="Next flavour">
+          <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+      </div>
+      <div id="menu" role="menu" hidden></div>
+      <section id="grains" class="set"><h2>Grains</h2></section>
+      <section id="shape" class="set"><h2>Shape</h2></section>
+      <div id="shaker">
+        <button id="shake">
+          <svg viewBox="0 0 16 16"><path d="M5 3.5h6v9H5zM2 5.5v5M14 5.5v5" /></svg>Shake
+        </button>
+        <button id="back" aria-label="Back to the flavour before" disabled>
+          <svg viewBox="0 0 16 16"><path d="M5.5 3 2.5 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H7" /></svg>
+        </button>
+      </div>
+      <button id="rec" aria-pressed="false">
+        <svg viewBox="0 0 44 44">
+          <circle class="ring" cx="22" cy="22" r="19" />
+          <circle class="full" cx="22" cy="22" r="19" pathLength="100" stroke-dasharray="0 200" />
+          <rect x="12" y="12" width="20" height="20" rx="10" />
+        </svg>
+        <span></span>
+      </button>
+      <div id="keys"></div>
+      <div id="master"></div>
+      <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff" hidden />
+      <svg width="0" height="0" style="position: absolute">
+        <radialGradient id="bead" cx="0.36" cy="0.3" r="0.8">
+          <stop offset="0" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 30%, #fff)" />
+          <stop offset="0.45" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 80%, #fff)" />
+          <stop offset="1" style="stop-color: color-mix(in srgb, rgb(var(--jelly)) 88%, #43302b)" />
+        </radialGradient>
+      </svg>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

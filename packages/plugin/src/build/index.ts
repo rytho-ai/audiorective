@@ -1,0 +1,173 @@
+import { execFile, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { build as bundle } from "esbuild";
+import type { Plugin } from "../definePlugin";
+import { generateSynth } from "./generate";
+import { inlinePage } from "./page";
+export { KernelError } from "./errors";
+export { generateSynth } from "./generate";
+export { inlinePage } from "./page";
+
+/** What a build can make. An AU needs a Mac. */
+export type PluginFormat = "vst3" | "au" | "clap" | "webclap";
+/** What `buildPlugin` takes. */
+export interface BuildPluginOptions {
+  /** The file whose default export is the plugin. */
+  entry: string;
+  /** Where the results go. Default: `dist` beside the entry. */
+  outDir?: string;
+  /** Default: `vst3`, and `au` on a Mac. */
+  formats?: readonly PluginFormat[];
+  /** Where compiled files are kept between builds. Default: a folder of the system's temporary one. */
+  workDir?: string;
+  /** Told what happens, one line at a time. */
+  log?: (line: string) => void;
+}
+
+/** The versions a plugin is built against. The VST3 SDK is the one this clap-wrapper names; a newer one does not compile with it. */
+const SDKS = {
+  clap: ["free-audio/clap", "e0657772aac32bb40ab383d9bc2e342ee77aab6a", []],
+  "clap-wrapper": ["free-audio/clap-wrapper", "c3a2531a5e66572b4246fc64271e2103d0de37bb", []],
+  AudioUnitSDK: ["apple/AudioUnitSDK", "53a9a2008aae7fb1b0a9f093dd523b9b12f6c0d9", []],
+  vst3sdk: ["steinbergmedia/vst3sdk", "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0", ["base", "pluginterfaces", "public.sdk"]],
+} as const;
+const exec = promisify(execFile);
+const exists = (p: string) => stat(p).then(
+  () => true,
+  () => false,
+);
+const native = fileURLToPath(new URL("../native/", import.meta.url));
+
+/** Loads the plugin a file defines. */
+export async function loadPlugin(entry: string): Promise<Plugin> {
+  const out = await bundle({ entryPoints: [resolve(entry)], bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
+  const file = join(tmpdir(), `audiorective-plugin-${process.pid}-${Date.now()}.mjs`);
+  await writeFile(file, out.outputFiles[0]!.text);
+  try {
+    const plugin = ((await import(pathToFileURL(file).href)) as { default?: Plugin }).default;
+    if (plugin?.kind !== "instrument" || !Array.isArray(plugin.cables)) throw new Error(`${entry}: its default export is not a plugin; write "export default definePlugin({ ... })"`);
+    return plugin;
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
+/** Checks that the plugin a file defines can be built, without a compiler. Throws with every reason it cannot. */
+export async function checkPlugin(entry: string): Promise<Plugin> {
+  const plugin = await loadPlugin(entry);
+  generateSynth(plugin);
+  if (plugin.window) await inlinePage(join(dirname(resolve(entry)), plugin.window.page));
+  return plugin;
+}
+
+async function sdks(names: readonly (keyof typeof SDKS)[], log: (line: string) => void): Promise<string> {
+  const root = process.env.AUDIORECTIVE_PLUGIN_SDKS ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "audiorective-plugin", "sdks");
+  await mkdir(root, { recursive: true });
+  for (const name of names) {
+    const [repo, commit, submodules] = SDKS[name];
+    const at = join(root, name);
+    const mark = join(at, `.${commit}`);
+    if (await exists(mark)) continue;
+    log(`fetching ${name}`);
+    await rm(at, { recursive: true, force: true });
+    const git = (...args: string[]) => exec("git", ["-C", at, "-c", "advice.detachedHead=false", ...args]);
+    await mkdir(at);
+    await git("init", "-q");
+    await git("remote", "add", "origin", `https://github.com/${repo}`);
+    await git("fetch", "-q", "--depth", "1", "origin", commit);
+    await git("checkout", "-q", "FETCH_HEAD");
+    if (submodules.length) await git("submodule", "update", "-q", "--init", "--depth", "1", ...submodules);
+    await writeFile(mark, "");
+  }
+  return root;
+}
+async function run(command: string, args: readonly string[], what: string): Promise<void> {
+  const out: string[] = [];
+  const code = await new Promise<number | null>((done, fail) => {
+    const c = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    c.stdout.on("data", (d) => out.push(String(d)));
+    c.stderr.on("data", (d) => out.push(String(d)));
+    c.on("error", (e) => fail(new Error(`${what} needs ${command}, which did not start: ${e.message}`)));
+    c.on("close", done);
+  });
+  if (code === 0) return;
+  const text = out.join("");
+  const errors = text.split("\n").filter((l) => /\berror\b/i.test(l));
+  throw new Error(`${what} failed:\n${(errors.length ? errors : text.trim().split("\n")).slice(-20).join("\n")}`);
+}
+/** A compiler that has WebAssembly's C library: `zig`, or what `AUDIORECTIVE_ZIG` names, such as "python3 -m ziglang". */
+const zig = (): [string, string[]] => {
+  const [command, ...first] = (process.env.AUDIORECTIVE_ZIG ?? "zig").split(" ");
+  return [command!, first];
+};
+
+/** Builds the plugin a file defines and resolves with the files made. Needs cmake and a C++ compiler (`webclap` alone: zig); the SDKs are fetched once into the user's cache. */
+export async function buildPlugin(options: BuildPluginOptions): Promise<string[]> {
+  const { entry, log = () => {} } = options;
+  const mac = process.platform === "darwin";
+  const formats = options.formats ?? (mac ? ["vst3", "au"] : ["vst3"]);
+  const plugin = await loadPlugin(entry);
+  if (formats.includes("au") && !mac) throw new Error("An AU can only be built on a Mac");
+  if (formats.includes("au") && !plugin.au) throw new Error(`An AU needs its two codes: add au: { manufacturer: "Abcd", subtype: "Efgh" } to the definition of "${plugin.name}"`);
+  const outDir = resolve(options.outDir ?? join(dirname(entry), "dist"));
+  const work = resolve(options.workDir ?? join(tmpdir(), "audiorective-plugin", plugin.id));
+  const gen = join(work, "gen");
+  await mkdir(gen, { recursive: true });
+  await mkdir(outDir, { recursive: true });
+  const put = async (file: string, text: string) => {
+    // an unchanged file keeps its date, so the compiler has nothing to do
+    if ((await readFile(file, "utf8").catch(() => undefined)) !== text) await writeFile(file, text);
+  };
+  await put(join(gen, "synth.h"), generateSynth(plugin));
+  if (plugin.window) {
+    const html = Buffer.from(await inlinePage(join(dirname(resolve(entry)), plugin.window.page)));
+    await put(join(gen, "ui.h"), `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`);
+  } else await rm(join(gen, "ui.h"), { force: true });
+
+  const made: string[] = [];
+  const place = async (from: string, name = basename(from)) => {
+    const to = join(outDir, name);
+    await rm(to, { recursive: true, force: true });
+    await cp(from, to, { recursive: true });
+    made.push(to);
+  };
+  const desktop = formats.filter((f) => f !== "webclap");
+  if (desktop.length) {
+    const root = await sdks(["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])], log);
+    log(`compiling ${desktop.join(", ")}`);
+    const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
+    const set = { GEN: gen, SDKS: root, NAME: plugin.name, BUNDLE_ID: plugin.id, VERSION: plugin.version, VENDOR: plugin.vendor || plugin.name, FORMATS: wanted.join(";"), AU_VENDOR: plugin.au?.manufacturer ?? "", AU_CODE: plugin.au?.subtype ?? "", CMAKE_BUILD_TYPE: "Release" };
+    const cmake = join(work, "cmake");
+    await run("cmake", ["-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
+    await run("cmake", ["--build", cmake, "--parallel", "8"], "Compiling");
+    const out = join(cmake, "out");
+    const suffix = { vst3: ".vst3", au: ".component", clap: ".clap" } as const;
+    for (const f of desktop as Exclude<PluginFormat, "webclap">[]) {
+      const file = (await readdir(out)).find((x) => x.endsWith(suffix[f]));
+      if (!file) throw new Error(`The build ended without a ${suffix[f]}`);
+      if (mac) await run("codesign", ["--force", "--deep", "--sign", "-", join(out, file)], "Signing for this Mac");
+      await place(join(out, file));
+      // the Linux window's program lies inside a VST3, but a .clap is one file: there it stands beside it, under the plugin's name
+      if (f === "clap" && existsSync(join(out, "plugin-webview"))) await place(join(out, "plugin-webview"), `${file}.webview`);
+    }
+  }
+  if (formats.includes("webclap")) {
+    const root = await sdks(["clap"], log);
+    log("compiling webclap");
+    const [command, first] = zig();
+    const dir = join(work, `${plugin.name}.wclap`);
+    await mkdir(dir, { recursive: true });
+    const flags = ["--target=wasm32-wasi", "-O3", "-ffp-contract=off", "-msimd128", "-w", `-I${native}`, `-I${gen}`, `-I${join(root, "clap", "include")}`];
+    await run(command, [...first, "cc", ...flags, "-std=gnu11", "-c", "-o", join(work, "plugin.o"), join(native, "plugin.c")], "Compiling the WebCLAP");
+    await run(command, [...first, "c++", ...flags, "-std=c++17", "-fno-exceptions", "-c", "-o", join(work, "entry.o"), join(native, "entry.cpp")], "Compiling the WebCLAP");
+    const exports = ["--export=clap_entry", "--export=malloc", "--export=free", "--export-table", "--growable-table"].map((x) => `-Wl,${x}`);
+    await run(command, [...first, "cc", "--target=wasm32-wasi", "-mexec-model=reactor", "-O3", "-s", "-o", join(dir, "module.wasm"), join(work, "plugin.o"), join(work, "entry.o"), ...exports], "Linking the WebCLAP");
+    await place(dir);
+  }
+  return made;
+}

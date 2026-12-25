@@ -123,7 +123,7 @@ export interface DspMod {
   /** The param it moves. */
   param: string;
   /** Units added per unit of signal, or octaves per unit of signal. */
-  depth: number | { octaves: number };
+  depth: number | { /** Octaves per unit of the signal. */ octaves: number };
 }
 
 /** What the generator needs to know of a module. */

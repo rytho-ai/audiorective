@@ -1,0 +1,117 @@
+import { registerWorklet } from "@audiorective/core";
+import type { Plugin } from "./definePlugin";
+import type { Heard, OpenPluginOptions, PluginSamples, Side } from "./openPlugin";
+import { tableLength } from "./openPlugin";
+import { wirePlugin, type WiredPlugin } from "./wirePlugin";
+
+const TAPE = "audiorective-plugin-tape";
+const TAPE_SOURCE = `registerProcessor(${JSON.stringify(TAPE)}, class extends AudioWorkletProcessor {
+  constructor() { super(); this.left = 0; this.port.onmessage = (e) => { if (e.data > 0) this.left = e.data; else if (this.left > 0) { this.left = 0; this.port.postMessage(null); } }; }
+  process([i]) {
+    if (this.left > 0) {
+      const l = i[0], n = 128, o = new Float32Array(n);
+      if (l) { const r = i[1] || l; for (let k = 0; k < n; k++) o[k] = 0.5 * (l[k] + r[k]); }
+      this.port.postMessage(o, [o.buffer]);
+      if ((this.left -= n) <= 0) { this.left = 0; this.port.postMessage(null); }
+    }
+    return true;
+  }
+});`;
+
+/** The page plays the plugin's modules itself. Everything asked before the audio starts is kept and applied then. */
+export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: Heard, value: (i: number) => number | string | boolean): Side {
+  const down = new Map<number, number>();
+  const data = new Map<string, PluginSamples>();
+  let wired: WiredPlugin | undefined;
+  let context = options.context;
+  let meter: AnalyserNode | undefined;
+  let tape: AudioWorkletNode | undefined;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let starting: Promise<void> | undefined;
+  let gone = false;
+  const stops: (() => void)[] = [];
+  const put = (i: number) => {
+    const p = plugin.params[i]!;
+    (wired!.modules[p.module]!.params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
+  };
+  const putData = (id: string) => {
+    const d = plugin.data[id]!;
+    const v = data.get(id)!;
+    const m = wired!.modules[d.module]! as unknown as {
+      params: Record<string, { value: number }>;
+      tables: Record<string, { set(x: Float32Array, o?: object): Promise<unknown> }>;
+    };
+    let full = v.samples;
+    if (d.length) {
+      full = new Float32Array(tableLength(plugin, id));
+      full.set(v.samples);
+      m.params[d.length]!.value = v.samples.length;
+    }
+    void m.tables[d.table]!.set(full);
+  };
+  const start = () =>
+    (starting ??= (async () => {
+      context ??= new AudioContext({ latencyHint: "interactive" });
+      const resumed = context.state === "running" ? undefined : context.resume();
+      meter = new AnalyserNode(context, { fftSize: 2048 });
+      meter.connect(options.destination ?? context.destination);
+      await registerWorklet(context, TAPE, TAPE_SOURCE);
+      const w = await wirePlugin(plugin, context, meter);
+      if (gone) return w.dispose();
+      wired = w;
+      tape = new AudioWorkletNode(context, TAPE, { numberOfOutputs: 0 });
+      w.output.connect(tape);
+      let chunks: Float32Array[] = [];
+      tape.port.onmessage = ({ data: x }: MessageEvent<Float32Array | null>) => {
+        if (x) return void chunks.push(x);
+        const all = new Float32Array(chunks.length * 128);
+        chunks.forEach((c, i) => all.set(c, i * 128));
+        chunks = [];
+        heard.take(all, context!.sampleRate);
+      };
+      plugin.params.forEach((_, i) => put(i));
+      for (const id of data.keys()) putData(id);
+      for (const [k, m] of Object.entries(w.modules)) stops.push(m.state.subscribe((s) => heard.report(k, s as Record<string, unknown>)));
+      const wave = new Float32Array(meter.fftSize);
+      timer = setInterval(() => {
+        meter!.getFloatTimeDomainData(wave);
+        let peak = 0;
+        for (const x of wave) peak = Math.max(peak, Math.abs(x));
+        heard.level(peak);
+      }, 33);
+      await resumed;
+    })());
+  return {
+    param(i, phase) {
+      if (wired && phase !== "begin" && phase !== "end") put(i);
+    },
+    noteOn(note, velocity) {
+      down.set(note, velocity);
+      heard.notes([...down.keys()]);
+      if (wired) wired.keys.noteOn(note, { velocity });
+      else void start().then(() => down.get(note) === velocity && wired?.keys.noteOn(note, { velocity }));
+    },
+    noteOff(note) {
+      down.delete(note);
+      heard.notes([...down.keys()]);
+      wired?.keys.noteOff(note);
+    },
+    data(id, v) {
+      data.set(id, v);
+      if (wired) putData(id);
+    },
+    record(seconds) {
+      void start().then(() => tape?.port.postMessage(Math.round(seconds * context!.sampleRate)));
+    },
+    start,
+    dispose() {
+      gone = true;
+      clearInterval(timer);
+      for (const s of stops) s();
+      tape?.disconnect();
+      meter?.disconnect();
+      wired?.dispose();
+      if (!options.context) void context?.close();
+    },
+  };
+}
