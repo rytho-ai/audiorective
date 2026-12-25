@@ -43,6 +43,6 @@ export default definePlugin({
     volume: "space.volume",
   },
   data: { own: { table: "grains.own", length: "grains.ownLength" } },
-  window: { page: "ui/index.html", width: 860, height: 600 },
+  window: { page: "../index.html", width: 860, height: 600 },
   au: { manufacturer: "Ryto", subtype: "Moch" },
 });

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildPlugin } from "../src/build/index";
 
 const page = (import_: string) => ({
-  "page.html": `<body><script type="module" src="./page.js"></script></body>`,
+  "page.html": `<head><link rel="icon" href="./tab.png" /></head><body><script type="module" src="./page.js"></script></body>`,
   "page.js": import_,
 });
 const plugin = (name: string, window = false) => `

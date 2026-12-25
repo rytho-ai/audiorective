@@ -122,6 +122,7 @@ export default defineConfig({
                 { label: "Pads", slug: "docs/pads" },
                 { label: "Rack", slug: "docs/rack" },
                 { label: "WebCLAP host", slug: "docs/host" },
+                { label: "DAW plugins", slug: "docs/plugin" },
               ],
             },
             {

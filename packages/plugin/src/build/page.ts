@@ -8,7 +8,8 @@ export async function inlinePage(file: string): Promise<string> {
 }
 /** The page as `inlinePage` makes it, and the files it was made from. */
 export async function bundlePage(file: string): Promise<{ html: string; files: string[] }> {
-  let html = await readFile(file, "utf8");
+  // a window has no tab, so the page's tab icon stays out
+  let html = (await readFile(file, "utf8")).replace(/<link\b[^>]*rel="(?:shortcut )?icon"[^>]*>/g, "");
   const files = new Set<string>();
   const bundle = async (path: string) => {
     const out = await build({

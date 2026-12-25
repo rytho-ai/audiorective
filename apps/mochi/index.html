@@ -2,14 +2,17 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <link rel="icon" type="image/png" href="./favicon.png" />
     <title>Mochi</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <main id="stage">
       <canvas id="c" role="img"></canvas>
       <h1>mochi</h1>
+      <div id="more"></div>
+      <div id="room"></div>
       <div id="snacks" role="group" aria-label="Snacks"></div>
       <div id="flavour" role="group" aria-label="Flavour">
         <button id="prev" aria-label="Previous flavour">
@@ -50,6 +53,6 @@
         </radialGradient>
       </svg>
     </main>
-    <script type="module" src="./main.ts"></script>
+    <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

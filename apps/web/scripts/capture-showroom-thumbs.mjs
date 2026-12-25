@@ -68,6 +68,13 @@ const APPS = {
   "skiff-rack": async () => wait(2000),
 
   "draw-synth": async () => wait(2000),
+  mochi: async (page) => {
+    // Past the guide, with a chord held: the shot shows the grains.
+    await page.evaluate(() => localStorage.setItem("first-play:mochi", "seen"));
+    await page.reload({ waitUntil: "load" });
+    for (const key of ["a", "d", "g"]) await page.keyboard.down(key);
+    await wait(2500);
+  },
   // These two open on a card over an empty stage: start them, so the shot shows the app at work.
   "auto-pitch": async (page) => {
     // The guided first play would scroll the page and cover the lower half.

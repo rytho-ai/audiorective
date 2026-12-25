@@ -1,13 +1,20 @@
-// The rabbit's page: it plays in a browser and is the plugin's window in a DAW, and does not need to know which.
+// The rabbit's page: an app in a browser, and the plugin's window in a DAW. What only the app has is in web.ts.
 import { openPlugin, type PluginHold } from "@audiorective/plugin";
 import type { Param } from "@audiorective/core";
-import plugin from "../plugin";
+import { language } from "./i18n";
+import plugin from "./plugin";
 import { FLAVOURS, shake, type Flavour } from "./presets";
-import { Rabbit, SNACK_COLORS } from "./rabbit";
+import { FEET, Rabbit, SNACK_COLORS, TALL, WIDE } from "./rabbit";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, peaksOf, readSound, readTake, type Own } from "./sound";
+import { asApp, type Did } from "./web";
 
 const mochi = openPlugin(plugin);
+const app = mochi.where === "browser";
+/** English to the language of the page. It translates the page's own text by itself; this is for what the rabbit says. */
+const t = app ? language() : (text: string) => text;
+/** What the hands have done so far, for the guide. */
+const did: Did = { note: false, place: false, shake: false };
 const { sound: snack, position, spray, size, density } = mochi.params;
 type Id = keyof typeof mochi.params;
 const IDS = Object.keys(mochi.params) as Id[];
@@ -21,7 +28,7 @@ const T = {
   strings: "Strings",
   bubbles: "Bubbles",
   yours: "Yours",
-  hint: mochi.where === "daw" ? "Pick a sound file to feed it" : "Drop a sound file on Mochi, or click to pick one",
+  hint: !app ? "Pick a sound file to feed it" : "Drop a sound file on Mochi, or click to pick one",
   eating: "Munch, munch…",
   yum: "Yum! C4 plays it at its own pitch",
   cut: "Big bite: it ate the first 21 seconds",
@@ -60,24 +67,72 @@ const shown = (id: Id) => {
 
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
-const fit = () => (stage.style.transform = `scale(${Math.min(innerWidth / 860, innerHeight / 600)})`);
-addEventListener("resize", fit);
-fit();
 
 let hold: PluginHold | undefined;
 const rabbit = new Rabbit($("c") as HTMLCanvasElement, {
   begin: (what) => (hold = what === "body" ? mochi.hold("position", "spray") : mochi.hold(what === "left" ? "size" : "density")),
-  end: () => hold?.release(),
+  end: (what) => {
+    hold?.release();
+    if (what === "body") did.place = true;
+  },
   body: (p, s) => mochi.set({ position: p, spray: s }),
   ear: (which, n) => ((which === "left" ? size : density).position = n),
   shaken: () => shakeIt(),
-  paw: T.paw,
+  t,
+  paw: () => t(T.paw),
   text: (what) => {
-    const say = (id: Id) => `${T[id as keyof typeof T]} ${shown(id)}`;
+    const say = (id: Id) => `${t(T[id as keyof typeof T])} ${shown(id)}`;
     return what === "body" ? `${say("position")}   ${say("spray")}` : say(what === "left" ? "size" : "density");
   },
 });
 $("c").setAttribute("aria-label", T.rabbit);
+// the desk is one picture of 860 by 600 that grows with the window; a phone held upright has a layout of its own, in style.css
+const upright = matchMedia("(max-width: 640px) and (orientation: portrait)");
+const fit = () => {
+  const phone = app && upright.matches;
+  document.documentElement.classList.toggle("phone", phone);
+  const canvas = $("c").style;
+  if (!phone) {
+    const k = Math.min(innerWidth / 860, innerHeight / 600);
+    // the table goes on to the edges of the window
+    const w = innerWidth / k,
+      h = innerHeight / k;
+    stage.style.transform = `scale(${k})`;
+    Object.assign(canvas, { left: `${(860 - w) / 2}px`, top: `${(600 - h) / 2}px`, width: `${w}px`, height: `${h}px` });
+    rabbit.view = { w, h, x: 412 + (w - 860) / 2, y: 296 + (h - 600) / 2, z: 1 };
+    return;
+  }
+  stage.style.transform = canvas.cssText = "";
+  const s = stage.getBoundingClientRect(),
+    room = $("room").getBoundingClientRect(),
+    z = Math.min(room.height / TALL, room.width / WIDE);
+  rabbit.view = {
+    w: s.width,
+    h: s.height,
+    x: room.left - s.left + room.width / 2,
+    y: room.bottom - s.top - FEET * z - (room.height - TALL * z) * 0.35,
+    z,
+  };
+};
+// three phone layouts to choose from: ?look=a, b or c
+const look = new URLSearchParams(location.search).get("look") ?? "a";
+document.documentElement.dataset.look = look;
+{
+  const b = document.createElement("button");
+  b.id = "knobs";
+  b.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 4v4M5 14v6M12 4v9M12 19v1M19 4v2M19 12v8"/><circle cx="5" cy="11" r="2.6"/><circle cx="12" cy="16" r="2.6"/><circle cx="19" cy="9" r="2.6"/></svg><span>Knobs</span>`;
+  b.onclick = () => b.setAttribute("aria-pressed", String(document.documentElement.classList.toggle("out")));
+  $("rec").before(b);
+  if (look === "c") {
+    const right = document.createElement("div");
+    right.id = "right";
+    right.append($("grains"), $("shape"), $("master"));
+    stage.append(right);
+  }
+}
+new ResizeObserver(fit).observe($("room"));
+addEventListener("resize", fit);
+fit();
 position.subscribe((v) => (rabbit.position = v), { immediate: true });
 spray.subscribe((v) => (rabbit.spray = v), { immediate: true });
 size.subscribe((v) => ((rabbit.size = size.position), (rabbit.seconds = v)), { immediate: true });
@@ -102,11 +157,15 @@ const picture = (g: CanvasRenderingContext2D, i: number) => {
   g.clearRect(-22, -22, 44, 44);
   drawSnack(g, i === YOURS && !mochi.data.own.value ? 5 : i, 15);
 };
+/** A point of the window on the stage, whatever its scale. */
+const onStage = (x: number, y: number): [number, number] => {
+  const s = stage.getBoundingClientRect(),
+    z = s.width / stage.offsetWidth;
+  return [(x - s.left) / z, (y - s.top) / z];
+};
 const middle = (b: HTMLElement): [number, number] => {
-  const r = b.getBoundingClientRect(),
-    s = stage.getBoundingClientRect(),
-    z = s.width / 860;
-  return [(r.left + r.width / 2 - s.left) / z, (r.top + 24 * z - s.top) / z];
+  const r = b.getBoundingClientRect();
+  return onStage(r.left + r.width / 2, r.top + r.height * 0.4);
 };
 const file = $("file") as HTMLInputElement;
 const snacks = SNACKS.map((c, i) => {
@@ -144,6 +203,7 @@ mochi.data.own.subscribe((own) => {
   if (!own) return;
   rabbit.own = peaksOf(own.samples);
   const y = snacks[YOURS]!;
+  y.b.dataset.languageIgnore = ""; // a name of yours is not translated
   y.label.textContent = y.b.title = own.name;
   picture(y.g, YOURS);
 });
@@ -174,9 +234,7 @@ addEventListener("dragleave", (e) => !e.relatedTarget && (rabbit.hungry = false)
 addEventListener("drop", (e) => {
   e.preventDefault();
   rabbit.hungry = false;
-  const s = stage.getBoundingClientRect(),
-    z = s.width / 860;
-  eatFile(e.dataTransfer?.files[0], [(e.clientX - s.left) / z, (e.clientY - s.top) / z]);
+  eatFile(e.dataTransfer?.files[0], onStage(e.clientX, e.clientY));
 });
 
 // flavours
@@ -201,8 +259,9 @@ const showName = () => {
     if (known) ((label = known[0]), (settled = now()));
   }
   const text = !label ? T.mine : same(settled) ? label : `${label} *`;
-  if ($("name").textContent !== text) $("name").textContent = text;
+  if (named !== text) $("name").textContent = named = text;
 };
+let named = "";
 let naming = 0;
 for (const k of IDS) mochi.params[k].subscribe(() => (naming ||= requestAnimationFrame(() => ((naming = 0), showName()))), { immediate: true });
 const back = $("back") as HTMLButtonElement;
@@ -250,6 +309,7 @@ addEventListener("keydown", (e) => e.key === "Escape" && openMenu(false));
 const shakeIt = () => {
   const s = shake(snack.value === "yours" && mochi.data.own.value ? "yours" : undefined);
   taste(s.name, s.flavour);
+  did.shake = true;
   rabbit.say(`${s.name}!`, 2.2);
 };
 $("shake").title = T.shake;
@@ -362,30 +422,42 @@ for (const [place, id] of Object.entries(PLACES).flatMap(([p, ids]) => ids.map((
 // keys: the mouse, and the usual computer-keyboard row
 const row = "awsedftgyhujkolp;'";
 const keys = new Map<number, HTMLElement>();
-let mouse = -1;
-const play = (n: number, v: number) => (v > 0 ? mochi.noteOn(n, v) : mochi.noteOff(n));
+const fingers = new Map<number, number>(); // which key each finger, or the mouse, is on
+const play = (n: number, v: number) => {
+  if (v > 0) ((did.note = true), mochi.noteOn(n, v));
+  else mochi.noteOff(n);
+};
 for (let n = 60; n <= 84; n++) {
   const el = document.createElement("div");
-  el.className = "key" + ([1, 3, 6, 8, 10].includes(n % 12) ? " b" : "");
+  el.className = "key" + ([1, 3, 6, 8, 10].includes(n % 12) ? " b" : "") + (n > 76 ? " far" : "");
   el.dataset.n = String(n);
   $("keys").append(el);
   keys.set(n, el);
 }
 const under = (e: PointerEvent) => Number((document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset?.n ?? -1);
 $("keys").onpointerdown = (e) => {
-  mouse = under(e);
-  if (mouse >= 0) play(mouse, 0.8);
+  const n = under(e);
+  if (n < 0) return;
+  fingers.set(e.pointerId, n);
+  play(n, 0.8);
 };
 addEventListener("pointermove", (e) => {
-  if (mouse < 0) return;
+  const was = fingers.get(e.pointerId);
+  if (was === undefined) return;
   const n = under(e);
-  if (n === mouse || n < 0) return;
-  play(mouse, 0);
-  play((mouse = n), 0.8);
+  if (n === was || n < 0) return;
+  leave(e.pointerId);
+  fingers.set(e.pointerId, n);
+  play(n, 0.8);
 });
-const up = () => mouse >= 0 && (play(mouse, 0), (mouse = -1));
-addEventListener("pointerup", up);
-addEventListener("pointercancel", up);
+const leave = (finger: number) => {
+  const n = fingers.get(finger);
+  if (n === undefined) return;
+  fingers.delete(finger);
+  if (![...fingers.values()].includes(n)) play(n, 0);
+};
+addEventListener("pointerup", (e) => leave(e.pointerId));
+addEventListener("pointercancel", (e) => leave(e.pointerId));
 const typed = new Map<string, number>();
 addEventListener("keydown", (e) => {
   const i = row.indexOf(e.key.toLowerCase());
@@ -397,9 +469,12 @@ addEventListener("keyup", (e) => {
   const n = typed.get(e.code);
   if (n !== undefined) (typed.delete(e.code), play(n, 0));
 });
-addEventListener("blur", () => (typed.forEach((n) => play(n, 0)), typed.clear(), up()));
+addEventListener("blur", () => (typed.forEach((n) => play(n, 0)), typed.clear(), [...fingers.keys()].forEach(leave)));
 mochi.notes.subscribe((list) => {
   keys.forEach((el, n) => el.classList.toggle("on", list.includes(n)));
   rabbit.notes([...list]);
 });
-if (mochi.where === "browser") Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
+if (app) {
+  asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
+  Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
+}

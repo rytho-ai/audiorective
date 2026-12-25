@@ -29,6 +29,8 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
   let starting: Promise<void> | undefined;
   let gone = false;
   const stops: (() => void)[] = [];
+  // A finger that goes down does not allow audio yet, one that comes up does. A phone also stops the audio of a page that was away.
+  const wake = () => void (context && context.state !== "running" && context.state !== "closed" && context.resume().catch(() => {}));
   const put = (i: number) => {
     const p = plugin.params[i]!;
     ((p.module === "keys" ? wired!.keys : wired!.modules[p.module]!).params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
@@ -49,6 +51,11 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
   const start = () =>
     (starting ??= (async () => {
       context ??= new AudioContext({ latencyHint: "interactive" });
+      if (!options.context)
+        for (const type of ["pointerup", "touchend", "click", "keydown"]) {
+          addEventListener(type, wake, true);
+          stops.push(() => removeEventListener(type, wake, true));
+        }
       const resumed = context.state === "running" ? undefined : context.resume();
       meter = new AnalyserNode(context, { fftSize: 2048 });
       meter.connect(options.destination ?? context.destination);
@@ -86,7 +93,13 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
       down.set(note, velocity);
       heard.notes([...down.keys()]);
       if (wired) wired.keys.noteOn(note, { velocity });
-      else void start().then(() => down.get(note) === velocity && wired?.keys.noteOn(note, { velocity }));
+      else
+        void start().then(() => {
+          if (!wired) return;
+          wired.keys.noteOn(note, { velocity });
+          // a tap that ended before the audio began: it sounds all the same, for as long as a tap
+          if (down.get(note) !== velocity) wired.keys.noteOff(note, context!.currentTime + 0.2);
+        });
     },
     noteOff(note) {
       down.delete(note);

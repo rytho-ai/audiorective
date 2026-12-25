@@ -1,6 +1,6 @@
 // The rabbit. What moves is the sound: the marks round its edge are the sound's own peaks, every bubble is a grain the engine started,
 // the ears are the length and number of grains, the mouth is the output level. Only the blink and the breath are its own.
-import { snackPeaks } from "../grain";
+import { snackPeaks } from "./grain";
 import { drawSnack } from "./snacks";
 
 const builtIn = snackPeaks();
@@ -21,13 +21,26 @@ interface Hands {
   text(p: Part): string;
   /** It was held by a paw and shaken. */
   shaken(): void;
-  paw: string;
+  /** What it says when a hand is on its paw. */
+  paw(): string;
+  /** In the language of the page. */
+  t(text: string): string;
 }
 const TAU = Math.PI * 2,
   N = 72,
-  CX = 412,
-  CY = 296,
   R = 158;
+/** The canvas in CSS pixels, and in it the middle of the rabbit and its scale. */
+export interface View {
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  z: number;
+}
+/** The rabbit from the tips of its longest ears to the table under its feet, and its width with room to sway, at scale 1. */
+export const TALL = 470,
+  FEET = 168,
+  WIDE = 372;
 const EAR = { left: -0.4, right: 0.4 },
   EAR_MIN = 46,
   EAR_MAX = 148;
@@ -55,6 +68,7 @@ interface Bubble {
 }
 
 export class Rabbit {
+  view: View = { w: 860, h: 600, x: 412, y: 296, z: 1 };
   sound = 0;
   /** Peaks of your own sound, once there is one. */
   own: number[] | undefined;
@@ -99,8 +113,9 @@ export class Rabbit {
     this.g = el.getContext("2d")!;
     const at = (e: PointerEvent) => {
       const b = el.getBoundingClientRect(),
-        z = 860 / b.width;
-      return { x: (e.clientX - b.left) * z - CX, y: (e.clientY - b.top) * z - CY };
+        v = this.view,
+        k = v.w / b.width;
+      return { x: ((e.clientX - b.left) * k - v.x) / v.z, y: ((e.clientY - b.top) * k - v.y) / v.z };
     };
     el.addEventListener("pointerdown", (e) => {
       const p = at(e),
@@ -154,12 +169,20 @@ export class Rabbit {
     this.playing = list;
   }
   feed(i: number, x: number, y: number) {
-    this.fed = { i, x: x - CX, y: y - CY, t: 0 };
+    this.fed = { i, x: (x - this.view.x) / this.view.z, y: (y - this.view.y) / this.view.z, t: 0 };
   }
 
+  /** Where its body is in the window. */
+  bodyOnPage(): DOMRect {
+    const b = this.el.getBoundingClientRect(),
+      { w, x, y, z } = this.view,
+      k = b.width / w,
+      r = R * z * k;
+    return new DOMRect(b.left + x * k - r, b.top + y * k - r, 2 * r, 2 * r);
+  }
   /** Words from the rabbit, for a few seconds. */
   say(text: string, seconds = 4) {
-    this.words = { text, until: this.time + seconds };
+    this.words = { text: this.hands.t(text), until: this.time + seconds };
   }
   /** No, not that one. */
   refuse() {
@@ -307,22 +330,28 @@ export class Rabbit {
   }
   private draw(dt: number) {
     const g = this.g,
-      dpr = Math.max(1, this.el.getBoundingClientRect().width / 860) * (window.devicePixelRatio || 1);
-    if (this.el.width !== Math.round(860 * dpr)) ((this.el.width = Math.round(860 * dpr)), (this.el.height = Math.round(600 * dpr)));
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, 860, 600);
-    g.translate(CX, CY);
+      v = this.view,
+      dpr = Math.max(1, this.el.getBoundingClientRect().width / v.w) * (window.devicePixelRatio || 1),
+      wide = Math.round(v.w * dpr),
+      high = Math.round(v.h * dpr);
+    if (this.el.width !== wide || this.el.height !== high) ((this.el.width = wide), (this.el.height = high));
+    g.setTransform(dpr * v.z, 0, 0, dpr * v.z, dpr * v.x, dpr * v.y);
+    // the edges of the canvas, seen from the rabbit
+    const left = -v.x / v.z,
+      up = -v.y / v.z,
+      down = (v.h - v.y) / v.z;
+    g.clearRect(left, up, v.w / v.z, v.h / v.z);
     g.lineCap = g.lineJoin = "round";
     // the room: a soft light behind it and the table it sits on, both in its colour
     const back = g.createRadialGradient(0, -20, 60, 0, -20, 300);
     back.addColorStop(0, this.tint(0.62, 0.75));
     back.addColorStop(1, this.tint(0.8, 0));
     g.fillStyle = back;
-    g.fillRect(-CX, -CY, 860, 600);
+    g.fillRect(left, up, v.w / v.z, v.h / v.z);
     const top = 96; // the far edge of the table
     g.beginPath();
-    g.ellipse(430 - CX, top + 620, 1150, 620, 0, 0, 7);
-    const wood = g.createLinearGradient(0, top, 0, 600 - CY);
+    g.ellipse(left + v.w / v.z / 2, top + 620, 1150, 620, 0, 0, 7);
+    const wood = g.createLinearGradient(0, top, 0, down);
     wood.addColorStop(0, this.tint(0.5));
     wood.addColorStop(1, this.tint(0.2));
     g.fillStyle = wood;
@@ -675,22 +704,28 @@ export class Rabbit {
     const part = this.held ?? this.over;
     const saying = this.time < this.words.until;
     if (!part && !saying) return;
-    const text = saying ? this.words.text : part === "paw" ? this.hands.paw : this.hands.text(part as Part);
+    const text = saying ? this.words.text : part === "paw" ? this.hands.paw() : this.hands.text(part as Part);
     g.font = getComputedStyle(document.body).font;
     g.textAlign = "center";
+    // the words keep their size when the rabbit is drawn smaller
+    const { x: mx, y: my, w: vw, z } = this.view;
     const w = g.measureText(text).width + 26;
     let x = 0,
       y = R * 0.86 + 30;
     if (!saying && (part === "left" || part === "right")) {
       const e = this.earAt(part);
-      x = e.tx + (part === "left" ? -w / 2 - 34 : w / 2 + 34);
-      y = Math.max(-270, e.ty + 8);
+      x = e.tx + (part === "left" ? -1 : 1) * (w / z / 2 + 34);
+      y = Math.max((26 - my) / z, e.ty + 8);
     }
+    g.save();
+    g.translate(clamp(x, (w / 2 + 6 - mx) / z, (vw - w / 2 - 6 - mx) / z), y);
+    g.scale(1 / z, 1 / z);
     g.fillStyle = "#40302b";
     g.beginPath();
-    g.roundRect(x - w / 2, y - 15, w, 28, 14);
+    g.roundRect(-w / 2, -15, w, 28, 14);
     g.fill();
     g.fillStyle = "#fffaf2";
-    g.fillText(text, x, y + 4);
+    g.fillText(text, 0, 4);
+    g.restore();
   }
 }

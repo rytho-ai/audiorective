@@ -131,4 +131,14 @@ describe("openPlugin in a browser", () => {
     expect(plugin.notes.value).toEqual([]);
     plugin.dispose();
   });
+  it("sounds a tap that ends before the audio has begun, as the first one on a phone does", async () => {
+    const plugin = openPlugin(beep);
+    let most = 0;
+    plugin.level.subscribe((l) => (most = Math.max(most, l)));
+    plugin.noteOn(60, 1);
+    plugin.noteOff(60);
+    await expect.poll(() => most, { timeout: 3000 }).toBeGreaterThan(0.05);
+    await expect.poll(() => plugin.level.value, { timeout: 5000 }).toBeLessThan(1e-3);
+    plugin.dispose();
+  });
 });
