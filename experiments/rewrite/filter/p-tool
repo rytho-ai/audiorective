@@ -1,0 +1,10 @@
+Rewrite the browser's BiquadFilterNode as an audiorective module, so that it can be part of a plugin. The plugin build of @audiorective/plugin turns modules made with `dsp()` of @audiorective/core into C; native nodes have no source to turn.
+
+Write filter.ts. Its default export is a module made with `defineModule({ …, dsp: dsp({ … }) })`:
+
+- params `type` (a choice of the eight filter types, "lowpass" first, in the order of the Web Audio specification), `frequency` in Hz, `Q` and `gain` in dB, with the same meaning and range as the node's;
+- jacks `in` and `out`, audio, one signal each, and `octaves`, a control input that moves the frequency by one octave per 1, at audio rate, as cases.ts does with the node's detune.
+
+It must sound as the node does in Chromium: with the knobs at rest at most -100 dB from it, while `octaves` moves at most -80 dB, at every setting the node takes, the extremes included, and at every sample rate. The build must be able to turn it into C.
+
+`node compare.mjs filter.ts cases.ts` plays the node, your module and its C and says how far apart they are; the cases in cases.ts are only a few, so add your own. Your answer is judged on others. Work only inside this folder. The packages are in node_modules. Finish with a few sentences on what you made and how sure you are.
