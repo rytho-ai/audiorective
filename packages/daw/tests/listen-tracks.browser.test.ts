@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, renderMixRange, type WorkspaceOptions } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
 import type { McpToolCategory } from "../src/mcp-policy";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const TARGET = 1e-6;
@@ -63,7 +63,7 @@ async function live(project: Project, options: WorkspaceOptions, seconds: number
   const capture = await LiveCapture.on(context, workspace.output);
   await workspace.play();
   const startTime = workspace.transport.timeline.beatToTime(0);
-  await sleep((startTime - context.currentTime + seconds + 0.2) * 1000);
+  await played(context, (startTime - context.currentTime + seconds + 0.2) * 1000);
   workspace.stop();
   const { first, data } = await capture.stop();
   const offset = Math.round(startTime * RATE) - first;
