@@ -28,6 +28,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **score:** `drawDrumEvent(event, true)` puts the rest of an empty bar on the fourth line (`d/5`), where a whole rest hangs. It was on the middle line.
 - **midi:** `MidiToCv` no longer goes wrong around the 4 ms in which a struck voice's gate is low. A note that took the voice of one already let go sounded at that one's pitch; with one voice, a held note fell silent after a touch of another key. Retracting a note with `cancel()` now also gives back the length of a note that was scheduled later for before it.
 - **clock:** The song clock's outputs (`createSongClock`, and the `song-clock` module of a DAW `Workspace`) are on the song position as soon as a late scheduling window is written. After a short stall at Play or during playback, the `phase` ramp ran off the position until the end of that window, so a modulated filter differed from the offline render.
 

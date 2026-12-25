@@ -283,7 +283,7 @@ function minWidthOf(events: readonly WrittenEvent[], bar: Measure, spec: StaffSp
   const voices = byVoice(events).map(({ no, events: list }) => {
     const notes = list.map((ev) => {
       const note = new StaveNote({
-        keys: ev.rest ? [restKey(spec, no ? no - 1 : 0, no ? 2 : 1)] : ev.keys.map((key) => key.key),
+        keys: ev.rest ? [restKey(spec, no ? no - 1 : 0, no ? 2 : 1, ev.duration.startsWith("w"))] : ev.keys.map((key) => key.key),
         duration: ev.duration + (ev.rest ? "r" : ""),
         dots: ev.dots,
         clef: spec.clef,
@@ -430,10 +430,12 @@ function attachTuplets(events: readonly WrittenEvent[], notes: readonly Tickable
 /** A tuplet whose notes are all under a beam shows only its number; one with a rest or an unbeamed note keeps its bracket. */
 const settleBrackets = (tuplets: readonly Tuplet[]) => tuplets.forEach((t) => t.setBracketed(t.getNotes().some((n) => !n.hasBeam())));
 
-const restKey = (spec: StaffSpec, voice: number, voices: number) => {
+/** Where a rest is drawn: on the middle line, but a whole rest hangs from the fourth line; with two voices, high for the first and low for the second. */
+const restKey = (spec: StaffSpec, voice: number, voices: number, whole: boolean) => {
   if (isTab(spec)) return "b/4";
-  const base = spec.clef === "bass" ? ["d/3", "f/3", "b/2"] : spec.clef === "alto" ? ["c/4", "e/4", "a/3"] : ["b/4", "d/5", "g/4"];
-  return voices === 1 ? base[0] : voice === 0 ? base[1] : base[2];
+  const [middle, high, low] = spec.clef === "bass" ? ["d/3", "f/3", "b/2"] : spec.clef === "alto" ? ["c/4", "e/4", "a/3"] : ["b/4", "d/5", "g/4"];
+  if (voices === 1) return whole ? high : middle;
+  return voice === 0 ? high : low;
 };
 
 export function renderScore(host: HTMLElement, given: RenderInput): Layout {
@@ -1462,7 +1464,7 @@ function drawScore(
                   keys: drum
                     ? [...drum.keys]
                     : ev.rest
-                      ? [no ? restKey(row.spec, no - 1, 2) : restKey(row.spec, v, row.voices.length)]
+                      ? [restKey(row.spec, no ? no - 1 : v, no ? 2 : row.voices.length, ev.duration.startsWith("w"))]
                       : ev.keys.map((key) => key.key),
                   duration: ev.duration + (ev.rest ? "r" : ""),
                   dots: ev.dots,
@@ -1511,9 +1513,13 @@ function drawScore(
               const attached = attachTuplets(events, notes);
               if (row.jp !== "only") {
                 tuplets.push(...attached);
-                const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
+                // Beat by beat, by where each event starts: VexFlow counts the beats along the notes it is given, and loses count over rests and
+                // triplets. The rests go in too, because a rest inside a beat ends the beam.
                 const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
-                beams.push(...Beam.generateBeams(stemmed, { groups, ...(stem ? { stemDirection: stem } : {}) }));
+                const span = toTicks(4 * groups[0].value());
+                const beats: StemmableNote[][] = [];
+                notes.forEach((n, i) => (beats[Math.floor((events[i].start - bar.startTick) / span)] ??= []).push(n as StaveNote));
+                beams.push(...beats.flatMap((beat) => Beam.generateBeams(beat, { groups, ...(stem ? { stemDirection: stem } : {}) })));
               }
             }
             const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
