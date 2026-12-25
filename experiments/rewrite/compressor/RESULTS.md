@@ -20,3 +20,5 @@ Two of them wrote that rare settings are off by much more, which the 21 cases do
 - "Stop once it meets the bar" did not work for four of six. Two had their last version within two minutes and spent the rest checking it.
 - `bare-3` reports one of its own settings at -24.7 dB (threshold -5.5, ratio 14, hardly any attack, release 6 ms). None of the 1,500 came near that, so rarer and worse cases exist than this table shows, perhaps in the others too.
 - Only this Chromium was measured. Another version or system may round otherwise.
+
+`DynamicsCompressorModule` in `packages/effects` comes from `bare-2`, with the logarithm of `tool-2`, which needs no table, and checked against Chromium's source line by line. Over 3,000 other random settings its worst is -61.7 dB, 99.7 % are at or below -100 dB, and 97.4 % are the same to the sample; its C equals its JavaScript in all of 180. Chromium takes its decibels from the C library of the system, so on another system its own sound differs in the rare settings too. The code is a port of Chromium's, under its BSD license: see `packages/effects/NOTICE.md`.

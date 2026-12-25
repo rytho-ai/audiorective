@@ -49,7 +49,7 @@ audiorective-plugin build plugin.ts                          # VST3, and an AU t
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
 ```
 
-A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule` and `ChannelModule` (level and pan) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound.
+A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule`, `ChannelModule` (level and pan) and `DynamicsCompressorModule` (the browser's compressor) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound.
 
 Cables that end in one jack add up. A signal there is one of, such as the wheel, reaches every voice.
 
@@ -83,6 +83,10 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
 - WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
 - A window on Linux: WebKitGTK 4.1, on the computer that runs the plugin. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
+
+## When you give a plugin to others
+
+A plugin contains the work of others: parts of this package, the plugin SDKs, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3 or an AU, `LICENSES.txt` in a WebCLAP, and `<name>.clap.LICENSES.txt` beside a `.clap`. Leave it there. A module of your own can add its notice: begin a comment of its `prelude` with `/*!`.
 
 ## Limits today
 

@@ -1,6 +1,8 @@
 // Effects as `dsp()` modules: the same sound as the effect classes of this package, for a graph that has to become a plugin or that wants jacks and voices of its own.
 import { defineModule, dsp, jack, param } from "@audiorective/core";
 
+export { DynamicsCompressorModule } from "./DynamicsCompressorModule";
+
 /** Left and right on their way in and out. */
 const stereo = () => ({ left: jack.audioIn(), right: jack.audioIn(), outLeft: jack.audioOut(), outRight: jack.audioOut() });
 

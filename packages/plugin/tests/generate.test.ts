@@ -1,8 +1,9 @@
 import { VoiceMix, defineModule, dsp, jack, param } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
-import { generateSynth } from "../src/build/generate";
+import { generateSynth, noticesOf } from "../src/build/generate";
 import { definePlugin } from "../src/index";
 import { beep } from "./fixtures/beep";
+import filtered from "./fixtures/filtered";
 
 type Kernel = Parameters<typeof dsp>[0];
 /** What the generator says to one kernel. */
@@ -92,6 +93,12 @@ describe("generateSynth", () => {
       .find((l) => l.includes('"wide.q"'))!;
     expect(line).toContain("-3.4e+38, 1e+21, 1.0}");
     expect(() => knob(0, Infinity)).toThrow(/wide\.q goes from 0 to Infinity; give the param finite bounds/);
+  });
+  it("finds the license notices its modules carry, each once, and keeps them out of what has none", () => {
+    expect(noticesOf(beep)).toEqual([]);
+    const [notice, ...more] = noticesOf(filtered);
+    expect(more).toEqual([]);
+    expect(notice).toMatch(/^DynamicsCompressorModule: ported[^]*Copyright \(C\) 2011 Google Inc\.[^]*POSSIBILITY OF SUCH DAMAGE\.$/);
   });
   it("says which module is not a dsp() module", () => {
     const Native = defineModule({

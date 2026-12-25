@@ -3,10 +3,16 @@ import http from "node:http";
 import { build } from "esbuild";
 import { chromium } from "playwright";
 const [first, count, only] = [Number(process.argv[2]), Number(process.argv[3]), process.argv[4]?.split(",")];
-const names = ["byHand", "tool-1", "tool-2", "tool-3", "bare-1", "bare-2", "bare-3"].filter((n) => !only || only.includes(n));
+const names = ["package", "byHand", "tool-1", "tool-2", "tool-3", "bare-1", "bare-2", "bare-3"].filter((n) => !only || only.includes(n));
 const here = import.meta.dirname;
 const entry = `import { defineGraph } from "@audiorective/core";
-${names.map((n, i) => `import M${i} from ${JSON.stringify(n === "byHand" ? here + "/byHand.ts" : `${here}/answers/${n}.ts`)};`).join("\n")}
+${names
+  .map((n, i) =>
+    n === "package"
+      ? `import { DynamicsCompressorModule as M${i} } from "@audiorective/effects/modules";`
+      : `import M${i} from ${JSON.stringify(n === "byHand" ? here + "/byHand.ts" : `${here}/answers/${n}.ts`)};`,
+  )
+  .join("\n")}
 const MODULES = [${names.map((_, i) => "M" + i)}], FRAMES = 24000;
 const rng = (seed) => { let s = seed * 7919 + 13; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32; };
 function sound(r, rate) {

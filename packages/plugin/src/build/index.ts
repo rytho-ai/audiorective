@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { build as bundle } from "esbuild";
 import type { Plugin } from "../definePlugin";
-import { generateSynth } from "./generate";
+import { generateSynth, noticesOf } from "./generate";
 import { inlinePage } from "./page";
 export { KernelError } from "./errors";
 export { generateSynth } from "./generate";
@@ -88,6 +88,17 @@ async function sdks(names: readonly (keyof typeof SDKS)[], log: (line: string) =
   }
   return root;
 }
+/** The licenses of what a built plugin has in it beside its maker's own work: this package, the SDKs, and modules that carry a notice. */
+async function licenses(plugin: Plugin, root: string, names: readonly (keyof typeof SDKS)[]): Promise<string> {
+  const parts: [string, string][] = [["audiorective", await readFile(join(native, "..", "LICENSE"), "utf8")]];
+  for (const name of names) {
+    const file = (await readdir(join(root, name))).find((x) => /^licen[cs]e/i.test(x));
+    if (!file) throw new Error(`${join(root, name)} has no license file; delete the folder and build again`);
+    parts.push([name, await readFile(join(root, name, file), "utf8")]);
+  }
+  for (const text of noticesOf(plugin)) parts.push([text.split("\n", 1)[0]!, text.slice(text.indexOf("\n") + 1)]);
+  return `${plugin.name} contains the work of others. Keep this file with it when you give it to someone.\n${parts.map(([name, text]) => `\n${"-".repeat(80)}\n${name}\n\n${text.trim()}\n`).join("")}`;
+}
 async function run(command: string, args: readonly string[], what: string): Promise<void> {
   const out: string[] = [];
   const code = await new Promise<number | null>((done, fail) => {
@@ -144,7 +155,9 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   };
   const desktop = formats.filter((f) => f !== "webclap");
   if (desktop.length) {
-    const root = await sdks(["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])], log);
+    const parts = ["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])] as const;
+    const root = await sdks(parts, log);
+    const notices = await licenses(plugin, root, parts);
     log(`compiling ${desktop.join(", ")}`);
     const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
     const set = {
@@ -167,8 +180,14 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     for (const f of desktop as Exclude<PluginFormat, "webclap">[]) {
       const file = (await readdir(out)).find((x) => x.endsWith(suffix[f]));
       if (!file) throw new Error(`The build ended without a ${suffix[f]}`);
+      // inside where the plugin is a folder, so that it travels with it, and before the signature, which covers it; else beside it
+      const folder = (await stat(join(out, file))).isDirectory();
+      if (folder) await mkdir(join(out, file, "Contents", "Resources"), { recursive: true });
+      const text = folder ? join(out, file, "Contents", "Resources", "LICENSES.txt") : join(out, `${file}.LICENSES.txt`);
+      await put(text, notices);
       if (mac) await run("codesign", ["--force", "--deep", "--sign", "-", join(out, file)], "Signing for this Mac");
       await place(join(out, file));
+      if (!folder) await place(text);
       // the Linux window's program lies inside a VST3, but a .clap is one file: there it stands beside it, under the plugin's name
       if (f === "clap" && existsSync(join(out, "plugin-webview"))) await place(join(out, "plugin-webview"), `${file}.webview`);
     }
@@ -217,6 +236,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
       ],
       "Linking the WebCLAP",
     );
+    await put(join(dir, "LICENSES.txt"), await licenses(plugin, root, ["clap"]));
     await place(dir);
   }
   return made;

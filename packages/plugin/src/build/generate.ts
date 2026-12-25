@@ -27,6 +27,12 @@ function keysC(): string {
   return kernelToC(spec, "ar_keys", { states: 1, live: false, reportBase: 0 }).c;
 }
 
+/** The license notices its modules carry: comments that begin with an exclamation mark in the text of a kernel. They have to go with every copy of the plugin. */
+export function noticesOf(plugin: Plugin): string[] {
+  const found = Object.values(plugin.modules).flatMap((T) => [...(dspSpecOf(T)?.kernel.prelude ?? "").matchAll(/\/\*!([^]*?)\*\//g)].map((m) => m[1]!.trim()));
+  return [...new Set(found)];
+}
+
 /** Turns a plugin into `synth.h`. Throws `KernelError` with every module that has no plugin version. */
 export function generateSynth(plugin: Plugin): string {
   const names = Object.keys(plugin.modules);

@@ -1,6 +1,6 @@
-// A filter and a place in every voice, both moved by an envelope, and a filter of four stages and a channel over the whole.
+// A filter and a place in every voice, both moved by an envelope, and a filter of four stages, a channel and a compressor over the whole.
 import { VoiceMix } from "@audiorective/core";
-import { ChannelModule, FilterModule, VoiceFilterModule, VoicePanModule } from "@audiorective/effects/modules";
+import { ChannelModule, DynamicsCompressorModule, FilterModule, VoiceFilterModule, VoicePanModule } from "@audiorective/effects/modules";
 import { Env } from "@audiorective/synth";
 import { definePlugin } from "../../src/index";
 import { Osc } from "./beep";
@@ -19,6 +19,7 @@ export default definePlugin({
     mixR: VoiceMix,
     tone: FilterModule,
     channel: ChannelModule,
+    squash: DynamicsCompressorModule,
   },
   settings: {
     place: { pan: -0.6 },
@@ -27,7 +28,7 @@ export default definePlugin({
     voice: { frequency: 300, Q: 12 },
     tone: { type: "highshelf", frequency: 3000, gain: 9, rolloff: "-48" },
   },
-  cables: ({ keys, env, osc, voice, place, mixL, mixR, tone, channel, out }) => [
+  cables: ({ keys, env, osc, voice, place, mixL, mixR, tone, channel, squash, out }) => [
     [keys.gate, env.gate],
     [keys.pitch, osc.pitch],
     [keys.velocity, osc.velocity],
@@ -41,7 +42,8 @@ export default definePlugin({
     [mixL.left, tone.left],
     [mixR.right, tone.right],
     [tone, channel],
-    [channel, out],
+    [channel, squash],
+    [squash, out],
   ],
   params: { cutoff: "voice.frequency", resonance: "voice.Q", tone: "tone.gain", slope: "tone.rolloff", pan: "channel.pan" },
 });

@@ -15,7 +15,8 @@
   },
   "author": "Chriest Yu <jcppman@gmail.com>",
   "files": [
-    "dist"
+    "dist",
+    "NOTICE.md"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
