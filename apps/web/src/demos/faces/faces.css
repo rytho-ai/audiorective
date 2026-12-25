@@ -548,3 +548,28 @@
     min-width: 60px;
   }
 }
+
+/* Keep the same editable slots visible until PlayCanvas submits its first frame. */
+.face3 canvas:not([data-ready]) + .cells button {
+  background: linear-gradient(90deg, #855726, #201d19 8%, #39332a 28%, #121110 74%, #a47642);
+}
+.face3 canvas:not([data-ready]) + .cells button:before {
+  inset: 28% 0;
+  background: linear-gradient(90deg, #fff7, transparent 24%, #0004 85%, #fff6), currentColor;
+  opacity: 1;
+  mix-blend-mode: normal;
+}
+.face3 canvas:not([data-ready]) + .cells button:nth-child(-n + 16):after,
+.face3 canvas:not([data-ready]) + .cells button:nth-last-child(-n + 16):after {
+  content: "";
+  position: absolute;
+  inset: auto 0 100%;
+  height: 85%;
+  background: linear-gradient(90deg, #fec264, #523617 15%, #886538 36%, #382919 85%, #ffcf85);
+  border-top: 1px solid #ffdf8d;
+  pointer-events: none;
+}
+.face3 canvas:not([data-ready]) + .cells button:nth-last-child(-n + 16):after {
+  top: 100%;
+  transform: scaleY(-1);
+}

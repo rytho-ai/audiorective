@@ -84,6 +84,9 @@ export function resonator(canvas: HTMLCanvasElement, beat: Beat): Scene {
       });
     });
   }
+  app.once("postrender", () => {
+    canvas.dataset.ready = "true";
+  });
   app.on("update", draw);
   app.start();
   return {
@@ -92,6 +95,7 @@ export function resonator(canvas: HTMLCanvasElement, beat: Beat): Scene {
       if (canvas.width !== pixels) app.graphicsDevice.setResolution(pixels, Math.round((pixels * height) / width));
     },
     destroy() {
+      delete canvas.dataset.ready;
       app.off("update", draw);
       app.destroy();
       for (const m of materials) m.destroy();

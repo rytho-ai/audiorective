@@ -5,6 +5,9 @@ import { connect } from "./transition";
 import "./faces.css";
 
 const modes = ["Machine", "Orbit", "Sculpture", "Resonator", "All four", "No UI"];
+function warmResonator() {
+  void import("./resonator").catch(() => {});
+}
 const platforms = ["React", "Canvas 2D", "Three.js", "PlayCanvas"];
 const slots = Array.from({ length: 64 }, (_, i) => i);
 type Props = { beat: Beat; face: number; step: number; update: () => void };
@@ -129,6 +132,7 @@ export default function Faces() {
       setTour(false);
       return;
     }
+    warmResonator();
     setFilm(true);
     setMode(0);
     if (!playing) await play();
@@ -274,7 +278,13 @@ export default function Faces() {
       {error && <p role="alert">{error}</p>}
       <div className="modes">
         {modes.map((name, i) => (
-          <button key={name} aria-pressed={mode === i} onClick={() => select(i)}>
+          <button
+            key={name}
+            aria-pressed={mode === i}
+            onPointerEnter={i === 3 || i === 4 ? warmResonator : undefined}
+            onFocus={i === 3 || i === 4 ? warmResonator : undefined}
+            onClick={() => select(i)}
+          >
             <small>0{i + 1}</small> {name}
           </button>
         ))}
