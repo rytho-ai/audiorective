@@ -1,7 +1,8 @@
 /**
- * The external agent's side of the UI that needs no DOM: the saved settings, the plain-words status, the connect commands, and the
- * activity log (what each tool call did, in words a person reads). The panel in ui/agent-panel.ts draws it; app/external-session.ts runs it.
+ * The external agent's side of the UI that needs no DOM: the saved settings, the plain-words status, and the activity
+ * log (what each tool call did, in words a person reads). The panel in ui/agent-panel.ts draws it; app/external-session.ts runs it.
  */
+import type { LocalAccess } from "../../agent-connect";
 import type { AgentBridgeStatus } from "./agent-bridge/bridge";
 import type { AgentCall } from "./agent-bridge/types";
 import { t, type MsgId } from "./i18n";
@@ -47,41 +48,34 @@ export function saveSettings(settings: ExternalSettings, storage: Store | undefi
   }
 }
 
-/** Connection status in plain words. */
-export function statusText(status: AgentBridgeStatus, port: number): { label: string; detail: string } {
+/**
+ * Connection status in plain words, and which `state` its dot shows. A relay that is not there yet is not an error: the person's agent starts
+ * it, so the page waits. A connection the browser itself holds back looks the same, so `access` names the real reason. `last` is what the
+ * agent did last.
+ */
+export function statusText(
+  status: AgentBridgeStatus,
+  port: number,
+  access: LocalAccess = null,
+  last = "",
+): { label: string; detail: string; state: AgentBridgeStatus["state"] } {
   switch (status.state) {
     case "off":
-      return { label: t("agent.status.off"), detail: "" };
-    case "connecting":
-      return { label: t("agent.status.connecting"), detail: t("agent.status.connectingTo", { port }) };
+      return { label: t("agent.status.off"), detail: "", state: "off" };
     case "connected":
-      return { label: t("agent.status.connected"), detail: t("agent.status.connectedDetail") };
-    case "failed":
       return {
-        label: t("agent.status.failed"),
-        detail:
-          status.reason === "replaced"
-            ? t("agent.status.replaced")
-            : status.reason === "lost"
-              ? t("agent.status.lost")
-              : t("agent.status.unreachable", { port }),
+        label: t("agent.status.connected"),
+        detail: last ? t("agent.status.last", { what: last }) : t("agent.status.connectedDetail"),
+        state: "connected",
       };
+    case "connecting":
+    case "failed":
+      if (status.reason === "replaced") return { label: t("agent.status.failed"), detail: t("agent.status.replaced"), state: "failed" };
+      if (access === "denied") return { label: t("agent.status.failed"), detail: t("agent.status.browserBlocked"), state: "failed" };
+      if (access === "prompt") return { label: t("agent.status.waiting"), detail: t("agent.status.browserAsks"), state: "connecting" };
+      if (status.reason === "lost") return { label: t("agent.status.waiting"), detail: t("agent.status.lost"), state: "connecting" };
+      return { label: t("agent.status.waiting"), detail: t("agent.status.waitingFor", { port }), state: "connecting" };
   }
-}
-
-const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
-
-/**
- * The two commands that put an agent on the page: build the relay once in a checkout, then register it with the agent host. The relay
- * only accepts loopback page origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
- * The package is not on npm yet, so there is no `npx` form.
- */
-export function connectCommands(port: number, origin: string = globalThis.location?.origin ?? ""): { build: string; register: string } {
-  const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ` --allow-origin ${origin}` : "";
-  return {
-    build: "pnpm --filter @audiorective/mcp build",
-    register: `claude mcp add staffroom -- node ${t("agent.repoPath")}/packages/mcp/dist/cli.js --port ${port}${allow}`,
-  };
 }
 
 const TOOL_WORDS: Record<string, MsgId> = {

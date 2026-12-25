@@ -1,11 +1,7 @@
 import { cell, defineModule, jack, param, readonlyCell, withCancel } from "@audiorective/core";
 import type { CancellableEvent, ModuleOptions, ReadonlyCell } from "@audiorective/core";
+import { KeySchedule, type Rewrite } from "./KeySchedule";
 import type { Instrument } from "./midi-data";
-
-/** Seconds a stolen or re-struck voice's gate stays low, so an envelope sees a falling and a rising edge (more than one 128-sample render quantum up to 48 kHz). */
-const GATE_DIP = 0.004;
-/** Seconds the `trig` output stays high on a new note. */
-const TRIG_LENGTH = 0.005;
 
 /** The sample value of one unit on each output of a `MidiToCv`; every entry defaults to 1. */
 export interface MidiToCvScale {
@@ -64,19 +60,6 @@ const Base = defineModule({
 
 type MidiToCvParams = ConstructorParameters<typeof Base>[1] extends ModuleOptions<infer P> | undefined ? P : never;
 
-/** One note on one voice, from its note-on to its note-off (`Infinity` while no note-off is known). The audio automation of a voice is derived from its segments. */
-interface Segment {
-  voice: number;
-  note: number;
-  velocity: number;
-  start: number;
-  end: number;
-  /** Call order of the note-on: the oldest is stolen first. */
-  tick: number;
-  /** The sounding notes this note-on cut short (a steal or a re-strike), each with the end it had: the gate dips for them, and a retraction gives them their end back. */
-  closed: Array<{ seg: Segment; end: number }>;
-}
-
 /**
  * The note event `MidiToCv.noteOn` returns: a `CancellableEvent` that also names the voice the note went to.
  * `cancel(time?)` retracts a note that has not started yet (its start is at or after `time`, default now, and after now), with its pending note-off, and hands back the voice and any note it cut short.
@@ -99,26 +82,20 @@ export interface MidiToCvNote extends CancellableEvent {
  *
  * Allocation follows the event time (`when`), not the order of the calls: a note goes to the lowest voice whose gate is low at its `when` (a voice in its release tail
  * counts as free), given the notes and note-offs scheduled so far. A note and its note-off may be scheduled together, and a chord scheduled ahead gets one voice per note.
- * When every voice is held at `when` the voice of the oldest note-on is stolen, and its gate drops for about 4 ms so an envelope retriggers. A note already sounding at
- * `when` is struck again on its own voice. A voice that already has a note scheduled after `when` is used only when no other voice is free. Only the first `activeVoices`
- * voices are used. With one active voice the notes stack, last note priority: releasing the top note returns to the one below it, gate held.
+ * When every voice is held at `when` the voice struck longest ago is stolen, and its gate drops for about 4 ms so an envelope retriggers. A note already sounding at
+ * `when` is struck again on its own voice. A voice that already has a note scheduled after `when` is used only when no other voice is free; the later note then steals it. A note keeps the voice it
+ * was given, whatever is scheduled afterwards. Only the first `activeVoices` voices are used. With one active voice the notes stack, last note priority: releasing the top note returns to
+ * the one below it, gate held.
  * `noteOn` returns a `MidiToCvNote`: its `cancel()` retracts a note that has not started (see `MidiToCvNote`), so an app that schedules ahead can take back a late edit.
- * The sustain pedal (controller 64, through `scheduleMidi`) holds released notes, in call order; `MidiKeyboard` holds them itself and never sends the controller on.
+ * The sustain pedal (controller 64, through `scheduleMidi`) holds the notes released while it is down, by event time; `MidiKeyboard` holds them itself and never sends the controller on.
  */
 export class MidiToCv extends Base implements Instrument {
   private readonly levels: Required<MidiToCvScale>;
   private readonly per: Record<"pitch" | "gate" | "velocity" | "trig", ConstantSourceNode[]>;
   private readonly mono: Record<"bend" | "mod" | "ccA" | "ccB", ConstantSourceNode>;
   private readonly merged: ChannelMergerNode[] = [];
-  /** The notes of each voice, in start order. A voice's four automated outputs are derived from them. */
-  private readonly lanes: Segment[][];
-  /** Per voice, the latest audio time an event was scheduled on its outputs. */
-  private readonly reach: number[];
-  /** The note each voice plays once every scheduled note-on and note-off has happened, -1 for none. */
-  private readonly finals: number[];
-  private readonly sustained = new Set<number>();
-  private pedal = false;
-  private tick = 0;
+  /** Decides which voice plays what and when; this class writes it to the outputs. */
+  private readonly schedule: KeySchedule;
   private bendNorm = 0;
   private readonly notes = cell<readonly number[]>([]);
   private readonly stopBend: () => void;
@@ -147,10 +124,8 @@ export class MidiToCv extends Base implements Instrument {
       this.mono[id].connect(this.jacks[id].node);
       this.mono[id].start();
     }
-    this.lanes = Array.from({ length: this.voices }, () => []);
-    this.reach = Array.from({ length: this.voices }, () => -Infinity);
-    this.finals = Array.from({ length: this.voices }, () => -1);
-    this.notes.value = this.finals.slice();
+    this.schedule = new KeySchedule(this.voices);
+    this.notes.value = this.schedule.notes;
     this.voiceNotes = readonlyCell(this.notes);
     this.stopBend = this.params.bend.subscribe(() => this.applyBend());
     // the `voices` param is how many of the instance's voices are live, live: more than the instance has means all of them
@@ -167,70 +142,18 @@ export class MidiToCv extends Base implements Instrument {
     return this.context.currentTime;
   }
 
-  private publish(): void {
-    this.notes.value = this.finals.slice();
-  }
-
-  private setPitch(v: number, note: number, t: number, glide: boolean): void {
-    const pitch = ((note - 60) / 12) * this.levels.pitch;
-    const g = this.params.glide.value;
-    if (g > 0 && glide) this.per.pitch[v]!.offset.setTargetAtTime(pitch, t, g / 3);
-    else this.per.pitch[v]!.offset.setValueAtTime(pitch, t);
-  }
-
-  /**
-   * Writes the automation of voice `v` from its notes, for every event at or after `from`: the events already there from `from` on are cancelled first.
-   * The gate, trig, pitch and velocity follow from the notes alone, so a note-off, a retraction or a steal is the same replay of the voice.
-   */
-  private render(v: number, from: number): void {
-    const lane = this.lanes[v]!;
-    const cancelled = from <= this.reach[v]!;
-    if (cancelled) for (const id of ["pitch", "gate", "velocity", "trig"] as const) this.per[id][v]!.offset.cancelScheduledValues(from);
-    const gate = this.per.gate[v]!.offset;
-    const trig = this.per.trig[v]!.offset;
-    let latest = -Infinity;
-    const at = (t: number, write: () => void) => {
-      if (t < from) return;
-      write();
-      if (t > latest) latest = t;
-    };
-    // a note-off comes before a note-on at one time; a note that starts and ends at one time keeps its on first
-    const events = lane.flatMap((seg) => [
-      { time: seg.start, rank: 1, seg, on: true },
-      ...(seg.end === Infinity ? [] : [{ time: seg.end, rank: seg.end > seg.start ? 0 : 2, seg, on: false }]),
-    ]);
-    events.sort((a, b) => a.time - b.time || a.rank - b.rank || a.seg.tick - b.seg.tick);
-    const stack: Segment[] = [];
-    for (const { time, seg, on } of events) {
-      if (on) {
-        const struck = stack.length > 0 || seg.closed.length > 0; // a stolen or re-struck voice: its gate goes low first
-        stack.push(seg);
-        const t = struck ? time + GATE_DIP : time;
-        if (struck) at(time, () => gate.setValueAtTime(0, time));
-        at(t, () => this.setPitch(v, seg.note, t, struck));
-        at(t, () => this.per.velocity[v]!.offset.setValueAtTime(seg.velocity * this.levels.velocity, t));
-        if (seg.end >= t) at(t, () => gate.setValueAtTime(this.levels.gate, t));
-        // a trigger on every new note, also when played legato
-        at(t, () => trig.setValueAtTime(this.levels.trig, t));
-        at(t + TRIG_LENGTH, () => trig.setValueAtTime(0, t + TRIG_LENGTH));
-        continue;
+  /** Writes what the schedule changed. */
+  private write(rewrites: readonly Rewrite[]): void {
+    for (const { voice, output, from, changes } of rewrites) {
+      const { offset } = this.per[output][voice]!;
+      offset.cancelScheduledValues(from);
+      for (const { time, value, glide } of changes) {
+        const level = value * this.levels[output];
+        if (glide > 0) offset.setTargetAtTime(level, time, glide / 3);
+        else offset.setValueAtTime(level, time);
       }
-      const i = stack.indexOf(seg);
-      if (i < 0) continue;
-      stack.splice(i, 1);
-      if (stack.length === 0)
-        at(time, () => gate.setValueAtTime(0, time)); // pitch and velocity stay where they were, as on hardware
-      else if (i === stack.length) at(time, () => this.setPitch(v, stack[stack.length - 1]!.note, time, true)); // the top note ended: back to the one below it
     }
-    this.reach[v] = Math.max(cancelled ? from - 1e-9 : this.reach[v]!, latest);
-    this.finals[v] = stack.length ? stack[stack.length - 1]!.note : -1;
-  }
-
-  /** The note sounding on voice `v` at `t`: the latest to start by then, if it has not ended. */
-  private liveAt(v: number, t: number): Segment | undefined {
-    let live: Segment | undefined;
-    for (const seg of this.lanes[v]!) if (seg.start <= t) live = seg;
-    return live && live.end > t ? live : undefined;
+    this.notes.value = this.schedule.notes;
   }
 
   /**
@@ -238,120 +161,35 @@ export class MidiToCv extends Base implements Instrument {
    * that retracts it before it starts. The voice is chosen for `when` (see the class), not for the moment of the call.
    */
   noteOn(note: number, options?: Readonly<{ velocity?: number; when?: number; channel?: number }>): MidiToCvNote {
-    const t0 = options?.when ?? this.now();
     const velocity = Math.min(1, Math.max(0, options?.velocity ?? 1));
-    const n = this.activeVoices;
-    this.sustained.delete(note);
-    const seg: Segment = { voice: 0, note, velocity, start: t0, end: Infinity, tick: ++this.tick, closed: [] };
-    let v = 0;
-    if (n > 1) {
-      let same = -1;
-      let quiet = -1; // free at `when` with no note scheduled after it
-      let free = -1;
-      let oldest = -1;
-      for (let k = 0; k < n; k++) {
-        const live = this.liveAt(k, t0);
-        if (live) {
-          if (same < 0 && live.note === note) same = k;
-          if (oldest < 0 || live.tick < this.liveAt(oldest, t0)!.tick) oldest = k;
-        } else {
-          if (quiet < 0 && !this.lanes[k]!.some((s) => s.start > t0)) quiet = k;
-          if (free < 0) free = k;
-        }
-      }
-      v = same >= 0 ? same : quiet >= 0 ? quiet : free >= 0 ? free : oldest;
-      const live = this.liveAt(v, t0);
-      if (live) {
-        seg.closed.push({ seg: live, end: live.end });
-        live.end = t0;
-      }
-    } else {
-      // one voice: notes stack; only the same note struck again takes the place of the first
-      for (const s of this.lanes[0]!) {
-        if (s.note === note && s.start <= t0 && s.end > t0) {
-          seg.closed.push({ seg: s, end: s.end });
-          s.end = t0;
-        }
-      }
-    }
-    seg.voice = v;
-    const lane = this.lanes[v]!;
     const now = this.now();
-    for (let i = lane.length - 1; i >= 0; i--) if (lane[i]!.end < now - 1) lane.splice(i, 1); // long over: the gate has been low for a second
-    const next = lane.find((s) => s.start > t0);
-    if (next && n > 1) seg.end = next.start; // out of order: the note may not run into one scheduled after it
-    lane.splice(next ? lane.indexOf(next) : lane.length, 0, seg);
-    this.render(v, t0);
-    this.publish();
-    const event = withCancel(null, () => this.retract(seg));
+    this.schedule.forget(now);
+    const { strike, rewrites } = this.schedule.on(options?.when ?? now, note, velocity, this.params.glide.value);
+    this.write(rewrites);
+    const event = withCancel(null, () => this.write(this.schedule.retract(strike)));
     return {
-      voice: v,
+      voice: strike.voice,
       cancel: (time) => {
         // a note that has started is not retracted; one that starts before the cut stays too
         const current = this.now();
-        if (seg.start > current && seg.start >= (time ?? current)) event.cancel(time);
+        if (strike.time > current && strike.time >= (time ?? current)) event.cancel(time);
       },
       onEnded: (listener) => event.onEnded(listener),
     };
   }
 
-  private retract(seg: Segment): void {
-    const lane = this.lanes[seg.voice]!;
-    const i = lane.indexOf(seg);
-    if (i < 0) return;
-    lane.splice(i, 1);
-    for (const { seg: cut, end } of seg.closed) if (cut.end === seg.start) cut.end = end;
-    for (const other of lane) other.closed = other.closed.filter((c) => c.seg !== seg);
-    this.render(seg.voice, seg.start);
-    this.publish();
-  }
-
   /**
-   * Releases `note` at `when` (default now). `since` is when the note-on this release answers started: a voice that began later (the same pitch struck again by
-   * another source) keeps sounding. While the sustain pedal is down the release waits for the pedal.
+   * Releases `note` at `when` (default now): the note-on of it that sounds then, given the notes scheduled so far; one scheduled after this call keeps sounding.
+   * `since` is when the note-on this release answers started: a voice that began later (the same pitch struck again by another source) keeps sounding.
+   * While the sustain pedal is down at `when` the release waits for the pedal.
    */
   noteOff(note: number, when?: number, since?: number): void {
-    const t = when ?? this.now();
-    if (this.pedal) {
-      this.sustained.add(note);
-      return;
-    }
-    this.release(note, t, since);
-  }
-
-  private release(note: number, t: number, since?: number): void {
-    let changed = false;
-    this.lanes.forEach((lane, v) => {
-      let hit = false;
-      for (const seg of lane) {
-        if (seg.note === note && seg.start <= t && seg.end > t && (since === undefined || seg.start <= since + 1e-6)) {
-          seg.end = t;
-          hit = true;
-        }
-      }
-      if (hit) {
-        this.render(v, t);
-        changed = true;
-      }
-    });
-    if (changed) this.publish();
+    this.write(this.schedule.off(when ?? this.now(), note, this.params.glide.value, since));
   }
 
   /** Releases every voice at `when` (default now) and forgets the pedal's held notes. */
   allNotesOff(when?: number): void {
-    const t = when ?? this.now();
-    this.sustained.clear();
-    this.lanes.forEach((lane, v) => {
-      let hit = false;
-      for (const seg of lane) {
-        if (seg.start <= t && seg.end > t) {
-          seg.end = t;
-          hit = true;
-        }
-      }
-      if (hit) this.render(v, t);
-    });
-    this.publish();
+    this.write(this.schedule.allOff(when ?? this.now()));
   }
 
   private applyBend(when?: number): void {
@@ -376,13 +214,7 @@ export class MidiToCv extends Base implements Instrument {
       if (a === 1) this.mono.mod.offset.setValueAtTime(level * this.levels.mod, when);
       if (a === Math.round(this.params.ccA.value)) this.mono.ccA.offset.setValueAtTime(level * this.levels.cc, when);
       if (a === Math.round(this.params.ccB.value)) this.mono.ccB.offset.setValueAtTime(level * this.levels.cc, when);
-      if (a === 64) {
-        this.pedal = b >= 64;
-        if (!this.pedal) {
-          for (const note of [...this.sustained]) this.release(note, when);
-          this.sustained.clear();
-        }
-      }
+      if (a === 64) this.write(this.schedule.pedal(when, b >= 64));
       if (a === 120 || a === 123) this.allNotesOff(when);
     }
   }
@@ -393,25 +225,7 @@ export class MidiToCv extends Base implements Instrument {
   }
   override set activeVoices(n: number) {
     super.activeVoices = n;
-    const t = this.now();
-    let changed = false;
-    this.lanes.forEach((lane, v) => {
-      if (v < n) return;
-      let hit = false;
-      for (let i = lane.length - 1; i >= 0; i--) {
-        const seg = lane[i]!;
-        if (seg.start > t)
-          lane.splice(i, 1); // not started: it never will
-        else if (seg.end > t) seg.end = t;
-        else continue;
-        hit = true;
-      }
-      if (hit) {
-        this.render(v, t);
-        changed = true;
-      }
-    });
-    if (changed) this.publish();
+    this.write(this.schedule.setVoices(this.now(), n));
   }
 
   /** Stops the sources, releases the jacks and leaves the engine. Safe to call twice. */

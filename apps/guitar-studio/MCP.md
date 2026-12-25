@@ -6,24 +6,25 @@ is what it asked for. Built on `@audiorective/mcp` (see `docs/mcp.md`); the tool
 
 ## Connect
 
-1. Build the MCP server once in a fresh checkout: `pnpm install && pnpm --filter @audiorective/mcp build`.
+1. Build the packages the app imports once in a fresh checkout: `pnpm install && pnpm --filter "@audiorective/guitar-studio^..." build`.
 2. Start the dev server: `pnpm --filter @audiorective/guitar-studio dev` (port 5399), and open
    `http://127.0.0.1:5399/guitar-studio/?mcp` in a browser (`?mcp=<port>` if the MCP server uses another port than 7777). Click the page once
    (browsers keep audio paused until a click; `play_test` and `measure_live` tell the agent if that has not happened).
-3. Register the MCP server with the agent. In a checkout (the package is not published), use the built file:
+3. Add the MCP server to the agent (it needs Node.js):
 
    ```sh
-   claude mcp add guitar-studio -- node <checkout>/packages/mcp/dist/cli.js --port 7777
-   # Codex, ~/.codex/config.toml:
-   # [mcp_servers.guitar-studio]
-   # command = "node"
-   # args = ["<checkout>/packages/mcp/dist/cli.js", "--port", "7777"]
+   claude mcp add guitar-studio -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add guitar-studio -- npx -y @audiorective/mcp@next --port 7777
    ```
+
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
 
    The server speaks MCP over stdio to the agent and a WebSocket on `127.0.0.1:<port>` to the page; it waits up to 10 s
    (`--wait-ms`) for the page, and `tools/list` is empty until the page is open. Only one page at a time (the newest wins).
 
 4. The agent calls `audiorective_status` first (added by the server: which page, whether audio runs), then `describe_gear` and `read_rig`.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/guitar-studio/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 Without an agent: `node apps/guitar-studio/scripts/mcp-steps.mjs --port 7777 steps.json` is a small MCP client (stdio, the same path an
 agent takes) that lists the tools and runs `[{ "tool": "...", "args": {...} }, ...]`, printing each result.

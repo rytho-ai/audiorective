@@ -7,6 +7,7 @@ import { settings } from "../../core/settings";
 import { Scope } from "../../core/scope";
 import { h } from "../../ui/dom";
 import { buttonRow, group, infoRow, toggleRow } from "../../ui/rows";
+import { connectCommands } from "../../../../agent-connect";
 import { DEFAULT_PORT, McpLink, mcpEnabled, mcpPort, urlOverride, type McpStatus } from "./link";
 import { strings } from "../../i18n/mcp";
 import { buildTools } from "./tools";
@@ -25,10 +26,15 @@ export const feature: Feature = {
         const scope = new Scope();
         const status = infoRow({ label: t("mcp.set.status"), value: "" });
         const last = infoRow({ label: t("mcp.set.last"), value: "" });
+        const hint = h("span", { class: "row-desc", role: "status", "data-role": "mcp-hint", hidden: true });
+        status.querySelector(".row-text")!.append(hint);
         const render = () => {
           const l = link;
           if (!l) return;
           status.update?.(t(`mcp.status.${l.status.value}`) + (l.status.value === "off" ? "" : ` · 127.0.0.1:${l.currentPort}`));
+          const held = l.status.value === "waiting" && l.access.value;
+          hint.textContent = held ? t(held === "denied" ? "mcp.hint.blocked" : "mcp.hint.asks") : t("mcp.hint.waiting");
+          hint.hidden = l.status.value !== "waiting";
           last.update?.(l.last.value ? `${l.last.value.tool} · ${new Date(l.last.value.at).toLocaleTimeString()}` : t("mcp.set.last.none"));
         };
         group(
@@ -36,6 +42,7 @@ export const feature: Feature = {
           t("mcp.set.title"),
           toggleRow(scope, { id: "mcp.enabled", label: t("mcp.set.enable"), desc: t("mcp.set.enable.desc"), cell: mcpEnabled }),
           portRow(scope),
+          commandsRow(scope),
           status,
           last,
           buttonRow({ id: "mcp.disconnect", label: t("mcp.set.disconnect"), button: t("mcp.chip.disconnect"), onClick: () => disconnect() }),
@@ -43,6 +50,7 @@ export const feature: Feature = {
         if (link) {
           scope.sub(link.status, render);
           scope.sub(link.last, render);
+          scope.sub(link.access, render);
         }
         return () => scope.dispose();
       },
@@ -64,7 +72,7 @@ export const feature: Feature = {
     const stopChip = mountChip(l);
     return () => {
       stopChip();
-      l.close();
+      l.dispose();
       built.dispose();
       link = null;
     };
@@ -102,6 +110,31 @@ function portRow(scope: Scope) {
   return row;
 }
 
+/** the command that adds the server to the person's own agent, for each agent, with a copy button; it follows the port */
+function commandsRow(scope: Scope) {
+  const command = (id: "claude" | "codex", name: string) => {
+    const code = h("code", { class: "mcp-cmd", "data-role": `mcp-cmd-${id}` });
+    const copy = h("button", { class: "btn row-button", type: "button", "aria-label": t("mcp.set.copyFor", { name }) }, t("mcp.set.copy"));
+    scope.sub(mcpPort, (port) => (code.textContent = connectCommands("dj-booth", port)[id]));
+    scope.on(copy, "click", async () => {
+      const done = await navigator.clipboard.writeText(code.textContent ?? "").then(
+        () => true,
+        () => false,
+      );
+      copy.textContent = t(done ? "mcp.set.copied" : "mcp.set.copyFailed");
+      setTimeout(() => (copy.textContent = t("mcp.set.copy")), 1600);
+    });
+    return h("div", { class: "mcp-cmd-row" }, h("span", { class: "mcp-cmd-name" }, name), code, copy);
+  };
+  return h(
+    "div",
+    { class: "set-row mcp-cmds", "data-setting": "mcp.commands" },
+    h("div", { class: "row-text" }, h("span", { class: "row-label" }, t("mcp.set.add")), h("span", { class: "row-desc" }, t("mcp.set.add.desc"))),
+    command("claude", "Claude Code"),
+    command("codex", "Codex"),
+  );
+}
+
 /** the "AI connected" chip: fixed bottom right, outside the layouts so it stays through layout, route and language switches */
 function mountChip(l: McpLink): () => void {
   const text = h("span", { class: "mcp-text" });
@@ -120,7 +153,9 @@ function mountChip(l: McpLink): () => void {
         : s === "replaced"
           ? t("mcp.chip.replaced")
           : s === "waiting"
-            ? t("mcp.chip.waiting", { port: l.currentPort })
+            ? l.access.value
+              ? t("mcp.chip.browser")
+              : t("mcp.chip.waiting", { port: l.currentPort })
             : "";
     act.textContent = s === "replaced" ? t("mcp.chip.reconnect") : t("mcp.chip.disconnect");
   };
@@ -133,6 +168,7 @@ function mountChip(l: McpLink): () => void {
   const subs = [
     l.status.subscribe(render, { immediate: true }),
     l.last.subscribe(render, { immediate: false }),
+    l.access.subscribe(render, { immediate: false }),
     settings.lang.subscribe(render, { immediate: false }),
   ];
   return () => {

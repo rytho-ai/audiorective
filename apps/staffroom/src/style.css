@@ -1489,6 +1489,28 @@ body:not([data-agent="on"]) #history .dot,
 
 /* agent: connection panel, how to connect, activity log */
 
+.connectbox {
+  display: grid;
+  gap: var(--s2);
+  margin: var(--s3) 0 var(--s4);
+}
+.connectbox[hidden] {
+  display: none;
+}
+.connectbox .prim {
+  min-height: 40px;
+  font-size: 13px;
+}
+.connectbox .hint,
+.connectbox .cmd {
+  margin: 0;
+}
+/* The command is there to be seen, not read: a few lines, the rest scrolls. */
+.connectbox .cmd code {
+  max-height: 68px;
+  overflow: auto;
+  color: var(--muted);
+}
 .extrow {
   display: flex;
   align-items: center;

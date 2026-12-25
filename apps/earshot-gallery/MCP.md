@@ -4,18 +4,21 @@ An agent can walk the visitor, change the mix, carry the radio, mount and unmoun
 
 ## Connect
 
-1. Build the MCP package once in a fresh worktree: `pnpm --filter @audiorective/mcp --filter @audiorective/recorder build`.
+1. Build the packages the app imports once in a fresh worktree: `pnpm --filter @audiorective/mcp --filter @audiorective/recorder build`.
 2. Start the app: `pnpm --filter @audiorective/earshot-gallery dev` (http://127.0.0.1:5398/).
-3. Register the server with the agent (it listens on `ws://127.0.0.1:7777`):
+3. Add the server to the agent (it needs Node.js; the server listens on `ws://127.0.0.1:7777`):
 
-```sh
-claude mcp add earshot-gallery -- node <worktree>/packages/mcp/dist/cli.js --port 7777 --wait-ms 30000
-# (@audiorective/mcp is not on npm yet, so there is no `npx` form; once it is published, `npx -y @audiorective/mcp --port 7777` will do.)
-# Codex (~/.codex/config.toml): [mcp_servers.earshot-gallery] command = "node", args = ["<worktree>/packages/mcp/dist/cli.js", "--port", "7777"]
-```
+   ```sh
+   claude mcp add earshot-gallery -- npx -y @audiorective/mcp@next --port 7777 --wait-ms 30000
+   codex mcp add earshot-gallery -- npx -y @audiorective/mcp@next --port 7777 --wait-ms 30000
+   ```
+
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
 
 4. Open **http://127.0.0.1:5398/?mcp** (the tools are off without `?mcp`; `?mcp=7790` picks another port). The page reconnects by itself, so the order of steps 2 to 4 does not matter. Only one page is served at a time (the newest wins).
 5. A browser keeps audio suspended until someone clicks the page: click 「Start listening」 once, or call `start_listening` (it answers with an error asking for a click when the browser still blocks it). `audiorective_status` (added by the server) says which page you drive and whether audio runs.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/earshot-gallery/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 ## Coordinates
 

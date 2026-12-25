@@ -6,17 +6,22 @@ An agent drives the rack through `@audiorective/mcp`. It needs no access to the 
 ## Start
 
 1. Dev server (already running for the trial): `http://127.0.0.1:5394/`.
-2. Register the relay with the agent (it speaks MCP over stdio and opens a WebSocket on `127.0.0.1:7792` for the page):
+2. Add the relay to the agent (it needs Node.js, speaks MCP over stdio and opens a WebSocket on `127.0.0.1:7792` for the page):
 
    ```sh
-   claude mcp add rack -- node <worktree>/packages/mcp/dist/cli.js --port 7792
+   claude mcp add rack -- npx -y @audiorective/mcp@next --port 7792
+   codex mcp add rack -- npx -y @audiorective/mcp@next --port 7792
    ```
+
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
 
    Flags are `--port` and `--wait-ms` (double dash, `--name value` or `--name=value`); `--help` lists them all. The relay reads its command line strictly: an unknown flag such as `-port` prints the usage and exits with status 2.
 
 3. Open the page with the port in the URL: **`http://127.0.0.1:5394/?mcp=7792`**. Without `?mcp=` the page opens no socket.
 4. Audio starts only after a person clicks or presses a key on the page (browser rule). An agent cannot do that:
    `engine_state` says so and `listen` refuses until the context runs. Click the page once before the trial.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/skiff-rack/?mcp=7792` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 A newer page replaces an older one at the relay, so keep one tab on `?mcp=7792`.
 

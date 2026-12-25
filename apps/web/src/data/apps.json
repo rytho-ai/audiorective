@@ -50,14 +50,14 @@
   {
     "slug": "glass-piano",
     "title": "Glass Piano",
-    "packages": ["core", "threejs"],
+    "packages": ["core", "clock", "threejs"],
     "category": "Instruments",
     "featured": 4
   },
   {
     "slug": "music-pinball",
     "title": "Music Pinball",
-    "packages": ["core"],
+    "packages": ["core", "clock"],
     "category": "Games & Worlds",
     "featured": 5
   },
@@ -95,7 +95,7 @@
   {
     "slug": "draw-to-music",
     "title": "Draw to Music",
-    "packages": ["core", "effects"],
+    "packages": ["core", "clock", "effects"],
     "category": "Sound Art"
   },
   {
@@ -131,7 +131,7 @@
   {
     "slug": "glass-trumpet",
     "title": "Glass Trumpet",
-    "packages": ["core", "threejs", "effects"],
+    "packages": ["core", "clock", "threejs", "effects"],
     "category": "Instruments"
   },
   {

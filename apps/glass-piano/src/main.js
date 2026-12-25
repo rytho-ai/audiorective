@@ -1,6 +1,7 @@
 import { attach as attachThree } from "@audiorective/threejs";
 import { attachRenderer, openAudio } from "./audio.js";
 import { loadAudioBuffer, playSound } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 import { buildHand, glassMaterial } from "./glass.js";
 const T = await import("three");
 const $ = (id) => document.getElementById(id),
@@ -341,9 +342,7 @@ let ac,
   pedal = false,
   pos = 0,
   bpm = 88,
-  base = 0,
-  epoch = 0,
-  cursor = 0,
+  transport,
   loading;
 const voices = new Set(),
   samples = new Map(),
@@ -362,6 +361,9 @@ function sound() {
     d.delayTime.value = 0.116;
     g.gain.value = 0.105;
     bus.connect(d).connect(g).connect(meter);
+    // Two score steps to a beat. Queue ahead of the longest expected UI frame, including shader warmup.
+    transport = new Clock({ context: ac, bpm, lookAhead: 2.5, lateTolerance: 0.09 });
+    transport.attach({ schedule });
   }
   if (ac.state === "suspended") ac.resume();
 }
@@ -393,13 +395,13 @@ function strike(n, vol, t, duration = 5.5) {
   function attach(s) {
     rec.source = s;
     s.connect(g);
-    s.onended = () => voices.delete(rec);
+    s.onended = () => forget(rec);
     s.start(t);
     s.stop(t + Math.min(6, duration + 0.82));
   }
   g.gain.setValueAtTime(vol, t);
   if (buf) {
-    rec.source = playSound(ac, buf, g, { when: t, pitch: n - k, velocity: 1, duration: Infinity }, { onFree: () => voices.delete(rec) });
+    rec.source = playSound(ac, buf, g, { when: t, pitch: n - k, velocity: 1, duration: Infinity }, { onFree: () => forget(rec) });
     rec.source.express({ gain: 0, when: t + duration, ramp: 0.36 });
     rec.source.stop(t + Math.min(6, duration + 0.82));
   } else {
@@ -413,6 +415,10 @@ function strike(n, vol, t, duration = 5.5) {
   if (!buf) g.gain.setTargetAtTime(0, t + duration, 0.092);
   return rec;
 }
+function forget(rec) {
+  voices.delete(rec);
+  rec.done?.();
+}
 function release(v, force = false) {
   if (!v || !ac) return;
   if (pedal && !force) {
@@ -423,7 +429,7 @@ function release(v, force = false) {
   if (v.t > t) {
     v.source.stop(t);
     v.g.disconnect();
-    voices.delete(v);
+    forget(v);
     return;
   }
   if (v.source.express) {
@@ -439,36 +445,28 @@ function hush() {
   pressed.clear();
   touches.clear();
 }
-function seconds() {
-  return 30 / bpm;
-}
-function schedule() {
-  const t = ac.currentTime;
-  while (cursor < score.length) {
-    const a = score[cursor],
-      when = epoch + (a.start - base) * seconds();
-    // Submit ahead of the longest expected UI frame, including shader warmup.
-    if (when > t + 2.5) break;
-    if (when >= t - 0.09) {
-      const rec = strike(a.n, a.vol, Math.max(when, t), pedal ? 4.5 : (a.len + 0.26) * seconds());
-      rec.held = pedal;
-    }
-    cursor++;
+function schedule(window, timing) {
+  for (const a of score) {
+    const beat = a.start / 2;
+    if (beat >= window.beat.end) break;
+    if (beat < window.beat.start) continue;
+    const when = Math.max(timing.beatToTime(beat), ac.currentTime),
+      rec = strike(a.n, a.vol, when, pedal ? 4.5 : ((a.len + 0.26) * 30) / bpm);
+    rec.held = pedal;
+    // The clock takes a queued note back when the song moves, stops or is queued again.
+    window.own({ cancel: () => release(rec, true), onEnded: (done) => (rec.done = done) }, when);
   }
 }
-setInterval(() => {
-  if (playing) schedule();
-}, 30);
 function restart(p) {
   hush();
-  pos = base = p;
-  epoch = (ac?.currentTime || 0) + 0.1;
-  cursor = score.findIndex((a) => a.start >= p - 0.001);
-  if (cursor < 0) cursor = score.length;
-  if (playing) schedule();
+  pos = p;
+  if (!playing) return;
+  transport.start(ac.currentTime + 0.1, p / 2);
+  transport.refresh();
 }
 function stop() {
   playing = false;
+  transport?.stop();
   hush();
   $("play").textContent = "▶ Play";
 }
@@ -514,7 +512,9 @@ $("pos").oninput = (e) => {
 $("speed").oninput = (e) => {
   bpm = +e.target.value;
   $("bpm").value = bpm + " BPM";
-  if (playing) restart(pos);
+  if (!transport) return;
+  transport.bpm.value = bpm;
+  transport.refresh();
 };
 $("song").onchange = (e) => {
   song = e.target.selectedIndex;
@@ -543,14 +543,10 @@ function setPedal(v) {
   if (!ac) return;
   const now = ac.currentTime;
   for (const rec of voices) {
-    if (playing && rec.t > now) release(rec, true);
-    else if (!v && rec.held) release(rec, true);
+    if (!v && rec.held && rec.t <= now) release(rec, true);
   }
-  if (playing) {
-    cursor = score.findIndex((a) => epoch + (a.start - base) * seconds() > now && a.start >= base - 0.001);
-    if (cursor < 0) cursor = score.length;
-    schedule();
-  }
+  // Queue the notes ahead again: the pedal changes how long they ring.
+  if (playing) transport.refresh();
 }
 $("pedal").onclick = () => setPedal(!pedal);
 function free() {
@@ -812,7 +808,7 @@ function frame(ms) {
   const dt = Math.min(0.1, (ms - frameTime) * 0.001);
   frameTime = ms;
   if (playing) {
-    pos = base + Math.max(0, ac.currentTime - epoch) / seconds();
+    pos = transport.beat * 2;
     if (pos >= 128) {
       pos = 128;
       stop();

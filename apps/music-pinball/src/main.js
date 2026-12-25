@@ -1,6 +1,7 @@
 import { t as translateLabel } from "./i18n";
 import { openAudio } from "./audio.js";
-import { playSound } from "@audiorective/core";
+import { playSound, timeMapOf } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 // Light the machined parts once in Three.js, then composite at physics coordinates.
 const parts = {};
 async function polish() {
@@ -198,13 +199,18 @@ const $ = (id) => document.getElementById(id),
 let ac,
   bus,
   meter,
+  transport,
   peak = 0;
+const period = 4;
 function audio() {
   if (!ac) {
     ac = openAudio();
     bus = ac.createDynamicsCompressor();
     meter = ac.createAnalyser();
     bus.connect(meter).connect(ac.destination);
+    // One beat is one pass of the loop, so a hit's place in the loop is a fraction of a beat.
+    transport = new Clock({ context: ac, bpm: 60 / period, lookAhead: 0.2 });
+    transport.attach({ schedule: replay });
   }
   if (ac.state === "suspended") ac.resume();
 }
@@ -219,19 +225,21 @@ function tone(f, len, vol, type = "sine", end = 0, delay = 0) {
   g.gain.setValueAtTime(0, t);
   g.gain.linearRampToValueAtTime(vol, t + 0.005);
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  playSound(ac, () => ({ output: g, sources: [s], duration: len + 0.01 }), bus, { when: t, pitch: 0, velocity: 1, duration: len + 0.01 });
+  return playSound(ac, () => ({ output: g, sources: [s], duration: len + 0.01 }), bus, { when: t, pitch: 0, velocity: 1, duration: len + 0.01 });
 }
 const pitches = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33];
-function bell(i, speed, level = 1) {
+function bell(i, speed, level = 1, delay = 0) {
   const f = pitches[i],
     v = level * Math.min(0.21, 0.075 + speed / 6000);
-  tone(f, 1.45, v);
-  tone(f * 2.003, 0.66, v * 0.44);
-  tone(f * 3.96, 0.18, v * 0.21);
-  tone(f * 1.004, 1.17, v * 0.35);
-  tone(f * 6.76, 0.065, v * 0.17);
-  tone(f / 2, 0.82, v * 0.29, "triangle", 0, 0.035);
-  tone(f, 0.63, v * 0.2, "sine", 0, 0.24);
+  return [
+    tone(f, 1.45, v, "sine", 0, delay),
+    tone(f * 2.003, 0.66, v * 0.44, "sine", 0, delay),
+    tone(f * 3.96, 0.18, v * 0.21, "sine", 0, delay),
+    tone(f * 1.004, 1.17, v * 0.35, "sine", 0, delay),
+    tone(f * 6.76, 0.065, v * 0.17, "sine", 0, delay),
+    tone(f / 2, 0.82, v * 0.29, "triangle", 0, delay + 0.035),
+    tone(f, 0.63, v * 0.2, "sine", 0, delay + 0.24),
+  ];
 }
 let c;
 function box(x, y, w, h, r, color, stroke = "", lw = 2) {
@@ -283,17 +291,14 @@ const pegs = [
   [449, 411],
 ].map(([x, y], i) => ({ x, y, i, color: "#ffe39e", lit: false, t: -2 }));
 const extras = [];
-function voice(p, speed, level = 1) {
+/** Sounds a target `delay` seconds from now and returns its core voices. */
+function voice(p, speed, level = 1, delay = 0) {
   const f = pitches[p.i],
     v = level * Math.min(0.24, 0.11 + speed / 5000);
-  if (p.kind === "Drum") {
-    tone(174, 0.28, v, "sine", 44);
-    tone(320, 0.055, v * 0.33, "triangle", 70);
-  } else if (p.kind === "Key") {
-    tone(f, 0.51, v, "triangle");
-    tone(f * 2, 0.12, v * 0.33);
-  } else if (p.kind === "Portal") tone(f / 2, 0.34, v, "sine", f * 2);
-  else bell(p.i, speed, level);
+  if (p.kind === "Drum") return [tone(174, 0.28, v, "sine", 44, delay), tone(320, 0.055, v * 0.33, "triangle", 70, delay)];
+  if (p.kind === "Key") return [tone(f, 0.51, v, "triangle", 0, delay), tone(f * 2, 0.12, v * 0.33, "sine", 0, delay)];
+  if (p.kind === "Portal") return [tone(f / 2, 0.34, v, "sine", f * 2, delay)];
+  return bell(p.i, speed, level, delay);
 }
 function room(x, y, skip) {
   const radius = skip && !skip.kind ? 38 : 23;
@@ -392,26 +397,48 @@ function spawn(x, y, vx, vy) {
 }
 const home = pegs.map(({ x, y }) => ({ x, y }));
 const takes = [],
-  period = 4,
   inks = ["#ffcf79", "#79e6d3", "#fa9386", "#cbb7ff"];
 let recording = true,
   muted = false,
   building = false,
   held = null,
-  origin = 0,
   active = null,
   armed = false;
-const phase = (t) => (((t - origin) % period) + period) % period;
+/** Seconds into the loop at a beat of the transport. */
+const phase = (beat) => (beat % 1) * period;
+function replay(window, timing) {
+  if (muted) return;
+  const { start, end } = window.beat,
+    level = 0.66 / Math.sqrt(takes.length);
+  // A hit sounded when it was played, so its first repeat is one pass later.
+  for (const { at, i, kind, source, speed } of takes.flatMap((take) => take.notes))
+    for (let pass = Math.max(1, Math.floor(start - at)); at + pass < end; pass++) {
+      if (at + pass < start) continue;
+      const when = Math.max(timing.beatToTime(at + pass), ac.currentTime),
+        voices = voice({ i, kind }, speed, level, when - ac.currentTime),
+        flash = timeMapOf(ac).atHeard(when, () => (source.echo = ac.currentTime));
+      window.own(
+        {
+          cancel(time) {
+            flash();
+            voices.forEach((v) => v.stop(time));
+          },
+          onEnded: (done) => voices[0].playing.subscribe((playing) => playing || done()),
+        },
+        when,
+      );
+    }
+}
 function capture(p, speed) {
   const now = ac.currentTime;
   if (armed) {
-    if (!takes.length) origin = now;
+    if (!takes.length) transport.start();
     active = { start: now, notes: [] };
     takes.push(active);
     armed = false;
   }
   if (active && now - active.start < period) {
-    active.notes.push({ i: p.i, kind: p.kind, source: p, speed, time: phase(now), next: now + period });
+    active.notes.push({ i: p.i, kind: p.kind, source: p, speed, at: transport.beat });
   }
 }
 function roll() {
@@ -428,22 +455,15 @@ function roll() {
   for (let j = 0; j < 7; j++) pen.fillText(["C", "D", "E", "G", "A", "C+", "D+"][j], 12, 172 - 25 * j);
   takes.forEach((take, n) => {
     for (const note of take.notes) {
-      if (now >= note.next) {
-        if (!muted && now - note.next < 0.18) {
-          voice(note, note.speed, 0.66 / Math.sqrt(takes.length));
-          note.source.echo = now;
-        }
-        note.next += period * (1 + Math.floor((now - note.next) / period));
-      }
       pen.fillStyle = inks[n % 4];
       pen.globalAlpha = muted ? 0.38 : 1;
-      pen.fillRect(57 + note.time * 144, 156 - note.i * 25, Math.min(32, 9 + note.speed * 0.025), 14);
+      pen.fillRect(57 + phase(note.at) * 144, 156 - note.i * 25, Math.min(32, 9 + note.speed * 0.025), 14);
     }
   });
   pen.globalAlpha = 1;
   if (takes.length) {
     pen.fillStyle = active ? "#ff7960" : "#fffbe4";
-    pen.fillRect(57 + 144 * phase(now), 0, 3, 180);
+    pen.fillRect(57 + 144 * phase(transport.beat), 0, 3, 180);
   }
   const text = building
     ? ports().length % 2
@@ -473,12 +493,14 @@ $("record").onclick = () => {
 };
 $("undo").onclick = () => {
   takes.pop();
+  transport.refresh();
   active = null;
   armed = false;
   if (!takes.length && muted) $("muteLoop").click();
 };
 $("muteLoop").onclick = () => {
   muted = !muted;
+  transport?.refresh();
   $("muteLoop").textContent = muted ? "Unmute" : "Mute loop";
   $("muteLoop").classList.toggle("on", muted);
 };
@@ -516,6 +538,7 @@ $("reset").onclick = () => {
   extras.length = 0;
   build(false);
   takes.length = 0;
+  transport?.stop();
   active = null;
   armed = false;
   if (muted) $("muteLoop").click();

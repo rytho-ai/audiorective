@@ -1,9 +1,10 @@
 import { effect } from "@audiorective/core";
+import { connectCommands } from "../../../../agent-connect";
 import { h } from "../../dom";
 import { t } from "../../i18n";
 import { toast } from "../../io/toast";
 import { settings } from "../../settings";
-import { mcpReconnect, mcpStatus } from "../mcp/bridge";
+import { mcpAccess, mcpReconnect, mcpStatus } from "../mcp/bridge";
 import { numberField, row, toggle } from "./controls";
 
 type Dispose = { add(fn: () => void): void };
@@ -26,7 +27,7 @@ async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** A command the person pastes into a terminal or a config file, with a copy button. */
+/** A command the person pastes into a terminal, with a copy button. */
 function command(d: Dispose, name: string, label: string, text: () => string): HTMLElement {
   const code = h("pre", { class: "st-cmd", "data-role": `mcp-cmd-${name}` });
   const copy = h("button", {
@@ -53,8 +54,13 @@ export function mcpRows(d: Dispose): HTMLElement[] {
       const { state, reason: why } = mcpStatus.value;
       status.dataset.state = state;
       status.textContent = t(`settings.mcp.status.${state}`);
-      reason.textContent = why ? t(`settings.mcp.reason.${why}`, { port: settings.mcpPort.value }) : "";
-      reason.hidden = !why;
+      const held = (state === "connecting" || why === "unreachable") && mcpAccess.value;
+      reason.textContent = held
+        ? t(held === "denied" ? "settings.mcp.reason.browserBlocked" : "settings.mcp.reason.browserAsks")
+        : why
+          ? t(`settings.mcp.reason.${why}`, { port: settings.mcpPort.value })
+          : "";
+      reason.hidden = !held && !why;
       retry.textContent = t("settings.mcp.retry");
       retry.hidden = state !== "failed";
     }),
@@ -66,23 +72,12 @@ export function mcpRows(d: Dispose): HTMLElement[] {
     row("", reason),
     row(
       "",
-      command(
-        d,
-        "claude",
-        t("settings.mcp.claude"),
-        () => `claude mcp add audiorective -- node <repo>/packages/mcp/dist/cli.js --port ${settings.mcpPort.value}`,
-      ),
+      command(d, "claude", t("settings.mcp.claude"), () => connectCommands("audiorective", settings.mcpPort.value).claude),
     ),
     row(
       "",
-      command(
-        d,
-        "codex",
-        t("settings.mcp.codex"),
-        () => `[mcp_servers.audiorective]\ncommand = "node"\nargs = ["<repo>/packages/mcp/dist/cli.js", "--port", "${settings.mcpPort.value}"]`,
-      ),
+      command(d, "codex", t("settings.mcp.codex"), () => connectCommands("audiorective", settings.mcpPort.value).codex),
       t("settings.mcp.commands.note"),
     ),
-    row("", null, t("settings.mcp.origin.note")),
   ];
 }

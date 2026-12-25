@@ -11,8 +11,13 @@ export const shell: Messages<typeof zh> = {
   "dock.label": "Side panel",
   "dock.close": "Close the panel (Esc)",
   "settings.agent.title": "External agent (MCP)",
-  "settings.agent.intro":
-    "Optional. Lets an AI agent such as Claude Code read and edit this score through a small program (the relay) that runs on your computer.",
+  "settings.agent.intro": "Optional. Lets your own AI agent read and edit this score. The two talk to each other on your computer; you need Node.js.",
+  "agent.start.pick": "Which agent to connect",
+  "agent.start.copy": "Copy and connect",
+  "agent.start.copied": "Copied. Paste it in a terminal",
+  "agent.start.hint":
+    "Paste the line in a terminal and press Enter: your agent opens and joins this page. If the browser asks whether this page may reach apps on this device, choose Allow.",
+  "agent.start.prompt": "Use the staffroom tools to read the score that is open in my browser, then tell me briefly what is in it.",
   "settings.agent.origin":
     "This page is served from {origin}. The relay accepts pages on localhost as they are; from any other address the command above adds --allow-origin for it.",
   "top.you": "You",
@@ -152,15 +157,14 @@ export const shell: Messages<typeof zh> = {
   "agent.mode.live": "Write directly",
   "agent.connect": "Allow an external agent to connect",
   "agent.reconnect": "Reconnect",
-  "agent.how": "How to connect",
-  "agent.how.intro":
-    "The agent (for example Claude Code) reads and edits the score through the relay, a small local program. The relay has to be built from source; the package is not on npm yet.",
-  "agent.how.build": "Build it once in the audiorective folder:",
+  "agent.how": "Add it for good",
+  "agent.how.intro": "The line above connects one session. To have Staffroom in every session of your agent, add it once instead.",
   "agent.copy": "Copy",
-  "agent.how.register":
-    "Register it with Claude Code (replace <code>&lt;repo path&gt;</code> with that folder; other agents that support MCP use the same node command):",
+  "agent.how.register": "Run one of these in a terminal.",
+  "agent.copyClaude": "Copy the Claude Code command",
+  "agent.copyCodex": "Copy the Codex command",
   "agent.how.use":
-    'Start a new Claude Code session, turn on "Allow an external agent to connect", and once it is connected ask it to call <code>score_status</code> and then read the score.',
+    'Turn on "Allow an external agent to connect" above and start a new agent session in the same folder. Ask it to call <code>score_status</code> and then read the score.',
   "agent.proposal": "Agent proposal",
   "agent.acceptAll": "Accept all",
   "agent.dropAll": "Reject all",

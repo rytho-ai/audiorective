@@ -6,6 +6,7 @@
  */
 
 import type { AgentBridge, AgentTool } from "../agent-bridge";
+import { watchLocalAccess } from "../../../agent-connect";
 import { describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
@@ -85,6 +86,8 @@ async function connect() {
     tools,
     project,
     url: relayUrl(state.external.port),
+    // The person has just pasted the command and is watching: look again soon, not after a long back-off.
+    maxReconnectMs: 1500,
     onStatus: setStatus,
     onCall: (call) => {
       const batch = sent;
@@ -117,6 +120,13 @@ export function startExternalSession(revealed: Promise<void>) {
   const saved = loadSettings();
   state.external.on = saved.on;
   state.external.port = saved.port;
+  watchLocalAccess((access) => {
+    const allowed = state.external.access && !access;
+    state.external.access = access;
+    // The person just allowed it: connect now instead of at the next retry.
+    if (allowed && state.external.on && state.external.status.state !== "connected") void connect();
+    refreshPanel();
+  });
   if (saved.on) void revealed.then(() => state.external.on && void connect());
   refreshPanel();
   refreshChat();

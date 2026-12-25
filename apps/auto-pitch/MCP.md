@@ -5,17 +5,19 @@ An AI agent can drive auto-pitch the way a person does: pick the input, turn key
 ## Connect
 
 1. Start the app: `pnpm --filter @audiorective/auto-pitch dev` (http://127.0.0.1:5404/).
-2. Build the server once in a checkout (no `dist` until built): `pnpm --filter @audiorective/mcp build`.
-3. Register the server with the agent host (it listens on `127.0.0.1:7777`, `--port` changes it):
+2. Add the server to the agent host (it needs Node.js; the server listens on `127.0.0.1:7777`, `--port` changes it):
 
    ```sh
-   claude mcp add audiorective -- node /path/to/audiorective/packages/mcp/dist/cli.js --port 7777
-   # Codex, ~/.codex/config.toml:  [mcp_servers.audiorective]  command = "node"  args = ["/path/to/audiorective/packages/mcp/dist/cli.js", "--port", "7777"]
-   # (@audiorective/mcp is not on npm yet, so there is no `npx` form; once it is published, `npx -y @audiorective/mcp --port 7777` will do.)
+   claude mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add audiorective -- npx -y @audiorective/mcp@next --port 7777
    ```
 
-4. Open the page with the tools on: `http://127.0.0.1:5404/?mcp` (`?mcp=7790` for another port, `?mcp=ws://host:port` for another host, `&mcptoken=<token>` when the server runs with `--token`). The page reconnects on its own until the server is up. One page at a time: a newer page replaces the older.
-5. The agent calls `audiorective_status` first (added by the server): it shows which page it drives and whether audio runs.
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
+
+3. Open the page with the tools on: `http://127.0.0.1:5404/?mcp` (`?mcp=7790` for another port, `?mcp=ws://host:port` for another host, `&mcptoken=<token>` when the server runs with `--token`). The page reconnects on its own until the server is up. One page at a time: a newer page replaces the older.
+4. The agent calls `audiorective_status` first (added by the server): it shows which page it drives and whether audio runs.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/auto-pitch/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 **Locked audio.** A browser keeps a new `AudioContext` suspended until the person clicks or presses a key on the page. The app creates its context lazily; a tool that makes sound (`set_input`, `measure`) first tries `ctx.resume()` once (`audioBlockedResult`) and, if the browser still refuses, returns the standard error: "the browser holds audio paused until the person clicks the page; ask them to click". The page also resumes the context on the **first click, key or touch anywhere on the page** (a window listener), so after one click anywhere the agent just retries. An agent cannot give that gesture itself. In headless automation use a real click (`agent-browser mouse down/up`).
 

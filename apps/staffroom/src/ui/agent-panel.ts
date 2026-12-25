@@ -12,7 +12,8 @@ import { reconnectExternal, setExternalOn, setExternalPort } from "../app/extern
 import { $, esc } from "../app/dom";
 import { state } from "../app/state";
 import { locale, t } from "../i18n";
-import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
+import { connectCommands, startCommands } from "../../../agent-connect";
+import { DEFAULT_PORT, statusText, validPort } from "../external-agent";
 import { syncDock } from "./dock";
 import { renderHistory } from "./history";
 import { renderMixer } from "./parts";
@@ -45,29 +46,37 @@ function renderAgentOn(on: boolean) {
 function renderConnection() {
   const ext = state.external;
   renderAgentOn(ext.on);
-  const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port);
+  const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port, ext.access, ext.log.entries.at(-1)?.title);
   $("#agentSt").textContent = status.label;
   $("#extToggle").setAttribute("aria-pressed", String(ext.on));
   const port = $("#extPort") as HTMLInputElement;
   if (document.activeElement !== port) port.value = String(ext.port);
   const st = $("#extStatus");
-  st.dataset.state = ext.on ? ext.status.state : "off";
+  st.dataset.state = status.state;
   $("#extStatusLabel").textContent = status.label;
   $("#extStatusDetail").textContent = ext.on ? status.detail : t("agent.noneConnected");
-  $("#extReconnect").hidden = !(ext.on && ext.status.state === "failed");
+  // While it only waits for the agent, the page tries again by itself.
+  const canRetry = ext.on && ext.status.state === "failed" && (ext.access !== null || ext.status.reason === "replaced");
+  $("#extReconnect").hidden = !canRetry;
   $("#extStatusDetail").hidden = !ext.on; // "not connected" is already the status label
+  // Once the agent is here there is nothing left to paste.
+  $("#connectBox").hidden = ext.on && ext.status.state === "connected";
+  document
+    .querySelectorAll<HTMLButtonElement>("[data-agent-pick]")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.agentPick === ext.agent)));
+  $("#cmdStart").textContent = startCommands("staffroom", ext.port, t("agent.start.prompt"))[ext.agent];
   $("#extHowBtn").setAttribute("aria-expanded", String(ext.showHow));
   $("#extHow").hidden = !ext.showHow;
-  const cmd = connectCommands(ext.port);
-  $("#cmdBuild").textContent = cmd.build;
-  $("#cmdRegister").textContent = cmd.register;
+  const cmd = connectCommands("staffroom", ext.port);
+  $("#cmdClaude").textContent = cmd.claude;
+  $("#cmdCodex").textContent = cmd.codex;
   $("#extOrigin").textContent = t("settings.agent.origin", { origin: location.origin });
   // The Agent tab: the same status, shorter (the connection itself is set in Settings).
-  $("#agentStatus").dataset.state = ext.on ? ext.status.state : "off";
+  $("#agentStatus").dataset.state = status.state;
   $("#agentStatusLabel").textContent = status.label;
   $("#agentStatusDetail").textContent = ext.on ? status.detail : "";
   $("#agentStatusDetail").hidden = !ext.on || !status.detail;
-  $("#agentReconnect").hidden = !(ext.on && ext.status.state === "failed");
+  $("#agentReconnect").hidden = !canRetry;
 }
 
 const clock = (at: number) => new Date(at).toLocaleTimeString(locale(), { hour12: false });
@@ -114,6 +123,27 @@ export function bindAgentPanel() {
   $("#extHowBtn").addEventListener("click", () => {
     state.external.showHow = !state.external.showHow;
     refreshPanel();
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-agent-pick]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.external.agent = b.dataset.agentPick === "codex" ? "codex" : "claude";
+      refreshPanel();
+    }),
+  );
+  const start = $("#copyConnect");
+  let startLabel: ReturnType<typeof setTimeout> | undefined;
+  start.addEventListener("click", async () => {
+    // Listen first: the agent may be there before the person looks back at the page.
+    if (!state.external.on) setExternalOn(true);
+    let copied = true;
+    try {
+      await navigator.clipboard.writeText($("#cmdStart").textContent ?? "");
+    } catch {
+      copied = false;
+    }
+    start.textContent = t(copied ? "agent.start.copied" : "agent.copyFailed");
+    clearTimeout(startLabel);
+    startLabel = setTimeout(() => (start.textContent = t("agent.start.copy")), 4000);
   });
   const port = $("#extPort") as HTMLInputElement;
   const applyPort = () => {

@@ -3,7 +3,6 @@ import {
   ActivityLog,
   DEFAULT_SETTINGS,
   SETTINGS_KEY,
-  connectCommands,
   describeCall,
   loadSettings,
   measureRanges,
@@ -57,26 +56,30 @@ describe("settings", () => {
 });
 
 describe("status in plain words", () => {
-  it("says each state and each reason", () => {
-    expect(statusText({ state: "off", reason: null }, 7777).label).toBe("未連線");
-    expect(statusText({ state: "connecting", reason: null }, 7777).label).toBe("連線中");
-    expect(statusText({ state: "connected", reason: null }, 7777).label).toBe("已連線");
-    const failed = (reason: "unreachable" | "lost" | "replaced") => statusText({ state: "failed", reason }, 7790);
-    expect(failed("unreachable").label).toBe("連線失敗");
-    expect(failed("unreachable").detail).toContain("7790");
-    expect(failed("lost").detail).toContain("中斷");
-    expect(failed("replaced").detail).toContain("另一個頁面");
+  const unreachable = { state: "failed", reason: "unreachable" } as const;
+  it("says each state, and waits for an agent that is not there yet instead of calling it an error", () => {
+    expect(statusText({ state: "off", reason: null }, 7777)).toMatchObject({ label: "未連線", state: "off" });
+    for (const status of [{ state: "connecting", reason: null } as const, unreachable]) {
+      expect(statusText(status, 7790)).toMatchObject({ label: "等待你的 Agent", state: "connecting" });
+      expect(statusText(status, 7790).detail).toContain("7790");
+    }
+    expect(statusText({ state: "failed", reason: "lost" }, 7777).detail).toContain("已經離開");
+    const replaced = statusText({ state: "failed", reason: "replaced" }, 7777);
+    expect(replaced).toMatchObject({ label: "連線失敗", state: "failed" });
+    expect(replaced.detail).toContain("另一個頁面");
   });
-  it("puts the port in the connect commands", () => {
-    const c = connectCommands(7790, "http://127.0.0.1:5431");
-    expect(c.build).toBe("pnpm --filter @audiorective/mcp build");
-    expect(c.register).toBe("claude mcp add staffroom -- node <repo 路徑>/packages/mcp/dist/cli.js --port 7790");
+  it("says what the agent did last once it is connected", () => {
+    const connected = { state: "connected", reason: null } as const;
+    expect(statusText(connected, 7777)).toMatchObject({ label: "已連線", state: "connected" });
+    expect(statusText(connected, 7777, null, "讀樂譜").detail).toBe("剛才：讀樂譜");
   });
-  it("lets the relay accept a page that is not on this machine, and only then", () => {
-    for (const local of ["http://localhost:5431", "http://127.0.0.1:8080", "http://[::1]:3000"])
-      expect(connectCommands(7777, local).register).not.toContain("--allow-origin");
-    expect(connectCommands(7777, "https://example.com").register).toMatch(/--port 7777 --allow-origin https:\/\/example\.com$/);
-    expect(connectCommands(7777, "null").register).not.toContain("--allow-origin");
+  it("says when the browser, not the agent, holds the connection back", () => {
+    expect(statusText(unreachable, 7777, "prompt")).toMatchObject({ label: "等待你的 Agent", state: "connecting" });
+    expect(statusText(unreachable, 7777, "prompt").detail).toContain("選「允許」");
+    expect(statusText(unreachable, 7777, "denied")).toMatchObject({ label: "連線失敗", state: "failed" });
+    expect(statusText(unreachable, 7777, "denied").detail).toContain("瀏覽器擋住了");
+    // Another page took the relay: that is the reason, whatever the permission says.
+    expect(statusText({ state: "failed", reason: "replaced" }, 7777, "prompt").detail).toContain("另一個頁面");
   });
 });
 

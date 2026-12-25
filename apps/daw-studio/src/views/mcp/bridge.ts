@@ -1,6 +1,7 @@
 import { cell, effect, untracked } from "@audiorective/core";
 import { mcpTools, type McpTool } from "@audiorective/daw/mcp";
 import { connectMcpBridge } from "@audiorective/mcp/page";
+import { watchLocalAccess, type LocalAccess } from "../../../../agent-connect";
 import type { App } from "../../app";
 import { download } from "../../io/export";
 import { settings } from "../../settings";
@@ -20,6 +21,8 @@ export interface McpStatus {
 }
 
 export const mcpStatus = cell<McpStatus>({ state: "off", reason: null });
+/** Whether the browser holds the connection back: then "unreachable" says nothing about the relay. */
+export const mcpAccess = cell<LocalAccess>(null);
 let reconnectNow: (() => void) | null = null;
 /** Ask the bridge to try again at once (after a "replaced by another page" or a long back-off). */
 export const mcpReconnect = () => reconnectNow?.();
@@ -83,10 +86,17 @@ export function installMcpBridge(app: App): () => void {
       };
     });
   });
+  const stopAccess = watchLocalAccess((access) => {
+    const allowed = mcpAccess.value && !access;
+    mcpAccess.value = access;
+    // The person just allowed it: connect now instead of at the next retry.
+    if (allowed && mcpStatus.value.state !== "connected") mcpReconnect();
+  });
   const onUnload = () => close();
   window.addEventListener("pagehide", onUnload);
   return () => {
     stop();
+    stopAccess();
     window.removeEventListener("pagehide", onUnload);
     close();
     mcpStatus.value = { state: "off", reason: null };
