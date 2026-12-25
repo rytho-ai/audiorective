@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { LivePlayer } from "../src/LivePlayer";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played, sleep } from "./helpers/live-capture";
 
 const contexts: AudioContext[] = [];
 async function rig(sampleRate?: number) {
@@ -73,7 +73,7 @@ describe("LivePlayer keylock", () => {
       player.params.keylock.value = true;
       player.params.rate.value = rate;
       player.play();
-      await sleep(1900);
+      await played(ctx, 1900);
       const { first, data } = await capture.stop();
       const sr = ctx.sampleRate;
       const f = freq(data[0]!, Math.round(sr * 1.0), Math.round(sr * 1.8), sr);
@@ -85,7 +85,7 @@ describe("LivePlayer keylock", () => {
     await player.load(sine(ctx, 8));
     player.params.rate.value = 1.16;
     player.play();
-    await sleep(1200);
+    await played(ctx, 1200);
     const { data } = await capture.stop();
     const f = freq(data[0]!, Math.round(ctx.sampleRate * 0.5), Math.round(ctx.sampleRate * 1.1), ctx.sampleRate);
     expect(Math.abs(cents(f, 440 * 1.16))).toBeLessThan(3);
@@ -96,10 +96,10 @@ describe("LivePlayer keylock", () => {
     await player.load(sine(ctx, 10));
     player.params.keylock.value = true;
     player.play();
-    await sleep(700);
+    await played(ctx, 700);
     const t = ctx.currentTime + 0.05;
     player.params.rate.setValueAtTime(0.92, t).linearRampToValueAtTime(1.16, t + 1.5);
-    await sleep(2400);
+    await played(ctx, 2400);
     const { first, data } = await capture.stop();
     const sr = ctx.sampleRate;
     const start = Math.round(t * sr) - first;
@@ -128,7 +128,7 @@ describe("LivePlayer position", () => {
       player.seek(1.6);
       player.setLoop({ start: 1.6, end: 3.1 });
       player.play();
-      await sleep(5500);
+      await played(ctx, 5500);
       const sr = ctx.sampleRate;
       const { first: f0, data } = await capture.stop();
       const frames = burstFrames(data[0]!, Math.round(sr * 0.1));
@@ -161,11 +161,11 @@ describe("LivePlayer position", () => {
     const log: { t: number; pos: number }[] = [];
     const sampler = setInterval(() => log.push({ t: ctx.currentTime, pos: player.positionAt() }), 5);
     player.play();
-    await sleep(900);
+    await played(ctx, 900);
     player.params.keylock.value = true;
-    await sleep(1200);
+    await played(ctx, 1200);
     player.params.keylock.value = false;
-    await sleep(1200);
+    await played(ctx, 1200);
     clearInterval(sampler);
     const { first: f0, data } = await capture.stop();
     let worst = 0;
@@ -251,15 +251,15 @@ describe("LivePlayer clicks", () => {
     const sr = ctx.sampleRate;
     await player.load(sine(ctx, 20));
     player.play();
-    await sleep(800);
+    await played(ctx, 800);
     player.seek(7.00031); // an arbitrary phase
-    await sleep(500);
+    await played(ctx, 500);
     player.params.keylock.value = true;
-    await sleep(900);
+    await played(ctx, 900);
     player.seek(3.00123);
-    await sleep(600);
+    await played(ctx, 600);
     player.params.keylock.value = false;
-    await sleep(700);
+    await played(ctx, 700);
     const { data, dropouts } = await capture.stop();
     expect(dropouts).toHaveLength(0);
     const x = data[0]!;
@@ -281,17 +281,17 @@ describe("LivePlayer scratch", () => {
     const mark = () => marks.push({ t: ctx.currentTime, pos: player.positionAt() });
     player.scrub(1);
     mark();
-    await sleep(700);
+    await played(ctx, 700);
     mark();
     player.scrub(-1);
-    await sleep(700);
+    await played(ctx, 700);
     mark();
     player.scrub(0);
-    await sleep(600);
+    await played(ctx, 600);
     mark();
     const settled = player.positionAt();
     player.scrub(null);
-    await sleep(300);
+    await played(ctx, 300);
     const { first, data } = await capture.stop();
     const x = data[0]!;
     expect(player.cells.playing.value).toBe(false);
@@ -323,15 +323,15 @@ describe("LivePlayer scratch", () => {
     await player.load(sine(ctx, 20));
     player.params.rate.value = 1.1;
     player.play();
-    await sleep(600);
+    await played(ctx, 600);
     player.scrub(-2);
-    await sleep(300);
+    await played(ctx, 300);
     expect(player.cells.scrubbing.value).toBe(true);
     player.scrub(null);
     expect(player.cells.playing.value).toBe(true);
     expect(player.effectiveRate).toBeCloseTo(1.1, 5);
     const a = player.positionAt();
-    await sleep(500);
+    await played(ctx, 500);
     expect(player.positionAt() - a).toBeGreaterThan(0.5);
     player.pause();
   }, 20000);

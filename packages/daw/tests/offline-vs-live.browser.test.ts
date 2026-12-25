@@ -8,7 +8,7 @@
 import type { SoundFactory } from "@audiorective/core";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, renderMixRange, renderSession, sessionFor, type WorkspaceOptions } from "../src";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 import { SRC_BPM, detectClicks, matchClicks } from "./helpers/warp-clicks";
 import { addWarped } from "./helpers/warp-run";
 import { fillSession } from "./session-slots";
@@ -56,7 +56,7 @@ async function live(project: Project, options: WorkspaceOptions, seconds: number
   prepare?.(workspace);
   await workspace.play();
   const startTime = workspace.transport.timeline.beatToTime(0);
-  await sleep((startTime - context.currentTime + seconds + 0.2) * 1000);
+  await played(context, (startTime - context.currentTime + seconds + 0.2) * 1000);
   workspace.stop();
   const { first, data, dropouts } = await capture.stop();
   const start = Math.round(startTime * RATE);

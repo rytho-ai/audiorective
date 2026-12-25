@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, mixerDeviceId, openWorkspace, effectDeviceId, renderMixRange, saveWorkspace, type ProjectTrack } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
 import { recordGesture } from "./helpers/gesture-recipe";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 
 /**
  * Lanes of every automatable value, heard: built-in effects, the track mixer (pan, sends) and a WebCLAP plug-in, in live play and in offline renders, plus the
@@ -365,11 +365,11 @@ describe("a WebCLAP plug-in lane", () => {
     await context.resume();
     const capture = await LiveCapture.on(context, workspace.output);
     await workspace.play();
-    await sleep(2800);
+    await played(workspace.context, 2800);
     workspace.stop();
-    await sleep(900);
+    await played(workspace.context, 900);
     workspace.play();
-    await sleep(800);
+    await played(workspace.context, 800);
     workspace.stop();
     const { data } = await capture.stop();
     const total = data[0];
@@ -395,7 +395,7 @@ describe("keeping a knob movement (suspendAutomation and direct writes)", () => 
     const values = [-1, -0.6, -0.2, 0.2, 0.6, 1];
     for (const value of values) {
       gesture.set(value);
-      await sleep(180);
+      await played(workspace.context, 180);
     }
     // Direct writes: heard, but no new version and no Undo step yet.
     expect(project.cells.version.value).toBe(version);
