@@ -1,6 +1,6 @@
 // The rabbit. What moves is the sound: the marks round its edge are the sound's own peaks, every bubble is a grain the engine started,
 // the ears are the length and number of grains, the mouth is the output level. Only the blink and the breath are its own.
-import peaks from "../../plugin/gen/mochi/peaks.json";
+import builtIn from "../../plugin/gen/mochi/peaks.json";
 import { drawSnack } from "./snacks";
 
 export const SNACK_COLORS = [
@@ -8,6 +8,7 @@ export const SNACK_COLORS = [
   [116, 195, 214],
   [240, 178, 70],
   [148, 198, 116],
+  [179, 158, 226],
 ];
 type Part = "body" | "left" | "right";
 interface Hands {
@@ -50,6 +51,10 @@ interface Bubble {
 
 export class Rabbit {
   sound = 0;
+  /** Peaks of your own sound, once there is one. */
+  own: number[] | undefined;
+  /** A file is held over the window. */
+  hungry = false;
   position = 0;
   spray = 0;
   size = 0.5;
@@ -73,6 +78,7 @@ export class Rabbit {
   private playing: number[] = [];
   private blink = 2;
   private chew = 0;
+  private words = { text: "", until: 0 };
   private last = 0;
   private time = 0;
   private start = { y: 0, n: 0 };
@@ -135,6 +141,18 @@ export class Rabbit {
   }
   feed(i: number, x: number, y: number) {
     this.fed = { i, x: x - CX, y: y - CY, t: 0 };
+  }
+
+  /** Words from the rabbit, for a few seconds. */
+  say(text: string, seconds = 4) {
+    this.words = { text, until: this.time + seconds };
+  }
+  /** No, not that one. */
+  refuse() {
+    this.sway.left.v += 9;
+    this.sway.right.v += 9;
+    this.squash.v += 1;
+    this.fed = undefined;
   }
 
   private kick(a: number, v: number) {
@@ -204,7 +222,7 @@ export class Rabbit {
       }
       for (const p of s) p.x = clamp(p.x + p.v * h, -26, 26);
       this.squash.to(0, h);
-      this.mouth.to(clamp(this.level * 1.7) + this.chew, h);
+      this.mouth.to(Math.max(clamp(this.level * 1.7) + this.chew, this.hungry ? 0.95 : 0), h);
       for (const w of ["left", "right"] as const) {
         this.ears[w].to(EAR_MIN + (EAR_MAX - EAR_MIN) * (w === "left" ? this.size : this.density), h);
         this.sway[w].to(0, h);
@@ -346,7 +364,7 @@ export class Rabbit {
 
   /** The peaks of the sound, clockwise from the top; the part grains are taken from is lit. */
   private drawSound(g: CanvasRenderingContext2D) {
-    const list = peaks[this.sound]!,
+    const list = builtIn[this.sound] ?? this.own ?? [],
       n = list.length;
     for (let i = 0; i < n; i++) {
       const u = (i + 0.5) / n;
@@ -549,14 +567,15 @@ export class Rabbit {
 
   private drawText(g: CanvasRenderingContext2D) {
     const part = this.held ?? this.over;
-    if (!part) return;
-    const text = this.hands.text(part);
+    const saying = this.time < this.words.until;
+    if (!part && !saying) return;
+    const text = saying ? this.words.text : this.hands.text(part!);
     g.font = getComputedStyle(document.body).font;
     g.textAlign = "center";
     const w = g.measureText(text).width + 26;
     let x = 0,
       y = R * 0.86 + 26;
-    if (part !== "body") {
+    if (!saying && part && part !== "body") {
       const e = this.earAt(part);
       x = e.tx + (part === "left" ? -w / 2 - 34 : w / 2 + 34);
       y = Math.max(-270, e.ty + 8);

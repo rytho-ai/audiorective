@@ -3,6 +3,7 @@ import { pluginHost, toNorm, toValue, type Host, type Knob } from "./host";
 import { webHost } from "./web-host";
 import { Rabbit, SNACK_COLORS } from "./rabbit";
 import { drawSnack } from "./snacks";
+import { readSound } from "./sound";
 declare const PLUGIN: boolean;
 
 const KNOBS = knobTable as Knob[];
@@ -13,6 +14,13 @@ const T = zh
       bells: "鈴鐺",
       strings: "弦樂",
       bubbles: "泡泡",
+      yours: "你的聲音",
+      hint: PLUGIN ? "點這裡挑一個聲音檔給牠吃" : "把聲音檔拖給牠，或點這裡挑一個",
+      eating: "嚼嚼…",
+      yum: "好吃！C4 是原本的音高",
+      cut: "太長了，只吃前 21 秒",
+      bad: "這個咬不動，試試 WAV 或 MP3",
+      silent: "這裡面沒有聲音",
       size: "顆粒長短",
       density: "顆粒多寡",
       position: "取聲位置",
@@ -32,6 +40,13 @@ const T = zh
       bells: "Bells",
       strings: "Strings",
       bubbles: "Bubbles",
+      yours: "Your sound",
+      hint: PLUGIN ? "Click to pick a sound file for it" : "Drop a sound file on it, or click to pick one",
+      eating: "Munch…",
+      yum: "Yum! C4 plays it as it was",
+      cut: "Too long: it ate the first 21 seconds",
+      bad: "Can't bite that. Try a WAV or MP3",
+      silent: "There is no sound in it",
       size: "Grain size",
       density: "Density",
       position: "Position",
@@ -94,29 +109,77 @@ const rabbit = new Rabbit($("c") as HTMLCanvasElement, {
 });
 $("c").setAttribute("aria-label", T.rabbit);
 
-// snacks
+// snacks: four of its own, and yours
+const YOURS = KNOBS[SOUND]!.choices.indexOf("yours");
+let ownName = "";
+const picture = (g: CanvasRenderingContext2D, i: number) => {
+  g.setTransform(2, 0, 0, 2, 44, 44);
+  g.clearRect(-22, -22, 44, 44);
+  drawSnack(g, i === YOURS && !ownName ? 5 : i, 15);
+};
+const middle = (b: HTMLElement): [number, number] => {
+  const r = b.getBoundingClientRect(),
+    s = stage.getBoundingClientRect(),
+    z = s.width / 860;
+  return [(r.left + r.width / 2 - s.left) / z, (r.top + 30 * z - s.top) / z];
+};
+const choose = (i: number) => {
+  move(SOUND, toNorm(KNOBS[SOUND]!, i), "begin");
+  move(SOUND, toNorm(KNOBS[SOUND]!, i), "end");
+};
+const file = $("file") as HTMLInputElement;
 const snacks = KNOBS[SOUND]!.choices.map((c, i) => {
   const b = document.createElement("button");
   b.className = "snack";
-  b.title = `${T.feed}: ${T[c as Key]}`;
+  b.title = i === YOURS ? T.hint : `${T.feed}: ${T[c as Key]}`;
   const p = document.createElement("canvas");
   p.width = p.height = 88;
   Object.assign(p.style, { position: "static", width: "44px", height: "44px" });
   const g = p.getContext("2d")!;
-  g.scale(2, 2);
-  g.translate(22, 22);
-  drawSnack(g, i, 15);
-  b.append(p, T[c as Key]);
+  picture(g, i);
+  const label = document.createElement("span");
+  label.textContent = T[c as Key];
+  b.append(p, label);
   b.onclick = () => {
-    const r = b.getBoundingClientRect(),
-      s = stage.getBoundingClientRect(),
-      z = s.width / 860;
-    rabbit.feed(i, (r.left + r.width / 2 - s.left) / z, (r.top + 30 * z - s.top) / z);
-    move(SOUND, toNorm(KNOBS[SOUND]!, i), "begin");
-    move(SOUND, toNorm(KNOBS[SOUND]!, i), "end");
+    // yours: the first click picks it, a click on the one it is eating picks another file
+    if (i === YOURS && (!ownName || toValue(KNOBS[SOUND]!, values[SOUND]!) === YOURS)) return file.click();
+    rabbit.feed(i, ...middle(b));
+    choose(i);
   };
   $("snacks").append(b);
-  return b;
+  return { b, g, label };
+});
+const eat = async (f: File | undefined, from: [number, number]) => {
+  if (!f) return;
+  rabbit.say(T.eating, 30);
+  try {
+    const sound = await readSound(f);
+    host.own(sound);
+    events.own(sound.name, []);
+    rabbit.feed(YOURS, ...from);
+    choose(YOURS);
+    rabbit.say(sound.cut ? T.cut : T.yum);
+  } catch (e) {
+    console.warn(e);
+    rabbit.refuse();
+    rabbit.say(e instanceof Error && e.message === "silent" ? T.silent : T.bad);
+  }
+};
+file.onchange = () => {
+  void eat(file.files?.[0], middle(snacks[YOURS]!.b));
+  file.value = "";
+};
+addEventListener("dragover", (e) => {
+  e.preventDefault();
+  rabbit.hungry = true;
+});
+addEventListener("dragleave", (e) => !e.relatedTarget && (rabbit.hungry = false));
+addEventListener("drop", (e) => {
+  e.preventDefault();
+  rabbit.hungry = false;
+  const s = stage.getBoundingClientRect(),
+    z = s.width / 860;
+  void eat(e.dataTransfer?.files[0], [(e.clientX - s.left) / z, (e.clientY - s.top) / z]);
 });
 
 // knobs
@@ -183,7 +246,7 @@ function paint(i: number) {
   }
   if (i === SOUND) {
     const s = toValue(KNOBS[i]!, n);
-    snacks.forEach((b, k) => b.setAttribute("aria-pressed", String(k === s)));
+    snacks.forEach(({ b }, k) => b.setAttribute("aria-pressed", String(k === s)));
     rabbit.sound = s;
     document.documentElement.style.setProperty("--jelly", SNACK_COLORS[s]!.join(" "));
   }
@@ -236,6 +299,13 @@ addEventListener("blur", () => (typed.forEach((n) => play(n, 0)), typed.clear(),
 const events = {
   knobs: (v: number[]) => v.forEach((n, i) => !held.has(i) && Math.abs(n - values[i]!) > 1e-6 && ((values[i] = n), paint(i))),
   grains: (list: [number, number][]) => list.forEach(([, v]) => rabbit.grain(v - Math.floor(v), Math.floor(v / 2) % 2 === 1)),
+  own: (name: string, peaks: number[]) => {
+    ownName = name;
+    if (peaks.length) rabbit.own = peaks;
+    const y = snacks[YOURS]!;
+    y.label.textContent = y.b.title = name;
+    picture(y.g, YOURS);
+  },
   level: (p: number) => (rabbit.level = p),
   notes: (list: number[]) => {
     keys.forEach((el, n) => el.classList.toggle("on", list.includes(n)));

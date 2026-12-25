@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,7 @@ extern void webkit_web_view_load_html(W *, const char *, const char *); extern v
 extern void *webkit_javascript_result_get_js_value(void *); extern char *jsc_value_to_string(void *);
 static W *view; static char *buf; static size_t have, room;
 static int no_menu(void) { return 1; }
-static void said(void *m, void *result, void *d) { (void)m; (void)d; char *s = jsc_value_to_string(webkit_javascript_result_get_js_value(result)); if (s) { size_t n = strlen(s); s[n] = '\n'; for (size_t a = 0; a <= n;) { ssize_t k = write(1, s + a, n + 1 - a); if (k <= 0) { if (k < 0 && errno == EINTR) continue; break; } a += (size_t)k; } s[n] = 0; g_free(s); } }
+static void said(void *m, void *result, void *d) { (void)m; (void)d; char *s = jsc_value_to_string(webkit_javascript_result_get_js_value(result)); if (s) { size_t n = strlen(s); s[n] = '\n'; for (size_t a = 0; a <= n;) { ssize_t k = write(1, s + a, n + 1 - a); if (k < 0 && errno == EAGAIN) { struct pollfd p = {1, POLLOUT, 0}; if (poll(&p, 1, 5000) > 0) continue; exit(1); } /* a sound is bigger than the pipe */ if (k < 0 && errno == EINTR) continue; if (k <= 0) exit(1); a += (size_t)k; } s[n] = 0; g_free(s); } }
 static int more(int fd, int cond, void *d) {
   (void)d; (void)cond; if (room - have < 65536) { room = room * 2 + 131072; buf = realloc(buf, room); if (!buf) exit(1); }
   ssize_t n = read(fd, buf + have, room - have - 1); if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 1; if (n <= 0) { gtk_main_quit(); return 0; }

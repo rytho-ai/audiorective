@@ -52,9 +52,9 @@
       #snacks {
         position: absolute;
         left: 26px;
-        top: 92px;
+        top: 64px;
         display: grid;
-        gap: 12px;
+        gap: 8px;
       }
       button {
         font: inherit;
@@ -175,6 +175,12 @@
         outline: 2px solid var(--ink);
         outline-offset: 3px;
       }
+      .snack span {
+        max-width: 70px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     </style>
   </head>
   <body>
@@ -183,6 +189,7 @@
       <div id="snacks" role="group"></div>
       <div id="knobs"></div>
       <div id="keys"></div>
+      <input id="file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a,.aif,.aiff" hidden />
     </main>
     <!--SCRIPT-->
   </body>

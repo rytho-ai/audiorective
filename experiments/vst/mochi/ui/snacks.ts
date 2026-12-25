@@ -52,6 +52,42 @@ export function drawSnack(g: G, i: number, r: number) {
     ball(g, 0, -r * 0.78, r * 0.46, "#f6c869");
     ball(g, 0, 0, r * 0.46, "#efae3e");
     ball(g, 0, r * 0.78, r * 0.46, "#d9922c");
+  } else if (i === 4) {
+    // a wrapped sweet with your sound in it
+    g.fillStyle = "#c9bcf0";
+    for (const k of [-1, 1]) {
+      g.beginPath();
+      g.moveTo(k * r * 0.7, 0);
+      g.lineTo(k * r * 1.45, -r * 0.6);
+      g.quadraticCurveTo(k * r * 1.2, 0, k * r * 1.45, r * 0.6);
+      g.closePath();
+      g.fill();
+    }
+    ball(g, 0, 0, r * 0.88, "#b39ee2");
+    g.strokeStyle = "#fffaf2";
+    g.lineWidth = r * 0.14;
+    g.beginPath();
+    [0.22, 0.5, 0.34, 0.16].forEach((h, k) => {
+      g.moveTo((k - 1.5) * r * 0.3, -h * r * 0.8 + r * 0.12);
+      g.lineTo((k - 1.5) * r * 0.3, h * r * 0.8 + r * 0.12);
+    });
+    g.stroke();
+  } else if (i === 5) {
+    // an empty plate
+    g.strokeStyle = "#b7a596";
+    g.lineWidth = 2;
+    g.setLineDash([4, 5]);
+    g.beginPath();
+    g.arc(0, 0, r, 0, 7);
+    g.stroke();
+    g.setLineDash([]);
+    g.lineWidth = 2.6;
+    g.beginPath();
+    g.moveTo(-r * 0.4, 0);
+    g.lineTo(r * 0.4, 0);
+    g.moveTo(0, -r * 0.4);
+    g.lineTo(0, r * 0.4);
+    g.stroke();
   } else {
     // soda bubbles
     ball(g, -r * 0.35, r * 0.25, r * 0.7, "#9ccb7a");

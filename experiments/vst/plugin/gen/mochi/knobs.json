@@ -1,5 +1,14 @@
 [
-  { "id": "grains.sound", "label": "Snack", "unit": "", "log": 0, "choices": ["choir", "bells", "strings", "bubbles"], "min": 0, "max": 3, "def": 0 },
+  {
+    "id": "grains.sound",
+    "label": "Snack",
+    "unit": "",
+    "log": 0,
+    "choices": ["choir", "bells", "strings", "bubbles", "yours"],
+    "min": 0,
+    "max": 4,
+    "def": 0
+  },
   { "id": "grains.position", "label": "Position", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.3 },
   { "id": "grains.spray", "label": "Spray", "unit": "", "log": 0, "choices": [], "min": 0, "max": 1, "def": 0.12 },
   { "id": "grains.size", "label": "Grain size", "unit": "s", "log": 1, "choices": [], "min": 0.02, "max": 0.5, "def": 0.16 },

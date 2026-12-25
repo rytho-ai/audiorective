@@ -15,7 +15,12 @@ int main(int c, char **a) {
   probe_init("");
   clap_host_t host = {CLAP_VERSION_INIT, NULL, "render", "", "", "", hx, hn, hn, hn};
   const clap_plugin_factory_t *fac = probe_factory(CLAP_PLUGIN_FACTORY_ID); const clap_plugin_t *p = fac->create_plugin(fac, &host, DESC.id);
-  p->init(p); p->activate(p, 48000, 1, 512); p->start_processing(p);
+  p->init(p);
+#ifdef OWN_MAX
+  /* OWN=<mono 48 kHz floats>: play this sound instead of the snacks */
+  if (getenv("OWN")) { Own *o = calloc(1, sizeof *o); FILE *w = fopen(getenv("OWN"), "rb"); if (!o || !w) return 2; o->len = (int)fread(o->data, 4, OWN_MAX, w); fclose(w); strcpy(o->name, "test"); Plug *x = p->plugin_data; own_set(x, o); atomic_store(&x->want[0], KNOB[0].max); }
+#endif
+  p->activate(p, 48000, 1, 512); p->start_processing(p);
   clap_input_events_t in = {NULL, sz, gt}; int e = 0;
   for (int b = 0; b < N; b += 512) { int len = N - b < 512 ? N - b : 512; first = (uint32_t)e; count = 0; while (e < n && at[e] < b + len) { ev[e].header.time = (uint32_t)(at[e] - b); e++; count++; }
     float *ch[2] = {L + b, R + b}; clap_audio_buffer_t o = {ch, NULL, 2, 0, 0}; clap_process_t q = {b, (uint32_t)len, NULL, NULL, &o, 0, 1, &in, NULL}; p->process(p, &q); }

@@ -1,5 +1,6 @@
 // The page on its own: the same patch, played by audiorective.
 import { patch, build } from "../patch";
+import { OWN_MAX, peaksOf, type Own } from "./sound";
 import { toNorm, toValue, type Events, type Host, type Knob } from "./host";
 
 export function webHost(knobs: Knob[], e: Events): Host {
@@ -8,6 +9,14 @@ export function webHost(knobs: Knob[], e: Events): Host {
   const down = new Set<number>();
   let m: Record<string, any> | undefined;
   let starting: Promise<void> | undefined;
+  let own: Own | undefined;
+  const putOwn = () => {
+    if (!own) return;
+    const full = new Float32Array(OWN_MAX);
+    full.set(own.data);
+    m!.grains.params.ownLength.value = own.data.length;
+    void m!.grains.tables.own.set(full);
+  };
   const put = (i: number) => {
     const k = knobs[i]!;
     const [mod, key] = k.id.split(".") as [string, string];
@@ -20,6 +29,7 @@ export function webHost(knobs: Knob[], e: Events): Host {
       const meter = new AnalyserNode(context, { fftSize: 2048 });
       meter.connect(context.destination);
       m = await build(patch, context, meter);
+      putOwn();
       knobs.forEach((_, i) => put(i));
       const seen = new Map<string, number>();
       m.grains.state.subscribe((s: Record<string, number>) => {
@@ -45,6 +55,11 @@ export function webHost(knobs: Knob[], e: Events): Host {
       values[i] = v;
       if (m) put(i);
       e.knobs(values);
+    },
+    own(o) {
+      own = o;
+      if (m) putOwn();
+      e.own(o.name, peaksOf(o.data));
     },
     async note(n, v) {
       if (v > 0) down.add(n);

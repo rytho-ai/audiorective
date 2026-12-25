@@ -23,6 +23,8 @@ export const patch = {
     ["sumR.left", "space.right"],
   ] as [string, string][],
   outs: ["space.outLeft", "space.outRight"] as [string, string],
+  /** The table a musician can fill, and the param that says how much of it is used. */
+  own: { table: "grains.own", length: "grains.ownLength" },
   knobs: [
     "grains.sound",
     "grains.position",

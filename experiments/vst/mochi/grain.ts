@@ -51,12 +51,15 @@ function snack(k, t, i) {
 }
 `;
 
-export const SOUND_LEN = 65536;
+/** Your own sound: mono, 48 kHz, at most this many samples (21.8 s). */
+export const OWN_MAX = 1048576;
 export const GrainCloud = defineModule({
   type: "grain-cloud",
   title: "Grains",
   params: {
-    sound: param.choice({ label: "Snack", default: "choir", choices: ["choir", "bells", "strings", "bubbles"] }),
+    sound: param.choice({ label: "Snack", default: "choir", choices: ["choir", "bells", "strings", "bubbles", "yours"] }),
+    /** Samples of `own` in use; set together with the table. */
+    ownLength: param.number({ label: "Own length", default: 0, min: 0, max: 1048576 }),
     position: param.number({ label: "Position", default: 0.3, min: 0, max: 1 }),
     spray: param.number({ label: "Spray", default: 0.12, min: 0, max: 1 }),
     size: param.number({ label: "Grain size", default: 0.16, min: 0.02, max: 0.5, unit: "s", scale: "log" }),
@@ -75,14 +78,16 @@ export const GrainCloud = defineModule({
   },
   dsp: dsp({
     prelude: PRELUDE,
-    tables: { sounds: { length: 262144, init: (i) => snack(Math.floor(i / LEN), (i % LEN) / SRC, i % LEN) } },
+    tables: { sounds: { length: 262144, init: (i) => snack(Math.floor(i / LEN), (i % LEN) / SRC, i % LEN) }, own: { length: 1048576 } },
     state: () => ({
       seed: 0,
       next: 0,
       high: false,
       slot: 0,
       seq: 0,
+      own: new Float64Array(16),
       base: new Float64Array(16),
+      span: new Float64Array(16),
       pos: new Float64Array(16),
       rate: new Float64Array(16),
       age: new Float64Array(16),
@@ -104,7 +109,9 @@ export const GrainCloud = defineModule({
           s.next += 0.5 + unit(s.seed);
           const k = (s.slot + 1) & 15;
           // a full cloud skips a grain instead of cutting one off
-          if (s.age[k] >= s.len[k]) {
+          const own = params.sound > 3.5;
+          const span = own ? Math.floor(params.ownLength) : LEN;
+          if (s.age[k] >= s.len[k] && span > 1) {
             s.slot = k;
             s.seed = step(s.seed);
             const at = params.position + params.spray * (unit(s.seed) - 0.5);
@@ -114,11 +121,13 @@ export const GrainCloud = defineModule({
             s.seed = step(s.seed);
             const pan = 0.785398 * (1 + params.spread * (2 * unit(s.seed) - 1));
             s.seed = step(s.seed);
-            s.base[k] = params.sound * LEN;
-            s.pos[k] = p * LEN;
+            s.own[k] = own ? 1 : 0;
+            s.base[k] = own ? 0 : params.sound * LEN;
+            s.span[k] = span;
+            s.pos[k] = p * span;
             s.age[k] = 0;
             s.len[k] = Math.floor(params.size * fs * (0.8 + 0.4 * unit(s.seed)));
-            s.rate[k] = (SRC / fs) * Math.pow(2, inputs.pitch + params.tune / 12 + oct);
+            s.rate[k] = ((own ? 48000 : SRC) / fs) * Math.pow(2, inputs.pitch + params.tune / 12 + oct);
             s.gl[k] = Math.cos(pan);
             s.gr[k] = Math.sin(pan);
             s.seq = (s.seq + 1) % 1000;
@@ -134,13 +143,15 @@ export const GrainCloud = defineModule({
           let w = 1 - u * u;
           w *= w;
           const i = Math.floor(s.pos[k]);
-          const a = tables.sounds.at(s.base[k] + i);
-          const b = tables.sounds.at(s.base[k] + (i + 1 >= LEN ? 0 : i + 1));
+          const i1 = s.base[k] + i;
+          const i2 = s.base[k] + (i + 1 >= s.span[k] ? 0 : i + 1);
+          const a = s.own[k] > 0 ? tables.own.at(i1) : tables.sounds.at(i1);
+          const b = s.own[k] > 0 ? tables.own.at(i2) : tables.sounds.at(i2);
           const x = w * (a + (b - a) * (s.pos[k] - i));
           l += x * s.gl[k];
           r += x * s.gr[k];
           s.pos[k] += s.rate[k];
-          if (s.pos[k] >= LEN) s.pos[k] -= LEN;
+          if (s.pos[k] >= s.span[k]) s.pos[k] %= s.span[k];
           s.age[k] += 1;
         }
       }

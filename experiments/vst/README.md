@@ -6,20 +6,22 @@ Two instruments: a plain test synth (`src/`) and **Mochi** (`mochi/`), a granula
 
 A jelly rabbit that eats sounds and sings them back in grains. Keys -> grains (8 voices, up to 16 grains each) -> room.
 
-| Part of the rabbit    | What it is                                                                  |
-| --------------------- | --------------------------------------------------------------------------- |
-| Marks round the edge  | the peaks of the sound itself; the lit ones are where grains are taken from |
-| Drag on the body      | position in the sound; towards the middle, grains come from everywhere      |
-| Left and right ear    | length and number of grains                                                 |
-| Bubbles and stars     | the grains the engine really started; stars are the ones an octave up       |
-| Mouth and inner light | the output level                                                            |
-| Snacks                | the four sounds, made by formulas, so no audio file ships                   |
+| Part of the rabbit    | What it is                                                                    |
+| --------------------- | ----------------------------------------------------------------------------- |
+| Marks round the edge  | the peaks of the sound itself; the lit ones are where grains are taken from   |
+| Drag on the body      | position in the sound; towards the middle, grains come from everywhere        |
+| Left and right ear    | length and number of grains                                                   |
+| Bubbles and stars     | the grains the engine really started; stars are the ones an octave up         |
+| Mouth and inner light | the output level                                                              |
+| Snacks                | the four sounds, made by formulas, so no audio file ships; the fifth is yours |
 
 The same page plays alone in a browser (`build/mochi/index.html`, sound by audiorective) and as the plugin window (sound by the generated C). In the plugin the page runs in a process of its own and talks to the plugin over a socket; the audio thread only touches lock-free queues. A drag in the page reaches the DAW as a parameter gesture, and the DAW's automation moves the page.
 
+**Your own sound.** Click the fifth snack to pick a file, or drop one on the page in a browser. The page decodes it (WAV and MP3 tested), mixes it to mono at 48 kHz, evens the loudness and keeps up to 21.8 s; C4 plays it at its own pitch. The plugin saves the samples in the DAW's project, about 2 MB at the full length. Swapping crossfades over 5 ms. In REAPER on Linux a file dragged onto the plugin window goes to REAPER, not to the rabbit, so there it is the click.
+
 Checked on Linux, 2026-12-25: at most -142 dB from the browser over the 10 s tune; identical at block sizes 32 to 4096; state survives; pluginval strictness 10 passes, its editor tests included; the slowest block takes 71 us of 2667; killing the page's process while a note sounds does not touch the sound, and closing the window leaves no process behind. REAPER 7.86 shows the window, and drags in it arrive as parameter changes.
 
-Not there yet: a window on macOS and Windows (they show the DAW's sliders), loading your own sound, resizing, and typing on the computer keyboard inside a DAW is untested. The window needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`), which many Linux desktops have.
+Not there yet: a window on macOS and Windows (they show the DAW's sliders), dropping files on the window inside a DAW, resizing, and typing on the computer keyboard inside a DAW is untested. The window needs WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`), which many Linux desktops have.
 
 Build: `node gen.mjs mochi && node mochi/build-ui.mjs`, then the cmake lines below.
 
@@ -77,4 +79,4 @@ Needs clang, cmake and a folder with checkouts of [clap](https://github.com/free
     node gen.mjs src; node gen.mjs mochi; node mochi/build-ui.mjs
     cmake -S . -B build/cmake -DSDKS=<folder> -DCMAKE_BUILD_TYPE=Release && cmake --build build/cmake --parallel
 
-The plugin is in `build/cmake/out`. Checks: `clang -O2 -rdynamic -o build/native test/native.c -ldl -lm` then `node test/vco.mjs`; `CHROME=<chrome> node test/browser.mjs` then `python test/vst.py` (needs pedalboard); `test/reaper.sh <REAPER folder> <output folder>`; `test/realtime.c`; `test/view.c` for the window.
+The plugin is in `build/cmake/out`. Checks: `clang -O2 -rdynamic -o build/native test/native.c -ldl -lm` then `node test/vco.mjs`; `CHROME=<chrome> node test/browser.mjs` then `python test/vst.py` (needs pedalboard); `test/reaper.sh <REAPER folder> <output folder>`; `test/realtime.c`; `test/view.c` for the window; `test/own.mjs` and `test/own.c` for your own sound.

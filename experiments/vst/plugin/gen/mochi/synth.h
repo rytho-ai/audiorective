@@ -55,10 +55,11 @@ static void env_process(env_t *m, int act, double frame0, int n) {
 }
 
 /* generated from the dsp kernel "grain-cloud" */
-typedef struct { double v_seed; double v_next; int v_high; double v_slot; double v_seq; double v_base[16]; double v_pos[16]; double v_rate[16]; double v_age[16]; double v_len[16]; double v_gl[16]; double v_gr[16]; } grain_cloud_state;
-static const grain_cloud_state grain_cloud_INIT = { 0.0, 0.0, 0, 0.0, 0.0, {0}, {0}, {0}, {0}, {0}, {0}, {0} };
-typedef struct { float in[4][MAXV][128], out[2][MAXV][128], par[8]; int conn[4], nv, live[MAXV]; double sr; grain_cloud_state st[8]; Table tab[1];  } grain_cloud_t;
+typedef struct { double v_seed; double v_next; int v_high; double v_slot; double v_seq; double v_own[16]; double v_base[16]; double v_span[16]; double v_pos[16]; double v_rate[16]; double v_age[16]; double v_len[16]; double v_gl[16]; double v_gr[16]; } grain_cloud_state;
+static const grain_cloud_state grain_cloud_INIT = { 0.0, 0.0, 0, 0.0, 0.0, {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0}, {0} };
+typedef struct { float in[4][MAXV][128], out[2][MAXV][128], par[9]; int conn[4], nv, live[MAXV]; double sr; grain_cloud_state st[8]; Table tab[2];  } grain_cloud_t;
 static float grain_cloud_t0[262144];
+static float grain_cloud_t1[1048576];
 static double grain_cloud_h_step_n(double a0) { { double v_y_0 = a0;
 (v_y_0 = (double)(js_i32(v_y_0) ^ js_i32((double)(int32_t)((uint32_t)js_i32(v_y_0) << (js_i32(13.0)&31)))));
 (v_y_0 = (double)(js_i32(v_y_0) ^ js_i32((double)((uint32_t)js_i32(v_y_0) >> (js_i32(17.0)&31)))));
@@ -96,62 +97,68 @@ static double grain_cloud_h_snack_nnn(double a0,double a1,double a2) { { double 
 double v_e_1 = js_min(1.0,(js_min(a2,((65536.0 - 1.0) - a2)) / 160.0));
 return (v_y_0 * v_e_1); } return NAN; }
 static double grain_cloud_i0(double a0, double a1) { (void)a0; (void)a1; return grain_cloud_h_snack_nnn(floor((a0 / 65536.0)),(fmod(a0,65536.0) / 32000.0),fmod(a0,65536.0)); }
-static void grain_cloud_tables(void) { for (int i = 0; i < 262144; i++) { const double v = grain_cloud_i0((double)i, 262144.0); grain_cloud_t0[i] = v - v == 0 ? (float)v : 0.0f; } }
-static inline void grain_cloud_kernel(grain_cloud_t *m, grain_cloud_state *s, int voice, double in_0, double in_1, double in_2, double in_3, double par_0, double par_1, double par_2, double par_3, double par_4, double par_5, double par_6, double par_7, double *o_0, double *o_1) {
+static void grain_cloud_tables(void) { for (int i = 0; i < 262144; i++) { const double v = grain_cloud_i0((double)i, 262144.0); grain_cloud_t0[i] = v - v == 0 ? (float)v : 0.0f; }  }
+static inline void grain_cloud_kernel(grain_cloud_t *m, grain_cloud_state *s, int voice, double in_0, double in_1, double in_2, double in_3, double par_0, double par_1, double par_2, double par_3, double par_4, double par_5, double par_6, double par_7, double par_8, double *o_0, double *o_1) {
 { if ((s->v_seed == 0.0)) { (s->v_seed = (((double)voice * 7919.0) + 12345.0)); }
 if (((in_1 > 0.1) && (!s->v_high))) { { (s->v_high = 1);
 (s->v_next = 0.0); } } else { if ((in_1 < 0.05)) { (s->v_high = 0); } }
 double v_amp_0 = in_2;
-if ((v_amp_0 > 0.0)) { { (s->v_next = (s->v_next - (par_4 / m->sr)));
+if ((v_amp_0 > 0.0)) { { (s->v_next = (s->v_next - (par_5 / m->sr)));
 if ((s->v_next <= 0.0)) { { (s->v_seed = grain_cloud_h_step_n(s->v_seed));
 (s->v_next = (s->v_next + (0.5 + grain_cloud_h_unit_n(s->v_seed))));
 const int v_k_1 = (js_i32((s->v_slot + 1.0)) & js_i32(15.0));
-if ((rdi_double(s->v_age,16,v_k_1) >= rdi_double(s->v_len,16,v_k_1))) { { (s->v_slot = (double)v_k_1);
+int v_own_2 = (par_0 > 3.5);
+double v_span_3 = (v_own_2?floor(par_1):65536.0);
+if (((rdi_double(s->v_age,16,v_k_1) >= rdi_double(s->v_len,16,v_k_1)) && (v_span_3 > 1.0))) { { (s->v_slot = (double)v_k_1);
 (s->v_seed = grain_cloud_h_step_n(s->v_seed));
-double v_at_2 = (par_1 + (par_2 * ((grain_cloud_h_unit_n(s->v_seed) - 0.5))));
-double v_p_3 = (v_at_2 - floor(v_at_2));
+double v_at_4 = (par_2 + (par_3 * ((grain_cloud_h_unit_n(s->v_seed) - 0.5))));
+double v_p_5 = (v_at_4 - floor(v_at_4));
 (s->v_seed = grain_cloud_h_step_n(s->v_seed));
-double v_oct_4 = ((grain_cloud_h_unit_n(s->v_seed) < (par_6 * 0.6))?1.0:0.0);
+double v_oct_6 = ((grain_cloud_h_unit_n(s->v_seed) < (par_7 * 0.6))?1.0:0.0);
 (s->v_seed = grain_cloud_h_step_n(s->v_seed));
-double v_pan_5 = (0.785398 * ((1.0 + (par_7 * (((2.0 * grain_cloud_h_unit_n(s->v_seed)) - 1.0))))));
+double v_pan_7 = (0.785398 * ((1.0 + (par_8 * (((2.0 * grain_cloud_h_unit_n(s->v_seed)) - 1.0))))));
 (s->v_seed = grain_cloud_h_step_n(s->v_seed));
-wri_double(s->v_base,16,v_k_1,(par_0 * 65536.0));
-wri_double(s->v_pos,16,v_k_1,(v_p_3 * 65536.0));
+wri_double(s->v_own,16,v_k_1,(v_own_2?1.0:0.0));
+wri_double(s->v_base,16,v_k_1,(v_own_2?0.0:(par_0 * 65536.0)));
+wri_double(s->v_span,16,v_k_1,v_span_3);
+wri_double(s->v_pos,16,v_k_1,(v_p_5 * v_span_3));
 wri_double(s->v_age,16,v_k_1,0.0);
-wri_double(s->v_len,16,v_k_1,floor(((par_3 * m->sr) * ((0.8 + (0.4 * grain_cloud_h_unit_n(s->v_seed)))))));
-wri_double(s->v_rate,16,v_k_1,((32000.0 / m->sr) * js_pow(2.0,((in_0 + (par_5 / 12.0)) + v_oct_4))));
-wri_double(s->v_gl,16,v_k_1,cos(v_pan_5));
-wri_double(s->v_gr,16,v_k_1,sin(v_pan_5));
+wri_double(s->v_len,16,v_k_1,floor(((par_4 * m->sr) * ((0.8 + (0.4 * grain_cloud_h_unit_n(s->v_seed)))))));
+wri_double(s->v_rate,16,v_k_1,((((v_own_2?48000.0:32000.0)) / m->sr) * js_pow(2.0,((in_0 + (par_6 / 12.0)) + v_oct_6))));
+wri_double(s->v_gl,16,v_k_1,cos(v_pan_7));
+wri_double(s->v_gr,16,v_k_1,sin(v_pan_7));
 (s->v_seq = fmod(((s->v_seq + 1.0)),1000.0));
-host_report(0,(int)((((double)voice * 16.0) + (double)v_k_1)),0,(((s->v_seq * 4.0) + (v_oct_4 * 2.0)) + v_p_3)); } } } } } }
-double v_l_6 = 0.0;
-double v_r_7 = 0.0;
-for (int v_k_8=0; v_k_8 < (16); v_k_8++) { { if ((rdi_double(s->v_age,16,v_k_8) < rdi_double(s->v_len,16,v_k_8))) { { double v_u_9 = (((2.0 * rdi_double(s->v_age,16,v_k_8)) / rdi_double(s->v_len,16,v_k_8)) - 1.0);
-double v_w_10 = (1.0 - (v_u_9 * v_u_9));
-(v_w_10 = (v_w_10 * v_w_10));
-double v_i_11 = floor(rdi_double(s->v_pos,16,v_k_8));
-double v_a_12 = tab_at(&m->tab[0],(rdi_double(s->v_base,16,v_k_8) + v_i_11));
-double v_b_13 = tab_at(&m->tab[0],(rdi_double(s->v_base,16,v_k_8) + ((((v_i_11 + 1.0) >= 65536.0)?0.0:(v_i_11 + 1.0)))));
-double v_x_14 = (v_w_10 * ((v_a_12 + (((v_b_13 - v_a_12)) * ((rdi_double(s->v_pos,16,v_k_8) - v_i_11))))));
-(v_l_6 = (v_l_6 + (v_x_14 * rdi_double(s->v_gl,16,v_k_8))));
-(v_r_7 = (v_r_7 + (v_x_14 * rdi_double(s->v_gr,16,v_k_8))));
-wri_double(s->v_pos,16,v_k_8,(rdi_double(s->v_pos,16,v_k_8) + rdi_double(s->v_rate,16,v_k_8)));
-if ((rdi_double(s->v_pos,16,v_k_8) >= 65536.0)) { wri_double(s->v_pos,16,v_k_8,(rdi_double(s->v_pos,16,v_k_8) - 65536.0)); }
-wri_double(s->v_age,16,v_k_8,(rdi_double(s->v_age,16,v_k_8) + 1.0)); } } } }
-double v_g_15 = (((0.6 * v_amp_0) * in_3) / sqrt(js_max(1.0,((par_4 * par_3) * 0.5))));
-((*o_0) = (v_l_6 * v_g_15));
-((*o_1) = (v_r_7 * v_g_15)); }
+host_report(0,(int)((((double)voice * 16.0) + (double)v_k_1)),0,(((s->v_seq * 4.0) + (v_oct_6 * 2.0)) + v_p_5)); } } } } } }
+double v_l_8 = 0.0;
+double v_r_9 = 0.0;
+for (int v_k_10=0; v_k_10 < (16); v_k_10++) { { if ((rdi_double(s->v_age,16,v_k_10) < rdi_double(s->v_len,16,v_k_10))) { { double v_u_11 = (((2.0 * rdi_double(s->v_age,16,v_k_10)) / rdi_double(s->v_len,16,v_k_10)) - 1.0);
+double v_w_12 = (1.0 - (v_u_11 * v_u_11));
+(v_w_12 = (v_w_12 * v_w_12));
+double v_i_13 = floor(rdi_double(s->v_pos,16,v_k_10));
+double v_i1_14 = (rdi_double(s->v_base,16,v_k_10) + v_i_13);
+double v_i2_15 = (rdi_double(s->v_base,16,v_k_10) + ((((v_i_13 + 1.0) >= rdi_double(s->v_span,16,v_k_10))?0.0:(v_i_13 + 1.0))));
+double v_a_16 = ((rdi_double(s->v_own,16,v_k_10) > 0.0)?tab_at(&m->tab[1],v_i1_14):tab_at(&m->tab[0],v_i1_14));
+double v_b_17 = ((rdi_double(s->v_own,16,v_k_10) > 0.0)?tab_at(&m->tab[1],v_i2_15):tab_at(&m->tab[0],v_i2_15));
+double v_x_18 = (v_w_12 * ((v_a_16 + (((v_b_17 - v_a_16)) * ((rdi_double(s->v_pos,16,v_k_10) - v_i_13))))));
+(v_l_8 = (v_l_8 + (v_x_18 * rdi_double(s->v_gl,16,v_k_10))));
+(v_r_9 = (v_r_9 + (v_x_18 * rdi_double(s->v_gr,16,v_k_10))));
+wri_double(s->v_pos,16,v_k_10,(rdi_double(s->v_pos,16,v_k_10) + rdi_double(s->v_rate,16,v_k_10)));
+if ((rdi_double(s->v_pos,16,v_k_10) >= rdi_double(s->v_span,16,v_k_10))) { wri_double(s->v_pos,16,v_k_10,fmod(rdi_double(s->v_pos,16,v_k_10),rdi_double(s->v_span,16,v_k_10))); }
+wri_double(s->v_age,16,v_k_10,(rdi_double(s->v_age,16,v_k_10) + 1.0)); } } } }
+double v_g_19 = (((0.6 * v_amp_0) * in_3) / sqrt(js_max(1.0,((par_5 * par_4) * 0.5))));
+((*o_0) = (v_l_8 * v_g_19));
+((*o_1) = (v_r_9 * v_g_19)); }
 }
-static void grain_cloud_init(grain_cloud_t *m, int voices, double sr) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; for(int v=0;v<8;v++){m->st[v]=grain_cloud_INIT;m->live[v]=1;} m->par[0]=0.0; m->par[1]=0.3; m->par[2]=0.12; m->par[3]=0.16; m->par[4]=22.0; m->par[5]=0.0; m->par[6]=0.15; m->par[7]=0.7; tab_init(&m->tab[0],grain_cloud_t0,262144); }
+static void grain_cloud_init(grain_cloud_t *m, int voices, double sr) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; for(int v=0;v<8;v++){m->st[v]=grain_cloud_INIT;m->live[v]=1;} m->par[0]=0.0; m->par[1]=0.0; m->par[2]=0.3; m->par[3]=0.12; m->par[4]=0.16; m->par[5]=22.0; m->par[6]=0.0; m->par[7]=0.15; m->par[8]=0.7; tab_init(&m->tab[0],grain_cloud_t0,262144); tab_init(&m->tab[1],grain_cloud_t1,1048576); }
 static void grain_cloud_process(grain_cloud_t *m, int act, double frame0, int n) {
   if(act<1)act=1; if(act>m->nv)act=m->nv;
   for(int v=act;v<m->nv;v++) if(m->live[v]){m->st[v]=grain_cloud_INIT;m->live[v]=0;}
   int a=0; while(a<n){ int e=n;
-  for(int t=0;t<1;t++){int x=tab_step(&m->tab[t],frame0+a,frame0,a,n); if(x<e)e=x;}
+  for(int t=0;t<2;t++){int x=tab_step(&m->tab[t],frame0+a,frame0,a,n); if(x<e)e=x;}
   for(int voice=0;voice<act;voice++){ grain_cloud_state *s=&m->st[voice]; m->live[voice]=1;
     for(int i=a;i<e;i++){ tab_fi=i;
       double r0=0.0; double r1=0.0;
-      grain_cloud_kernel(m,s,voice,(double)m->in[0][voice][i],(double)m->in[1][voice][i],(double)m->in[2][voice][i],(double)m->in[3][voice][i],(double)m->par[0],(double)m->par[1],(double)m->par[2],(double)m->par[3],(double)m->par[4],(double)m->par[5],(double)m->par[6],(double)m->par[7],&r0,&r1);
+      grain_cloud_kernel(m,s,voice,(double)m->in[0][voice][i],(double)m->in[1][voice][i],(double)m->in[2][voice][i],(double)m->in[3][voice][i],(double)m->par[0],(double)m->par[1],(double)m->par[2],(double)m->par[3],(double)m->par[4],(double)m->par[5],(double)m->par[6],(double)m->par[7],(double)m->par[8],&r0,&r1);
       m->out[0][voice][i]=(float)r0; m->out[1][voice][i]=(float)r1;
     } }
   a=e; }
@@ -216,11 +223,15 @@ static void space_process(space_t *m, int act, double frame0, int n) {
   a=e; }
 }
 
+/* the table a musician can fill */
+#define OWN_MAX 1048576
+#define OWN_TAB(s) ((s)->grains.tab[1])
+#define OWN_LEN(s) ((s)->grains.par[1])
 #define VOICES 8
 #define KNOBS 12
 typedef struct { const char *id, *label, *unit; int log, steps; const char *names[8]; double min, max, def; } Knob;
 static const Knob KNOB[KNOBS] = {
-  {"grains.sound", "Snack", "", 0, 4, {"choir", "bells", "strings", "bubbles"}, 0.0, 3.0, 0.0},
+  {"grains.sound", "Snack", "", 0, 5, {"choir", "bells", "strings", "bubbles", "yours"}, 0.0, 4.0, 0.0},
   {"grains.position", "Position", "", 0, 0, {0}, 0.0, 1.0, 0.3},
   {"grains.spray", "Spray", "", 0, 0, {0}, 0.0, 1.0, 0.12},
   {"grains.size", "Grain size", "s", 1, 0, {0}, 0.02, 0.5, 0.16},
@@ -239,7 +250,7 @@ static void mix_process(Mix *m, int at, int n) { for (int i = 0; i < n; i++) { f
 typedef struct { Keys keys; env_t env; grain_cloud_t grains; space_t space; Mix sumL; Mix sumR; double sr, glide, knob[KNOBS]; int64_t frame; } Synth;
 /* fills the shared tables; once, before the first synth is made */
 static void synth_tables(void) { env_tables(); grain_cloud_tables(); space_tables(); }
-static void synth_put(Synth *s) { s->grains.par[0] = (float)s->knob[0]; s->grains.par[1] = (float)s->knob[1]; s->grains.par[2] = (float)s->knob[2]; s->grains.par[3] = (float)s->knob[3]; s->grains.par[4] = (float)s->knob[4]; s->grains.par[5] = (float)s->knob[5]; s->grains.par[6] = (float)s->knob[6]; s->grains.par[7] = (float)s->knob[7]; s->env.par[0] = (float)s->knob[8]; s->env.par[3] = (float)s->knob[9]; s->space.par[0] = (float)s->knob[10]; s->space.par[1] = (float)s->knob[11]; }
+static void synth_put(Synth *s) { s->grains.par[0] = (float)s->knob[0]; s->grains.par[2] = (float)s->knob[1]; s->grains.par[3] = (float)s->knob[2]; s->grains.par[4] = (float)s->knob[3]; s->grains.par[5] = (float)s->knob[4]; s->grains.par[6] = (float)s->knob[5]; s->grains.par[7] = (float)s->knob[6]; s->grains.par[8] = (float)s->knob[7]; s->env.par[0] = (float)s->knob[8]; s->env.par[3] = (float)s->knob[9]; s->space.par[0] = (float)s->knob[10]; s->space.par[1] = (float)s->knob[11]; }
 static void synth_was(Synth *s) { s->sumL.was = s->sumL.level; s->sumR.was = s->sumR.level; }
 static void synth_init(Synth *s, double sr) {
   memset(s, 0, sizeof *s); s->sr = sr; s->glide = 1 - exp(-128 / (0.01 * sr)); keys_init(&s->keys, VOICES, sr);

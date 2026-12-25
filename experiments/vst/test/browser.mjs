@@ -17,10 +17,18 @@ const page = await br.newPage();
 page.on("console", (m) => console.log("page:", m.text()));
 await page.goto(`http://127.0.0.1:${srv.address().port}/`);
 const out = await page.evaluate(
-  async ([notes, FRAMES]) => {
+  async ([notes, FRAMES, own]) => {
     const { build, patch } = await import("/p.mjs");
     const c = new OfflineAudioContext(2, FRAMES, 48000);
     const m = await build(patch, c);
+    if (own) {
+      const d = new Float32Array(Uint8Array.from(atob(own), (c) => c.charCodeAt(0)).buffer);
+      const full = new Float32Array(1048576);
+      full.set(d);
+      m.grains.params.ownLength.value = d.length;
+      m.grains.params.sound.value = "yours";
+      await m.grains.tables.own.set(full, { fade: 0 });
+    }
     for (const [at, n, v] of notes) {
       const when = (at - 0.5) / 48000;
       if (v) m.keys.noteOn(n, { velocity: v / 127, when });
@@ -37,7 +45,7 @@ const out = await page.evaluate(
     };
     return { ms, ch: [enc(b.getChannelData(0)), enc(b.getChannelData(1))] };
   },
-  [notes, FRAMES],
+  [notes, FRAMES, process.env.OWN ? fs.readFileSync(process.env.OWN).toString("base64") : ""],
 );
 fs.writeFileSync(path.join(here, `build/browser-${process.argv[2] ?? "src"}.f32`), Buffer.concat(out.ch.map((c) => Buffer.from(c, "base64"))));
 console.log("browser render ms", out.ms.toFixed(0));
