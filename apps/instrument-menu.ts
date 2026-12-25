@@ -65,13 +65,18 @@ export function toggleMenu(control: HTMLElement, name: string, items: MenuItem[]
     };
     list.append(item);
   }
-  const rect = control.getBoundingClientRect();
-  list.style.minWidth = Math.min(innerWidth - 16, Math.max(150, rect.width)) + "px";
+  // The language button sits inside the pill that people see.
+  const rect = (control.closest(".instrument-language") ?? control).getBoundingClientRect();
+  list.style.minWidth = Math.min(innerWidth - 16, rect.width) + "px";
   list.style.inset = "0 auto auto 0";
   list.showPopover();
-  const left = Math.max(8, Math.min(rect.left, innerWidth - list.offsetWidth - 8));
+  // Line up with the control's nearer edge: a control on the right opens toward the middle of the page.
+  const fromRight = rect.left + rect.width / 2 > innerWidth / 2;
+  const left = Math.max(8, Math.min(fromRight ? rect.right - list.offsetWidth : rect.left, innerWidth - list.offsetWidth - 8));
   const below = rect.bottom + 6;
-  const top = below + list.offsetHeight + 8 <= innerHeight ? below : Math.max(8, rect.top - list.offsetHeight - 6);
+  const under = below + list.offsetHeight + 8 <= innerHeight;
+  const top = under ? below : Math.max(8, rect.top - list.offsetHeight - 6);
+  list.style.setProperty("--menu-origin", (under ? "top " : "bottom ") + (fromRight ? "right" : "left"));
   list.style.inset = top + "px auto auto " + left + "px";
   const choices = [...list.querySelectorAll<HTMLElement>('[role="option"]:not([aria-disabled])')];
   const current = choices.find((item) => item.getAttribute("aria-selected") === "true") ?? choices[0];
