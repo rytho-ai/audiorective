@@ -73,7 +73,7 @@ double v_f1_2 = (800.0 - (450.0 * v_a_0)); double v_f2_3 = ((1200.0 + (900.0 * v
 double v_y_5 = 0.0;
 for (int v_k_6=1; v_k_6 < 26; v_k_6++) { { double v_f_7 = ((double)v_k_6 * 261.6255653005986);
 (v_y_5 = (v_y_5 + (((((((grain_cloud_h_peak_nnn(v_f_7,v_f1_2,180.0) + (0.7 * grain_cloud_h_peak_nnn(v_f_7,v_f2_3,260.0))) + (0.35 * grain_cloud_h_peak_nnn(v_f_7,2900.0,500.0))) + 0.03)) / sqrt((double)v_k_6))) * sin((((double)v_k_6 * v_ph_4) + (((double)v_k_6 * (double)v_k_6) * 0.7)))))); } }
-return (0.62 * v_y_5); } return NAN; }
+return (0.45 * v_y_5); } return NAN; }
 static double grain_cloud_h_bells_n(double a0) { { double v_y_0 = 0.0;
 for (int v_n_1=0; v_n_1 < 4; v_n_1++) { { double v_u_2 = (a0 - ((double)v_n_1 * 0.512));
 if ((v_u_2 < 0.0)) { (v_u_2 = (v_u_2 + 2.048)); }

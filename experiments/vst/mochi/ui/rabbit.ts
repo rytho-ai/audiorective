@@ -11,12 +11,16 @@ export const SNACK_COLORS = [
   [179, 158, 226],
 ];
 type Part = "body" | "left" | "right";
+type Hold = Part | "paw";
 interface Hands {
   begin(p: Part): void;
   end(p: Part): void;
   body(position: number, spray: number): void;
   ear(which: "left" | "right", n: number): void;
   text(p: Part): string;
+  /** It was held by a paw and shaken. */
+  shaken(): void;
+  paw: string;
 }
 const TAU = Math.PI * 2,
   N = 72,
@@ -73,12 +77,15 @@ export class Rabbit {
   private glow = 0;
   private fed: { i: number; x: number; y: number; t: number } | undefined;
   private color = SNACK_COLORS[0]!.slice();
-  private held: Part | undefined;
-  private over: Part | undefined;
+  private held: Hold | undefined;
+  private over: Hold | undefined;
+  private off = { x: new Spring(0, 260, 13), y: new Spring(0, 260, 13), tilt: new Spring(0, 200, 9) };
+  private grab = { x: 0, y: 0, dir: 0, from: 0, turns: [] as number[] };
   private playing: number[] = [];
   private blink = 2;
   private chew = 0;
   private lift = 0;
+  private hang = { x: 0, y: 0 };
   private words = { text: "", until: 0 };
   private last = 0;
   private time = 0;
@@ -100,6 +107,10 @@ export class Rabbit {
       if (!part) return;
       el.setPointerCapture(e.pointerId);
       this.held = part;
+      if (part === "paw") {
+        this.grab = { x: p.x, y: p.y, dir: 0, from: 0, turns: [] };
+        return;
+      }
       this.start = { y: p.y, n: part === "left" ? this.size : this.density };
       hands.begin(part);
       if (part === "body") this.poke(p.x, p.y, 1);
@@ -112,7 +123,8 @@ export class Rabbit {
       el.style.cursor = this.held ? "grabbing" : this.over ? "grab" : "default";
     });
     const drop = () => {
-      if (this.held) hands.end(this.held);
+      if (this.held && this.held !== "paw") hands.end(this.held);
+      this.hang = { x: 0, y: 0 };
       this.held = undefined;
     };
     el.addEventListener("pointerup", drop);
@@ -156,6 +168,48 @@ export class Rabbit {
     this.fed = undefined;
   }
 
+  /** The same shake, when the button did it. */
+  rattle() {
+    this.off.x.v += 900;
+    this.off.tilt.v += 5;
+    this.jolt();
+  }
+  /** It swallows a snack that did not have to fly. */
+  gulp() {
+    this.chew = 0.9;
+    this.squash.v += 1.6;
+  }
+  private jolt() {
+    for (let i = 0; i < N; i += 5) this.kick((i / N) * TAU, 60 * (Math.random() - 0.3));
+    this.sway.left.v += 7;
+    this.sway.right.v -= 7;
+    this.squash.v -= 2;
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * TAU;
+      this.flying.push({ x: Math.cos(a) * 60, y: Math.sin(a) * 60, vx: Math.cos(a) * 420, vy: Math.sin(a) * 380 - 60, t: 0 });
+    }
+  }
+  /** Held by the paw: it hangs from the pointer, and enough quick turns shake a flavour out. */
+  private swing(x: number, y: number) {
+    const s = this.grab,
+      dx = x - s.x;
+    if (!s.dir) {
+      if (Math.abs(dx) > 26) ((s.dir = Math.sign(dx)), (s.from = dx));
+    } else if ((dx - s.from) * s.dir > 0) s.from = dx;
+    else if ((s.from - dx) * s.dir > 26) {
+      s.turns.push(this.time);
+      s.dir = -s.dir;
+      s.from = dx;
+    }
+    s.turns = s.turns.filter((t) => this.time - t < 1.1);
+    if (s.turns.length >= 3) {
+      s.turns = [];
+      this.jolt();
+      this.hands.shaken();
+    }
+    this.hang = { x: clamp(dx, -90, 90), y: clamp(y - s.y, -46, 14) };
+  }
+
   private kick(a: number, v: number) {
     const i = Math.round((a / TAU) * N);
     for (let d = -3; d <= 3; d++) this.skin[(i + d + N * 2) % N]!.v += v * Math.exp(-d * d * 0.3);
@@ -171,7 +225,8 @@ export class Rabbit {
       by = -Math.cos(EAR[w]) * R * 0.86;
     return { a, len, bx, by, tx: bx + Math.sin(a * 0.75) * len, ty: by - Math.cos(a * 0.75) * len };
   }
-  private hit(x: number, y: number): Part | undefined {
+  private hit(x: number, y: number): Hold | undefined {
+    for (const k of [-1, 1]) if (Math.hypot((x - k * 50) / 30, (y - R * 0.83) / 19) < 1) return "paw";
     for (const w of ["left", "right"] as const) {
       const e = this.earAt(w),
         dx = e.tx - e.bx,
@@ -182,7 +237,8 @@ export class Rabbit {
     return Math.hypot(x, y) < R + 14 ? "body" : undefined;
   }
   private drag(x: number, y: number) {
-    if (this.held === "body") {
+    if (this.held === "paw") this.swing(x, y);
+    else if (this.held === "body") {
       const r = Math.hypot(x, y);
       if (r < 8) return this.hands.body(this.position, 1);
       this.hands.body((Math.atan2(x, -y) / TAU + 1) % 1, 1 - clamp((r / R - 0.18) / 0.72));
@@ -229,6 +285,9 @@ export class Rabbit {
         this.sway[w].to(0, h);
       }
       const a = this.position * TAU;
+      this.off.x.to(this.hang.x, h);
+      this.off.y.to(this.hang.y, h);
+      this.off.tilt.to(clamp(this.off.x.v / 420, -2.2, 2.2), h);
       this.look.x.to(Math.sin(a), h);
       this.look.y.to(-Math.cos(a), h);
     }
@@ -276,13 +335,18 @@ export class Rabbit {
     sh.addColorStop(0.72, this.tint(-0.3, 0.3));
     sh.addColorStop(1, this.tint(-0.3, 0));
     g.save();
-    g.translate(8, R * 0.86);
-    g.scale(1, 0.14);
+    const air = 1 + Math.min(0, this.off.y.x) / 140;
+    g.translate(8 + this.off.x.x, R * 0.86);
+    g.scale(air, 0.14 * air);
     g.fillStyle = sh;
     g.beginPath();
     g.arc(0, 0, 190, 0, 7);
     g.fill();
     g.restore();
+    g.save();
+    g.translate(this.off.x.x, this.off.y.x + R * 0.86);
+    g.rotate(this.off.tilt.x * 0.11);
+    g.translate(0, -R * 0.86);
     this.drawEar(g, "left");
     this.drawEar(g, "right");
     // body
@@ -330,8 +394,9 @@ export class Rabbit {
     g.restore();
     this.drawPaws(g);
     this.drawFace(g);
-    this.drawFlying(g, dt);
     this.drawPlace(g);
+    g.restore();
+    this.drawFlying(g, dt);
     this.drawFed(g, dt);
     this.drawText(g);
   }
@@ -516,7 +581,7 @@ export class Rabbit {
       g.ellipse(k * 72, 12, 17, 10, 0, 0, 7);
       g.fill();
     }
-    const shut = this.blink < 0 || this.chew > 0.25;
+    const shut = this.blink < 0 || this.chew > 0.25 || Math.abs(this.off.x.v) > 700;
     for (const k of [-1, 1]) {
       const x = k * 45 + lx * 0.5,
         y = -12 + ly * 0.5;
@@ -609,13 +674,13 @@ export class Rabbit {
     const part = this.held ?? this.over;
     const saying = this.time < this.words.until;
     if (!part && !saying) return;
-    const text = saying ? this.words.text : this.hands.text(part!);
+    const text = saying ? this.words.text : part === "paw" ? this.hands.paw : this.hands.text(part as Part);
     g.font = getComputedStyle(document.body).font;
     g.textAlign = "center";
     const w = g.measureText(text).width + 26;
     let x = 0,
       y = R * 0.86 + 30;
-    if (!saying && part && part !== "body") {
+    if (!saying && (part === "left" || part === "right")) {
       const e = this.earAt(part);
       x = e.tx + (part === "left" ? -w / 2 - 34 : w / 2 + 34);
       y = Math.max(-270, e.ty + 8);

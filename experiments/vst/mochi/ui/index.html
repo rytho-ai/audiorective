@@ -112,6 +112,128 @@
         text-overflow: ellipsis;
         white-space: nowrap;
       }
+      #flavour {
+        position: absolute;
+        right: 22px;
+        top: 24px;
+        width: 192px;
+        height: 38px;
+        display: grid;
+        grid-template-columns: 32px 1fr 32px;
+        border-radius: 19px;
+        background: rgb(255 252 246 / 0.82);
+        box-shadow:
+          0 0 0 1px var(--line),
+          0 6px 16px rgb(90 55 40 / 0.07);
+      }
+      #flavour button {
+        display: grid;
+        place-items: center;
+        border-radius: 19px;
+        color: var(--ink);
+        white-space: nowrap;
+      }
+      #flavour button:hover {
+        background: rgb(var(--jelly) / 0.26);
+      }
+      #flavour svg,
+      #shaker svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #name {
+        font-size: 15px;
+        font-weight: 600;
+      }
+      #menu {
+        position: absolute;
+        right: 22px;
+        top: 70px;
+        width: 192px;
+        z-index: 2;
+        padding: 6px;
+        display: grid;
+        gap: 1px;
+        border-radius: 22px;
+        background: var(--cream);
+        box-shadow:
+          0 0 0 1px var(--line),
+          0 18px 40px rgb(90 55 40 / 0.2);
+      }
+      #menu[hidden] {
+        display: none;
+      }
+      #menu button {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 4px 10px 4px 7px;
+        border-radius: 16px;
+        font-size: 14px;
+      }
+      #menu canvas {
+        width: 22px;
+        height: 22px;
+      }
+      #menu button:hover,
+      #menu button[aria-checked="true"] {
+        background: rgb(var(--jelly) / 0.26);
+      }
+      #shaker {
+        position: absolute;
+        right: 22px;
+        top: 350px;
+        width: 192px;
+        display: flex;
+        gap: 8px;
+        padding-left: 7px;
+      }
+      #shaker button {
+        height: 36px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border-radius: 18px;
+        font-size: 15px;
+        font-weight: 600;
+        background: var(--cream);
+        box-shadow:
+          0 0 0 1px var(--line),
+          0 3px 0 var(--line);
+        transition:
+          transform 0.08s,
+          opacity 0.2s;
+      }
+      #shaker button:active {
+        transform: translateY(2px);
+      }
+      #shake {
+        flex: 1;
+      }
+      #shake:hover svg {
+        animation: wiggle 0.35s linear infinite;
+      }
+      #back {
+        width: 40px;
+      }
+      #back:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      @keyframes wiggle {
+        25% {
+          transform: rotate(-14deg);
+        }
+        75% {
+          transform: rotate(14deg);
+        }
+      }
       .set {
         position: absolute;
         right: 22px;
@@ -131,7 +253,7 @@
         top: 88px;
       }
       #shape {
-        top: 232px;
+        top: 220px;
       }
       .knob {
         display: grid;
@@ -271,8 +393,26 @@
       <canvas id="c" role="img"></canvas>
       <h1>mochi</h1>
       <div id="snacks" role="group" aria-label="Snacks"></div>
+      <div id="flavour" role="group" aria-label="Flavour">
+        <button id="prev" aria-label="Previous flavour">
+          <svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" /></svg>
+        </button>
+        <button id="name" aria-haspopup="menu" aria-expanded="false"></button>
+        <button id="next" aria-label="Next flavour">
+          <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+        </button>
+      </div>
+      <div id="menu" role="menu" hidden></div>
       <section id="grains" class="set"><h2>Grains</h2></section>
       <section id="shape" class="set"><h2>Shape</h2></section>
+      <div id="shaker">
+        <button id="shake">
+          <svg viewBox="0 0 16 16"><path d="M5 3.5h6v9H5zM2 5.5v5M14 5.5v5" /></svg>Shake
+        </button>
+        <button id="back" aria-label="Back to the flavour before" disabled>
+          <svg viewBox="0 0 16 16"><path d="M5.5 3 2.5 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H7" /></svg>
+        </button>
+      </div>
       <button id="rec" aria-pressed="false">
         <svg viewBox="0 0 44 44">
           <circle class="ring" cx="22" cy="22" r="19" />

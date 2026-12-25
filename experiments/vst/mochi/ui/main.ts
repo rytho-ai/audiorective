@@ -1,7 +1,8 @@
 import knobTable from "../../plugin/gen/mochi/knobs.json";
-import { pluginHost, toNorm, toValue, type Host, type Knob } from "./host";
+import { pluginHost, toNorm, toValue, type Host, type Knob, type Phase } from "./host";
 import { webHost } from "./web-host";
 import { Rabbit, SNACK_COLORS } from "./rabbit";
+import { FLAVOURS, shake, type Flavour } from "./presets";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, readSound, readTake, type Own } from "./sound";
 declare const PLUGIN: boolean;
@@ -35,6 +36,10 @@ const T = {
   space: "Space",
   volume: "Volume",
   feed: "Feed it",
+  shake: "Shake a new flavour out of it (or grab a paw and shake)",
+  back: "Back to the flavour before",
+  mine: "My own mix",
+  paw: "Shake me!",
   rabbit: "Mochi the rabbit. Drag its body to pick a place in the sound; pull its ears to change the grains",
 };
 type Key = keyof typeof T;
@@ -58,7 +63,7 @@ fit();
 
 let host: Host;
 const held = new Set<number>(); // knobs under the hand: the DAW's echo of them is ignored
-const move = (i: number, n: number, phase: "begin" | "move" | "end" = "move") => {
+const move = (i: number, n: number, phase: Phase = "move") => {
   n = Math.min(1, Math.max(0, n));
   if (phase === "begin") held.add(i);
   if (phase === "end") held.delete(i);
@@ -76,6 +81,8 @@ const rabbit = new Rabbit($("c") as HTMLCanvasElement, {
   end: (what) => (what === "body" ? [POSITION, SPRAY] : [what === "left" ? SIZE : DENSITY]).forEach((i) => move(i, values[i]!, "end")),
   body: (position, spray) => (move(POSITION, position), move(SPRAY, spray)),
   ear: (which, n) => move(which === "left" ? SIZE : DENSITY, n),
+  shaken: () => shakeIt(),
+  paw: T.paw,
   text: (what) =>
     what === "body"
       ? `${name(POSITION)} ${shown(POSITION, values[POSITION]!)}   ${name(SPRAY)} ${shown(SPRAY, values[SPRAY]!)}`
@@ -100,8 +107,7 @@ const middle = (b: HTMLElement): [number, number] => {
   return [(r.left + r.width / 2 - s.left) / z, (r.top + 24 * z - s.top) / z];
 };
 const choose = (i: number) => {
-  move(SOUND, toNorm(KNOBS[SOUND]!, i), "begin");
-  move(SOUND, toNorm(KNOBS[SOUND]!, i), "end");
+  move(SOUND, toNorm(KNOBS[SOUND]!, i), "set");
 };
 const file = $("file") as HTMLInputElement;
 const snacks = KNOBS[SOUND]!.choices.map((c, i) => {
@@ -157,6 +163,88 @@ addEventListener("drop", (e) => {
     z = s.width / 860;
   eatFile(e.dataTransfer?.files[0], [(e.clientX - s.left) / z, (e.clientY - s.top) / z]);
 });
+
+// flavours
+let label = "";
+let settled: number[] = []; // the knobs as the flavour left them
+const past: { label: string; values: number[] }[] = [];
+const VOLUME = at("space.volume");
+const same = (a: number[]) => a.length === values.length && a.every((v, i) => i === VOLUME || Math.abs(v - values[i]!) < 2e-3);
+const normal = (f: Flavour) =>
+  values.map((v, i) => {
+    const k = KNOBS[i]!,
+      x = f[k.id];
+    return x === undefined ? v : toNorm(k, typeof x === "string" ? k.choices.indexOf(x) : x);
+  });
+const showName = () => {
+  if (!same(settled)) {
+    // the DAW opened a project, or a hand turned a knob
+    const known = Object.entries(FLAVOURS).find(([, f]) => same(normal(f)));
+    if (known) ((label = known[0]), (settled = values.slice()));
+  }
+  const text = !label ? T.mine : same(settled) ? label : `${label} *`;
+  if ($("name").textContent !== text) $("name").textContent = text;
+};
+const setAll = (to: number[]) => to.forEach((v, i) => i !== VOLUME && Math.abs(v - values[i]!) > 1e-6 && move(i, v, "set"));
+const taste = (name: string, to: number[]) => {
+  past.push({ label, values: values.slice() });
+  if (past.length > 40) past.shift();
+  const before = values[SOUND];
+  setAll(to);
+  label = name;
+  settled = values.slice();
+  showName();
+  ($("back") as HTMLButtonElement).disabled = false;
+  if (values[SOUND] !== before) rabbit.gulp();
+};
+const flavours = Object.keys(FLAVOURS);
+const choose12 = (name: string) => taste(name, normal(FLAVOURS[name]!));
+const along = (d: number) => {
+  const i = flavours.indexOf(label);
+  choose12(flavours[i < 0 ? (d > 0 ? 0 : flavours.length - 1) : (i + d + flavours.length) % flavours.length]!);
+};
+$("prev").onclick = () => along(-1);
+$("next").onclick = () => along(1);
+const menu = $("menu");
+const openMenu = (on: boolean) => {
+  menu.hidden = !on;
+  $("name").setAttribute("aria-expanded", String(on));
+  if (on) for (const b of menu.children) b.setAttribute("aria-checked", String((b as HTMLElement).dataset.name === label));
+};
+for (const n of flavours) {
+  const b = document.createElement("button");
+  b.setAttribute("role", "menuitemradio");
+  b.dataset.name = n;
+  const p = document.createElement("canvas");
+  p.width = p.height = 44;
+  const g = p.getContext("2d")!;
+  g.translate(22, 22);
+  drawSnack(g, KNOBS[SOUND]!.choices.indexOf(FLAVOURS[n]!["grains.sound"] as string), 14);
+  b.append(p, n);
+  b.onclick = () => (choose12(n), openMenu(false));
+  menu.append(b);
+}
+$("name").onclick = () => openMenu(menu.hidden);
+addEventListener("pointerdown", (e) => !menu.hidden && !(e.target as HTMLElement).closest("#menu, #name") && openMenu(false));
+addEventListener("keydown", (e) => e.key === "Escape" && openMenu(false));
+const shakeIt = () => {
+  const s = shake(toValue(KNOBS[SOUND]!, values[SOUND]!) === YOURS && ownName ? "yours" : undefined);
+  taste(s.name, normal(s.flavour));
+  rabbit.say(`${s.name}!`, 2.2);
+};
+$("shake").title = T.shake;
+$("shake").onclick = () => (rabbit.rattle(), shakeIt());
+$("back").title = T.back;
+$("back").onclick = () => {
+  const p = past.pop();
+  if (!p) return;
+  rabbit.say("", 0);
+  setAll(p.values);
+  label = p.label;
+  settled = values.slice();
+  showName();
+  ($("back") as HTMLButtonElement).disabled = !past.length;
+};
 
 // the red button: what the rabbit sings now becomes its next snack
 const rec = $("rec");
@@ -225,7 +313,7 @@ for (const [place, id] of Object.entries(PLACES).flatMap(([p, ids]) => ids.map((
     el.classList.remove("on");
     move(i, values[i]!, "end");
   };
-  const once = (n: number) => (move(i, n, "begin"), move(i, n, "end"));
+  const once = (n: number) => move(i, n, "set");
   el.ondblclick = () => once(toNorm(k, k.def));
   el.onpointerenter = el.onpointerleave = (e) => {
     el.classList.toggle("hover", e.type === "pointerenter");
@@ -239,7 +327,9 @@ for (const [place, id] of Object.entries(PLACES).flatMap(([p, ids]) => ids.map((
   $(place).append(el);
   dials.set(i, el);
 }
+let naming = 0;
 function paint(i: number) {
+  naming ||= requestAnimationFrame(() => ((naming = 0), showName()));
   const n = values[i]!;
   const el = dials.get(i);
   if (el) {

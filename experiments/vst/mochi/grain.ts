@@ -17,7 +17,7 @@ function choir(t) {
   const f1 = 800 - 450 * a, f2 = 1200 + 900 * a - 300 * b, ph = TAU * F0 * (t + 0.00022 * Math.sin(TAU * 4.8828125 * t));
   let y = 0;
   for (let k = 1; k < 26; k++) { const f = k * F0; y += ((peak(f, f1, 180) + 0.7 * peak(f, f2, 260) + 0.35 * peak(f, 2900, 500) + 0.03) / Math.sqrt(k)) * Math.sin(k * ph + k * k * 0.7); }
-  return 0.62 * y;
+  return 0.45 * y;
 }
 function bells(t) {
   let y = 0;

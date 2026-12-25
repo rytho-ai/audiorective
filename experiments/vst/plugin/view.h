@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-typedef struct { int type, i; double v; } Ask; /* b, p, e: knob begin, move, end; n, o: note on, off */
+typedef struct { int type, i; double v; } Ask; /* b, p, e: knob begin, move, end; q: set at once; n, o: note on, off */
 typedef struct { int i; double v; } Report;
 #define RING 512
 typedef struct {

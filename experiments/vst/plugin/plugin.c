@@ -24,7 +24,7 @@ void host_report(int k, int i, int b, double v) { (void)k; (void)b; if (reportin
 /* A sound the musician gave. Every copy has the full length, so a grain can never read past the end while two are crossfaded. */
 typedef struct { int len; char name[512]; float data[OWN_MAX]; } Own;
 #endif
-typedef struct { clap_plugin_t p; const clap_host_t *host; Synth s; _Atomic double want[KNOBS]; double sr; View view;
+typedef struct { clap_plugin_t p; const clap_host_t *host; Synth s; _Atomic double want[KNOBS]; double sr; uint32_t tell[(KNOBS + 31) / 32]; int tell_in; /* knobs set at once, still to be told to the DAW, and in how many frames */ _Atomic bool reread; View view;
 #ifdef OWN_MAX
   Own *own;                       /* the latest, for saving and showing; behind `lock`, never touched by the audio thread */
   atomic_flag lock; _Atomic unsigned own_seq;
@@ -87,21 +87,28 @@ static void event(Plug *x, const clap_event_header_t *e) {
     else if (st == 0xb0 && d[1] == 64) keys_pedal(k, d[2] >= 64); else if (st == 0xb0 && (d[1] == 120 || d[1] == 123)) keys_all_off(k); break; }
   }
 }
-/* what the window asked for since last time: heard here, and told to the DAW so it can write automation */
-static void from_window(Plug *x, const clap_output_events_t *out) {
+static void say_value(int i, double v, const clap_output_events_t *out) { clap_event_param_value_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, (clap_id)i, NULL, -1, -1, -1, -1, to_norm(i, v)}; out->try_push(out, &e.header); }
+static void say_touch(int i, bool on, const clap_output_events_t *out) { clap_event_param_gesture_t e = {{sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, on ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END, 0}, (clap_id)i}; out->try_push(out, &e.header); }
+/* What the window asked for since last time: heard here, and told to the DAW so it can write automation. A drag is told as it goes.
+   A flavour sets many knobs at once: they are heard at once but told together, in one block, when nothing new has come for 30 ms.
+   REAPER loses some of a burst like that, so it is also asked to read every knob again. `frames` 0: no audio is running. */
+static void from_window(Plug *x, const clap_output_events_t *out, int frames) {
   Ask a; while (view_ask(&x->view, &a)) {
     if (a.type == 'n') keys_on(&x->s.keys, a.i, a.v); else if (a.type == 'o') keys_off(&x->s.keys, a.i);
     else if (a.i >= 0 && a.i < KNOBS) {
-      if (a.type == 'b' && out) { clap_event_param_gesture_t g = {{sizeof g, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, 0}, (clap_id)a.i}; out->try_push(out, &g.header); }
-      atomic_store(&x->want[a.i], to_value(a.i, a.v));
-      if (out) { clap_event_param_value_t v = {{sizeof v, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}, (clap_id)a.i, NULL, -1, -1, -1, -1, to_norm(a.i, to_value(a.i, a.v))}; out->try_push(out, &v.header); }
-      if (a.type == 'e' && out) { clap_event_param_gesture_t g = {{sizeof g, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_END, 0}, (clap_id)a.i}; out->try_push(out, &g.header); }
+      const double v = to_value(a.i, a.v); atomic_store(&x->want[a.i], v);
+      if (a.type == 'q') { x->tell[a.i >> 5] |= 1u << (a.i & 31); x->tell_in = (int)(0.03 * x->sr); }
+      else if (out) { if (a.type == 'b') say_touch(a.i, true, out); say_value(a.i, v, out); if (a.type == 'e') say_touch(a.i, false, out); }
     }
   }
+  if (x->tell_in <= 0) return;
+  x->tell_in = frames ? x->tell_in - frames : 0; if (x->tell_in > 0 || !out) return;
+  x->tell_in = 0; for (int i = 0; i < KNOBS; i++) if (x->tell[i >> 5] >> (i & 31) & 1) { say_touch(i, true, out); say_value(i, atomic_load(&x->want[i]), out); say_touch(i, false, out); }
+  memset(x->tell, 0, sizeof x->tell); atomic_store(&x->reread, true); x->host->request_callback(x->host);
 }
 static clap_process_status process(const clap_plugin_t *p, const clap_process_t *q) {
   SELF; FTZ_ON
-  reporting = &x->view; from_window(x, q->out_events);
+  reporting = &x->view; from_window(x, q->out_events, q->frames_count ? (int)q->frames_count : 1);
   const uint32_t n = q->frames_count, ne = q->in_events ? q->in_events->size(q->in_events) : 0;
   float **out = q->audio_outputs_count ? q->audio_outputs[0].data32 : NULL; uint32_t at = 0, e = 0;
   while (at < n || e < ne) {
@@ -132,7 +139,7 @@ static bool start(const clap_plugin_t *p) { (void)p; return true; }
 static void stop(const clap_plugin_t *p) { (void)p; }
 static void reset(const clap_plugin_t *p) { SELF; restart(x); }
 static void on_main(const clap_plugin_t *p) {
-  SELF; (void)x;
+  SELF; if (atomic_exchange(&x->reread, false)) { const clap_host_params_t *hp = x->host->get_extension(x->host, CLAP_EXT_PARAMS); if (hp) hp->rescan(x->host, CLAP_PARAM_RESCAN_VALUES); }
 #ifdef OWN_MAX
   if (atomic_exchange(&x->dirty, false)) { const clap_host_state_t *hs = x->host->get_extension(x->host, CLAP_EXT_STATE); if (hs) hs->mark_dirty(x->host); }
 #endif
@@ -150,7 +157,7 @@ static bool pr_info(const clap_plugin_t *p, uint32_t i, clap_param_info_t *o) { 
 static bool pr_value(const clap_plugin_t *p, clap_id i, double *o) { SELF; if (i >= KNOBS) return false; *o = to_norm((int)i, atomic_load(&x->want[i])); return true; }
 static bool pr_text(const clap_plugin_t *p, clap_id i, double v, char *o, uint32_t n) { (void)p; if (i >= KNOBS) return false; if (KNOB[i].steps) return snprintf(o, n, "%s", KNOB[i].names[(int)to_value((int)i, v)]) > 0; snprintf(o, n, "%.4g%s%s", to_value((int)i, v), *KNOB[i].unit ? " " : "", KNOB[i].unit); return true; }
 static bool pr_parse(const clap_plugin_t *p, clap_id i, const char *t, double *o) { (void)p; char *e; if (i >= KNOBS) return false; for (int k = 0; k < KNOB[i].steps; k++) if (!strcmp(t, KNOB[i].names[k])) return *o = to_norm((int)i, k), true; double v = strtod(t, &e); if (e == t) return false; *o = to_norm((int)i, v); return true; }
-static void pr_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) { SELF; from_window(x, out); for (uint32_t i = 0, n = in->size(in); i < n; i++) { const clap_event_header_t *h = in->get(in, i); if (h->type == CLAP_EVENT_PARAM_VALUE) event(x, h); } }
+static void pr_flush(const clap_plugin_t *p, const clap_input_events_t *in, const clap_output_events_t *out) { SELF; from_window(x, out, 0); for (uint32_t i = 0, n = in->size(in); i < n; i++) { const clap_event_header_t *h = in->get(in, i); if (h->type == CLAP_EVENT_PARAM_VALUE) event(x, h); } }
 static const clap_plugin_params_t PARAMS = {pr_count, pr_info, pr_value, pr_text, pr_parse, pr_flush};
 
 /* state: a version, then id and value of each knob, so knobs can be added or reordered later; last, if there is one, "sound <name> <samples>" and 16-bit samples */

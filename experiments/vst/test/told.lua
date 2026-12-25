@@ -1,0 +1,13 @@
+local dir=os.getenv("PROBE_OUT") local log=io.open(dir.."/log","w") local function say(...) local t={...} for i=1,#t do t[i]=tostring(t[i]) end log:write(table.concat(t," ").."\n") log:flush() end
+reaper.GetSetProjectInfo(0,"PROJECT_SRATE",48000,true) reaper.GetSetProjectInfo(0,"PROJECT_SRATE_USE",1,true)
+reaper.InsertTrackAtIndex(0,false) local tr=reaper.GetTrack(0,0) reaper.GetSetMediaTrackInfo_String(tr,"P_NAME","Mochi",true)
+local fx=reaper.TrackFX_AddByName(tr,"VST3i:Mochi",false,-1) say("fx",fx)
+
+reaper.TrackFX_SetParamNormalized(tr,fx,11,0.78) local it=reaper.CreateNewMIDIItemInProj(tr,0,26) local tk=reaper.GetActiveTake(it)
+for l in io.lines(dir.."/notes.txt") do local a,b,n,v=l:match("(%d+) (%d+) (%d+) (%d+)") reaper.MIDI_InsertNote(tk,false,false,reaper.MIDI_GetPPQPosFromProjTime(tk,a/48000),reaper.MIDI_GetPPQPosFromProjTime(tk,b/48000),0,tonumber(n),tonumber(v),true) end reaper.MIDI_Sort(tk)
+reaper.InsertTrackAtIndex(1,false) local r=reaper.GetTrack(0,1) reaper.GetSetMediaTrackInfo_String(r,"P_NAME","Live recording",true) reaper.CreateTrackSend(tr,r)
+reaper.SetMediaTrackInfo_Value(tr,"I_HEIGHTOVERRIDE",150) reaper.SetMediaTrackInfo_Value(r,"I_HEIGHTOVERRIDE",90)
+reaper.SetMediaTrackInfo_Value(r,"I_RECARM",1) reaper.SetMediaTrackInfo_Value(r,"I_RECMODE",1) reaper.SetMediaTrackInfo_Value(r,"I_RECMON",0) reaper.SetMediaTrackInfo_Value(r,"B_MAINSEND",0)
+reaper.GetSet_ArrangeView2(0,true,0,0,0,30) reaper.TrackFX_Show(tr,fx,3) reaper.TrackList_AdjustWindows(false) reaper.UpdateArrange() reaper.Main_SaveProjectEx(0,dir.."/v.rpp",0) say("ready")
+local function go() local f=io.open(dir.."/go") if not f then return reaper.defer(go) end f:close() reaper.SetEditCurPos(0,false,false) reaper.Main_OnCommand(1013,0) local stamped=false local lastp=-1
+ local function w() local p=reaper.GetPlayPosition() if not stamped and p>0.3 and reaper.GetPlayState()~=0 then stamped=true local h=io.popen("date +%s.%N") local t=tonumber(h:read("a")) h:close() say("zero",string.format("%.3f",t-p)) end if not T0 and p>0.3 then T0=reaper.time_precise() P0=p end if math.floor(p*2)~=lastp then lastp=math.floor(p*2) local t={} for q=0,11 do t[#t+1]=string.format("%.4f",reaper.TrackFX_GetParamNormalized(tr,fx,q)) end local _,ch=reaper.TrackFX_GetNamedConfigParm(tr,fx,"vst_chunk") say("both",string.format("%.1f",p),table.concat(t," "),ch) end if p<(tonumber(os.getenv("SECS")) or 14.5) then return reaper.defer(w) end local u,x=reaper.GetUnderrunTime() reaper.Main_OnCommand(40667,0) say("underrun",u,x) for i=0,reaper.CountTrackMediaItems(r)-1 do say("wav",reaper.GetMediaSourceFileName(reaper.GetMediaItemTake_Source(reaper.GetActiveTake(reaper.GetTrackMediaItem(r,i))))) end say("done") end w() end go()

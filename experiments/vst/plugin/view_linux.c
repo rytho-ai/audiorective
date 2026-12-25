@@ -17,7 +17,7 @@ extern char **environ;
 
 static bool put(View *v, const void *data, size_t n) { const char *p = data; while (n) { ssize_t k = send(v->fd, p, n, MSG_NOSIGNAL); if (k < 0 && errno == EINTR) continue; if (k <= 0) return false; p += k; n -= (size_t)k; } return true; }
 static void heard(View *v, const char *line) {
-  Ask a = {line[0], 0, 0}; if (!strchr("bpeno", a.type) || sscanf(line + 1, "%d %lf", &a.i, &a.v) < 1) return;
+  Ask a = {line[0], 0, 0}; if (!strchr("bpeqno", a.type) || sscanf(line + 1, "%d %lf", &a.i, &a.v) < 1) return;
   unsigned w = atomic_load_explicit(&v->ask_w, memory_order_relaxed);
   if (w - atomic_load_explicit(&v->ask_r, memory_order_acquire) >= RING) return;
   v->ask[w % RING] = a; atomic_store_explicit(&v->ask_w, w + 1, memory_order_release);
