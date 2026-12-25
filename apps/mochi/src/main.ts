@@ -114,22 +114,7 @@ const fit = () => {
     z,
   };
 };
-// three phone layouts to choose from: ?look=a, b or c
-const look = new URLSearchParams(location.search).get("look") ?? "a";
-document.documentElement.dataset.look = look;
-{
-  const b = document.createElement("button");
-  b.id = "knobs";
-  b.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 4v4M5 14v6M12 4v9M12 19v1M19 4v2M19 12v8"/><circle cx="5" cy="11" r="2.6"/><circle cx="12" cy="16" r="2.6"/><circle cx="19" cy="9" r="2.6"/></svg><span>Knobs</span>`;
-  b.onclick = () => b.setAttribute("aria-pressed", String(document.documentElement.classList.toggle("out")));
-  $("rec").before(b);
-  if (look === "c") {
-    const right = document.createElement("div");
-    right.id = "right";
-    right.append($("grains"), $("shape"), $("master"));
-    stage.append(right);
-  }
-}
+$("knobs").onclick = () => $("knobs").setAttribute("aria-expanded", String(document.documentElement.classList.toggle("out")));
 new ResizeObserver(fit).observe($("room"));
 addEventListener("resize", fit);
 fit();

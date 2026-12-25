@@ -85,6 +85,9 @@ const run = async (size, touch) => {
       await p.waitForTimeout(40);
     }
     await look(l);
+    // on a phone the button is with the knobs
+    if (await p.locator('#knobs[aria-expanded="false"]').isVisible()) await p.click("#knobs");
+    await look(l);
     await p.click("#rec");
     await p.waitForTimeout(400);
     await look(l);

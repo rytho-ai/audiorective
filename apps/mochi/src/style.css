@@ -461,7 +461,12 @@ button {
   outline-offset: 2px;
 }
 
-/* A phone held upright: everything in one hand's reach, nothing to scroll. The rabbit takes the room that is left. */
+/* the button that brings the knobs out; only a phone has it */
+#knobs {
+  display: none;
+}
+
+/* A phone held upright: nothing to scroll, and the rabbit takes the room that is left. The knobs come out when they are wanted. */
 .phone #stage {
   width: 100vw;
   height: 100dvh;
@@ -470,23 +475,42 @@ button {
   gap: 8px 6px;
   padding: calc(8px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom));
   touch-action: manipulation;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: 36px 40px minmax(0, 1fr) auto 124px;
+  grid-template-areas:
+    "name name name more more more more more"
+    "flavour flavour flavour flavour flavour shake shake shake"
+    "room room room room room room room room"
+    "snacks snacks snacks snacks snacks snacks tools tools"
+    "keys keys keys keys keys keys keys keys";
+}
+.phone.out #stage {
+  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto auto 124px;
+  grid-template-areas:
+    "name name name more more more more more"
+    "flavour flavour flavour flavour flavour shake shake shake"
+    "room room room room room room room room"
+    ". . . . . . . ."
+    ". . . . . . rec rec"
+    "snacks snacks snacks snacks snacks snacks tools tools"
+    "keys keys keys keys keys keys keys keys";
 }
 .phone #c {
   width: 100%;
   height: 100%;
 }
-.phone #stage > :is(h1, #more, #flavour, #snacks, #grains, #shape, #shaker, #rec, #keys, #master) {
-  position: relative;
+.phone #stage > :is(h1, #more, #flavour, #snacks, #shaker, #rec, #keys, #knobs) {
+  position: relative; /* before the picture */
   inset: auto;
   transform: none;
   width: auto;
   padding: 0;
 }
-.phone h1 {
+.phone #stage > h1 {
   grid-area: name;
-  font-size: 28px;
   align-self: center;
-  padding-left: 4px !important;
+  padding-left: 4px;
+  font-size: 28px;
 }
 .phone #more {
   grid-area: more;
@@ -495,32 +519,15 @@ button {
 .phone #flavour {
   grid-area: flavour;
   height: 40px;
-  grid-template-columns: 40px 1fr 40px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
   border-radius: 20px;
 }
 .phone #flavour button {
   border-radius: 20px;
 }
-.phone #room {
-  display: block;
-  grid-area: room;
-  min-height: 0;
-  pointer-events: none;
-}
-.phone #shaker {
-  grid-area: shake;
-  gap: 6px;
-}
-.phone #shaker button {
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
-  font-size: 0;
-  gap: 0;
-}
-.phone #shaker svg {
-  width: 18px;
-  height: 18px;
+.phone #name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .phone #menu {
   top: calc(100px + env(safe-area-inset-top));
@@ -531,33 +538,75 @@ button {
 .phone #menu button {
   padding-block: 7px;
 }
+.phone #shaker {
+  grid-area: shake;
+  gap: 6px;
+}
+.phone #shaker button {
+  height: 40px;
+  border-radius: 20px;
+}
+.phone #room {
+  display: block;
+  grid-area: room;
+  min-height: 0;
+  pointer-events: none;
+}
 .phone :is(#grains, #shape, #master) {
   display: contents;
 }
-.phone .set h2 {
+.phone .set h2,
+.phone:not(.out) :is(.knob, #rec) {
   display: none;
 }
-.phone :is(.knob, #master .knob, #knobs) {
-  position: relative; /* before the picture */
+.phone :is(.knob, #master .knob) {
+  position: relative;
+  grid-column: span 2;
   width: auto;
   gap: 2px;
-  font-size: 12px;
 }
-.phone :is(.knob svg, #master svg) {
-  width: 46px;
-  height: 46px;
-}
-.phone #rec {
+.phone #stage > #rec {
+  grid-area: rec;
   gap: 2px;
-  font-size: 12px;
 }
-.phone #rec svg {
-  width: 46px;
-  height: 46px;
+.phone :is(.knob svg, #master svg, #rec svg) {
+  width: 54px;
+  height: 54px;
+}
+.phone #snacks {
+  grid-area: snacks;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-radius: 22px;
+}
+.phone .snack {
+  min-width: 0;
+}
+.phone .snack span {
+  max-width: 100%;
+}
+.phone #knobs {
+  grid-area: tools;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
+  border-radius: 22px;
+  background: rgb(255 252 246 / 0.82);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.phone.out #knobs {
+  background: rgb(var(--jelly) / 0.4);
+}
+#knobs svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 .phone #keys {
   grid-area: keys;
-  height: 112px;
 }
 .phone .key {
   flex: 1;
@@ -571,113 +620,43 @@ button {
 .phone .key.far {
   display: none;
 }
-/* A: all of it */
-.phone[data-look="a"] #stage {
-  grid-template-areas: "name name name name name more more" "flavour flavour flavour flavour flavour shake shake" "room room room room room room room" "snacks snacks snacks snacks snacks snacks rec" "k k k k k k k" "keys keys keys keys keys keys keys";
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto 112px;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+/* a small phone: smaller keys and knobs, so the rabbit keeps its room */
+@media (max-height: 600px) {
+  .phone #stage {
+    row-gap: 6px;
+    grid-template-rows: 34px 38px minmax(0, 1fr) auto 100px;
+  }
+  .phone.out #stage {
+    grid-template-rows: 34px 38px minmax(0, 1fr) auto auto auto 84px;
+  }
+  .phone :is(#flavour, #shaker button) {
+    height: 38px;
+  }
+  .phone :is(.knob, #master .knob) {
+    gap: 0;
+    font-size: 12px;
+  }
+  .phone #stage > #rec {
+    gap: 0;
+    font-size: 12px;
+  }
+  .phone :is(.knob svg, #master svg, #rec svg) {
+    width: 40px;
+    height: 40px;
+  }
+  .phone.out .snack canvas {
+    width: 28px !important;
+    height: 28px !important;
+  }
 }
-.phone[data-look="a"] #snacks {
-  grid-area: snacks;
-  grid-template-columns: repeat(5, 1fr);
-  border-radius: 22px;
-}
-.phone[data-look="a"] #rec {
-  grid-area: rec;
-  align-self: center;
-}
-.phone[data-look="a"] .knob {
-  grid-row: 5;
-}
-/* B: the rabbit first; the knobs come out when they are wanted */
-.phone[data-look="b"] #stage {
-  grid-template-areas: "name name name more more" "flavour flavour flavour shake shake" "room room room room room" "snacks snacks snacks snacks tools" "keys keys keys keys keys";
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto 124px;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-}
-.phone[data-look="b"] #snacks {
-  grid-area: snacks;
-  grid-template-columns: repeat(5, 1fr);
-  border-radius: 22px;
-}
-.phone[data-look="b"] #keys {
-  height: 124px;
-}
-.phone[data-look="b"] #knobs {
-  grid-area: tools;
-}
-.phone[data-look="b"] :is(.knob, #rec) {
-  display: none;
-}
-.phone[data-look="b"].out #stage {
-  grid-template-areas: "name name name name more more more more" "flavour flavour flavour flavour flavour flavour shake shake" "room room room room room room room room" "k1 k1 k2 k2 k3 k3 k4 k4" "k5 k5 k6 k6 k7 k7 rec rec" "snacks snacks snacks snacks snacks snacks tools tools" "keys keys keys keys keys keys keys keys";
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto auto 124px;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-}
-.phone[data-look="b"].out :is(.knob, #rec) {
-  display: grid;
-  grid-column: span 2;
-}
-.phone[data-look="b"].out #rec {
-  grid-area: rec;
-}
-.phone[data-look="b"].out :is(.knob svg, #rec svg, #master svg) {
-  width: 54px;
-  height: 54px;
-}
-#knobs {
-  display: none;
-}
-.phone[data-look="b"] #knobs {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 5px;
-  border-radius: 22px;
-  background: rgb(255 252 246 / 0.82);
-  box-shadow: 0 0 0 1px var(--line);
-}
-.phone[data-look="b"].out #knobs {
-  background: rgb(var(--jelly) / 0.4);
-}
-#knobs svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-/* C: the desk, stood up: food on the left, knobs on the right */
-.phone[data-look="c"] #stage {
-  grid-template-areas: "name name more more" "flavour flavour shake shake" "snacks room room k" "keys keys keys keys";
-  grid-template-rows: 36px 40px minmax(0, 1fr) 112px;
-  grid-template-columns: 58px minmax(0, 1fr) 24px 58px;
-}
-.phone[data-look="c"] #shaker {
-  justify-self: end;
-}
-.phone[data-look="c"] #snacks {
-  grid-area: snacks;
-  align-self: start;
-  border-radius: 22px;
-}
-.phone[data-look="c"] #right {
-  grid-area: k;
-  align-self: center;
-  display: grid;
-  gap: 6px;
-}
-.phone[data-look="c"] :is(.knob, #master .knob) {
-  gap: 0;
-}
-.phone[data-look="c"] :is(.knob svg, #master svg) {
-  width: 40px;
-  height: 40px;
-}
-.phone[data-look="c"] #rec {
-  grid-area: snacks;
-  align-self: end;
+@media (max-width: 350px) {
+  .phone #shake {
+    font-size: 0;
+    gap: 0;
+  }
+  .phone .snack {
+    font-size: 12px;
+  }
 }
 @media (hover: none) {
   .snack:hover canvas {

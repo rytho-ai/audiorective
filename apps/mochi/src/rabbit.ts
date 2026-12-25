@@ -350,7 +350,8 @@ export class Rabbit {
     g.fillRect(left, up, v.w / v.z, v.h / v.z);
     const top = 96; // the far edge of the table
     g.beginPath();
-    g.ellipse(left + v.w / v.z / 2, top + 620, 1150, 620, 0, 0, 7);
+    const far = Math.max(1150, (1.1 * v.w) / v.z); // wide enough for a small rabbit in a wide room
+    g.ellipse(left + v.w / v.z / 2, top + far * 0.54, far, far * 0.54, 0, 0, 7);
     const wood = g.createLinearGradient(0, top, 0, down);
     wood.addColorStop(0, this.tint(0.5));
     wood.addColorStop(1, this.tint(0.2));
