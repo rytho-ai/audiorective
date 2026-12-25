@@ -204,7 +204,10 @@ export type Layout = {
   fingering: Map<string, { string: number; fret: number }>;
   /** Where a part's verses sit on each system: `y` is the baseline of verse 1; verse n is `(n - 1) * LYRIC_LINE` lower. */
   lyrics: { part: number; system: number; y: number }[];
+  /** The boxes of what is drawn on the staves (notes with their accidentals and stems, slurs, dynamics), for things laid over the score to keep clear of. */
+  ink: Ink[];
 };
+type Ink = { left: number; right: number; top: number; bottom: number };
 
 /** Distance between two verses under a staff, in pixels. */
 export const LYRIC_LINE = 17;
@@ -651,6 +654,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     keys: parts.map((_, part) => keyOf(part)),
     fingering,
     lyrics: [],
+    ink: [],
   };
   const inkStyle = { fillStyle: paint.ink, strokeStyle: paint.ink };
   /** The numbered lines drawn, per row, for the ties and slurs that are drawn once every system exists; and the page's SVG to draw them in. */
@@ -836,7 +840,6 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
     row: number;
   };
   const spans = new Map<string, Span>();
-  type Ink = { left: number; right: number; top: number; bottom: number };
   /**
    * How far the ink of each system reaches, highest to lowest, over everything it draws: notes, beams, tuplets, slurs and ties, the staff lines,
    * dynamics, hairpins, pedal lines, tempo words and lyrics. The space between two systems is made from these (see `fitSystems`).
@@ -1967,6 +1970,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
   ctx.setStrokeStyle(paint.ink);
   extras.forEach((e) => e.setContext(ctx).draw());
   drawSyllables(ctx, syllables, paint.ink);
+  layout.ink = [...inkStore.values()].flat();
   return layout;
 }
 
