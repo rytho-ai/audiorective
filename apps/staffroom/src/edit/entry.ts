@@ -10,7 +10,7 @@ import { endTriplet, noteLength, state } from "../app/state";
 import { editNotes } from "@audiorective/daw/score";
 import { YOU } from "../authors";
 import type { Layout } from "../render";
-import { DURATIONS, measureAtTick, TICKS_PER_BEAT, toBeats, toTicks } from "@audiorective/score";
+import { DURATIONS, measureAtBeat, measureAtTick, TICKS_PER_BEAT, toBeats, toTicks } from "@audiorective/score";
 import { scheduleRender } from "../ui/render-loop";
 import { renderStatus } from "../ui/status";
 import { t } from "../i18n";
@@ -27,13 +27,14 @@ export function toggleInput() {
     if (sel.kind === "rest") pos = sel.start;
     else {
       const n = partClip(sel.part).clip.midi.notes.value.find((x) => sel.ids.includes(x.id));
-      pos = n ? toTicks(n.start) : 0;
+      pos = sel.measures ? map().measures[sel.measures[0]].startTick : n ? toTicks(n.start) : 0;
     }
     const f = sel.kind === "notes" ? (fretsCell.value[sel.ids[0]] ?? state.layout?.fingering.get(sel.ids[0])) : undefined;
     const voice = selectionVoice();
     state.input = { part: sel.part, staff: sel.staff, pos, string: f?.string ?? 1, ...(voice ? { voice } : {}) };
   } else state.input = { part: 0, staff: 0, pos: 0, string: 1 };
   const p = state.input && parts()[state.input.part];
+  mine.selectRange(null);
   mine.point(state.input && p ? { trackId: p.trackId, beat: toBeats(state.input.pos) } : null);
   scheduleRender();
 }
@@ -157,6 +158,18 @@ export function extendSelection(clickedId: string) {
   const ids = notes.filter((n) => n.start >= lo - 1e-9 && n.start <= hi + 1e-9).map((n) => n.id);
   state.selection = { kind: "notes", part: sel.part, staff: sel.staff, ids, anchor: anchor.id };
   syncMine(sel.part, ids);
+  scheduleRender();
+}
+
+/** Select the whole measures `a` to `b` (from 0, in either order) of a part, empty ones included. */
+export function selectMeasures(part: number, staff: number, a: number, b: number) {
+  const [from, to] = [Math.min(a, b), Math.max(a, b)];
+  const measureOf = (start: number) => measureAtBeat(map(), start)?.index ?? -1;
+  const ids = partClip(part)
+    .clip.midi.notes.value.filter((n) => measureOf(n.start) >= from && measureOf(n.start) <= to)
+    .map((n) => n.id);
+  state.selection = { kind: "notes", part, staff, ids, measures: [from, to] };
+  syncMine(part, ids, [from, to]);
   scheduleRender();
 }
 

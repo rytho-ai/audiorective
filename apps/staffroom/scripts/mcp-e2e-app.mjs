@@ -260,7 +260,53 @@ try {
     const line = await logText();
     expect(/大提琴 第 3 小節/.test(line), `log does not say which part and measure:\n${line}`);
     expect(await page.locator("#history li:first-child .dot.agent").count(), "newest history line is not in the agent colour");
-    expect((await page.locator("#overlay .agentcur").count()) === 1, "agent cursor vanished");
+    // The pointer comes back once the edit has been shown.
+    await until(() => document.querySelectorAll("#overlay .agentcur").length === 1);
+  });
+
+  await step("a drag along a staff selects whole measures, and score_status tells the agent which", async () => {
+    const at = await h((part) => {
+      const { staves } = window.__score.layout;
+      const r = document.getElementById("wrap").getBoundingClientRect();
+      const [a, b] = [0, 1].map((m) => staves.find((s) => s.part === part && s.measure === m));
+      return { x0: r.left + a.x + a.width * 0.6, x1: r.left + b.x + b.width * 0.5, y: r.top + (a.top + a.bottom) / 2 };
+    }, cello.index);
+    await page.mouse.move(at.x0, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x0 + 10, at.y);
+    await page.mouse.move(at.x1, at.y, { steps: 6 });
+    await page.mouse.up();
+    await until(() => document.querySelectorAll("#overlay .measuresel").length === 1);
+    expect((await h(() => String(getSelection()))) === "", "the drag must not select the page's text");
+    const { selection } = JSON.parse((await call("score_status")).text);
+    expect(JSON.stringify(selection) === JSON.stringify({ part: cello.index, measure: 1, toMeasure: 2 }), JSON.stringify(selection));
+    await page.keyboard.press("Escape");
+    await until(() => document.querySelectorAll("#overlay .measuresel").length === 0);
+  });
+
+  await step("an edit out of sight: the page scrolls to it and the notes change one after another, then the score is as written", async () => {
+    await page.setViewportSize({ width: 1440, height: 420 });
+    await h(() => scrollTo(0, 0));
+    await page.waitForTimeout(2700); // the page stays put just after the person used it
+    const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 48 + (i % 5), start: 24 + i / 2, duration: 0.5 }));
+    await op("score.writeRange", { clipId: cello.clipId, from: 24, to: 32, notes });
+    await until(() => document.querySelectorAll("#overlay .agentwrite").length === 1);
+    expect((await celloNotes(24, 32)).length === 16, "the song does not have the whole edit while it is being shown");
+    const drawn = (part) => window.__score.layout.hits.filter((x) => x.part === part && !x.rest && x.measure >= 6).length;
+    const early = await h(drawn, cello.index);
+    expect(early < 16, `all ${early} notes were drawn at once`);
+    await until(() => document.querySelectorAll("#overlay .agentwrite").length === 0);
+    expect((await h(drawn, cello.index)) === 16, "the staff does not show the whole edit at the end");
+    await page.waitForTimeout(500);
+    const seen = await h((part) => {
+      const s = window.__score.layout.staves.find((x) => x.part === part && x.measure === 7);
+      const top = document.getElementById("wrap").getBoundingClientRect().top;
+      return top + s.bottom > 0 && top + s.top < innerHeight;
+    }, cello.index);
+    expect(seen, "the page did not scroll to the edit");
+    await call("undo");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await h(() => scrollTo(0, 0));
   });
 
   await step("the playback copy follows the written score after the agent's edit", async () => {
