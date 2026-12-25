@@ -203,7 +203,8 @@ mochi.data.own.subscribe((own) => {
   if (!own) return;
   rabbit.own = peaksOf(own.samples);
   const y = snacks[YOURS]!;
-  y.b.dataset.languageIgnore = ""; // a name of yours is not translated
+  // a name of yours is not translated, that of a take is
+  y.b.toggleAttribute("data-language-ignore", !new RegExp(`^${T.take} \\d+$`).test(own.name));
   y.label.textContent = y.b.title = own.name;
   picture(y.g, YOURS);
 });

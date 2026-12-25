@@ -182,7 +182,7 @@ export class Rabbit {
   }
   /** Words from the rabbit, for a few seconds. */
   say(text: string, seconds = 4) {
-    this.words = { text: this.hands.t(text), until: this.time + seconds };
+    this.words = { text, until: this.time + seconds };
   }
   /** No, not that one. */
   refuse() {
@@ -704,7 +704,7 @@ export class Rabbit {
     const part = this.held ?? this.over;
     const saying = this.time < this.words.until;
     if (!part && !saying) return;
-    const text = saying ? this.words.text : part === "paw" ? this.hands.paw() : this.hands.text(part as Part);
+    const text = saying ? this.hands.t(this.words.text) : part === "paw" ? this.hands.paw() : this.hands.text(part as Part);
     g.font = getComputedStyle(document.body).font;
     g.textAlign = "center";
     // the words keep their size when the rabbit is drawn smaller
