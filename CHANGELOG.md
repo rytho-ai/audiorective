@@ -27,6 +27,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **score:** `drawDrumEvent(event, true)` puts the rest of an empty bar on the fourth line (`d/5`), where a whole rest hangs. It was on the middle line.
 - **clock:** The song clock's outputs (`createSongClock`, and the `song-clock` module of a DAW `Workspace`) are on the song position as soon as a late scheduling window is written. After a short stall at Play or during playback, the `phase` ramp ran off the position until the end of that window, so a modulated filter differed from the offline render.
 
 ## [3.0.0-beta.1] - 2026-12-24
