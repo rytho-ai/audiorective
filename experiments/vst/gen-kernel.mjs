@@ -226,7 +226,15 @@ export function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 
         if (o.t !== "arr") fail(n, "index of a non-array");
         const ix = ex(n.argumentExpression);
         return ix.i
-          ? { t: "num", arr: o, ix: ix.i, int: 1, c: `rdi_${o.el}(${o.c},${o.len},${ix.i})`, lv: 1 }
+          ? {
+              t: "num",
+              arr: o,
+              ix: ix.i,
+              int: 1,
+              c: `rdi_${o.el}(${o.c},${o.len},${ix.i})`,
+              lv: 1,
+              ...(o.el === "int" ? { i: `rdx_int(${o.c},${o.len},${ix.i})` } : {}),
+            }
           : { t: "num", arr: o, ix: N(ix, n), c: `rd_${o.el}(${o.c},${o.len},${N(ix, n)})`, lv: 1 };
       }
       if (ts.isPrefixUnaryExpression(n)) {

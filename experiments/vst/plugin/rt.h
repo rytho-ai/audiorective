@@ -24,6 +24,7 @@ static inline int32_t js_i32(double x){if(x>-2147483649.0&&x<2147483648.0)return
 ARR(float) ARR(double) ARR(int)
 #define ARRI(T) static inline double rdi_##T(const T*a,int n,int i){return (unsigned)i<(unsigned)n?(double)a[i]:NAN;} static inline double wri_##T(T*a,int n,int i,double v){if((unsigned)i<(unsigned)n)a[i]=(T)v;return v;}
 ARRI(float) ARRI(double) ARRI(int)
+static inline int rdx_int(const int*a,int n,int i){return (unsigned)i<(unsigned)n?a[i]:0;}
 /* live tables: the library's __tableMake / __tableStep */
 typedef struct{double at,fade;float*d;}Pend;
 typedef struct{float*a,*b,*base;int len,np;double k,step,fs,end;Pend pend[6];}Table;
