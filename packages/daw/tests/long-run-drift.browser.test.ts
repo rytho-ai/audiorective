@@ -82,6 +82,9 @@ function plan(seconds: number, gap: number, tempoEveryBeats: number): Plan {
   return { project, expected, instruments };
 }
 
+/** How many times the song is played to get a pass in which every scheduling window was written in time. */
+const PASSES = 6;
+
 /** The frame (fractional) of each click in `x`: the centroid of the energy within a few frames, one entry per isolated burst. */
 function findClicks(x: Float32Array, threshold = 0.02): number[] {
   const found: number[] = [];
@@ -117,14 +120,26 @@ async function run(seconds: number, gap: number, tempoEveryBeats: number) {
   });
   expect(workspace.cells.warnings.value).toEqual([]);
   await context.resume();
-  const capture = await LiveCapture.on(context, workspace.output, 1);
-  const began = performance.now();
-  await workspace.play();
-  const startTime = workspace.transport.timeline.beatToTime(0);
-  await sleep((startTime - context.currentTime + seconds + 0.3) * 1000);
-  workspace.stop();
-  const wall = (performance.now() - began) / 1000;
-  const { first, data, dropouts } = await capture.stop();
+  // While the page is stopped for longer than the look-ahead (150 ms), nothing is scheduled and the clicks due then really sound late: a 200 ms stall
+  // in CI moved one by 1215 frames. The clock counts that as a miss, so play again until a pass has none. An error in a pass without a miss fails below.
+  let startTime = 0;
+  let wall = 0;
+  let missed = Infinity;
+  let captured: Awaited<ReturnType<LiveCapture["stop"]>> | undefined;
+  for (let pass = 0; pass < PASSES && missed > 0; pass++) {
+    const before = workspace.transport.misses.value;
+    const capture = await LiveCapture.on(context, workspace.output, 1);
+    const began = performance.now();
+    await workspace.play();
+    startTime = workspace.transport.timeline.beatToTime(0);
+    await sleep((startTime - context.currentTime + seconds + 0.3) * 1000);
+    missed = workspace.transport.misses.value - before;
+    workspace.stop();
+    wall = (performance.now() - began) / 1000;
+    captured = await capture.stop();
+  }
+  expect(missed, "every pass missed a scheduling window").toBe(0);
+  const { first, data, dropouts } = captured!;
 
   const startFrame = startTime * RATE;
   const found = findClicks(data[0]!).map((frame) => frame + first);
@@ -157,6 +172,6 @@ describe("long-run drift and dropouts", () => {
       expect(result.worst).toBeLessThanOrEqual(1);
       expect(result.dropouts).toBe(0);
     },
-    LONG_SECONDS * 1000 + 120_000,
+    PASSES * LONG_SECONDS * 1000 + 120_000,
   );
 });
