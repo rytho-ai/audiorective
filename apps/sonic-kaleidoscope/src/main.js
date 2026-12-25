@@ -1,4 +1,5 @@
 import { playSound } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 import {
   mount,
   source,
@@ -17,7 +18,6 @@ import {
   round,
   clamp,
   T,
-  playing,
   bus,
   sin,
   slide,
@@ -75,10 +75,6 @@ mount({
       angle = 0.09,
       held = null,
       freeze = false,
-      due = 0,
-      tick = 0,
-      timer,
-      flash = -1,
       lit = 0;
     const echo = ac.createDelay(),
       trail = ac.createGain();
@@ -127,7 +123,6 @@ mount({
       texture.width = texture.height = 420;
       texture.getContext("2d").drawImage(tile, 0, 0, 420, 420);
       shardBox.push({ cut, rev, texture, on: true, material, facets: 3 + round(clamp(bright / 3000) * 6) });
-      tick = 0;
     });
     button("Undo cut", () => {
       shardBox.pop();
@@ -138,18 +133,17 @@ mount({
       $("notice").textContent = "";
     });
     const gemX = (i) => 92 + floor(i / 3) * 692 + (i % 3) * 62;
-    let cycle = 0;
-    function grains() {
-      if (!playing) return;
-      due = max(due, ac.currentTime);
-      while (due < ac.currentTime + 0.075) {
-        const u = tick++ % mirrors,
-          back = u >= mirrors / 2;
+    // One turn around the mirrors is a one-beat bar of 0.75 s, so each mirror is an even share of the beat.
+    const transport = new Clock({ context: ac, bpm: 80, meter: [1, 4] });
+    transport.attach({ schedule: grains });
+    const firstPart = (turn) => (turn * mirrors) / 2;
+    function grains(window) {
+      for (const { when, bar, pulse: u } of transport.clicks(window, { pulse: 1 / mirrors })) {
+        const back = u >= mirrors / 2;
         const i = back ? mirrors - u - 1 : u;
         const rate = [1, 1.5, 2, 0.75, 1.25, 1.5][i];
         const parts = active();
-        if (!u) cycle = (floor((tick - 1) / mirrors) * mirrors) / 2;
-        const part = parts[(cycle + i) % parts.length];
+        const part = parts[(firstPart(bar) + i) % parts.length];
         const length = part ? part.cut.duration / rate : min(size, (span * 0.42) / rate);
         const at = clamp(position() * span + (i - (mirrors / 2 - 1) / 2) * size * 0.55, 0, span - length * rate);
         const pan = bus(0.72 * sin((T * u) / mirrors + 0.5));
@@ -161,7 +155,7 @@ mount({
           sound,
           pan,
           {
-            when: due,
+            when,
             velocity: 0.54,
             pitch: 12 * Math.log2(rate),
             duration: Infinity,
@@ -175,14 +169,10 @@ mount({
           },
           { offset, span: length * rate },
         );
-        flash = due;
-        lit = u;
-        due += 0.75 / mirrors;
       }
     }
     const mark = workshopTools(["4 mirrors", "6 mirrors", "8 mirrors", "12 mirrors"], (i) => {
       mirrors = [4, 6, 8, 12][i];
-      tick = 0;
     });
     mark(1);
     button("Freeze scan", (b) => {
@@ -290,11 +280,10 @@ mount({
     }
     return {
       start() {
-        grains();
-        timer = setInterval(grains, 23);
+        transport.play();
       },
       dispose() {
-        clearInterval(timer);
+        transport.dispose();
       },
       down(p) {
         const a = shardBox.find((_, i) => hypot(p.x - gemX(i), p.y - 330) < 32);
@@ -322,7 +311,11 @@ mount({
         else c.drawImage(backplate, 0, 0, 1000, 500);
         const p = position(),
           [v, h] = bins[floor(p * bins.length)];
-        const beat = exp(-14 * max(0, ac.currentTime - flash));
+        const turn = max(0, transport.beat),
+          cycle = firstPart(floor(turn)),
+          step = (turn % 1) * mirrors;
+        lit = floor(step);
+        const beat = exp((-14 * 0.75 * (step - lit)) / mirrors);
         const parts = active();
         if (!parts.length) glass(angle * T * 2.7, v / top, h / brightness);
         local(500, 226, angle * T, () => {

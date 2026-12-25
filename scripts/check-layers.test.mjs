@@ -168,6 +168,16 @@ test("daw runtime may import the listed capability packages (analysis among them
   );
 });
 
+test("apps must not write their own look-ahead loop", () => {
+  const loop = "// steps\nwhile (due < ac.currentTime + 0.065) {\n  pluck(due);\n}";
+  const found = run({ "apps/loom/src/main.js": loop });
+  assert.equal(found.length, 1, JSON.stringify(found));
+  assert.equal(found[0].line, 2);
+  assert.match(found[0].rule, /@audiorective\/clock/);
+  assert.deepEqual(run({ "apps/loom/src/main.js": "while (drops.length && drops[0].at < ac.currentTime - 0.94) drops.shift();" }), []);
+  assert.deepEqual(run({ "apps/earshot-gallery/src/engine/processors.ts": loop }), []);
+});
+
 test("repository at HEAD is clean", () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   assert.deepEqual(checkLayers(loadWorkspace(root)), []);

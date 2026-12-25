@@ -13,6 +13,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Documented
+
+- **clock:** The clock guide shows how to run your own synth, worklet or grain on every step with `clock.clicks(window, { pulse })`, and what to do with a page that plays notes from a timer. The method was only described as a metronome helper.
+
 ## [3.0.0-beta.1] - 2026-12-24
 
 ### Documented
