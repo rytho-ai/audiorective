@@ -1891,7 +1891,11 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
             const added =
               pending.system === system
                 ? [new StaveTie({ firstNote: pending.note, lastNote: note, firstIndexes: from, lastIndexes: indexes })]
-                : [new StaveTie({ firstNote: pending.note, firstIndexes: from }), new StaveTie({ lastNote: note, lastIndexes: indexes })];
+                : // Over a system break each half has one note; VexFlow still wants as many places at its open end.
+                  [
+                    new StaveTie({ firstNote: pending.note, firstIndexes: from, lastIndexes: from }),
+                    new StaveTie({ lastNote: note, firstIndexes: indexes, lastIndexes: indexes }),
+                  ];
             added.forEach((t, i) => curveInk(t, pending.system === system || i === 1 ? system : pending.system, k));
             ties.push(...added);
           }
