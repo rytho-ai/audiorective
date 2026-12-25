@@ -7,10 +7,10 @@ const START_NOW_JITTER = 0.05;
 
 /**
  * Starts a clock with no time while a scene launch waits, and reports what the launcher scheduled.
- * `blockMs` freezes the main thread between `clock.start()` and the first window fill (a microtask),
- * so the audio clock passes beat 0 first, like a slow CI runner.
+ * `late` freezes the main thread between `clock.start()` and the first window fill (a microtask) until the audio clock is
+ * that many seconds past beat 0, like a slow CI runner.
  */
-async function startNow(blockMs: number) {
+async function startNow(late: number) {
   const context = new AudioContext({ sampleRate: 48000 });
   await context.resume();
   await new Promise((resolve) => setTimeout(resolve, 80));
@@ -31,7 +31,8 @@ async function startNow(blockMs: number) {
   launcher.launchScene(0);
   clock.start();
   const beat0 = clock.timeline.beatToTime(0);
-  if (blockMs > 0) for (const end = performance.now() + blockMs; performance.now() < end; );
+  // Watch the audio clock, not page time: on a loaded runner it once stood still through a 40 ms block. The 2 s limit only stops a hang.
+  if (late > 0) for (const end = performance.now() + 2000; context.currentTime < beat0 + late && performance.now() < end; );
   await new Promise((resolve) => setTimeout(resolve, 200));
   clock.dispose();
   launcher.dispose();
@@ -64,7 +65,7 @@ test("a launch waiting for clock.start() with no time begins exactly on beat 0",
 });
 
 test("a launch waiting for clock.start() starts now when beat 0 has already passed", async () => {
-  const result = await startNow(40);
+  const result = await startNow(0.04);
   expect(expectContract(result)).toBe("late");
   expect(result.started[0] - result.beat0).toBeGreaterThan(0.02);
 });
