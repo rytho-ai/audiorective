@@ -408,6 +408,31 @@ importers:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
+  apps/mochi:
+    dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@audiorective/midi':
+        specifier: workspace:^
+        version: link:../../packages/midi
+      '@audiorective/plugin':
+        specifier: workspace:^
+        version: link:../../packages/plugin
+      '@audiorective/synth':
+        specifier: workspace:^
+        version: link:../../packages/synth
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vite:
+        specifier: ^8.1.3
+        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
+      vitest:
+        specifier: ^4.0.18
+        version: 4.0.18(@types/node@24.10.0)(@vitest/browser-playwright@4.0.18)(jiti@2.6.1)(jsdom@28.1.0(canvas@3.2.1))(lightningcss@1.32.0)(yaml@2.8.1)
+
   apps/music-pinball:
     dependencies:
       '@audiorective/clock':
@@ -846,28 +871,6 @@ importers:
       vite:
         specifier: ^8.1.3
         version: 8.1.3(@types/node@24.10.0)(esbuild@0.25.12)(jiti@2.6.1)(yaml@2.8.1)
-
-  experiments/mochi:
-    dependencies:
-      '@audiorective/core':
-        specifier: workspace:^
-        version: link:../../packages/core
-      '@audiorective/midi':
-        specifier: workspace:^
-        version: link:../../packages/midi
-      '@audiorective/plugin':
-        specifier: workspace:^
-        version: link:../../packages/plugin
-      '@audiorective/synth':
-        specifier: workspace:^
-        version: link:../../packages/synth
-    devDependencies:
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-      vite:
-        specifier: ^8.1.3
-        version: 8.1.3(@types/node@24.10.0)(esbuild@0.28.1)(jiti@2.6.1)(yaml@2.8.1)
 
   packages/analysis:
     dependencies:

@@ -13,6 +13,11 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Added
+
+- **plugin (new, not on npm yet):** `definePlugin` describes an instrument once. `openPlugin` plays it in a page, and `audiorective-plugin build` makes a VST3, an AU and a WebCLAP of it, with the page as the window. See `plugin.md`.
+- **effects:** `@audiorective/effects/modules` holds effects as `dsp()` modules, which a plugin can use: `FilterModule`, `VoiceFilterModule`, `DistortionModule`, `FeedbackDelayModule`, `ChannelModule`, `VoicePanModule` and `DynamicsCompressorModule`, the browser's own compressor.
+
 ### Changed
 
 - **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead is several times faster.

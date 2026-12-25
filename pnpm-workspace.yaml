@@ -1,5 +1,4 @@
 packages:
   - "packages/*"
   - "apps/*"
-  - "experiments/mochi"
   - "experiments/draw-synth"

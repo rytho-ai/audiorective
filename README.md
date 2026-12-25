@@ -72,22 +72,23 @@ Start with `core`. Then add a package when your app needs what its "Use it for" 
 
 ### 2 · Capabilities
 
-| Area             | Package                             | What it gives you                                           | Use it for                                |
-| ---------------- | ----------------------------------- | ----------------------------------------------------------- | ----------------------------------------- |
-| **Time & notes** | [`clock`](./packages/clock)         | Transport, tempo, look-ahead scheduling, rulers             | Apps with tempo, beats or a play button   |
-|                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation               | Drum machines and step grids              |
-|                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes            | Live, loop-based performance              |
-|                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording        | Apps that play, edit or record notes      |
-|                  | [`score`](./packages/score)         | Staff, numbered and drum notation, marks, repeats, MusicXML | Notation editors and score readers        |
-| **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing       | Apps that process or mix sound            |
-|                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules            | Synthesizers built from parts             |
-|                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                  | Drum pads and one-shot instruments        |
-|                  | [`rack`](./packages/rack)           | A modular patch as plain JSON, kept live as a module graph  | Patching that users or agents can edit    |
-|                  | [`host`](./packages/host)           | Host WebCLAP plug-ins in the browser                        | Running third-party plug-ins              |
-| **Media**        | [`player`](./packages/player)       | Range playback with selection and time-stretch              | Sample editors and loop browsers          |
-|                  | [`recorder`](./packages/recorder)   | Microphone input and PCM take capture                       | Recording a voice, an instrument or a mix |
-|                  | [`samples`](./packages/samples)     | Sample library import, storage and previews                 | Apps where users bring their own audio    |
-| **Analysis**     | [`analysis`](./packages/analysis)   | Onsets, beats, key, chords, tags, loudness, pitch, meters   | Beat or key detection, tuners and meters  |
+| Area             | Package                             | What it gives you                                              | Use it for                                |
+| ---------------- | ----------------------------------- | -------------------------------------------------------------- | ----------------------------------------- |
+| **Time & notes** | [`clock`](./packages/clock)         | Transport, tempo, look-ahead scheduling, rulers                | Apps with tempo, beats or a play button   |
+|                  | [`sequencer`](./packages/sequencer) | Step sequencer with one-line pattern notation                  | Drum machines and step grids              |
+|                  | [`launcher`](./packages/launcher)   | Clip launcher with quantized launches and scenes               | Live, loop-based performance              |
+|                  | [`midi`](./packages/midi)           | MIDI note data, file parsing, browser MIDI recording           | Apps that play, edit or record notes      |
+|                  | [`score`](./packages/score)         | Staff, numbered and drum notation, marks, repeats, MusicXML    | Notation editors and score readers        |
+| **Sound**        | [`effects`](./packages/effects)     | Filters, delay, reverb, dynamics, pitch shift, mixing          | Apps that process or mix sound            |
+|                  | [`synth`](./packages/synth)         | Oscillator, LFO, envelope, VCA and noise modules               | Synthesizers built from parts             |
+|                  | [`pads`](./packages/pads)           | Pad bank with choke groups                                     | Drum pads and one-shot instruments        |
+|                  | [`rack`](./packages/rack)           | A modular patch as plain JSON, kept live as a module graph     | Patching that users or agents can edit    |
+|                  | [`host`](./packages/host)           | Host WebCLAP plug-ins in the browser                           | Running third-party plug-ins              |
+|                  | [`plugin`](./packages/plugin)       | Build an instrument as a VST3, AU and WebCLAP (not on npm yet) | Playing your instrument inside a DAW      |
+| **Media**        | [`player`](./packages/player)       | Range playback with selection and time-stretch                 | Sample editors and loop browsers          |
+|                  | [`recorder`](./packages/recorder)   | Microphone input and PCM take capture                          | Recording a voice, an instrument or a mix |
+|                  | [`samples`](./packages/samples)     | Sample library import, storage and previews                    | Apps where users bring their own audio    |
+| **Analysis**     | [`analysis`](./packages/analysis)   | Onsets, beats, key, chords, tags, loudness, pitch, meters      | Beat or key detection, tuners and meters  |
 
 ### 3 · App layer
 
@@ -126,31 +127,32 @@ All packages use the `@audiorective/` scope and are released together under one 
 
 [Browse playable apps](https://audiorective.rytho.ai/apps/) by activity (Instruments, Studio, Sound Art or Games & Worlds) or search by package. Each project runs independently and uses the public packages.
 
-| App                                             | What to try                                             | Main packages                                |
-| ----------------------------------------------- | ------------------------------------------------------- | -------------------------------------------- |
-| [DAW Studio](./apps/daw-studio)                 | Arrange a demo song or launch clips in Session view     | daw, launcher, recorder, rack, host, widgets |
-| [Staffroom](./apps/staffroom)                   | Write, play and download a score; an agent can join     | score, daw, clock, mcp                       |
-| [DJ Booth](./apps/dj-booth)                     | Mix two starter tracks on the ARC-2 controller          | player, analysis, effects                    |
-| [Skiff Rack](./apps/skiff-rack)                 | A modular synth                                         | rack, synth, clock                           |
-| [Slab Sampler](./apps/slab-sampler)             | A performance sampler with skip-back capture            | pads, clock, recorder, effects               |
-| [Earshot Gallery](./apps/earshot-gallery)       | A walkable gallery with spatial audio                   | core, threejs, react                         |
-| [Draw to Music](./apps/draw-to-music)           | Paint and erase a score                                 | core, clock, effects                         |
-| [Sound Clay](./apps/sound-clay)                 | Shape and fire playable pottery                         | core, effects, threejs                       |
-| [Singing Garden](./apps/singing-garden)         | Arrange a spatial choir                                 | core, clock, effects, threejs                |
-| [Brass Rain](./apps/brass-rain)                 | Conduct a suspended percussion sculpture                | core, effects, threejs                       |
-| [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                  | core, clock                                  |
-| [Light Table](./apps/light-table)               | Patch a tabletop instrument                             | core                                         |
-| [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                           | core                                         |
-| [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                              | core, effects                                |
-| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, clock, threejs                         |
-| [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, clock, threejs, effects                |
-| [Sound Loom](./apps/sound-loom)                 | Scratch a song and knit a pattern                       | core, clock, effects                         |
-| [Glassblower](./apps/glassblower)               | Shape glass and tune it with water                      | core, effects, threejs                       |
-| [Sonic Kaleidoscope](./apps/sonic-kaleidoscope) | Compose with mirrored sound fragments                   | core, clock, effects                         |
-| [Guitar Studio](./apps/guitar-studio)           | Playable guitar, pedals, amp, microphone and live input | effects, recorder, analysis, clock           |
-| [Rhythm Game](./apps/rhythm-game)               | A rhythm game with latency calibration                  | clock, midi, sequencer                       |
-| [Auto Pitch](./apps/auto-pitch)                 | Live pitch correction of a voice                        | analysis, effects, recorder                  |
-| [Draw Synth](./apps/draw-synth)                 | A synth whose wave and harmonics you draw               | synth, midi, clock                           |
+| App                                             | What to try                                                          | Main packages                                |
+| ----------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
+| [DAW Studio](./apps/daw-studio)                 | Arrange a demo song or launch clips in Session view                  | daw, launcher, recorder, rack, host, widgets |
+| [Staffroom](./apps/staffroom)                   | Write, play and download a score; an agent can join                  | score, daw, clock, mcp                       |
+| [DJ Booth](./apps/dj-booth)                     | Mix two starter tracks on the ARC-2 controller                       | player, analysis, effects                    |
+| [Skiff Rack](./apps/skiff-rack)                 | A modular synth                                                      | rack, synth, clock                           |
+| [Slab Sampler](./apps/slab-sampler)             | A performance sampler with skip-back capture                         | pads, clock, recorder, effects               |
+| [Earshot Gallery](./apps/earshot-gallery)       | A walkable gallery with spatial audio                                | core, threejs, react                         |
+| [Draw to Music](./apps/draw-to-music)           | Paint and erase a score                                              | core, clock, effects                         |
+| [Sound Clay](./apps/sound-clay)                 | Shape and fire playable pottery                                      | core, effects, threejs                       |
+| [Singing Garden](./apps/singing-garden)         | Arrange a spatial choir                                              | core, clock, effects, threejs                |
+| [Brass Rain](./apps/brass-rain)                 | Conduct a suspended percussion sculpture                             | core, effects, threejs                       |
+| [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                               | core, clock                                  |
+| [Light Table](./apps/light-table)               | Patch a tabletop instrument                                          | core                                         |
+| [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                                        | core                                         |
+| [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                                           | core, effects                                |
+| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                                    | core, clock, threejs                         |
+| [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                                   | core, clock, threejs, effects                |
+| [Sound Loom](./apps/sound-loom)                 | Scratch a song and knit a pattern                                    | core, clock, effects                         |
+| [Glassblower](./apps/glassblower)               | Shape glass and tune it with water                                   | core, effects, threejs                       |
+| [Sonic Kaleidoscope](./apps/sonic-kaleidoscope) | Compose with mirrored sound fragments                                | core, clock, effects                         |
+| [Guitar Studio](./apps/guitar-studio)           | Playable guitar, pedals, amp, microphone and live input              | effects, recorder, analysis, clock           |
+| [Rhythm Game](./apps/rhythm-game)               | A rhythm game with latency calibration                               | clock, midi, sequencer                       |
+| [Auto Pitch](./apps/auto-pitch)                 | Live pitch correction of a voice                                     | analysis, effects, recorder                  |
+| [Mochi](./apps/mochi)                           | A rabbit that sings your sounds back in grains, also as a DAW plugin | plugin, synth, midi                          |
+| [Draw Synth](./apps/draw-synth)                 | A synth whose wave and harmonics you draw                            | synth, midi, clock                           |
 
 ## Agent skills
 

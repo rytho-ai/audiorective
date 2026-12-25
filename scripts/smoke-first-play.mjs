@@ -6,6 +6,7 @@ import { preview } from "vite";
 const actions = {
   "auto-pitch": ["tap", "tap", "tap", "tap"],
   "draw-synth": ["tap", "curve", "tap"],
+  mochi: ["tap", "curve", "tap"],
   "skiff-rack": ["tap", "tempo", "tap"],
   "slab-sampler": ["tap", "tap", "tap"],
   "daw-studio": ["tap", "tap", "tap", "tap"],
