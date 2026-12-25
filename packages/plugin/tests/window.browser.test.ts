@@ -131,14 +131,70 @@ describe("openPlugin in a browser", () => {
     expect(plugin.notes.value).toEqual([]);
     plugin.dispose();
   });
-  it("sounds a tap that ends before the audio has begun, as the first one on a phone does", async () => {
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  /** The page's level from now on: the loudest so far, and what it is now. */
+  const listen = (plugin: { level: { value: number; subscribe(f: (l: number) => void): unknown } }) => {
+    const heard = { most: 0 };
+    plugin.level.subscribe((l) => (heard.most = Math.max(heard.most, l)));
+    return heard;
+  };
+  // the audio is made by the first press, and its clock stands still for a while even when it runs
+  it.each([0, 60, 150, 250, 400])("sounds a first press of %i ms, and ends it", async (ms) => {
     const plugin = openPlugin(beep);
-    let most = 0;
-    plugin.level.subscribe((l) => (most = Math.max(most, l)));
+    const heard = listen(plugin);
     plugin.noteOn(60, 1);
+    if (ms) await wait(ms);
     plugin.noteOff(60);
-    await expect.poll(() => most, { timeout: 3000 }).toBeGreaterThan(0.05);
+    await expect.poll(() => heard.most, { timeout: 3000 }).toBeGreaterThan(0.05);
     await expect.poll(() => plugin.level.value, { timeout: 5000 }).toBeLessThan(1e-3);
     plugin.dispose();
+  });
+  it("sounds the press that wakes the audio, but not one let go long before", async () => {
+    const context = new AudioContext();
+    const plugin = openPlugin(beep, { context });
+    await plugin.start();
+    await context.suspend();
+    const heard = listen(plugin);
+    plugin.noteOn(60, 1);
+    await wait(200);
+    plugin.noteOff(60);
+    await context.resume();
+    await expect.poll(() => heard.most, { timeout: 3000 }).toBeGreaterThan(0.05);
+    await expect.poll(() => plugin.level.value, { timeout: 5000 }).toBeLessThan(1e-3);
+    await context.suspend();
+    plugin.noteOn(64, 1);
+    plugin.noteOff(64);
+    await wait(1200);
+    heard.most = 0;
+    await context.resume();
+    await wait(500);
+    expect(heard.most).toBeLessThan(1e-3);
+    plugin.dispose();
+    await context.close();
+  });
+  it("holds a key pressed again before the audio begins, whatever it was struck with before", async () => {
+    const plugin = openPlugin(beep);
+    plugin.noteOn(60, 0.5);
+    plugin.noteOff(60);
+    plugin.noteOn(60, 0.9);
+    await wait(1500);
+    expect(plugin.notes.value).toEqual([60]);
+    expect(plugin.level.value).toBeGreaterThan(0.05);
+    plugin.noteOff(60);
+    plugin.dispose();
+  });
+  it("closes without a complaint while it starts", async () => {
+    const said: unknown[] = [];
+    const hear = (e: PromiseRejectionEvent) => (said.push(e.reason), e.preventDefault());
+    addEventListener("unhandledrejection", hear);
+    for (const ms of [0, 3, 10]) {
+      const plugin = openPlugin(beep);
+      plugin.noteOn(60);
+      if (ms) await wait(ms);
+      plugin.dispose();
+    }
+    await wait(300);
+    removeEventListener("unhandledrejection", hear);
+    expect(said).toEqual([]);
   });
 });

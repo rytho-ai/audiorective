@@ -1,4 +1,4 @@
-// Feeds files to the page in a browser. usage: node test/own.mjs <url> <folder with riff.wav riff.mp3 "很長的 song.wav" silent.wav notes.wav> <folder for pictures>
+// Feeds files to the page in a browser. usage: node smoke/own.mjs <url> <folder with riff.wav riff.mp3 "很長的 song.wav" silent.wav notes.wav> <folder for pictures>
 import { chromium } from "playwright";
 import fs from "fs";
 // the page's own handle, with every knob as 0 to 1

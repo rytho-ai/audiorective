@@ -1,4 +1,4 @@
-// Flavours in a browser: arrows, menu, shake by button and by paw, and the way back. usage: node test/shake.mjs <url> <folder for pictures>
+// Flavours in a browser: arrows, menu, shake by button and by paw, and the way back. usage: node smoke/shake.mjs <url> <folder for pictures>
 import { chromium } from "playwright";
 // the page's own handle, with every knob as 0 to 1
 const shim = () => {

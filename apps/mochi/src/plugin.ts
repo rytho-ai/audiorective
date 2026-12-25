@@ -36,7 +36,7 @@ export default definePlugin({
     density: "grains.density",
     tune: "grains.tune",
     sparkle: "grains.sparkle",
-    spread: "grains.spread",
+    spread: { param: "grains.spread", label: "Width" },
     attack: "env.attack",
     release: "env.release",
     space: "space.space",

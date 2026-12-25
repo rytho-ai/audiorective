@@ -1,4 +1,4 @@
-// The record button in a browser: play, record, stop, and the rabbit eats it; then a silent take. usage: node test/record.mjs <url> <folder for pictures>
+// The record button in a browser: play, record, stop, and the rabbit eats it; then a silent take. usage: node smoke/record.mjs <url> <folder for pictures>
 import { chromium } from "playwright";
 // the page's own handle, with every knob as 0 to 1
 const shim = () => {

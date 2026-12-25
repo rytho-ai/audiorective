@@ -1,4 +1,4 @@
-// What the app has and the plugin's window does not: a language, a MIDI keyboard and a guide. In a DAW the DAW has the keyboard.
+// What the app has and the plugin's window does not: a MIDI keyboard and a guide; its language is in i18n. In a DAW the DAW has the keyboard.
 import { MidiKeyboard } from "@audiorective/midi/web";
 import { firstPlay } from "../../first-play";
 

@@ -30,7 +30,59 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
   let gone = false;
   const stops: (() => void)[] = [];
   // A finger that goes down does not allow audio yet, one that comes up does. A phone also stops the audio of a page that was away.
-  const wake = () => void (context && context.state !== "running" && context.state !== "closed" && context.resume().catch(() => {}));
+  // A context of the caller's is only started: when it stops later, that may be their wish.
+  let begun = false;
+  const wake = () => {
+    if (!context || context.state === "running" || context.state === "closed" || (options.context && begun)) return;
+    void context.resume().catch(() => {});
+  };
+
+  /** The audio's clock runs. */
+  let live = false;
+  // Keys pressed before that wait here, with the page's clock in ms.
+  const waiting = new Map<number, { velocity: number; on: number; off?: number }>();
+  // Keys that sound: when they began by the audio's clock (s), when they went down by the page's (ms), and how long they sound at least (s).
+  const sounding = new Map<number, { at: number; on: number; least: number }>();
+  const press = (note: number, velocity: number, waited?: number) => {
+    const at = context!.currentTime + (waited === undefined ? 0 : 0.01);
+    sounding.set(note, { at, on: waited ?? performance.now(), least: waited === undefined ? 0 : 0.12 });
+    wired!.keys.noteOn(note, { velocity, when: at });
+  };
+  const release = (note: number, off = performance.now()) => {
+    const s = sounding.get(note);
+    sounding.delete(note);
+    if (!s) return wired!.keys.noteOff(note);
+    // The audio's clock stands still while it starts and is behind after it, so a key may go up when its note has hardly begun.
+    // A short press then still sounds as long as it was, up to a quarter of a second.
+    const end = s.at + Math.min(0.25, Math.max(s.least, (off - s.on) / 1000));
+    if (end > context!.currentTime) wired!.keys.noteOff(note, end, s.at);
+    else wired!.keys.noteOff(note);
+  };
+  /** Called when the audio may have begun or stopped. */
+  const look = () => {
+    live = false;
+    if (!wired || gone || context!.state !== "running") return;
+    begun = true;
+    // The time a page sees is an old one until the audio has taken up what was just made: a note at that time would be over before it is heard.
+    const was = context!.currentTime;
+    const tick = () => {
+      if (gone || live || context!.state !== "running") return;
+      if (context!.currentTime === was) return void setTimeout(tick, 4);
+      live = true;
+      flush();
+    };
+    tick();
+  };
+  /** Plays what waited. What was let go more than a second ago is over. */
+  const flush = () => {
+    const now = performance.now();
+    for (const [note, w] of waiting) {
+      if (w.off !== undefined && now - w.off > 1000) continue;
+      press(note, w.velocity, w.on);
+      if (w.off !== undefined) release(note, w.off);
+    }
+    waiting.clear();
+  };
   const put = (i: number) => {
     const p = plugin.params[i]!;
     ((p.module === "keys" ? wired!.keys : wired!.modules[p.module]!).params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
@@ -51,12 +103,14 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
   const start = () =>
     (starting ??= (async () => {
       context ??= new AudioContext({ latencyHint: "interactive" });
-      if (!options.context)
-        for (const type of ["pointerup", "touchend", "click", "keydown"]) {
-          addEventListener(type, wake, true);
-          stops.push(() => removeEventListener(type, wake, true));
-        }
+      for (const type of ["pointerup", "touchend", "click", "keydown"]) {
+        addEventListener(type, wake, true);
+        stops.push(() => removeEventListener(type, wake, true));
+      }
+      context.addEventListener("statechange", look);
+      stops.push(() => context!.removeEventListener("statechange", look));
       const resumed = context.state === "running" ? undefined : context.resume();
+      resumed?.catch(() => {}); // whoever waits for `start` hears of it
       meter = new AnalyserNode(context, { fftSize: 2048 });
       meter.connect(options.destination ?? context.destination);
       await registerWorklet(context, TAPE, TAPE_SOURCE);
@@ -83,8 +137,14 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
         for (const x of wave) peak = Math.max(peak, Math.abs(x));
         heard.level(peak);
       }, 33);
+      look();
       await resumed;
     })());
+  /** Starts without anyone waiting for it: closed meanwhile, there is nothing to say. */
+  const begin = () =>
+    void start().catch((e: unknown) => {
+      if (!gone) throw e;
+    });
   return {
     param(i, phase) {
       if (wired && phase !== "begin" && phase !== "end") put(i);
@@ -92,19 +152,17 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
     noteOn(note, velocity) {
       down.set(note, velocity);
       heard.notes([...down.keys()]);
-      if (wired) wired.keys.noteOn(note, { velocity });
-      else
-        void start().then(() => {
-          if (!wired) return;
-          wired.keys.noteOn(note, { velocity });
-          // a tap that ended before the audio began: it sounds all the same, for as long as a tap
-          if (down.get(note) !== velocity) wired.keys.noteOff(note, context!.currentTime + 0.2);
-        });
+      if (live) return press(note, velocity);
+      waiting.set(note, { velocity, on: performance.now() });
+      begin();
+      wake();
     },
     noteOff(note) {
       down.delete(note);
       heard.notes([...down.keys()]);
-      wired?.keys.noteOff(note);
+      const w = waiting.get(note);
+      if (w) w.off ??= performance.now();
+      else if (wired) release(note);
     },
     data(id, v) {
       data.set(id, v);
@@ -112,7 +170,12 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
     },
     saved: () => {},
     record(seconds) {
-      void start().then(() => tape?.port.postMessage(Math.round(seconds * context!.sampleRate)));
+      void start().then(
+        () => tape?.port.postMessage(Math.round(seconds * context!.sampleRate)),
+        (e: unknown) => {
+          if (!gone) throw e;
+        },
+      );
     },
     start,
     dispose() {

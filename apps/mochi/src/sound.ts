@@ -17,7 +17,7 @@ export async function readSound(file: File): Promise<Own> {
 /** A recording of the rabbit itself, at whatever rate it was made. */
 export async function readTake(data: Float32Array, rate: number, name: string): Promise<Own> {
   if (rate === RATE || !data.length) return chew(data, name);
-  const c = new OfflineAudioContext(1, Math.ceil((data.length * RATE) / rate), RATE);
+  const c = new OfflineAudioContext(1, Math.min(OWN_MAX, Math.ceil((data.length * RATE) / rate)), RATE);
   const b = new AudioBuffer({ length: data.length, sampleRate: rate });
   b.getChannelData(0).set(data);
   const s = new AudioBufferSourceNode(c, { buffer: b });

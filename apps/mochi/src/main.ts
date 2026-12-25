@@ -1,4 +1,4 @@
-// The rabbit's page: an app in a browser, and the plugin's window in a DAW. What only the app has is in web.ts.
+// The rabbit's page: an app in a browser, and the plugin's window in a DAW. What only the app has is in web.ts and i18n.
 import { openPlugin, type PluginHold } from "@audiorective/plugin";
 import type { Param } from "@audiorective/core";
 import { language } from "./i18n";
@@ -30,10 +30,11 @@ const T = {
   yours: "Yours",
   hint: !app ? "Pick a sound file to feed it" : "Drop a sound file on Mochi, or click to pick one",
   eating: "Munch, munch…",
-  yum: "Yum! C4 plays it at its own pitch",
+  yum: "Yum! With Tune at 0, C4 is its own pitch",
   cut: "Big bite: it ate the first 21 seconds",
   bad: "Can't chew that. Try a WAV or an MP3",
   silent: "Nothing to taste in there",
+  short: "Too small to chew. Try a longer sound",
   record: "Record",
   recording: "Stop, and Mochi eats the take",
   take: "Take",
@@ -68,11 +69,12 @@ const shown = (id: Id) => {
 const $ = (id: string) => document.getElementById(id)!;
 const stage = $("stage");
 
-let hold: PluginHold | undefined;
+const holds = new Map<string, PluginHold>();
 const rabbit = new Rabbit($("c") as HTMLCanvasElement, {
-  begin: (what) => (hold = what === "body" ? mochi.hold("position", "spray") : mochi.hold(what === "left" ? "size" : "density")),
+  begin: (what) => holds.set(what, what === "body" ? mochi.hold("position", "spray") : mochi.hold(what === "left" ? "size" : "density")),
   end: (what) => {
-    hold?.release();
+    holds.get(what)?.release();
+    holds.delete(what);
     if (what === "body") did.place = true;
   },
   body: (p, s) => mochi.set({ position: p, spray: s }),
@@ -93,27 +95,42 @@ const fit = () => {
   document.documentElement.classList.toggle("phone", phone);
   const canvas = $("c").style;
   if (!phone) {
-    const k = Math.min(innerWidth / 860, innerHeight / 600);
+    const k = Math.max(0.05, Math.min(innerWidth / 860, innerHeight / 600));
     // the table goes on to the edges of the window
     const w = innerWidth / k,
       h = innerHeight / k;
     stage.style.transform = `scale(${k})`;
     Object.assign(canvas, { left: `${(860 - w) / 2}px`, top: `${(600 - h) / 2}px`, width: `${w}px`, height: `${h}px` });
-    rabbit.view = { w, h, x: 412 + (w - 860) / 2, y: 296 + (h - 600) / 2, z: 1 };
+    rabbit.view = { w, h, x: 412 + (w - 860) / 2, y: 296 + (h - 600) / 2, z: 1, top: 84 + (h - 600) / 2 };
     return;
   }
   stage.style.transform = canvas.cssText = "";
   const s = stage.getBoundingClientRect(),
     room = $("room").getBoundingClientRect(),
-    z = Math.min(room.height / TALL, room.width / WIDE);
+    z = Math.max(0.05, Math.min(room.height / TALL, room.width / WIDE));
   rabbit.view = {
     w: s.width,
     h: s.height,
     x: room.left - s.left + room.width / 2,
     y: room.bottom - s.top - FEET * z - (room.height - TALL * z) * 0.35,
     z,
+    top: room.top - s.top + 16,
   };
 };
+// A browser makes no click for a second finger. Here one hand holds a key while the other wants a button.
+const pressed = new Map<number, HTMLElement>();
+addEventListener("pointerdown", (e) => {
+  const b = (e.target as HTMLElement).closest?.("button");
+  if (!e.isPrimary && b) pressed.set(e.pointerId, b);
+});
+addEventListener("pointerup", (e) => {
+  const b = pressed.get(e.pointerId);
+  pressed.delete(e.pointerId);
+  if (b && document.elementFromPoint(e.clientX, e.clientY)?.closest("button") === b) b.click();
+});
+addEventListener("pointercancel", (e) => pressed.delete(e.pointerId));
+// its menu has nothing for an instrument, and takes away the end of the press
+stage.oncontextmenu = (e) => e.preventDefault();
 $("knobs").onclick = () => $("knobs").setAttribute("aria-expanded", String(document.documentElement.classList.toggle("out")));
 new ResizeObserver(fit).observe($("room"));
 addEventListener("resize", fit);
@@ -122,7 +139,10 @@ position.subscribe((v) => (rabbit.position = v), { immediate: true });
 spray.subscribe((v) => (rabbit.spray = v), { immediate: true });
 size.subscribe((v) => ((rabbit.size = size.position), (rabbit.seconds = v)), { immediate: true });
 density.subscribe(() => (rabbit.density = density.position), { immediate: true });
-mochi.level.subscribe((v) => (rabbit.level = v));
+mochi.level.subscribe((v) => {
+  rabbit.level = v;
+  if (v > 0.01) did.note = true;
+});
 // a grain is reported as slot -> count * 4 + octave * 2 + place
 const seen = new Map<string, unknown>();
 mochi.reports.grains.subscribe((slots) => {
@@ -184,12 +204,12 @@ snack.subscribe(
   { immediate: true },
 );
 // a sound of yours: fed here, or found in the DAW's project
+let ownTake = false; // it is a recording of the rabbit
 mochi.data.own.subscribe((own) => {
   if (!own) return;
   rabbit.own = peaksOf(own.samples);
   const y = snacks[YOURS]!;
-  // a name of yours is not translated, that of a take is
-  y.b.toggleAttribute("data-language-ignore", !new RegExp(`^${T.take} \\d+$`).test(own.name));
+  y.b.toggleAttribute("data-language-ignore", !ownTake); // a name of yours is not translated, that of a take is
   y.label.textContent = y.b.title = own.name;
   picture(y.g, YOURS);
 });
@@ -197,6 +217,7 @@ const eat = async (cook: () => Promise<Own>, from: [number, number], yum = T.yum
   rabbit.say(T.eating, 30);
   try {
     const sound = await cook();
+    ownTake = yum === T.again;
     mochi.data.own.set(sound.data, { name: sound.name });
     rabbit.feed(YOURS, ...from);
     snack.value = "yours";
@@ -204,7 +225,8 @@ const eat = async (cook: () => Promise<Own>, from: [number, number], yum = T.yum
   } catch (e) {
     console.warn(e);
     rabbit.refuse();
-    rabbit.say(e instanceof Error && e.message === "silent" ? T.silent : T.bad);
+    const why = e instanceof Error ? e.message : "";
+    rabbit.say(why === "silent" ? T.silent : why === "too short" ? T.short : T.bad);
   }
 };
 const eatFile = (f: File | undefined, from: [number, number]) => f && void eat(() => readSound(f), from);
@@ -226,7 +248,7 @@ addEventListener("drop", (e) => {
 // flavours
 let label = "";
 let settled = now(); // the knobs as the flavour left them
-const past: { label: string; values: Values }[] = [];
+const past: { label: string; values: Values; settled: Values }[] = [];
 const close = (id: Id, a: number | string, b: number | string) => {
   if (id === "volume" || a === b) return true;
   if (typeof a === "string" || typeof b === "string") return false;
@@ -252,7 +274,7 @@ let naming = 0;
 for (const k of IDS) mochi.params[k].subscribe(() => (naming ||= requestAnimationFrame(() => ((naming = 0), showName()))), { immediate: true });
 const back = $("back") as HTMLButtonElement;
 const taste = (name: string, to: Flavour) => {
-  past.push({ label, values: now() });
+  past.push({ label, values: now(), settled });
   if (past.length > 40) past.shift();
   const before = snack.value;
   put(to);
@@ -308,7 +330,7 @@ back.onclick = () => {
   const { volume: _, ...rest } = p.values;
   put(rest);
   label = p.label;
-  settled = now();
+  settled = p.settled;
   showName();
   back.disabled = !past.length;
 };
@@ -410,7 +432,7 @@ const row = "awsedftgyhujkolp;'";
 const keys = new Map<number, HTMLElement>();
 const fingers = new Map<number, number>(); // which key each finger, or the mouse, is on
 const play = (n: number, v: number) => {
-  if (v > 0) ((did.note = true), mochi.noteOn(n, v));
+  if (v > 0) mochi.noteOn(n, v);
   else mochi.noteOff(n);
 };
 for (let n = 60; n <= 84; n++) {
@@ -423,7 +445,7 @@ for (let n = 60; n <= 84; n++) {
 const under = (e: PointerEvent) => Number((document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset?.n ?? -1);
 $("keys").onpointerdown = (e) => {
   const n = under(e);
-  if (n < 0) return;
+  if (n < 0 || e.button) return;
   fingers.set(e.pointerId, n);
   play(n, 0.8);
 };
@@ -445,16 +467,25 @@ const leave = (finger: number) => {
 addEventListener("pointerup", (e) => leave(e.pointerId));
 addEventListener("pointercancel", (e) => leave(e.pointerId));
 const typed = new Map<string, number>();
-addEventListener("keydown", (e) => {
-  const i = row.indexOf(e.key.toLowerCase());
-  if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || i < 0) return;
-  typed.set(e.code, 60 + i);
-  play(60 + i, 0.8);
-});
-addEventListener("keyup", (e) => {
-  const n = typed.get(e.code);
-  if (n !== undefined) (typed.delete(e.code), play(n, 0));
-});
+// on their way down to the page: a control that has the focus may keep its keys to itself
+addEventListener(
+  "keydown",
+  (e) => {
+    const i = row.indexOf(e.key.toLowerCase());
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || i < 0) return;
+    typed.set(e.code, 60 + i);
+    play(60 + i, 0.8);
+  },
+  true,
+);
+addEventListener(
+  "keyup",
+  (e) => {
+    const n = typed.get(e.code);
+    if (n !== undefined) (typed.delete(e.code), play(n, 0));
+  },
+  true,
+);
 addEventListener("blur", () => (typed.forEach((n) => play(n, 0)), typed.clear(), [...fingers.keys()].forEach(leave)));
 mochi.notes.subscribe((list) => {
   keys.forEach((el, n) => el.classList.toggle("on", list.includes(n)));

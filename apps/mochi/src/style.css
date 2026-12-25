@@ -29,12 +29,15 @@ body {
   user-select: none;
   -webkit-user-select: none;
 }
+/* what lies outside the window does not widen the page, which a phone would then show smaller */
 body {
-  display: grid;
-  place-items: center;
-}
-#stage {
   position: relative;
+}
+/* in the middle of the window whatever its size: fit() scales it from there */
+#stage {
+  position: absolute;
+  left: calc(50% - 430px);
+  top: calc(50% - 300px);
   width: 860px;
   height: 600px;
   transform-origin: center;
@@ -468,6 +471,7 @@ button {
 
 /* A phone held upright: nothing to scroll, and the rabbit takes the room that is left. The knobs come out when they are wanted. */
 .phone #stage {
+  inset: 0;
   width: 100vw;
   height: 100dvh;
   display: grid;
@@ -526,6 +530,7 @@ button {
   border-radius: 20px;
 }
 .phone #name {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -534,6 +539,10 @@ button {
   right: auto;
   left: 10px;
   width: 210px;
+  max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  overflow-y: auto;
+  touch-action: pan-y;
 }
 .phone #menu button {
   padding-block: 7px;
@@ -556,7 +565,7 @@ button {
   display: contents;
 }
 .phone .set h2,
-.phone:not(.out) :is(.knob, #rec) {
+.phone:not(.out) :is(.knob, #rec[aria-pressed="false"]) {
   display: none;
 }
 .phone :is(.knob, #master .knob) {
@@ -568,6 +577,13 @@ button {
 .phone #stage > #rec {
   grid-area: rec;
   gap: 2px;
+}
+/* while it records it stays in sight, also when the knobs are put away */
+.phone:not(.out) #stage > #rec[aria-pressed="true"] {
+  display: grid;
+  grid-area: room;
+  place-self: end;
+  width: 60px;
 }
 .phone :is(.knob svg, #master svg, #rec svg) {
   width: 54px;

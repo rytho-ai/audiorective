@@ -36,6 +36,8 @@ export interface View {
   x: number;
   y: number;
   z: number;
+  /** Above this the window's buttons lie over it. */
+  top: number;
 }
 /** The rabbit from the tips of its longest ears to the table under its feet, and its width with room to sway, at scale 1. */
 export const TALL = 470,
@@ -68,7 +70,7 @@ interface Bubble {
 }
 
 export class Rabbit {
-  view: View = { w: 860, h: 600, x: 412, y: 296, z: 1 };
+  view: View = { w: 860, h: 600, x: 412, y: 296, z: 1, top: 84 };
   sound = 0;
   /** Peaks of your own sound, once there is one. */
   own: number[] | undefined;
@@ -92,7 +94,8 @@ export class Rabbit {
   private glow = 0;
   private fed: { i: number; x: number; y: number; t: number } | undefined;
   private color = SNACK_COLORS[0]!.slice();
-  private held: Hold | undefined;
+  /** What each finger has, with where it took it and what it was then. */
+  private fingers = new Map<number, { part: Hold; y: number; n: number }>();
   private over: Hold | undefined;
   private off = { x: new Spring(0, 260, 13), y: new Spring(0, 260, 13), tilt: new Spring(0, 200, 9) };
   private grab = { x: 0, y: 0, dir: 0, from: 0, turns: [] as number[] };
@@ -104,7 +107,6 @@ export class Rabbit {
   private words = { text: "", until: 0 };
   private last = 0;
   private time = 0;
-  private start = { y: 0, n: 0 };
 
   constructor(
     private el: HTMLCanvasElement,
@@ -120,36 +122,37 @@ export class Rabbit {
     el.addEventListener("pointerdown", (e) => {
       const p = at(e),
         part = this.hit(p.x, p.y);
-      if (!part) return;
+      if (!part || e.button || this.has(part)) return;
       el.setPointerCapture(e.pointerId);
-      this.held = part;
+      this.fingers.set(e.pointerId, { part, y: p.y, n: part === "left" ? this.size : this.density });
       if (part === "paw") {
         this.grab = { x: p.x, y: p.y, dir: 0, from: 0, turns: [] };
         return;
       }
-      this.start = { y: p.y, n: part === "left" ? this.size : this.density };
       hands.begin(part);
       if (part === "body") this.poke(p.x, p.y, 1);
-      this.drag(p.x, p.y);
+      this.drag(e.pointerId, p.x, p.y);
     });
     el.addEventListener("pointermove", (e) => {
       const p = at(e);
-      if (this.held) this.drag(p.x, p.y);
-      else this.over = this.hit(p.x, p.y);
+      if (this.fingers.has(e.pointerId)) this.drag(e.pointerId, p.x, p.y);
+      else if (!this.held) this.over = this.hit(p.x, p.y);
       el.style.cursor = this.held ? "grabbing" : this.over ? "grab" : "default";
     });
-    const drop = () => {
-      if (this.held && this.held !== "paw") hands.end(this.held);
-      this.hang = { x: 0, y: 0 };
-      this.held = undefined;
+    const drop = (e: PointerEvent) => {
+      const part = this.fingers.get(e.pointerId)?.part;
+      this.fingers.delete(e.pointerId);
+      if (part === "paw") this.hang = { x: 0, y: 0 };
+      else if (part) hands.end(part);
     };
     el.addEventListener("pointerup", drop);
     el.addEventListener("pointercancel", drop);
     el.addEventListener("pointerleave", () => (this.over = undefined));
     const frame = (t: number) => {
-      this.tick(Math.min(0.05, (t - this.last) / 1000 || 0));
-      this.last = t;
       requestAnimationFrame(frame);
+      const { w, h, z } = this.view;
+      if (w > 0 && h > 0 && z > 0) this.tick(Math.min(0.05, (t - this.last) / 1000 || 0));
+      this.last = t;
     };
     requestAnimationFrame(frame);
   }
@@ -260,13 +263,21 @@ export class Rabbit {
     }
     return Math.hypot(x, y) < R + 14 ? "body" : undefined;
   }
-  private drag(x: number, y: number) {
-    if (this.held === "paw") this.swing(x, y);
-    else if (this.held === "body") {
+  private has(part: Hold) {
+    return [...this.fingers.values()].some((f) => f.part === part);
+  }
+  /** The part taken last. */
+  private get held(): Hold | undefined {
+    return [...this.fingers.values()].at(-1)?.part;
+  }
+  private drag(finger: number, x: number, y: number) {
+    const f = this.fingers.get(finger)!;
+    if (f.part === "paw") this.swing(x, y);
+    else if (f.part === "body") {
       const r = Math.hypot(x, y);
       if (r < 8) return this.hands.body(this.position, 1);
       this.hands.body((Math.atan2(x, -y) / TAU + 1) % 1, 1 - clamp((r / R - 0.18) / 0.72));
-    } else if (this.held) this.hands.ear(this.held, clamp(this.start.n + (this.start.y - y) / (EAR_MAX - EAR_MIN)));
+    } else this.hands.ear(f.part, clamp(f.n + (f.y - y) / (EAR_MAX - EAR_MIN)));
   }
 
   private rim(i: number) {
@@ -435,7 +446,7 @@ export class Rabbit {
   private drawEar(g: CanvasRenderingContext2D, w: "left" | "right") {
     const e = this.earAt(w),
       side = w === "left" ? -1 : 1,
-      on = this.held === w || this.over === w;
+      on = this.has(w) || this.over === w;
     g.save();
     g.translate(e.bx, e.by);
     g.rotate(e.a * 0.75);
@@ -664,7 +675,7 @@ export class Rabbit {
 
   /** The finger on the sound: at the edge it takes one spot, near the middle it takes from everywhere. */
   private drawPlace(g: CanvasRenderingContext2D) {
-    if (this.held !== "body" && this.over !== "body") return;
+    if (!this.has("body") && this.over !== "body") return;
     const p = this.rimBetween(this.position),
       k = 0.18 + 0.72 * (1 - this.spray),
       x = p.x * k,
@@ -673,7 +684,7 @@ export class Rabbit {
     g.strokeStyle = "#40302b";
     g.lineWidth = 3;
     g.beginPath();
-    g.arc(x, y, this.held ? 12 : 9, 0, 7);
+    g.arc(x, y, this.has("body") ? 12 : 9, 0, 7);
     g.fill();
     g.stroke();
   }
@@ -709,14 +720,14 @@ export class Rabbit {
     g.font = getComputedStyle(document.body).font;
     g.textAlign = "center";
     // the words keep their size when the rabbit is drawn smaller
-    const { x: mx, y: my, w: vw, z } = this.view;
+    const { x: mx, y: my, w: vw, z, top } = this.view;
     const w = g.measureText(text).width + 26;
     let x = 0,
       y = R * 0.86 + 30;
     if (!saying && (part === "left" || part === "right")) {
       const e = this.earAt(part);
       x = e.tx + (part === "left" ? -1 : 1) * (w / z / 2 + 34);
-      y = Math.max((26 - my) / z, e.ty + 8);
+      y = Math.max((top - my) / z, e.ty + 8);
     }
     g.save();
     g.translate(clamp(x, (w / 2 + 6 - mx) / z, (vw - w / 2 - 6 - mx) / z), y);
