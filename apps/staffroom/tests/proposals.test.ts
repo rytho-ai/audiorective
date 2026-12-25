@@ -1,9 +1,10 @@
 import { untracked } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
 import { agentTools } from "../src/agent-bridge";
-import { midiClip, readParts } from "@audiorective/daw/score";
+import { keyExt, midiClip, readParts, setSpelling, spellingExt } from "@audiorective/daw/score";
+import { INSTRUMENTS, spell, type Spelling } from "@audiorective/score";
 import { AGENT, YOU } from "../src/authors";
-import { ProposalStore, notesKept } from "../src/proposals";
+import { ProposalStore, notesKept, proposedId, proposedSpelling } from "../src/proposals";
 import { scoreApp } from "./harness/score-app";
 
 /** The demo piece is 4/4, so measure m (0-based) spans beats [4m, 4m+4). */
@@ -257,5 +258,64 @@ describe("a proposed measure written in one voice", () => {
     expect((await one({ voice: 1, staff: 0 }, [{ pitch: 57, start: 0, duration: 1 }])).content).toMatch(/not on staff 0/);
     expect((await one({ voice: 1, staff: 1 }, [{ pitch: 57, start: 0, duration: 1, voice: 2 } as never])).content).toMatch(/must be 1 or left out/);
     expect(store.count).toBe(0);
+  });
+});
+
+describe("how a proposed note is written", () => {
+  const LETTERS = "CDEFGAB";
+  const written = (pitch: number, choice: Spelling | undefined, key: number) => {
+    const s = spell(pitch, choice, key);
+    return `${LETTERS[s.letter]}${s.alter > 0 ? "#".repeat(s.alter) : "b".repeat(-s.alter)}${s.octave}`;
+  };
+
+  /** The names of bar 1 of a part as the preview writes them, and as the score writes them once accepted. */
+  function names(templateId: string, fifths: number, make: (notes: { id: string; pitch: number; start: number }[]) => object[], before?: object) {
+    const { project } = scoreApp(templateId);
+    const part = readParts(project)[templateId === "winds" ? 1 : 0];
+    const shift = INSTRUMENTS[part.instrument].transpose;
+    project.extension(keyExt).set({ fifths });
+    const store = new ProposalStore({ project, span, changed: () => {} });
+    const current = () => untracked(() => [...midiClip(project, part.clipId)!.midi.notes.value]);
+    const bar = () =>
+      current()
+        .filter((n) => n.start < 4)
+        .sort((a, b) => a.start - b.start || a.pitch - b.pitch);
+    if (before) project.edit("spell", () => setSpelling(project, { spellings: { [bar()[0].id]: (before as { first: string }).first } }));
+    const notes = make(bar()) as { pitch: number; start: number; duration: number; velocity: number; name?: string }[];
+    store.add(part.clipId, 0, notes, meta());
+    const stored = () => untracked(() => project.extension(spellingExt).value);
+    const choices = proposedSpelling(part.clipId, 0, store.byClip.get(part.clipId)!.get(0)!, current(), part.instrument, span(0), stored(), {});
+    const preview = notes.map((n, i) => written(n.pitch + shift, choices[proposedId(part.clipId, 0, i)], 0));
+    store.accept();
+    return { preview, accepted: bar().map((n) => written(n.pitch + shift, stored()[n.id], 0)) };
+  }
+
+  it("draws the names the agent gave, not the key's guess", () => {
+    const { preview, accepted } = names("demo", -1, () => [
+      { ...note(78, 0), name: "F#5" },
+      { ...note(73, 1), name: "C#5" },
+      { ...note(70, 2, 2), name: "A#4" },
+    ]);
+    expect(preview).toEqual(["F#5", "C#5", "A#4"]);
+    expect(accepted).toEqual(preview);
+  });
+
+  it("reads a name as the written note of a transposing part", () => {
+    // A B flat clarinet sounds two semitones below what it reads.
+    const { preview, accepted } = names("winds", 0, () => [{ ...note(68, 0, 4), name: "A#4" }]);
+    expect(preview).toEqual(["A#4"]);
+    expect(accepted).toEqual(preview);
+  });
+
+  it("keeps the person's spelling of a note the proposal leaves where it is", () => {
+    const { preview, accepted } = names("demo", 0, (bar) => [note(bar[0].pitch, 0), note(72, 1, 3)], { first: "Fb" });
+    expect(preview).toEqual(["Fb5", "C5"]);
+    expect(accepted).toEqual(preview);
+  });
+
+  it("drops the person's spelling when the proposed pitch cannot be written that way", () => {
+    const { preview, accepted } = names("demo", 0, () => [note(79, 0, 4)], { first: "Fb" });
+    expect(preview).toEqual(["G5"]);
+    expect(accepted).toEqual(preview);
   });
 });

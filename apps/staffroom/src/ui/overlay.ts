@@ -12,6 +12,7 @@ import { AGENT } from "../authors";
 import { t } from "../i18n";
 import { xAt } from "../render";
 import { measureAtBeat, measureAtTick } from "@audiorective/score";
+import { type Box, chipSpot } from "./chip-spot";
 
 export function staffBox(part: number, staff: number, measure: number) {
   return state.layout?.staves.find((s) => s.part === part && s.staff === staff && s.measure === measure);
@@ -62,10 +63,17 @@ export function renderOverlay() {
         byMeasure.set(m, u ? { ...u, top: Math.min(u.top, b.top), bottom: Math.max(u.bottom, b.bottom) } : { ...b });
       }
     }
+    const taken: Box[] = [
+      ...state.layout.ink,
+      ...state.layout.staves.map((s) => ({ left: s.x, right: s.x + s.width, top: s.top, bottom: s.bottom })),
+    ];
     for (const [m, b] of byMeasure) {
-      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${b.top - 22}px;width:${b.width - 4}px;height:${b.bottom - b.top + 36}px"></div>`);
+      const chip = chipSpot(b.x + 4, b.x + b.width - 4, b.top - 38, taken);
+      // The chip sits on the box's upper edge, so the box grows with it over the high notes.
+      const top = Math.min(b.top - 22, chip.y + 16);
+      html.push(`<div class="propbox" style="left:${b.x + 2}px;top:${top}px;width:${b.width - 4}px;height:${b.bottom + 14 - top}px"></div>`);
       html.push(
-        `<div class="propchip" style="left:${b.x + b.width - 62}px;top:${b.top - 38}px"><button data-accept="${m}" title="${t("proposal.acceptMeasure")}">✓</button><button data-drop="${m}" title="${t("proposal.dropMeasure")}">✕</button></div>`,
+        `<div class="propchip" style="left:${chip.x}px;top:${chip.y}px"><button data-accept="${m}" title="${t("proposal.acceptMeasure")}">✓</button><button data-drop="${m}" title="${t("proposal.dropMeasure")}">✕</button></div>`,
       );
     }
   }

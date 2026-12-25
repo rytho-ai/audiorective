@@ -432,8 +432,8 @@ describe("page status", () => {
     const { bridge } = await setup();
     const ctx = fakeCtx("running");
     const page = connectMcpBridge([], `ws://127.0.0.1:${bridge.port}`, { WebSocket: OriginSocket as never, audio: ctx });
-    await until(() => bridge.connected);
-    expect(ctx.listeners.size).toBe(1);
+    // The server counts the page as connected before the page's own `onopen` has run, which is where it starts listening.
+    await until(() => ctx.listeners.size === 1);
     page.close();
     expect(ctx.listeners.size).toBe(0);
   });

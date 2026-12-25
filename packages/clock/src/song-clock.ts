@@ -163,8 +163,12 @@ class SongClockScheduler implements Scheduler {
     this.horizonTime = timing.beatToTime(window.beat.end);
   }
 
-  /** Writes the outputs for the transport beats `[from, to)`. */
-  private emit(from: number, to: number, own: SchedulerWindow["own"], timing: BeatTiming): void {
+  /** Writes the outputs for the transport beats `[start, to)`, leaving out what is already past. */
+  private emit(start: number, to: number, own: SchedulerWindow["own"], timing: BeatTiming): void {
+    // A late window begins in the past. The browser moves a past event to now but keeps its value, which would bend the ramp after it
+    // away from the song position, so such a window begins at the beat that sounds now.
+    const now = this.context.currentTime;
+    const from = timing.beatToTime(start) < now ? Math.max(start, this.timeline.timeToBeat(now)) : start;
     if (!(to > from + EPS)) return;
     const fold = this.options.fold?.();
     const segments = fold ? fold.segments(from, to) : [{ transportStart: from, transportEnd: to, beatStart: from, beatEnd: to }];

@@ -17,6 +17,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **clock:** The clock guide shows how to run your own synth, worklet or grain on every step with `clock.clicks(window, { pulse })`, and what to do with a page that plays notes from a timer. The method was only described as a metronome helper.
 
+### Fixed
+
+- **clock:** The song clock's outputs (`createSongClock`, and the `song-clock` module of a DAW `Workspace`) are on the song position as soon as a late scheduling window is written. After a short stall at Play or during playback, the `phase` ramp ran off the position until the end of that window, so a modulated filter differed from the offline render.
+
 ## [3.0.0-beta.1] - 2026-12-24
 
 ### Documented

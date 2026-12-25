@@ -5,7 +5,7 @@
  */
 
 import { proposals } from "../app/agent-session";
-import { notesKept } from "../proposals";
+import { notesKept, proposedId, proposedSpelling } from "../proposals";
 import { scoreHost, wrap } from "../app/dom";
 import { staffNotations } from "../notation";
 import { fretsCell, keyCell, map, marksCell, notationCell, parts, project, registry, repeatsCell, spellingCell, voicesCell } from "../app/model";
@@ -13,7 +13,7 @@ import { state } from "../app/state";
 import { midiClip } from "@audiorective/daw/score";
 import { placeLyricField } from "../edit/lyrics";
 import { type RenderPart, renderScore } from "../render";
-import { measureSpan, type SourceNote } from "@audiorective/score";
+import { measureSpan, type SourceNote, type Spelling } from "@audiorective/score";
 import { fitMenus } from "./menus";
 import { renderOverlay } from "./overlay";
 import { renderStatus } from "./status";
@@ -46,13 +46,26 @@ export function renderParts(withProposal = true): RenderPart[] {
         notes = notesKept(notes, p.instrument, add.scope, from, to, voices);
         add.notes.forEach((n, i) => {
           const v = n.voice ?? add.scope?.voice;
-          notes.push({ id: `p:${p.clipId}:${m}:${i}`, pitch: n.pitch, start: n.start, duration: n.duration, ...(v ? { voice: v } : {}) });
+          notes.push({ id: proposedId(p.clipId, m, i), pitch: n.pitch, start: n.start, duration: n.duration, ...(v ? { voice: v } : {}) });
         });
       }
     }
     const notation = staffNotations(notationCell.value, p.trackId, p.instrument);
     return { clipId: p.clipId, trackId: p.trackId, instrument: p.instrument, notes, ...(notation.some((n) => n !== "staff") ? { notation } : {}) };
   });
+}
+
+/** How each note on the page is written: the song's choices, and those of the agent's open proposal for its notes. */
+function spellings(): Readonly<Record<string, Spelling>> {
+  const stored = spellingCell.value;
+  if (state.showOriginal || !proposals.open) return stored;
+  const out: Record<string, Spelling> = { ...stored };
+  for (const p of parts()) {
+    const notes = midiClip(project, p.clipId)?.midi.notes.value ?? [];
+    for (const [m, add] of proposals.byClip.get(p.clipId) ?? [])
+      Object.assign(out, proposedSpelling(p.clipId, m, add, notes, p.instrument, measureSpan(map(), m), stored, voicesCell.value));
+  }
+  return out;
 }
 
 export function render() {
@@ -66,7 +79,7 @@ export function render() {
     parts: rp,
     map: map(),
     width,
-    spelling: spellingCell.value,
+    spelling: spellings(),
     frets: fretsCell.value,
     marks: marksCell.value,
     repeats: repeatsCell.value,
