@@ -66,6 +66,60 @@ describe("MidiToCv voices param", () => {
   });
 });
 
+describe("MidiToCv voices param, raised from one while keys are held", () => {
+  /** A live MidiToCv whose clock moves on 10 ms with every step. */
+  const live = async (voices: number) => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    let now = 0;
+    Object.defineProperty(ctx, "currentTime", { get: () => now });
+    const m = new MidiToCv(ctx, { voices });
+    return (step: (keys: typeof m) => void) => {
+      now += 0.01;
+      step(m);
+      return m.voiceNotes.value.filter((n) => n >= 0);
+    };
+  };
+  it("still goes back to the key below", async () => {
+    const play = await live(4);
+    play((m) => (m.params.voices.value = 1));
+    play((m) => m.noteOn(60));
+    expect(play((m) => m.noteOn(64))).toEqual([64]);
+    expect(play((m) => (m.params.voices.value = 4))).toEqual([64]);
+    expect(play((m) => m.noteOff(64))).toEqual([60]);
+    expect(play((m) => m.noteOff(60))).toEqual([]);
+  });
+  it("lets go of a key it had gone back to", async () => {
+    const play = await live(4);
+    play((m) => (m.params.voices.value = 1));
+    play((m) => m.noteOn(60));
+    play((m) => m.noteOn(64));
+    expect(play((m) => m.noteOff(64))).toEqual([60]);
+    play((m) => (m.params.voices.value = 4));
+    expect(play((m) => m.noteOff(60))).toEqual([]);
+  });
+  it("leaves nothing sounding once every key is up, whatever was played", async () => {
+    for (let seed = 1; seed <= 150; seed++) {
+      let s = seed * 7919 + 13;
+      const random = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+      const play = await live(4);
+      const down = new Set<number>();
+      for (let i = 0; i < 40; i++) {
+        const x = random();
+        const note = 60 + Math.floor(random() * 6);
+        if (x < 0.2) play((m) => (m.params.voices.value = random() < 0.5 ? 1 : 2 + Math.floor(random() * 3)));
+        else if (x < 0.65) play((m) => (down.add(note), m.noteOn(note)));
+        else play((m) => (down.delete(note), m.noteOff(note)));
+      }
+      for (const note of down) play((m) => m.noteOff(note));
+      expect(
+        play(() => {}),
+        `tune ${seed}`,
+      ).toEqual([]);
+    }
+  });
+});
+
 describe("MidiToCv outputs", () => {
   it("puts a note on the lowest free voice: pitch 1 per octave from C4, gate 0 or 1, velocity 0..1", async () => {
     const script = (m: ModuleOf<typeof MidiToCv>) => {
