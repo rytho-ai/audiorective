@@ -8,6 +8,13 @@ export interface Demo {
 
 export const demos: Demo[] = [
   {
+    slug: "faces",
+    thumb: "/showroom/thumbs/demo-faces.jpg",
+    route: "/showroom/faces",
+    source: "https://github.com/rytho-ai/audiorective/tree/main/apps/web/src/demos/faces",
+    packages: ["@audiorective/clock", "@audiorective/sequencer", "@audiorective/pads"],
+  },
+  {
     slug: "piano-roll",
     thumb: "/showroom/thumbs/demo-piano-roll.jpg",
     route: "/showroom/piano-roll",
@@ -66,4 +73,4 @@ export const demos: Demo[] = [
 ];
 
 /** Display order on the Examples page. */
-export const demoOrder = ["piano-roll", "waveform", "sequencer", "launcher", "fx-chain", "analysis", "pixi", "livehouse"];
+export const demoOrder = ["faces", "piano-roll", "waveform", "sequencer", "launcher", "fx-chain", "analysis", "pixi", "livehouse"];

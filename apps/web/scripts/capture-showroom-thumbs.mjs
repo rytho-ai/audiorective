@@ -22,6 +22,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** name → [url, what to do before the shot]. Demos are shot from their panel, apps (`app-` files) from the viewport. */
 const DEMOS = {
+  faces: async (page) => {
+    await page.locator(".faces .go").click();
+    await page.keyboard.press("5");
+    await page.waitForFunction(
+      () => document.querySelectorAll(".faces canvas").length === 3 && [...document.querySelectorAll(".faces canvas")].every((c) => c.width > 300),
+    );
+    await wait(500);
+  },
   "piano-roll": async () => {},
   waveform: async (page) => {
     await page.waitForFunction(() => /slices/i.test(document.querySelector(".demo-readout")?.textContent ?? ""), null, { timeout: 30000 });
@@ -134,7 +142,7 @@ for (const [name, act] of Object.entries(DEMOS)) {
   const page = await context.newPage();
   await page.goto(`${base}/showroom/${name}/`, { waitUntil: "load" });
   await act(page);
-  const panel = name === "livehouse" ? null : await page.locator(".demo-panel").first().boundingBox();
+  const panel = name === "livehouse" || name === "faces" ? null : await page.locator(".demo-panel").first().boundingBox();
   // Below the panel's header row, as wide as fits the panel's height at 16:10.
   let clip = { x: 0, y: 0, width: 1280, height: 800 };
   if (panel) {

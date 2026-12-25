@@ -101,6 +101,10 @@ export const appDescriptions: Record<string, Copy> = {
   },
 };
 export const examples: Record<string, { title: Copy; blurb: Copy }> = {
+  faces: {
+    title: { en: "One Engine, Four Faces", zh: "同一個引擎，四種介面" },
+    blurb: { en: "Edit a beat in four different interfaces without stopping the music.", zh: "播放中切換四種介面，接著編輯同一段節奏。" },
+  },
   "piano-roll": {
     title: {
       en: "MIDI Piano Roll",
