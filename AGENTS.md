@@ -236,7 +236,7 @@ The skills are the product's front door for agents, so they're maintained like p
 
 See the [web publishing guide](apps/web/README.md) for routes, catalog entries, screenshots and build steps. Keep examples and apps on public package entries. Mirror a documentation example exercised by a demo with a test next to its package.
 
-**Put anything that repeats in time on a `Clock`.** This includes a page ported from a mockup: replace its note timer or look-ahead loop during the port, with [its own steps on the clock](docs/clock.md#run-your-own-code-on-every-step). `pnpm check:layers` fails on a hand-written look-ahead loop in an app. It cannot see a `setInterval` that calls a synth, so look for those yourself.
+**Put anything that repeats in time on a `Clock`.** This includes a page ported from a mockup: replace its note timer or look-ahead loop during the port, with [its own steps on the clock](docs/clock.md#run-your-own-code-on-every-step). `pnpm check:layers` fails on the usual hand-written forms in an app: a look-ahead loop, a kept time of the next note, and a `setInterval` that runs a scheduler. It cannot see notes fired from a draw function, so look for those yourself.
 
 **Prefer existing Audiorective APIs in official apps.** Before implementing audio behavior, check the relevant package guide and public exports. Use the public API for the part it covers and keep product decisions in the app. For example, Slab Sampler uses `RollingAudioBuffer` to retain recent audio and chooses bar boundaries itself. If an app implements overlapping behavior locally, explain in a nearby comment or the app README which requirement the public API cannot meet.
 

@@ -229,6 +229,9 @@ importers:
 
   apps/draw-to-music:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -285,6 +288,9 @@ importers:
 
   apps/glass-piano:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -301,6 +307,9 @@ importers:
 
   apps/glass-trumpet:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -401,6 +410,9 @@ importers:
 
   apps/music-pinball:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core

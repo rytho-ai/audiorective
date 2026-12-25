@@ -12,6 +12,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages | Role in Music Pinball                                   |
 | -------- | ------------------------------------------------------- |
+| `clock`  | Repeat the recorded hits every four seconds.            |
 | `core`   | Run the audio engine and trigger the sounds of impacts. |
 
 ## How it works
@@ -20,7 +21,7 @@ All packages below use the `@audiorective/` scope.
 
 [physics](./src/main.js) caps speed and takes steps of at most 1/240 second. At 1,130 units per second the ball moves under 4.71 units per step. Recalculate that bound for smaller targets. The app turns speed into dynamics and uses core’s `playSound` for synthesis on the [engine context](./src/audio.js).
 
-`capture` stores hits against audio time. `roll` checks them on each frame. For frame-independent replay, schedule voices ahead at absolute audio times using the stored loop offsets.
+`capture` stores each hit at its beat on a `Clock`. `replay` queues the repeats ahead on the audio clock, so a slow frame does not delay them.
 
 ## Patterns to Explore
 
@@ -38,9 +39,9 @@ Use `playSound` to schedule a voice on the audio clock. The table caps impact st
 
 ### Loop the hits independently of the ball
 
-The first impact anchors the loop to the audio clock. Each hit stores its instrument, speed, and position within the loop, so the rhythm can repeat after the ball drains.
+The first impact starts the clock. One beat lasts one pass of the loop, so a hit's place in the loop is a fraction of a beat. Each hit also stores its instrument and speed, so the rhythm can repeat after the ball drains.
 
-[Audio time](../../docs/core-time.md) · [`capture()`](./src/main.js)
+[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`replay()`](./src/main.js)
 
 ## Run locally
 

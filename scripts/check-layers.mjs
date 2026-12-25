@@ -299,11 +299,20 @@ function resolveRelative(fromRel, spec, srcFiles) {
  *   files: `packages/<pkg>/src/<path>` -> source text. manifests: `<pkg>` -> package.json contents.
  * @returns {{ file: string, line: number, specifier: string, rule: string }[]}
  */
-/** Apps whose own look-ahead loop is right, with the reason. Everything else that repeats in time goes on a `Clock`. */
-const OWN_LOOK_AHEAD = {
-  "apps/earshot-gallery/src/engine/processors.ts": "bird phrases of random length: no tempo, position or pattern to share",
+/** Ways an app times repeating sound by hand. They match the text, so a loop in a draw function that calls a voice is not seen. */
+const OWN_TIMING = {
+  "look-ahead loop": /\bwhile\s*\([^;{}]*<=?\s*[\w.]*\bcurrentTime\s*\+/g,
+  "time of the next note": /\b(?:[\w$]+\.)?(?:_?next\w*|due)\s*(?:\+=|=\s*(?:Math\.\w+\()?[\w.$]*\b(?:now|currentTime|t)\s*\+)/gi,
+  "page timer":
+    /\bsetInterval\s*\(\s*(?:\(\)\s*=>\s*\{?\s*(?:if\s*\([^)]*\)\s*)?)?(?:this\.)?_?(?:schedule\w*|sequence\w*|advance|next\w*|step\w*|play\w*|repeat\w*|beat\w*|grains?|pluck\w*|strum\w*)\b/g,
 };
-const LOOK_AHEAD_LOOP = /\bwhile\s*\([^;{}]*<=?\s*[\w.]*\bcurrentTime\s*\+/g;
+const BIRD = "bird phrases of random length: no tempo, position or pattern to share";
+/** Files where one of them is right, with the reason. Everything else that repeats in time goes on a `Clock`. */
+const OWN_TIMING_ALLOWED = {
+  "apps/earshot-gallery/src/engine/processors.ts": { "look-ahead loop": BIRD, "time of the next note": BIRD, "page timer": BIRD },
+  "apps/singing-garden/src/main.js": { "time of the next note": "the season changes every 12 seconds, on no beat" },
+  "apps/dj-booth/src/features/mcp/tools.ts": { "page timer": "moves the crossfader over a few bars and plays no note" },
+};
 
 export function checkLayers({ files, manifests }) {
   const violations = [];
@@ -312,14 +321,17 @@ export function checkLayers({ files, manifests }) {
   for (const [file, content] of Object.entries(files)) {
     // Apps never import an `@audiorective/<pkg>/internal` entry: those are for sibling packages only.
     if (file.startsWith("apps/")) {
-      if (!OWN_LOOK_AHEAD[file])
-        for (const match of stripComments(content).matchAll(LOOK_AHEAD_LOOP))
+      const code = stripComments(content);
+      for (const [kind, pattern] of Object.entries(OWN_TIMING)) {
+        if (OWN_TIMING_ALLOWED[file]?.[kind]) continue;
+        for (const match of code.matchAll(pattern))
           violations.push({
             file,
             line: content.slice(0, match.index).split("\n").length,
             specifier: match[0],
-            rule: "apps schedule repeating sound with @audiorective/clock, not their own look-ahead loop (docs/clock.md, Run your own code on every step)",
+            rule: `apps schedule repeating sound with @audiorective/clock, not their own ${kind} (docs/clock.md, Run your own code on every step)`,
           });
+      }
       for (const imp of parseImports(content)) {
         if (isScoped(imp.specifier) && imp.specifier.split("/")[2] === "internal")
           violations.push({
