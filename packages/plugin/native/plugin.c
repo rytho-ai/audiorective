@@ -53,7 +53,8 @@ static double to_value(int i, double n) {
   const Knob *k = &KNOB[i];
   n = n < 0 ? 0 : n > 1 ? 1 : n;
   if (k->steps) return floor(n * (k->steps - 1) + 0.5);
-  return k->log ? k->min * pow(k->max / k->min, n) : k->min + (k->max - k->min) * n;
+  const double v = k->log ? k->min * pow(k->max / k->min, n) : k->min + (k->max - k->min) * n;
+  return k->step > 0 ? fmin(k->max, k->min + floor((v - k->min) / k->step + 0.5) * k->step) : v;
 }
 static double to_norm(int i, double v) {
   const Knob *k = &KNOB[i];
@@ -129,6 +130,8 @@ static void event(Plug *x, const clap_event_header_t *e) {
     const int st = d[0] & 0xf0;
     if (st == 0x90 && d[2]) keys_on(k, d[1], d[2] / 127.0);
     else if (st == 0x90 || st == 0x80) keys_off(k, d[1]);
+    else if (st == 0xe0) k->wheel = ((d[1] | d[2] << 7) - 8192) / 8192.0;
+    else if (st == 0xb0 && d[1] == 1) k->mod = d[2] / 127.0;
     else if (st == 0xb0 && d[1] == 64) keys_pedal(k, d[2] >= 64);
     else if (st == 0xb0 && (d[1] == 120 || d[1] == 123)) keys_all_off(k);
     break;
@@ -197,7 +200,7 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
     at += len;
   }
   uint64_t on[2] = {0, 0};
-  for (int v = 0; v < VOICES; v++) { const Key *k = &x->s.keys.k[v]; if (k->on && k->note >= 0 && k->note < 128) on[k->note >> 6] |= 1ull << (k->note & 63); }
+  for (int v = 0; v < VOICES; v++) { const int k = keys_note(&x->s.keys, v); if (k >= 0) on[k >> 6] |= 1ull << (k & 63); }
   view_notes(&x->view, on);
   reporting = NULL; FTZ_OFF
   return CLAP_PROCESS_CONTINUE;

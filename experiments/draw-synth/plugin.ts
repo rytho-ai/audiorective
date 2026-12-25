@@ -43,6 +43,7 @@ export default definePlugin({
   },
   cables: ({ keys, env, vco, vca, touch, mix, drive, echo, level, out }) => [
     [keys.pitch, vco.pitch],
+    [keys.bend, vco.pitch],
     [keys.gate, env.gate],
     [vco.out, vca.in],
     [env.env, vca.cv],
@@ -67,6 +68,8 @@ export default definePlugin({
     echoTime: { param: "echo.delayTime", label: "Echo time" },
     echoFeedback: { param: "echo.feedback", label: "Echo feedback" },
     volume: "level.volume",
+    glide: "keys.glide",
+    voices: "keys.voices",
   },
   data: { wave: { table: "vco.wave", start: toTable(smoothAll(PRESETS[START_PRESET]!.make(), kept.smooth)) } },
   saved: kept,

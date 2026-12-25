@@ -106,14 +106,15 @@ export function toPosition(p: PluginParamInfo, value: unknown): number {
   if (typeof value === "boolean") return value ? 1 : 0;
   const { min = 0, max = 1 } = spec;
   const v = Math.min(max, Math.max(min, value as number));
-  return spec.scale === "log" ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
+  return max <= min ? 0 : spec.scale === "log" ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min);
 }
 export function fromPosition(p: PluginParamInfo, t: number): number | string | boolean {
   const { spec } = p;
   if (spec.choices) return spec.choices[Math.round(t * (spec.choices.length - 1))]!;
   if (typeof spec.default === "boolean") return t >= 0.5;
-  const { min = 0, max = 1 } = spec;
-  return spec.scale === "log" ? min * (max / min) ** t : min + (max - min) * t;
+  const { min = 0, max = 1, step } = spec;
+  const v = spec.scale === "log" ? min * (max / min) ** t : min + (max - min) * t;
+  return step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
 }
 
 /**

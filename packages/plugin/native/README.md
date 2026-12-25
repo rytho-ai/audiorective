@@ -3,7 +3,7 @@
 `@audiorective/plugin/build` writes `synth.h` (the sound) and `ui.h` (the page) and compiles them with these files:
 
 - `plugin.c`: the CLAP plugin. clap-wrapper makes the VST3 and the AU of it; compiled to WebAssembly it is a WebCLAP.
-- `rt.h`, `keys.h`: JavaScript's arithmetic in C, and notes to voices after `MidiToCv`.
+- `rt.h`, `keys.h`: JavaScript's arithmetic in C, and notes to voices: the rules of `src/keyRules.ts`, generated, and the events and wheels that meet them.
 - `view.h`, `view_linux.c`, `webview_linux.c`: the window, a web page in a process of its own.
 
 ## What the page and the plugin say

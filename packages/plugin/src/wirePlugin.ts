@@ -19,7 +19,7 @@ export interface WiredPlugin {
 /** Makes the plugin's modules in `context` and wires them, for a render or a graph of your own. A page uses `openPlugin` instead. */
 export async function wirePlugin(plugin: Plugin, context: BaseAudioContext, destination: AudioNode = context.destination): Promise<WiredPlugin> {
   await Promise.all([MidiToCv, VoiceMix, ...Object.values(plugin.modules)].map((T) => T.load(context)));
-  const keys = new MidiToCv(context, { voices: plugin.voices });
+  const keys = new MidiToCv(context, { voices: plugin.voices, params: plugin.settings.keys as object });
   const modules: Record<string, Module> = {};
   for (const [k, T] of Object.entries(plugin.modules)) {
     const voiced = Object.values(T.describe().jacks).some((j) => j.voices);

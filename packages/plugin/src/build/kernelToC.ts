@@ -76,7 +76,8 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
   const mentions = (n) => {
     let yes = false;
     const walk = (x) => {
-      const named = (ts.isPropertyAccessExpression(x.parent ?? x) && x.parent.name === x) || (ts.isPropertyAssignment(x.parent ?? x) && x.parent.name === x);
+      const named =
+        (ts.isPropertyAccessExpression(x.parent ?? x) && x.parent.name === x) || (ts.isPropertyAssignment(x.parent ?? x) && x.parent.name === x);
       if (ts.isIdentifier(x) && !named && rated.has(x.text)) yes = true;
       ts.forEachChild(x, walk);
     };
@@ -113,7 +114,10 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     while (body && ts.isParenthesizedExpression(body)) body = body.expression;
     const late = new Map(); // fields that follow from the sample rate
     if (mentions(made.body)) {
-      if (!ts.isObjectLiteralExpression(body)) throw new KernelError(`${type}: its state depends on the sample rate, so state() must be one object literal, such as () => ({ line: new Float32Array(SIZE) })`);
+      if (!ts.isObjectLiteralExpression(body))
+        throw new KernelError(
+          `${type}: its state depends on the sample rate, so state() must be one object literal, such as () => ({ line: new Float32Array(SIZE) })`,
+        );
       for (const p of body.properties) {
         if (!mentions(p)) continue;
         if (!ts.isPropertyAssignment(p)) fail(p, "state that depends on the sample rate must be written as name: value");
@@ -127,7 +131,8 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
       else if (typeof s[k] === "number") fields.set(k, { t: "num", init: "0", late: n });
       else {
         const el = { Float32Array: "float", Float64Array: "double", Int32Array: "int" }[ts.isNewExpression(n) ? n.expression.getText() : ""];
-        if (!el || typeof s[k] !== "object" || n.arguments?.length !== 1 || !s[k].every((x) => x === 0)) fail(n, `state ${k} depends on the sample rate; that can be a number or a new Float32Array, Float64Array or Int32Array of a length`);
+        if (!el || typeof s[k] !== "object" || n.arguments?.length !== 1 || !s[k].every((x) => x === 0))
+          fail(n, `state ${k} depends on the sample rate; that can be a number or a new Float32Array, Float64Array or Int32Array of a length`);
         fields.set(k, { t: "arr", el, len: `s->n_${k.replace(/\$/g, "_S_")}`, dyn: true, late: n.arguments[0] });
       }
     }
@@ -163,7 +168,12 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     };
     let uniq = 0;
     const member = (o, key, n) => {
-      if (o.t !== "sym") return o.t === "arr" && key === "length" ? (o.dyn ? { t: "num", c: `(double)${o.len}`, i: o.len } : { t: "num", c: num(o.len) }) : fail(n, "property of a value");
+      if (o.t !== "sym")
+        return o.t === "arr" && key === "length"
+          ? o.dyn
+            ? { t: "num", c: `(double)${o.len}`, i: o.len }
+            : { t: "num", c: num(o.len) }
+          : fail(n, "property of a value");
       switch (o.sym) {
         case "io":
           if (["inputs", "outputs", "params", "connected", "tables", "state", "report"].includes(key)) return { t: "sym", sym: key };
@@ -228,7 +238,8 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
           if (!fnScope.rate) fail(n, "the sample rate inside a table's init");
           if (!constDone.has(n.text)) {
             const init = preConst.get(n.text).node.initializer;
-            if (typeof evalConst(n.text) !== "number") fail(init, "a prelude value that depends on the sample rate and is not a number; make it in state()");
+            if (typeof evalConst(n.text) !== "number")
+              fail(init, "a prelude value that depends on the sample rate and is not a number; make it in state()");
             const c = N(mk({ helper: true, rate: true }).ex(init), init);
             rateConsts.push({ name: n.text, c });
             constDone.set(n.text, { t: "num", c: `m->k_${n.text}` });
@@ -357,7 +368,10 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
           const vs = Array.from({ length: want }, (_, i) => (i < A.length ? ex(A[i]) : { t: "num", c: "NAN" }));
           const h = helper(f.fn, n, vs);
           if (h.void && !ts.isExpressionStatement(n.parent)) fail(n, "uses the result of a helper that returns nothing");
-          return { t: h.void ? "void" : "num", c: `${h.name}(${[...(h.rate ? ["m"] : []), ...vs.map((v) => (v.t === "arr" ? (v.dyn ? `${v.c},${v.len}` : v.c) : N(v, n)))].join(",")})` };
+          return {
+            t: h.void ? "void" : "num",
+            c: `${h.name}(${[...(h.rate ? ["m"] : []), ...vs.map((v) => (v.sym === "state" ? "s" : v.t === "arr" ? (v.dyn ? `${v.c},${v.len}` : v.c) : N(v, n)))].join(",")})`,
+          };
         }
         if (f.sym === "report") {
           if (!ts.isExpressionStatement(n.parent) && !ts.isArrowFunction(n.parent)) fail(n, "report used as a value");
@@ -579,7 +593,7 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     return { scope, bindPattern, st, ex, N };
   }
   function helper(name, at, args) {
-    const tag = args.map((a) => (a.t === "arr" ? `${a.el[0]}${a.dyn ? "v" : a.len}` : "n")).join("");
+    const tag = args.map((a) => (a.sym === "state" ? "s" : a.t === "arr" ? `${a.el[0]}${a.dyn ? "v" : a.len}` : "n")).join("");
     const key = name + "_" + tag;
     const had = fnDone.get(key);
     if (had === "busy") fail(at, "a recursive helper");
@@ -597,6 +611,10 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     const ps = f.parameters.map((p, i) => {
       if (!ts.isIdentifier(p.name) || p.initializer) fail(p, "helper parameter");
       const a = args[i];
+      if (a.sym === "state") {
+        m.scope[0].set(p.name.text, a);
+        return `${P}_state *s`;
+      }
       if (a.t === "arr") {
         m.scope[0].set(p.name.text, { t: "arr", el: a.el, len: a.dyn ? `n${i}` : a.len, dyn: a.dyn, c: `a${i}` });
         return a.dyn ? `${a.el} *a${i}, int n${i}` : `${a.el} *a${i}`;
@@ -606,7 +624,9 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     });
     const cn = `${P}_h_${key}`;
     const body = m.st(f.body);
-    topC.push(`static ${hasRet ? "double" : "void"} ${cn}(${[...(rate ? [`const ${P}_t *m`] : []), ...ps].join(",") || "void"}) { ${body} ${hasRet ? "return NAN;" : ""} }`);
+    topC.push(
+      `static ${hasRet ? "double" : "void"} ${cn}(${[...(rate ? [`const ${P}_t *m`] : []), ...ps].join(",") || "void"}) { ${body} ${hasRet ? "return NAN;" : ""} }`,
+    );
     const r = { name: cn, void: !hasRet, rate };
     fnDone.set(key, r);
     return r;

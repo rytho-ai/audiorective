@@ -16,6 +16,7 @@ export default definePlugin({
   settings: { env: { attack: 0.06, decay: 0.5, sustain: 0.85, release: 0.7 } },
   cables: ({ keys, env, grains, sumL, sumR, space, out }) => [
     [keys.pitch, grains.pitch],
+    [keys.bend, grains.pitch],
     [keys.gate, grains.gate],
     [keys.gate, env.gate],
     [env.env, grains.amp],

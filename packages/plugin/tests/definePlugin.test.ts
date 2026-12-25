@@ -49,7 +49,7 @@ describe("definePlugin", () => {
       ],
       /VoiceMix/,
     ],
-    ["two cables into one jack", (j: any) => [...good(j), [j.keys.gate, j.osc.pitch]], /another cable already ends there/],
+    ["the same cable twice", (j: any) => [...good(j), [j.keys.pitch, j.osc.pitch]], /this cable is there twice/],
     [
       "a silent side",
       ({ osc, mix, out }: any) => [
@@ -91,5 +91,14 @@ describe("definePlugin", () => {
     expect(start(256)).toBe("");
     expect(start(255)).toMatch(/exactly 256 samples; this has 255/);
     expect(start(256, NaN)).toMatch(/finite/);
+  });
+  it("sets and turns the keys as it does a module", () => {
+    const cables = (j: any) => [...good(j), [j.keys.bend, j.osc.pitch], [j.keys.mod, j.osc.amp]];
+    expect(problems({ cables, settings: { keys: { glide: 0.1, bend: 12 } }, params: { slide: "keys.glide", poly: "keys.voices" } })).toEqual([]);
+    expect(problems({ settings: { keys: { glide: 2, bond: 1 } } }).join("\n")).toMatch(
+      /2 is outside 0 to 1[^]*keys has no such param; it has glide, bend, voices/,
+    );
+    expect(problems({ settings: { keys: { voices: 5 } } }).join()).toMatch(/5 is outside 1 to 4/);
+    expect(problems({ params: { a: "keys.ccA" } }).join()).toMatch(/keys has glide, bend, voices/);
   });
 });

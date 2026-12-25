@@ -1,5 +1,6 @@
 import type { ModuleType, ModuleParamSpec, ParamDescription, ParamsOf, ValuesOf } from "@audiorective/core";
 import { dspSpecOf } from "@audiorective/core/internal";
+import { MidiToCv } from "@audiorective/midi/web";
 import { loopIn } from "./loops";
 
 declare const jackBrand: unique symbol;
@@ -22,19 +23,39 @@ export type PluginCable = readonly [JackRef, JackRef] | readonly [StereoRef, Ste
 type AnyModuleType = ModuleType<any, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Jacks<T> = T extends { new (...args: never[]): { readonly jacks: infer J } } ? { readonly [K in keyof J]: JackRef } & StereoRef : never;
 type ParamSpecs<T> = T extends ModuleType<infer P, any> ? P : never; // eslint-disable-line @typescript-eslint/no-explicit-any
-/** What the player's keys send, per voice: `pitch` (1 per octave, 0 at C4), `gate` (0 or 1) and `velocity` (0 to 1). */
+/** What the player sends. One signal per voice: `pitch`, `gate`, `velocity`, `trig`. One for all voices: `bend`, `mod`. */
 export interface KeyJacks {
+  /** 1 per octave, 0 at C4, with the glide in it. The pitch wheel is not: cable `bend` to the same jack. */
   readonly pitch: JackRef;
+  /** 1 while the key is down, else 0. */
   readonly gate: JackRef;
+  /** How hard it was struck, 0 to 1. */
   readonly velocity: JackRef;
+  /** 1 for 5 ms at every new note. */
+  readonly trig: JackRef;
+  /** The pitch wheel in octaves. Cable it to every jack `pitch` goes to; the two add up. */
+  readonly bend: JackRef;
+  /** The mod wheel, 0 to 1. */
+  readonly mod: JackRef;
 }
+/** What `keys` can be set to, in `settings` and as knobs in `params` (`"keys.glide"`). */
+export type KeyParamSpecs = {
+  /** Seconds from one note to the next while the voice still sounds. Default 0. Heard best with one voice. */
+  glide: ModuleParamSpecOf<number>;
+  /** Semitones the pitch wheel reaches, 0 to 12. Default 2. */
+  bend: ModuleParamSpecOf<number>;
+  /** How many of the plugin's voices play. Default all; 1 plays one note at a time and goes back to a key still held. */
+  voices: ModuleParamSpecOf<number>;
+};
+type ModuleParamSpecOf<T extends number> = Extract<ModuleParamSpec, { default: T }>;
+type WithKeys<M> = M & { readonly keys: ModuleType<KeyParamSpecs, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** The two ends of the plugin's stereo output. */
 export interface OutJacks extends StereoRef {
   readonly left: JackRef;
   readonly right: JackRef;
 }
 /** `"module.param"` for every param of the modules. */
-export type ParamPath<M> = { [K in keyof M & string]: `${K}.${keyof ParamSpecs<M[K]> & string}` }[keyof M & string];
+export type ParamPath<M> = { [K in keyof M & string]: `${K}.${keyof ParamSpecs<M[K]> & string}` }[keyof M & string] | `keys.${keyof KeyParamSpecs}`;
 type AtPath<M, S> = S extends `${infer K}.${infer P}`
   ? K extends keyof M
     ? P extends keyof ParamSpecs<M[K]>
@@ -93,8 +114,8 @@ export interface PluginDefinition<
   /** The module types, by the name each has in the plugin. */
   modules: M;
   /** Starting values that differ from a module's own. */
-  settings?: { [K in keyof M]?: Partial<ValuesOf<ParamSpecs<M[K]>>> };
-  /** The wiring. Each cable goes from an output jack to an input jack, or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. */
+  settings?: { [K in keyof M]?: Partial<ValuesOf<ParamSpecs<M[K]>>> } & { keys?: Partial<Record<keyof KeyParamSpecs, number>> };
+  /** The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. */
   cables: (jacks: { readonly [K in keyof M]: Jacks<M[K]> } & { readonly keys: KeyJacks; readonly out: OutJacks }) => readonly PluginCable[];
   /** The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release. */
   params: P;
@@ -147,11 +168,16 @@ export interface Plugin<Params = unknown, Reports = unknown, Data extends string
 
 /** The live `Param` of each knob. */
 export type PluginParams<M, P> = {
-  readonly [K in keyof P]: ParamsOf<{ at: Extract<AtPath<M, P[K] extends PluginParamOptions<infer Path> ? Path : P[K]>, ModuleParamSpec> }>["at"];
+  readonly [K in keyof P]: ParamsOf<{
+    at: Extract<AtPath<WithKeys<M>, P[K] extends PluginParamOptions<infer Path> ? Path : P[K]>, ModuleParamSpec>;
+  }>["at"];
 };
 
 /** The jacks of `keys`, `out`. */
-export const KEY_JACKS = ["pitch", "gate", "velocity"] as const;
+export const KEY_JACKS = ["pitch", "gate", "velocity", "trig", "bend", "mod"] as const;
+/** Those that carry one signal for all voices. */
+export const KEY_MONO: readonly string[] = ["bend", "mod"];
+const KEY_PARAMS = ["glide", "bend", "voices"] as const;
 export const OUT_JACKS = ["left", "right"] as const;
 
 /** Thrown by `definePlugin`: every problem found, one per line. */
@@ -183,6 +209,11 @@ export function definePlugin<
   const bad = (text: string) => void problems.push(text);
   const modules = d.modules as Record<string, AnyModuleType>;
   const about = Object.fromEntries(Object.entries(modules).map(([k, T]) => [k, T.describe()]));
+  const described = MidiToCv.describe().params;
+  const keyParams = Object.fromEntries(KEY_PARAMS.map((k) => [k, described[k]!]));
+  if (Number.isInteger(d.voices)) keyParams.voices = { ...keyParams.voices!, default: d.voices, max: d.voices };
+  /** What can be set and turned: the params of every module, and of the keys. */
+  const turnable: Record<string, { params: Readonly<Record<string, ParamDescription>> }> = { ...about, keys: { params: keyParams } };
 
   if (!/^[a-z][a-z0-9-]*(\.[a-z0-9-]+){1,}$/i.test(d.id ?? ""))
     bad(`id: "${d.id}" is not in reverse-domain form; write something like "com.example.mochi"`);
@@ -200,14 +231,14 @@ export function definePlugin<
 
   const settings: Record<string, Record<string, number | string | boolean>> = {};
   for (const [k, values] of Object.entries((d.settings ?? {}) as Record<string, Record<string, number | string | boolean>>)) {
-    if (!about[k]) {
+    if (!turnable[k]) {
       bad(`settings.${k}: there is no such module; there is ${Object.keys(modules).join(", ")}`);
       continue;
     }
     settings[k] = {};
     for (const [p, v] of Object.entries(values)) {
-      const spec = about[k].params[p];
-      if (!spec) bad(`settings.${k}.${p}: ${k} has no such param; it has ${Object.keys(about[k].params).join(", ") || "none"}`);
+      const spec = turnable[k].params[p];
+      if (!spec) bad(`settings.${k}.${p}: ${k} has no such param; it has ${Object.keys(turnable[k].params).join(", ") || "none"}`);
       else if (typeof v === "number" && ((spec.min !== undefined && v < spec.min) || (spec.max !== undefined && v > spec.max)))
         bad(`settings.${k}.${p}: ${v} is outside ${spec.min} to ${spec.max}`);
       else if (spec.choices && !spec.choices.includes(v as string)) bad(`settings.${k}.${p}: "${v}" is not one of ${spec.choices.join(", ")}`);
@@ -269,8 +300,10 @@ export function definePlugin<
   });
   if (problems.length === before) {
     const name = (r: JackRef) => `${r.module}.${r.jack}`;
-    const voiced = (r: JackRef) => (r.module === "keys" ? true : r.module === "out" ? false : about[r.module]!.jacks[r.jack]!.voices === true);
+    const voiced = (r: JackRef) =>
+      r.module === "keys" ? !KEY_MONO.includes(r.jack) : r.module === "out" ? false : about[r.module]!.jacks[r.jack]!.voices === true;
     const into = new Set<string>();
+    const seen = new Set<string>();
     for (const [a, b] of cables) {
       const line = `cables: ${name(a)} -> ${name(b)}`;
       if (a.module === "out" || (a.module !== "keys" && about[a.module]!.jacks[a.jack]!.direction !== "out"))
@@ -279,8 +312,8 @@ export function definePlugin<
         bad(`${line}: a cable ends at an input, and ${name(b)} is an output`);
       if (voiced(a) && !voiced(b))
         bad(`${line}: ${name(a)} carries ${d.voices} voices and ${name(b)} takes one signal; mix them with a VoiceMix first`);
-      if (!voiced(a) && voiced(b)) bad(`${line}: ${name(a)} is one signal and ${name(b)} takes one per voice; this is not supported yet`);
-      if (into.has(name(b))) bad(`${line}: another cable already ends there; add the two in a module first`);
+      if (seen.has(line)) bad(`${line}: this cable is there twice`);
+      seen.add(line);
       into.add(name(b));
     }
     for (const j of OUT_JACKS) if (!into.has(`out.${j}`)) bad(`cables: nothing goes to out.${j}, so that side is silent`);
@@ -290,9 +323,11 @@ export function definePlugin<
 
   const at = (path: string, what: string) => {
     const [module, param, ...rest] = path.split(".") as [string, string];
-    const spec = rest.length ? undefined : about[module]?.params[param];
+    const spec = rest.length ? undefined : turnable[module]?.params[param];
     if (!spec)
-      bad(`${what}: there is no param "${path}"${about[module] ? `; ${module} has ${Object.keys(about[module].params).join(", ") || "none"}` : ""}`);
+      bad(
+        `${what}: there is no param "${path}"${turnable[module] ? `; ${module} has ${Object.keys(turnable[module].params).join(", ") || "none"}` : ""}`,
+      );
     return { module, param, spec };
   };
   const params: PluginParamInfo[] = [];

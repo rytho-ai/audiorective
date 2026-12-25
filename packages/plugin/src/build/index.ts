@@ -37,10 +37,11 @@ const SDKS = {
   vst3sdk: ["steinbergmedia/vst3sdk", "9fad9770f2ae8542ab1a548a68c1ad1ac690abe0", ["base", "pluginterfaces", "public.sdk"]],
 } as const;
 const exec = promisify(execFile);
-const exists = (p: string) => stat(p).then(
-  () => true,
-  () => false,
-);
+const exists = (p: string) =>
+  stat(p).then(
+    () => true,
+    () => false,
+  );
 const native = fileURLToPath(new URL("../native/", import.meta.url));
 
 /** Loads the plugin a file defines. */
@@ -50,7 +51,8 @@ export async function loadPlugin(entry: string): Promise<Plugin> {
   await writeFile(file, out.outputFiles[0]!.text);
   try {
     const plugin = ((await import(pathToFileURL(file).href)) as { default?: Plugin }).default;
-    if (plugin?.kind !== "instrument" || !Array.isArray(plugin.cables)) throw new Error(`${entry}: its default export is not a plugin; write "export default definePlugin({ ... })"`);
+    if (plugin?.kind !== "instrument" || !Array.isArray(plugin.cables))
+      throw new Error(`${entry}: its default export is not a plugin; write "export default definePlugin({ ... })"`);
     return plugin;
   } finally {
     await rm(file, { force: true });
@@ -113,7 +115,8 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   const formats = options.formats ?? (mac ? ["vst3", "au"] : ["vst3"]);
   const plugin = await loadPlugin(entry);
   if (formats.includes("au") && !mac) throw new Error("An AU can only be built on a Mac");
-  if (formats.includes("au") && !plugin.au) throw new Error(`An AU needs its two codes: add au: { manufacturer: "Abcd", subtype: "Efgh" } to the definition of "${plugin.name}"`);
+  if (formats.includes("au") && !plugin.au)
+    throw new Error(`An AU needs its two codes: add au: { manufacturer: "Abcd", subtype: "Efgh" } to the definition of "${plugin.name}"`);
   const outDir = resolve(options.outDir ?? join(dirname(entry), "dist"));
   const work = resolve(options.workDir ?? join(tmpdir(), "audiorective-plugin", plugin.id));
   const gen = join(work, "gen");
@@ -126,7 +129,10 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   await put(join(gen, "synth.h"), generateSynth(plugin));
   if (plugin.window) {
     const html = Buffer.from(await inlinePage(join(dirname(resolve(entry)), plugin.window.page)));
-    await put(join(gen, "ui.h"), `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`);
+    await put(
+      join(gen, "ui.h"),
+      `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`,
+    );
   } else await rm(join(gen, "ui.h"), { force: true });
 
   const made: string[] = [];
@@ -141,7 +147,18 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const root = await sdks(["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])], log);
     log(`compiling ${desktop.join(", ")}`);
     const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
-    const set = { GEN: gen, SDKS: root, NAME: plugin.name, BUNDLE_ID: plugin.id, VERSION: plugin.version, VENDOR: plugin.vendor || plugin.name, FORMATS: wanted.join(";"), AU_VENDOR: plugin.au?.manufacturer ?? "", AU_CODE: plugin.au?.subtype ?? "", CMAKE_BUILD_TYPE: "Release" };
+    const set = {
+      GEN: gen,
+      SDKS: root,
+      NAME: plugin.name,
+      BUNDLE_ID: plugin.id,
+      VERSION: plugin.version,
+      VENDOR: plugin.vendor || plugin.name,
+      FORMATS: wanted.join(";"),
+      AU_VENDOR: plugin.au?.manufacturer ?? "",
+      AU_CODE: plugin.au?.subtype ?? "",
+      CMAKE_BUILD_TYPE: "Release",
+    };
     const cmake = join(work, "cmake");
     await run("cmake", ["-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
     await run("cmake", ["--build", cmake, "--parallel", "8"], "Compiling");
@@ -162,11 +179,44 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const [command, first] = zig();
     const dir = join(work, `${plugin.name}.wclap`);
     await mkdir(dir, { recursive: true });
-    const flags = ["--target=wasm32-wasi", "-O3", "-ffp-contract=off", "-msimd128", "-w", `-I${native}`, `-I${gen}`, `-I${join(root, "clap", "include")}`];
-    await run(command, [...first, "cc", ...flags, "-std=gnu11", "-c", "-o", join(work, "plugin.o"), join(native, "plugin.c")], "Compiling the WebCLAP");
-    await run(command, [...first, "c++", ...flags, "-std=c++17", "-fno-exceptions", "-c", "-o", join(work, "entry.o"), join(native, "entry.cpp")], "Compiling the WebCLAP");
+    const flags = [
+      "--target=wasm32-wasi",
+      "-O3",
+      "-ffp-contract=off",
+      "-msimd128",
+      "-w",
+      `-I${native}`,
+      `-I${gen}`,
+      `-I${join(root, "clap", "include")}`,
+    ];
+    await run(
+      command,
+      [...first, "cc", ...flags, "-std=gnu11", "-c", "-o", join(work, "plugin.o"), join(native, "plugin.c")],
+      "Compiling the WebCLAP",
+    );
+    await run(
+      command,
+      [...first, "c++", ...flags, "-std=c++17", "-fno-exceptions", "-c", "-o", join(work, "entry.o"), join(native, "entry.cpp")],
+      "Compiling the WebCLAP",
+    );
     const exports = ["--export=clap_entry", "--export=malloc", "--export=free", "--export-table", "--growable-table"].map((x) => `-Wl,${x}`);
-    await run(command, [...first, "cc", "--target=wasm32-wasi", "-mexec-model=reactor", "-O3", "-s", "-o", join(dir, "module.wasm"), join(work, "plugin.o"), join(work, "entry.o"), ...exports], "Linking the WebCLAP");
+    await run(
+      command,
+      [
+        ...first,
+        "cc",
+        "--target=wasm32-wasi",
+        "-mexec-model=reactor",
+        "-O3",
+        "-s",
+        "-o",
+        join(dir, "module.wasm"),
+        join(work, "plugin.o"),
+        join(work, "entry.o"),
+        ...exports,
+      ],
+      "Linking the WebCLAP",
+    );
     await place(dir);
   }
   return made;

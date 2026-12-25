@@ -15,7 +15,17 @@ export async function inlinePage(file: string): Promise<string> {
       format: "iife",
       target: "safari16",
       logLevel: "silent",
-      loader: { ".woff2": "dataurl", ".woff": "dataurl", ".ttf": "dataurl", ".png": "dataurl", ".jpg": "dataurl", ".svg": "dataurl", ".webp": "dataurl", ".wav": "dataurl", ".mp3": "dataurl" },
+      loader: {
+        ".woff2": "dataurl",
+        ".woff": "dataurl",
+        ".ttf": "dataurl",
+        ".png": "dataurl",
+        ".jpg": "dataurl",
+        ".svg": "dataurl",
+        ".webp": "dataurl",
+        ".wav": "dataurl",
+        ".mp3": "dataurl",
+      },
     });
     return Object.fromEntries(out.outputFiles.map((f) => [f.path.endsWith(".css") ? "css" : "js", f.text])) as { css?: string; js?: string };
   };
@@ -31,6 +41,9 @@ export async function inlinePage(file: string): Promise<string> {
     html = html.includes("</body>") ? html.replace("</body>", () => `${script}</body>`) : html + script;
   }
   const left = html.match(/<(?:script|link|img)\b[^>]*(?:src|href)="(?!data:|#)([^"]+)"/);
-  if (left) throw new Error(`${file}: "${left[1]}" stays outside the page, and a plugin window cannot fetch it. Use a relative script or stylesheet, or a data: URL`);
+  if (left)
+    throw new Error(
+      `${file}: "${left[1]}" stays outside the page, and a plugin window cannot fetch it. Use a relative script or stylesheet, or a data: URL`,
+    );
   return html;
 }

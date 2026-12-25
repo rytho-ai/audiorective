@@ -16,12 +16,19 @@ async function main([command, entry, ...rest]: string[]): Promise<void> {
   }
   if (command === "check") {
     const plugin = await checkPlugin(entry);
-    return console.log(`${plugin.name}: ready. ${Object.keys(plugin.modules).length} modules, ${plugin.params.length} knobs, ${plugin.voices} voices${plugin.window ? ", a window" : ""}`);
+    return console.log(
+      `${plugin.name}: ready. ${Object.keys(plugin.modules).length} modules, ${plugin.params.length} knobs, ${plugin.voices} voices${plugin.window ? ", a window" : ""}`,
+    );
   }
   const formats = flags.get("--formats")?.split(",");
   const unknown = formats?.find((f) => !FORMATS.includes(f));
   if (unknown !== undefined) throw new Error(`There is no format "${unknown}"; there is ${FORMATS.join(", ")}`);
-  const made = await buildPlugin({ entry, outDir: flags.get("--out"), formats: formats as PluginFormat[] | undefined, log: (line) => console.log(line) });
+  const made = await buildPlugin({
+    entry,
+    outDir: flags.get("--out"),
+    formats: formats as PluginFormat[] | undefined,
+    log: (line) => console.log(line),
+  });
   for (const file of made) console.log(`made ${file}`);
 }
 main(process.argv.slice(2)).catch((error: Error) => {

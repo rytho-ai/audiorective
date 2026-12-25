@@ -31,7 +31,7 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
   const stops: (() => void)[] = [];
   const put = (i: number) => {
     const p = plugin.params[i]!;
-    (wired!.modules[p.module]!.params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
+    ((p.module === "keys" ? wired!.keys : wired!.modules[p.module]!).params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
   };
   // a drawing hand gives new samples faster than they cross over: the latest waits its turn, those between are left out
   const busy = new Map<string, boolean>();

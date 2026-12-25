@@ -1,6 +1,7 @@
 import { dspSpecOf, type DspSpec } from "@audiorective/core/internal";
 import type { JackRef, Plugin, PluginParamInfo } from "../definePlugin";
-import { KEY_JACKS } from "../definePlugin";
+import { KEY_JACKS, KEY_MONO } from "../definePlugin";
+import { KEY_KERNEL } from "../keyRules";
 import { KernelError } from "./errors";
 import { kernelToC as convert } from "./kernelToC";
 
@@ -17,6 +18,13 @@ const kernelToC = convert as (spec: DspSpec, name: string | undefined, options: 
 const MIX = "voice-mix"; // core's VoiceMix is built from native nodes; its C is written by hand below
 const quote = (s: string) => JSON.stringify(s);
 const real = (x: number) => (Number.isInteger(x) ? `${x}.0` : String(x));
+
+/** The note rules as C, for `native/keys.h`. */
+function keysC(): string {
+  const inputs = ["a", "b", "t"].map((key) => ({ key, voices: false }));
+  const spec = { type: "ar_keys", kernel: KEY_KERNEL, inputs, outputs: [], params: [], mods: [] } as unknown as DspSpec;
+  return kernelToC(spec, "ar_keys", { states: 1, live: false, reportBase: 0 }).c;
+}
 
 /** Turns a plugin into `synth.h`. Throws `KernelError` with every module that has no plugin version. */
 export function generateSynth(plugin: Plugin): string {
@@ -49,8 +57,6 @@ export function generateSynth(plugin: Plugin): string {
       problems.push(`${m}: ${error.message}`);
     }
   }
-  const usesBend = plugin.cables.find(([a]) => a.module === "keys" && !(KEY_JACKS as readonly string[]).includes(a.jack));
-  if (usesBend) problems.push(`cables: keys.${usesBend[0].jack} has no plugin version yet`);
   if (problems.length) throw new KernelError(`"${plugin.name}" cannot become a plugin:\n${problems.map((p) => `  ${p}`).join("\n")}`);
 
   const order: string[] = [];
@@ -62,37 +68,67 @@ export function generateSynth(plugin: Plugin): string {
   }
   const kernel = (m: string) => kernels.get(plugin.modules[m]!.type)!;
   const port = (m: string, dir: "inputs" | "outputs", jack: string) => specs.get(m)![dir].findIndex((p) => p.key === jack);
-  const voiced = (r: JackRef) => r.module === "keys" || (r.module !== "out" && plugin.modules[r.module]!.describe().jacks[r.jack]!.voices === true);
+  const voiced = (r: JackRef) =>
+    r.module === "keys" ? !KEY_MONO.includes(r.jack) : r.module !== "out" && plugin.modules[r.module]!.describe().jacks[r.jack]!.voices === true;
   const source = (r: JackRef) =>
-    r.module === "keys" ? `s->keys.out[${KEY_JACKS.indexOf(r.jack as "pitch")}]` : isMix(r.module) ? `s->${r.module}.out + ${r.jack === "left" ? 0 : 1}` : `s->${r.module}.out[${port(r.module, "outputs", r.jack)}]`;
+    r.module === "keys"
+      ? `s->keys.out[${KEY_JACKS.indexOf(r.jack as "pitch")}]`
+      : isMix(r.module)
+        ? `s->${r.module}.out + ${r.jack === "left" ? 0 : 1}`
+        : `s->${r.module}.out[${port(r.module, "outputs", r.jack)}]`;
   const target = (r: JackRef) => (isMix(r.module) ? `s->${r.module}.in` : `s->${r.module}.in[${port(r.module, "inputs", r.jack)}]`);
-  const copy = ([a, b]: readonly [JackRef, JackRef]) => `  for (int v = 0; v < ${voiced(b) ? "VOICES" : 1}; v++) memcpy((${target(b)})[v], (${source(a)})[v], (size_t)n * 4);\n`;
-  const place = (m: string, param: string) => (isMix(m) ? `s->${m}.${param}` : `s->${m}.par[${specs.get(m)!.params.findIndex((p) => p.key === param)}]`);
+  // cables into one jack add up, in single precision and in the order given, as in the browser; one signal reaches every voice
+  const arrive = (to: string, voices: number, cables: readonly JackRef[]) =>
+    cables
+      .map(
+        (a, i) =>
+          `  for (int v = 0; v < ${voices}; v++) for (int i = 0; i < n; i++) (${to})[v][i] ${i ? "+=" : "="} (${source(a)})[${voiced(a) ? "v" : 0}][i];\n`,
+      )
+      .join("");
+  const into = (module: string) => {
+    const jacks = new Map<string, JackRef[]>();
+    for (const [a, b] of plugin.cables) if (b.module === module) jacks.set(b.jack, [...(jacks.get(b.jack) ?? []), a]);
+    return [...jacks];
+  };
+  const KEYS = { glide: "s->keys.k.v_glide", bend: "s->keys.range" } as Record<string, string>;
+  const place = (m: string, param: string) =>
+    m === "keys" ? KEYS[param]! : isMix(m) ? `s->${m}.${param}` : `s->${m}.par[${specs.get(m)!.params.findIndex((p) => p.key === param)}]`;
   const amount = (p: Pick<PluginParamInfo, "spec">, v: number | string | boolean) => (typeof v === "string" ? p.spec.choices!.indexOf(v) : Number(v));
   const knob = (p: PluginParamInfo) => {
     const names = p.spec.choices ?? (typeof p.spec.default === "boolean" ? ["off", "on"] : []);
     if (names.length > 32) throw new KernelError(`params.${p.id}: a plugin knob has at most 32 choices; this has ${names.length}`);
     const [min, max] = names.length ? [0, names.length - 1] : [p.spec.min ?? 0, p.spec.max ?? 1];
     const unit = p.spec.unit && p.spec.unit !== "normalized" ? p.spec.unit : "";
-    return `  {${[p.id, `${p.module}.${p.param}`, p.label, unit].map(quote).join(", ")}, ${p.spec.scale === "log" ? 1 : 0}, ${names.length}, {${names.map(quote).join(", ") || "0"}}, ${real(min)}, ${real(max)}, ${real(amount(p, p.start))}},`;
+    return `  {${[p.id, `${p.module}.${p.param}`, p.label, unit].map(quote).join(", ")}, ${p.spec.scale === "log" ? 1 : 0}, ${real(names.length ? 0 : (p.spec.step ?? 0))}, ${names.length}, {${names.map(quote).join(", ") || "0"}}, ${real(min)}, ${real(max)}, ${real(amount(p, p.start))}},`;
   };
   const data = Object.entries(plugin.data).map(([id, d]) => {
     const tables = Object.entries(specs.get(d.module)!.kernel.tables ?? {});
     const i = tables.findIndex(([k]) => k === d.table);
     if (i < 0) throw new KernelError(`data.${id}: ${d.module} has no table "${d.table}"; it has ${tables.map(([k]) => k).join(", ") || "none"}`);
     const start = d.start && Array.from(d.start, (x) => `${real(Math.fround(x))}f`).join(",");
-    return { id, start, startLength: d.start?.length ?? 0, max: tables[i]![1].length, bits: d.length ? 16 : 32, table: `&s->${d.module}.tab[${i}]`, length: d.length ? `${place(d.module, d.length)} = (float)n;` : "(void)n;" };
+    return {
+      id,
+      start,
+      startLength: d.start?.length ?? 0,
+      max: tables[i]![1].length,
+      bits: d.length ? 16 : 32,
+      table: `&s->${d.module}.tab[${i}]`,
+      length: d.length ? `${place(d.module, d.length)} = (float)n;` : "(void)n;",
+    };
   });
   const mixes = names.filter(isMix);
   const settings = (m: string) =>
     Object.entries(plugin.settings[m] ?? {})
       .map(([p, v]) => ` ${place(m, p)} = (float)${real(amount({ spec: plugin.modules[m]!.describe().params[p]! }, v))};`)
       .join("");
-  const outs = (["left", "right"] as const).map((j) => source(plugin.cables.find(([, b]) => b.module === "out" && b.jack === j)![0]));
+  const keySettings = Object.entries(plugin.settings.keys ?? {})
+    .map(([p, v]) => (p === "voices" ? ` keys_voices(&s->keys, ${real(Number(v))});` : ` ${place("keys", p)} = (float)${real(Number(v))};`))
+    .join("");
   const n = plugin.params.length;
 
   return `/* ${plugin.name}: generated by @audiorective/plugin/build; do not edit */
 #include "rt.h"
+${keysC()}
 #include "keys.h"
 #define PLUG_NAME ${quote(plugin.name)}
 #define PLUG_ID ${quote(plugin.id)}
@@ -104,7 +140,7 @@ export function generateSynth(plugin: Plugin): string {
 #define DATA_COUNT ${data.length}
 ${[...kernels.values()].map((k) => k.c).join("\n")}
 /* path: the module param it turns */
-typedef struct { const char *id, *path, *label, *unit; int log, steps; const char *names[32]; double min, max, def; } Knob;
+typedef struct { const char *id, *path, *label, *unit; int log; double step; int steps; const char *names[32]; double min, max, def; } Knob;
 static const Knob KNOB[KNOBS + 1] = {
 ${plugin.params.map(knob).join("\n")}
 };
@@ -130,17 +166,20 @@ static Table *data_table(Synth *s, int i) { (void)s; switch (i) { ${data.map((d,
 static void data_length(Synth *s, int i, int n) { (void)s; (void)n; switch (i) { ${data.map((d, i) => `case ${i}: ${d.length} break;`).join(" ")} } }
 /* fills the shared tables; once, before the first synth is made */
 static void synth_tables(void) { ${[...kernels.values()].map((k) => `${k.name}_tables();`).join(" ")} }
-static void synth_put(Synth *s) { (void)s; ${plugin.params.map((p, i) => `${place(p.module, p.param)} = (float)s->knob[${i}];`).join(" ")} }
+static void synth_put(Synth *s) { (void)s; ${plugin.params.map((p, i) => (p.module === "keys" && p.param === "voices" ? `keys_voices(&s->keys, s->knob[${i}]);` : `${place(p.module, p.param)} = (float)s->knob[${i}];`)).join(" ")} }
 static void synth_was(Synth *s) { (void)s; ${mixes.map((m) => `s->${m}.was = s->${m}.level;`).join(" ")} }
 /* the bytes of memory synth_init needs at this rate; writes over s */
 static size_t synth_room(Synth *s, double sr) {
   size_t n = 0; (void)s; (void)sr;
-${names.filter((m) => !isMix(m)).map((m) => `  n += ${kernel(m).name}_room(&s->${m}, ${voicesOf(m)}, sr);`).join("\n")}
+${names
+  .filter((m) => !isMix(m))
+  .map((m) => `  n += ${kernel(m).name}_room(&s->${m}, ${voicesOf(m)}, sr);`)
+  .join("\n")}
   return n;
 }
 /* mem: that many bytes, aligned to 16; the caller keeps them as long as the synth lives. Neither allocates, so it may run on the audio thread */
 static void synth_init(Synth *s, double sr, char *mem) {
-  memset(s, 0, sizeof *s); s->sr = sr; s->glide = 1 - exp(-128 / (0.01 * sr)); keys_init(&s->keys, VOICES, sr);
+  memset(s, 0, sizeof *s); s->sr = sr; s->glide = 1 - exp(-128 / (0.01 * sr)); keys_init(&s->keys, VOICES, sr);${keySettings}
 ${names.map((m) => (isMix(m) ? `  s->${m}.level = ${real(Number(plugin.modules[m]!.describe().params.level!.default))};` : `  mem = ${kernel(m).name}_init(&s->${m}, ${voicesOf(m)}, sr, mem);`) + settings(m)).join("\n")}
   (void)mem;
   for (int i = 0; i < KNOBS; i++) s->knob[i] = KNOB[i].def;
@@ -151,7 +190,7 @@ static void synth_process(Synth *s, const double *target, float *l, float *r, in
   const int at = (int)(s->frame & 127);
   if (at == 0) {
     synth_was(s);
-    for (int i = 0; i < KNOBS; i++) { const double d = target[i] - s->knob[i]; s->knob[i] = KNOB[i].steps || fabs(d) < 1e-6 * (KNOB[i].max - KNOB[i].min) ? target[i] : s->knob[i] + d * s->glide; }
+    for (int i = 0; i < KNOBS; i++) { const double d = target[i] - s->knob[i]; s->knob[i] = KNOB[i].steps || KNOB[i].step > 0 || fabs(d) < 1e-6 * (KNOB[i].max - KNOB[i].min) ? target[i] : s->knob[i] + d * s->glide; }
     synth_put(s);
   }
   const double f0 = (double)s->frame; (void)f0;
@@ -159,14 +198,14 @@ static void synth_process(Synth *s, const double *target, float *l, float *r, in
 ${order
   .map(
     (m) =>
-      plugin.cables
-        .filter(([, b]) => b.module === m)
-        .map(copy)
+      into(m)
+        .map(([jack, from]) => arrive(target({ module: m, jack }), plugin.modules[m]!.describe().jacks[jack]!.voices ? plugin.voices : 1, from))
         .join("") + (isMix(m) ? `  mix_process(&s->${m}, at, n);` : `  ${kernel(m).name}_process(&s->${m}, ${voicesOf(m)}, f0, n);`),
   )
   .join("\n")}
-  memcpy(l, (${outs[0]})[0], (size_t)n * 4); memcpy(r, (${outs[1]})[0], (size_t)n * 4);
-  s->frame += n;
+${into("out")
+  .map(([jack, from]) => arrive(`(float (*)[128])${jack === "left" ? "l" : "r"}`, 1, from))
+  .join("")}  s->frame += n;
 }
 `;
 }

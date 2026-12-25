@@ -21,13 +21,14 @@ export default definePlugin({
   modules: { env: Env, osc: Osc, mix: VoiceMix },
   cables: ({ keys, env, osc, mix, out }) => [
     [keys.pitch, osc.pitch],
+    [keys.bend, osc.pitch], // the pitch wheel; without this cable it does nothing
     [keys.gate, env.gate],
     [env.env, osc.amp],
     [osc.out, mix.in],
     [mix.left, out.left],
     [mix.right, out.right],
   ],
-  params: { bright: "osc.bright", attack: "env.attack" },
+  params: { bright: "osc.bright", attack: "env.attack", glide: "keys.glide" },
   window: { page: "ui/index.html", width: 640, height: 400 },
 });
 ```
@@ -50,6 +51,27 @@ audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, w
 
 A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule` and `FeedbackDelayModule` of `@audiorective/effects/modules` are effects that can become part of a plugin.
 
+Cables that end in one jack add up. A signal there is one of, such as the wheel, reaches every voice.
+
+## What the player sends
+
+`keys` has these jacks:
+
+| Jack       | Signal                                                             |
+| ---------- | ------------------------------------------------------------------ |
+| `pitch`    | per voice, 1 per octave, 0 at C4                                   |
+| `gate`     | per voice, 1 while the key is down or the sustain pedal keeps it   |
+| `velocity` | per voice, 0 to 1                                                  |
+| `trig`     | per voice, 1 for 5 ms at every new note                            |
+| `bend`     | the pitch wheel in octaves; cable it to every jack `pitch` goes to |
+| `mod`      | the mod wheel, 0 to 1                                              |
+
+It is set and turned like a module, in `settings: { keys: { … } }` and as knobs in `params`:
+
+- `keys.glide`: seconds from note to note while the voice still sounds, 0 to 1. Default 0.
+- `keys.bend`: how far the wheel reaches, 0 to 12 semitones. Default 2.
+- `keys.voices`: how many of `voices` play. With 1, or `voices: 1`, the synth plays one note at a time and goes back to a key still held; glide is heard best there.
+
 ## What a project keeps
 
 - Every knob in `params`.
@@ -66,7 +88,7 @@ A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `l
 
 - Instruments only, no effects.
 - Every module is a `dsp()` module, except `VoiceMix`.
-- Notes, velocity and the sustain pedal arrive; pitch bend and glide do not.
+- Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
 - The window works on Linux. On a Mac the plugin shows the DAW's own sliders, and the AU build has not been run yet. Windows is untested.
 
 How the C side works is in [native/README.md](native/README.md). Complete examples are `experiments/mochi` and `experiments/draw-synth`.
