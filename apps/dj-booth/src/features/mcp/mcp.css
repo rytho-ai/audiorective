@@ -71,6 +71,28 @@
   overflow-wrap: anywhere;
   user-select: all;
 }
+.set-row.mcp-cmds[hidden] {
+  display: none;
+}
+.mcp-start-head {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.btn.mcp-start-btn {
+  height: 38px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.btn.on.mcp-start-btn:hover {
+  background: var(--text-2);
+}
+/* the line is there to be seen, not read: a few lines, the rest scrolls */
+.mcp-start-cmd {
+  max-height: 72px;
+  overflow: auto;
+  color: var(--muted);
+}
 @media (max-width: 640px) {
   .mcp-cmd-row {
     grid-template-columns: minmax(0, 1fr) auto;

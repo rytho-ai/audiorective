@@ -429,3 +429,23 @@
 .st-num[data-setting="mcp-port"] {
   width: 80px;
 }
+.st-start {
+  display: grid;
+  gap: 8px;
+  padding: 4px 0 10px;
+}
+.st-start[hidden] {
+  display: none;
+}
+.st-start .st-seg .pill {
+  flex: 1;
+}
+.st-start-btn {
+  height: 36px;
+}
+/* The line is there to be seen, not read: a few lines, the rest scrolls. */
+.st-start-cmd {
+  max-height: 64px;
+  overflow: auto;
+  color: var(--muted);
+}

@@ -150,7 +150,7 @@ export const shell = {
   "agent.connect": "允許外部 Agent 連線",
   "agent.reconnect": "重新連線",
   "agent.how": "固定加入",
-  "agent.how.intro": "上面那一行只連這一次。如果想讓 Agent 每次開啟都能用 Staffroom，可以改成固定加入。",
+  "agent.how.intro": "「複製並連線」只連這一次。如果想讓 Agent 每次開啟都能用 Staffroom，可以改成固定加入。",
   "agent.copy": "複製",
   "agent.how.register": "在終端機執行其中一行：",
   "agent.copyClaude": "複製 Claude Code 指令",

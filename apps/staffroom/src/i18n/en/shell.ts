@@ -158,7 +158,7 @@ export const shell: Messages<typeof zh> = {
   "agent.connect": "Allow an external agent to connect",
   "agent.reconnect": "Reconnect",
   "agent.how": "Add it for good",
-  "agent.how.intro": "The line above connects one session. To have Staffroom in every session of your agent, add it once instead.",
+  "agent.how.intro": '"Copy and connect" joins one session. To have Staffroom in every session of your agent, add it once instead.',
   "agent.copy": "Copy",
   "agent.how.register": "Run one of these in a terminal.",
   "agent.copyClaude": "Copy the Claude Code command",

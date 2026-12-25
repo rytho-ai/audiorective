@@ -15,15 +15,16 @@ function relayArgs(port: number, origin: string): string[] {
 /**
  * One line per agent that starts it with the relay for this session only and gives it `prompt` as its first message: pasted into a terminal,
  * the agent joins the page by itself. Nothing is saved in the agent's settings, so it can be pasted again and again. For a shell that knows
- * single quotes (bash, zsh, PowerShell 7.3 and later); `prompt` must have none. Claude Code may use this relay's tools without asking each time.
+ * single quotes (bash, zsh, PowerShell 7.3 and later); one in `prompt` becomes a typographic one. Claude Code may use this relay's tools without asking each time.
  */
 export function startCommands(name: string, port: number, prompt: string, origin: string = pageOrigin()): { claude: string; codex: string } {
   const args = relayArgs(port, origin);
+  const message = prompt.replaceAll("'", "’");
   const config = JSON.stringify({ mcpServers: { [name]: { command: "npx", args } } });
   return {
     // The prompt goes first: the options after it take any number of values and would swallow it.
-    claude: `claude '${prompt}' --allowedTools mcp__${name} --mcp-config '${config}'`,
-    codex: `codex -c 'mcp_servers.${name}={command="npx",args=${JSON.stringify(args)}}' '${prompt}'`,
+    claude: `claude '${message}' --allowedTools mcp__${name} --mcp-config '${config}'`,
+    codex: `codex -c 'mcp_servers.${name}={command="npx",args=${JSON.stringify(args)}}' '${message}'`,
   };
 }
 

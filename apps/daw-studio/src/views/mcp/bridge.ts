@@ -23,6 +23,8 @@ export interface McpStatus {
 export const mcpStatus = cell<McpStatus>({ state: "off", reason: null });
 /** Whether the browser holds the connection back: then "unreachable" says nothing about the relay. */
 export const mcpAccess = cell<LocalAccess>(null);
+/** The last tool the agent called, so a person sees it at work. */
+export const mcpLast = cell<string | null>(null);
 let reconnectNow: (() => void) | null = null;
 /** Ask the bridge to try again at once (after a "replaced by another page" or a long back-off). */
 export const mcpReconnect = () => reconnectNow?.();
@@ -40,6 +42,7 @@ export function externalAgentTools(app: App): McpTool[] {
     async call(args: unknown) {
       const before = snapshotClips(app);
       const result = await tool.call(args);
+      mcpLast.value = tool.name;
       recordToolResult(app, tool.name, isRecord(args) ? args : {}, result.content, !!result.isError, before);
       return result;
     },
@@ -69,6 +72,8 @@ export function installMcpBridge(app: App): () => void {
       let everConnected = false;
       mcpStatus.value = { state: "connecting", reason: null };
       const handle = connectMcpBridge(externalAgentTools(app), `ws://127.0.0.1:${port}`, {
+        // The person has just pasted the line and is watching: look again soon, not after a long back-off.
+        maxReconnectMs: 1500,
         onStatus: (connected) => {
           if (mine !== generation) return;
           if (connected) everConnected = true;
