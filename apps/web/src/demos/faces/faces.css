@@ -432,8 +432,8 @@
   filter: brightness(1.38);
   transform: translate(-50%, -45%);
 }
-.face0 .cells button:hover {
-  outline-offset: 0.22cqw;
+.face0 .cells button:hover:not(:focus-visible) {
+  outline: none;
   filter: brightness(1.22);
 }
 .face2 .cells button[aria-pressed="true"]:before,
