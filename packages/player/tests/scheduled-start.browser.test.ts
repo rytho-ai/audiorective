@@ -321,18 +321,20 @@ for (const command of ["pause", "stop", "load", "setStretch", "dispose"] as cons
     player.output.connect(analyser);
     const buffer = bands(context);
     await player.load(buffer);
-    const when = context.currentTime + 0.25;
+    const when = context.currentTime + 0.5; // start-up allowance: the command below must land before it
     expect(await player.play({ when })).toBe(when);
     if (command === "load") await player.load(buffer);
     else if (command === "setStretch") await player.setStretch(1);
     else player[command]();
     expect(context.currentTime).toBeLessThan(when);
     if (command !== "dispose") expect(view(player).isPlaying).toBe(false);
-    for (let i = 0; i < 6; i++) {
-      await delay(60);
+    // Listen until the audio clock is past `when`. A fixed 360 ms of page time once moved a CI runner's audio clock by only 252 ms.
+    let heardUntil: number;
+    do {
+      await delay(20);
+      heardUntil = context.currentTime;
       expect(peak(analyser)).toBeLessThan(0.001);
-    }
-    expect(context.currentTime).toBeGreaterThan(when + 0.05);
+    } while (heardUntil < when + 0.1);
   });
 }
 

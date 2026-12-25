@@ -221,7 +221,9 @@ test("closing the caller's live context fails a pending take visibly", async () 
   const recorder = new AudioRecorder(context, { channels: 1 });
   disposers.push(() => recorder.dispose());
   await context.resume();
-  const pending = recorder.record({ when: context.currentTime + 0.1, length: 0.4 });
+  // Far ahead, so the take is still armed however late this page looks: `startsAt` clears when the capture starts.
+  // With a start 0.1 s ahead, a busy CI runner polled only after that and waited for a value that never came back.
+  const pending = recorder.record({ when: context.currentTime + 60, length: 0.4 });
   await vi.waitFor(() => expect(recorder.cells.startsAt.value).not.toBeNull());
   await context.close();
   await expect(pending).rejects.toThrow("AudioRecorder AudioContext closed during recording.");
