@@ -1,7 +1,7 @@
-// The plugin's note rules (keyRules.ts) and MidiToCv's are two pieces of code. Random playing through both has to give the same signals.
+// The plugin steps the key rules sample by sample; MidiToCv plays the same rules ahead of time and writes automation. Random playing through both has to give the same signals.
 import { MidiToCv } from "@audiorective/midi/web";
 import { describe, expect, it } from "vitest";
-import { advance, allNotesOff, newKeys, noteOff, noteOn, setPedal, setVoices, settle } from "../src/keyRules";
+import { advance, allNotesOff, newKeys, noteOff, noteOn, setPedal, setVoices, settle } from "@audiorective/midi/internal";
 
 const RATE = 48000;
 const FRAMES = 36000;
@@ -111,7 +111,6 @@ describe("the plugin's note rules", () => {
       OUTPUTS.forEach((_, o) => a[o]!.forEach((x, v) => expect(x.findIndex((y, i) => Math.abs(y - b[o]![v]![i]!) > 1e-6)).toBe(-1)));
     }
   });
-  // here MidiToCv goes wrong: what it had scheduled for the end of the 4 ms still happens
   it("forget a strike that a newer one overtook", () => {
     const two = rules(
       [

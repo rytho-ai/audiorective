@@ -250,3 +250,42 @@ export function setVoices(k: Keys, voices: number): void {
     k.stacked = 1;
   }
 }
+
+/** The rules as text, for a build that turns them into another language. Every function above must be in this list. */
+const RULES = [
+  `const GATE_DIP = ${GATE_DIP}, TRIGGER = ${TRIGGER}, MAX = ${MAX}, STACK = ${STACK};`,
+  ...[
+    pitchOf,
+    moveTo,
+    sound,
+    settle,
+    advance,
+    strike,
+    silence,
+    unstack,
+    pickVoice,
+    pushKey,
+    strikeOn,
+    noteOn,
+    release,
+    sounds,
+    noteOff,
+    setPedal,
+    allNotesOff,
+    setVoices,
+  ].map(String),
+].join("\n");
+/** The rules as a kernel for the build of `@audiorective/plugin`. Every function its `native/keys.h` calls has to be called here once, with arguments of the same kinds. */
+export const KEY_KERNEL = {
+  prelude: RULES,
+  state: newKeys,
+  sample({ state: k, inputs: { a, b, t } }: { state: Keys; inputs: Readonly<Record<string, number>> }): void {
+    settle(k, a!, t!);
+    advance(k, a!);
+    noteOn(k, a!, b!, t!);
+    noteOff(k, a!, b!);
+    setPedal(k, a!);
+    setVoices(k, a!);
+    allNotesOff(k);
+  },
+};

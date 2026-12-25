@@ -1,7 +1,7 @@
 import { dspSpecOf, type DspSpec } from "@audiorective/core/internal";
 import type { JackRef, Plugin, PluginParamInfo } from "../definePlugin";
 import { KEY_JACKS, KEY_MONO } from "../definePlugin";
-import { KEY_KERNEL } from "../keyRules";
+import { KEY_KERNEL } from "@audiorective/midi/internal";
 import { KernelError } from "./errors";
 import { kernelToC as convert } from "./kernelToC";
 

@@ -1,4 +1,4 @@
-/* Notes to signals. The rules are generated from src/keyRules.ts (ar_keys_*); here they meet the events and the audio. */
+/* Notes to signals. The rules are generated from keyRules.ts of @audiorective/midi, which MidiToCv plays by too (ar_keys_*); here they meet the events and the audio. */
 #ifndef AR_KEYS_H
 #define AR_KEYS_H
 enum { KEY_PITCH, KEY_GATE, KEY_VELOCITY, KEY_TRIG, KEY_BEND, KEY_MOD, KEY_OUTS };
