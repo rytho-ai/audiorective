@@ -68,7 +68,7 @@ The real-time criterion is therefore met by the plugin's own cost but not by the
 
 Needs Apple's command line tools (`xcode-select --install`) and cmake (`brew install cmake`); no Node.
 
-    git clone --depth 1 --branch experiment/vst-probe https://github.com/rytho-ai/audiorective.git audiorective-vst
+    git clone --depth 1 --branch feat/plugin https://github.com/rytho-ai/audiorective.git audiorective-vst
     cd audiorective-vst/experiments/vst
     ./build-mac.sh
 
