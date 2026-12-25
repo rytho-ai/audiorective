@@ -1,4 +1,5 @@
 import { effect } from "@audiorective/core";
+import { countInClicks } from "@audiorective/clock";
 import { AudioRecorder, MicrophoneInput } from "@audiorective/recorder";
 import type { RecordedAudioSpan } from "@audiorective/recorder";
 import { createOpfsAudioMediaWriter } from "@audiorective/daw/runtime";
@@ -8,6 +9,7 @@ import type { MidiTake } from "@audiorective/midi";
 import type { App } from "../../app";
 import { getLiveKeyboard } from "../session/keyboard";
 import { settings } from "../../settings";
+import { click } from "../transport/metronome";
 import { t } from "../../i18n";
 import { recordElapsed, recordLatencyMs, recordLoopTakes, recordNote, recordPhase, recordSource } from "./state";
 import { checkpointTake, newCheckpointName } from "./recovery";
@@ -22,6 +24,8 @@ export interface Recording {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** Shown when a take cannot be placed; the library's English reason goes to the console, not the screen. */
 const placeFailed = () => t("record.placeFailed");
+/** How long before the count-in ends the transport is told to start: time to flush and load media. */
+const START_MARGIN_MS = 300;
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === "AbortError";
 
 /** A live signal source for the recorder: the microphone, or a page-made pulsing tone. */
@@ -75,20 +79,6 @@ async function openInput(app: App): Promise<Input> {
     toast(msg);
     return testSignal(app.ctx);
   }
-}
-
-function click(ctx: AudioContext, when: number, accent: boolean) {
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  const loud = accent && settings.metronomeAccent.value;
-  const volume = Math.max(0.0002, settings.metronomeVolume.value);
-  osc.frequency.value = loud ? 1760 : 1100;
-  gain.gain.setValueAtTime(0.0001, when);
-  gain.gain.exponentialRampToValueAtTime((loud ? 0.5 : 0.3) * volume, when + 0.002);
-  gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start(when);
-  osc.stop(when + 0.06);
 }
 
 const instances = new WeakMap<App, Recording>();
@@ -178,16 +168,19 @@ function build(app: App): Recording {
     const bars = settings.countInBars.value;
     if (bars > 0) {
       recordPhase.value = "count-in";
-      const barBeats = p.meterMap.barBeatsAt(startBeat);
-      const t0 = app.ctx.currentTime + 0.12;
-      const beatSec = 60 / p.tempoMap.bpmAtBeat(startBeat);
-      const n = Math.max(1, Math.round(barBeats)) * bars;
-      for (let k = 0; k < n; k++) click(app.ctx, t0 + k * beatSec, k % Math.max(1, Math.round(barBeats)) === 0);
+      const bpm = p.tempoMap.bpmAtBeat(startBeat);
+      const { currentTime, sampleRate } = app.ctx;
+      // On a whole frame, so the recorder and the transport begin on the same sample.
+      const end = Math.ceil((currentTime + 0.12 + (bars * p.meterMap.barBeatsAt(startBeat) * 60) / bpm) * sampleRate) / sampleRate;
+      for (const { when, downbeat } of countInClicks(ws.transport.bars, startBeat, { when: end, bpm, bars })) click(app.ctx, when, downbeat);
       let cancelled = false;
       countInCancel = () => (cancelled = true);
-      await sleep((t0 + n * beatSec - app.ctx.currentTime) * 1000 - 40);
+      // Wake up early and let the audio clock place the start exactly where the count-in ends.
+      await sleep((end - app.ctx.currentTime) * 1000 - START_MARGIN_MS);
       countInCancel = null;
       if (cancelled) return false;
+      await ws.play({ at: end });
+      return true;
     }
     await ws.play();
     return true;

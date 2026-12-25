@@ -1,9 +1,3 @@
-/* The menu follows the instrument's accent, including when rendered in the top layer. */
-:root {
-  --menu-accent: var(--accent, var(--gold, #f2cb92));
-  --menu-paper: #1c1d23;
-  --menu-edge: #ffffff26;
-}
 :where(button, select, summary, input):focus-visible {
   outline: 2px solid var(--menu-accent);
   outline-offset: 3px;
@@ -46,8 +40,7 @@
 #tips {
   max-width: 80ch;
 }
-.view-options,
-.instrument-menu {
+.view-options {
   position: fixed;
   margin: 0;
   padding: 6px;
@@ -69,43 +62,11 @@
   display: grid;
   gap: 6px;
 }
-.view-options strong,
-.instrument-menu small {
+.view-options strong {
   display: block;
   padding: 6px 10px;
   color: var(--menu-accent);
   font-size: 12px;
-}
-.instrument-menu button {
-  display: flex;
-  width: 100%;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 9px 12px;
-  min-height: 40px;
-  cursor: pointer;
-  text-align: left;
-}
-.instrument-menu button[aria-selected="true"] {
-  color: var(--menu-accent);
-  background: #ffffff0c;
-}
-.instrument-menu button[aria-selected="true"]::after {
-  content: "✓";
-}
-.instrument-menu button:is(:hover, :focus-visible) {
-  background: #ffffff1c;
-  outline: none;
-}
-.instrument-menu button:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 select:not([multiple]):not([size]) {
   appearance: none;
@@ -117,29 +78,12 @@ select:not([multiple]):not([size]) {
 select:not([multiple]):not([size]):hover {
   border-color: var(--menu-accent);
 }
-.instrument-menu {
-  width: max-content;
-  scrollbar-width: thin;
-  scrollbar-color: #ffffff44 transparent;
-}
-.instrument-menu button {
-  white-space: normal;
-}
-.instrument-menu button:focus-visible {
-  box-shadow: inset 0 0 0 1px var(--menu-accent);
-}
 #extra > select {
   align-self: center;
 }
 #tips {
   line-height: 1.55;
 }
-@media (pointer: coarse) {
-  .instrument-menu button {
-    min-height: 44px;
-  }
-}
-
 #settings summary {
   display: flex;
   gap: 8px;

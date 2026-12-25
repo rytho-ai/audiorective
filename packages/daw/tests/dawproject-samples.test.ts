@@ -66,6 +66,8 @@ function differences(a: Tree | undefined, b: Tree | undefined, path = "Project",
   }
   return out;
 }
+/** `toEqual` walks a recording element by element: that took most of a sample's test and ran into the timeout on a busy CI runner. */
+const sameBytes = (a: Uint8Array | undefined, b: Uint8Array) => a !== undefined && Buffer.compare(a, b) === 0;
 const xmlOf = (archive: Uint8Array) => strFromU8(unzipSync(archive)["project.xml"]);
 const midiClips = (project: Project) => project.tracks.flatMap((track) => track.clips).filter((clip): clip is MidiClip => clip.kind === "midi");
 const messages = (violations: string[]) => new Set(violations.map((line) => line.replace(/^[^ ]+ /, "")));
@@ -185,7 +187,7 @@ describe.each(samples)("sample $name", (sample) => {
     const after = unzipSync(saved);
     for (const [path, bytes] of Object.entries(before)) {
       if (path === "project.xml" || path === "metadata.xml" || path.endsWith("/")) continue;
-      expect(after[path], path).toEqual(bytes);
+      expect(sameBytes(after[path], bytes), path).toBe(true);
     }
     for (const path of Object.keys(after)) if (!(path in before)) expect(path.startsWith("audiorective/")).toBe(true);
     project.dispose();
@@ -467,7 +469,7 @@ describe("edits beyond one clip in a file another application wrote", () => {
     const out = new Uint8Array(await new Blob(chunks as BlobPart[]).arrayBuffer());
     expect(differences(parse(xmlOf(bytes)), parse(xmlOf(out)))).toEqual([]);
     for (const [path, content] of Object.entries(unzipSync(bytes)))
-      if (!path.endsWith("/") && path !== "project.xml" && path !== "metadata.xml") expect(unzipSync(out)[path], path).toEqual(content);
+      if (!path.endsWith("/") && path !== "project.xml" && path !== "metadata.xml") expect(sameBytes(unzipSync(out)[path], content), path).toBe(true);
     project.dispose();
   });
 });

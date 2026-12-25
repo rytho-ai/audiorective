@@ -8,7 +8,8 @@ All packages below use the `@audiorective/` scope.
 
 | Packages  | Role in Singing Garden                           |
 | --------- | ------------------------------------------------ |
-| `core`    | Schedule pitched voices and percussion samples.  |
+| `clock`   | Keep the island’s tempo, bars and swung steps.   |
+| `core`    | Play pitched voices and percussion samples.      |
 | `effects` | Mix the island through a shared channel.         |
 | `threejs` | Connect the island renderer to the audio engine. |
 
@@ -16,7 +17,7 @@ All packages below use the `@audiorective/` scope.
 
 **Note or drum → singer gain → stereo pan → garden mix**
 
-In [schedule and sing](./src/main.js), the app chooses note times and sends both [tone](./src/stage.js) and core’s `playSound` through the singer’s volume node. Dragging calls `spatial` to smooth gain and pan on the existing nodes. Keep pitch and the next beat untouched. Disconnect the two nodes when removing the singer.
+In [schedule and sing](./src/main.js), a `Clock` hands out the steps and the app sends both [tone](./src/stage.js) and core’s `playSound` through the singer’s volume node. Dragging calls `spatial` to smooth gain and pan on the existing nodes. Keep pitch and the next beat untouched. Disconnect the two nodes when removing the singer.
 
 ## Patterns to Explore
 
@@ -28,9 +29,9 @@ For camera-relative 3D sound, use `Spatial`. The garden uses a simpler stereo st
 
 ### Keep the choir together
 
-The garden schedules a short stretch of music ahead of the animation. When four drummers of the same kind hit together, each plays at half its individual level.
+One `Clock` hands every creature its steps ahead of the animation. The season and the time of day change its tempo. Odd steps add a small offset for the swing. When four drummers of the same kind hit together, each plays at half its individual level.
 
-[Audio time](../../core-time.md) · [`schedule()`](./src/main.js)
+[Your own code on every step](../../clock.md#run-your-own-code-on-every-step) · [`schedule()`](./src/main.js)
 
 ### Animate a note when it sounds
 

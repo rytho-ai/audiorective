@@ -395,22 +395,22 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.fillStyle = "#f2efe6";
     g.font = `900 56px ${TXTF()},sans-serif`;
     g.letterSpacing = "3px";
-    g.fillText("Downbeat", 420, 96, 300);
+    g.fillText("Downbeat", 420, 124, 300); // below the button row
     g.letterSpacing = "0px";
     g.fillStyle = "#ff9a2e";
     g.font = '600 18px "Barlow Condensed",sans-serif';
     g.letterSpacing = "2.5px";
-    g.fillText(translateLabel("Etude NO.1 · 120 BPM"), 742, 96);
+    g.fillText(translateLabel("Etude NO.1 · 120 BPM"), 742, 124);
     g.letterSpacing = "0px";
     const sc = String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0");
     for (let i = 0; i < 6; i++) {
       g.fillStyle = "#f2efe6";
-      g.fillRect(420 + i * 31, 116, 28, 40);
+      g.fillRect(420 + i * 31, 144, 28, 40);
       g.fillStyle = "#07080c";
       g.font = '800 28px "Barlow Condensed",sans-serif';
       g.textAlign = "center";
       g.textBaseline = "middle";
-      g.fillText(sc[i]!, 434 + i * 31, 137);
+      g.fillText(sc[i]!, 434 + i * 31, 165);
     }
     // speed-limit sign = combo
     const a = Math.max(0, 1 - (perf - S.popAt) / 170),
@@ -684,19 +684,19 @@ export function createDrum(cv: HTMLCanvasElement, g: CanvasRenderingContext2D, S
     g.textAlign = "left";
     g.fillStyle = "#3b2a22";
     g.font = `700 64px ${TXTF()},serif`;
-    g.fillText("Downbeat", 400, 105);
+    g.fillText("Downbeat", 400, 125);
     g.font = '500 17px "Fredoka",sans-serif';
     g.letterSpacing = "1px";
-    g.fillText(translateLabel("Etude No.1 · 120 BPM"), 400, 140);
+    g.fillText(translateLabel("Etude No.1 · 120 BPM"), 400, 160);
     g.letterSpacing = "0px";
     // score (the mockup showed none in this theme; a small line so setScore is visible everywhere)
     g.fillStyle = "#6b5243";
     g.font = `400 16px ${TXTF()},serif`;
-    g.fillText(translateLabel("Score"), 400, 178);
+    g.fillText(translateLabel("Score"), 400, 198);
     g.fillStyle = "#3b2a22";
     g.font = '700 26px "Fredoka",sans-serif';
     g.letterSpacing = "1.5px";
-    g.fillText(String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0"), 446, 180);
+    g.fillText(String(Math.min(999999, Math.floor(st.disp))).padStart(6, "0"), 446, 200);
     g.letterSpacing = "0px";
     // hanging combo tag
     const a = Math.max(0, 1 - (perf - S.popAt) / 200),

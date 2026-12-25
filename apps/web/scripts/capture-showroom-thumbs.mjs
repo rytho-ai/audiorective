@@ -68,8 +68,32 @@ const APPS = {
   "skiff-rack": async () => wait(2000),
 
   "draw-synth": async () => wait(2000),
-  "auto-pitch": async () => wait(2000),
-  "rhythm-game": async () => wait(2000),
+  // These two open on a card over an empty stage: start them, so the shot shows the app at work.
+  "auto-pitch": async (page) => {
+    // The guided first play would scroll the page and cover the lower half.
+    await page.evaluate(() => localStorage.setItem("first-play:pitch", "seen"));
+    await page.reload({ waitUntil: "load" });
+    await page.locator('.go[data-src="test"]').click();
+    await wait(6000);
+  },
+  "rhythm-game": async (page) => {
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    // Drum on the center keys through the first bars, so the shot shows hits and a running combo.
+    await page.evaluate(
+      (ms) =>
+        new Promise((done) => {
+          const press = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, key: code.at(-1).toLowerCase(), bubbles: true }));
+          let i = 0;
+          const drum = setInterval(() => {
+            const code = i++ % 2 ? "KeyJ" : "KeyF";
+            press("keydown", code);
+            press("keyup", code);
+          }, 25);
+          setTimeout(() => (clearInterval(drum), done()), ms);
+        }),
+      9000,
+    );
+  },
   "earshot-gallery": async (page) => {
     await page.getByRole("button", { name: "Explore Gallery" }).click();
     await wait(2500);

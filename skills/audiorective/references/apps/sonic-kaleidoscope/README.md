@@ -8,6 +8,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages  | Role in Sonic Kaleidoscope                                 |
 | --------- | ---------------------------------------------------------- |
+| `clock`   | Share each turn evenly between the mirrors.                |
 | `core`    | Play short slices of audio with individual gain envelopes. |
 | `effects` | Control the combined level of overlapping slices.          |
 
@@ -15,7 +16,7 @@ All packages below use the `@audiorective/` scope.
 
 **Source audio → collected fragments → overlapping grains**
 
-[source](./src/stage.js) supplies audio for the app’s collection. In [grains](./src/main.js), inspect how the active fragments determine playback choices. The app selects the material and pattern while core’s `playSound` starts short voices on the [engine context](./src/audio.js).
+[source](./src/stage.js) supplies audio for the app’s collection. In [grains](./src/main.js), inspect how the active fragments determine playback choices. A `Clock` treats one turn around the mirrors as one beat and hands out a time for each mirror. The app selects the material and pattern while core’s `playSound` starts short voices on the [engine context](./src/audio.js).
 
 ## Patterns to Explore
 

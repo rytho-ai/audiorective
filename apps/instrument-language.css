@@ -4,11 +4,11 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   box-sizing: border-box;
   min-width: 48px;
   min-height: 32px;
-  padding: 0 6px;
+  padding: 0 10px;
   color: inherit;
   font:
     600 12px/1 system-ui,
@@ -18,35 +18,37 @@
   pointer-events: auto;
   border-radius: 8px;
   vertical-align: middle;
+  transition: background 0.12s;
 }
 .instrument-language::after {
   content: "";
-  width: 5px;
-  height: 5px;
-  border-right: 1.5px solid;
-  border-bottom: 1.5px solid;
-  transform: translateY(-1px) rotate(45deg);
+  width: 9px;
+  height: 9px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg viewBox='0 0 10 10' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m2 3.6 3 3 3-3' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  opacity: 0.75;
+  transition: rotate 0.14s;
 }
-.instrument-language:hover {
-  background: color-mix(in srgb, currentColor 9%, transparent);
+.instrument-language:is(:hover, :has([aria-expanded="true"])) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }
-.instrument-language:focus-within {
+.instrument-language:has([aria-expanded="true"])::after {
+  rotate: 180deg;
+}
+.instrument-language:has(:focus-visible) {
   outline: 2px solid currentColor;
 }
-.instrument-language > select {
-  position: absolute !important;
-  inset: 0 !important;
-  width: 100% !important;
-  min-width: 0 !important;
-  height: 100% !important;
-  margin: 0 !important;
-  padding: 0 !important;
-  opacity: 0 !important;
-  /* iPhone zooms the page into a smaller field. */
-  font-size: 16px !important;
-  display: block !important;
-  cursor: pointer;
-  pointer-events: auto;
+/* The button fills the pill. Its app styles buttons by element or container, so the pill's own look needs the weight. */
+.instrument-language > button,
+.instrument-language > button:hover {
+  all: unset !important;
+  cursor: pointer !important;
+}
+.instrument-language > button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 dialog .instrument-language {
   margin-inline-start: auto;
@@ -58,7 +60,7 @@ dialog .instrument-language {
   z-index: 12;
   bottom: 12px;
   right: 52px;
-  background: #21232cea;
+  background-color: #21232cea;
   color: white;
   border: 1px solid #ffffff38;
   border-radius: 20px;

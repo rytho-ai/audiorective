@@ -44,6 +44,7 @@ import {
 } from "./stage.js";
 import { textile, brass, engraving, workshopPaper, workshopTools } from "./paper.js";
 import { registerWorklet, encodeWavBytes } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 import platterUrl from "./platter.js?worker&url";
 // Analyse the unprocessed source once. Looking up a groove works at any
 // platter speed and makes a reversed phrase retrace the same musical events.
@@ -979,7 +980,7 @@ mount({
     function select(i) {
       if (active !== undefined) {
         const old = views[active];
-        old.scene.dispose();
+        (old.scene.leave ?? old.scene.dispose)();
         old.controls.forEach((el) => el.remove());
         $("options").replaceChildren();
       }
@@ -999,9 +1000,10 @@ mount({
       if (playing) views[i].scene.start?.();
     }
     select(0);
-    return Object.fromEntries(
-      ["start", "dispose", "down", "move", "up", "draw"].map((method) => [method, (...args) => views[active].scene[method]?.(...args)]),
-    );
+    return {
+      ...Object.fromEntries(["start", "down", "move", "up", "draw"].map((method) => [method, (...args) => views[active].scene[method]?.(...args)])),
+      dispose: () => views.forEach(({ scene }) => scene.dispose()),
+    };
   },
 });
 function patternLoom() {
@@ -1018,13 +1020,16 @@ function patternLoom() {
     from = -1,
     prior = null,
     bpm = 94,
-    step = 0,
-    start = 0,
-    due = 0,
     cache,
     dirty = true;
   const history = [];
-  const events = [];
+  // The clock owns tempo and position. A row lasts half a beat, so the sound and the shuttle both read the same axis.
+  const transport = new Clock({ context: ac, bpm });
+  transport.attach({
+    schedule(window) {
+      for (const { when, bar, pulse, pulses } of transport.clicks(window, { pulse: 0.5 })) weave((bar * pulses + pulse) % 16, when);
+    },
+  });
   function pattern() {
     cloth = blank();
     for (let j = 0; j < 16; j++) {
@@ -1066,7 +1071,7 @@ function patternLoom() {
     pattern();
     from = -1;
   });
-  slide("Tempo", 55, 158, bpm, (v) => (bpm = v));
+  slide("Tempo", 55, 158, bpm, (v) => (transport.bpm.value = bpm = v));
   function pluck(i, k, gain, delay = 0) {
     const f = hz(tuning[i]),
       pan = (i - 7) / 10,
@@ -1076,22 +1081,13 @@ function patternLoom() {
     tone(f * [2.01, 3.005, 0.5, 1.5][k], life * 0.79, v * 0.49, "sine", pan, 0, delay);
     tone(f * 4.02, 0.095, v * 0.18, "sine", pan, 0, delay);
   }
-  function schedule() {
-    if (!playing) return;
-    due = max(due, ac.currentTime);
-    while (due < ac.currentTime + 0.065) {
-      const row = step++ % 16,
-        notes = cloth[row],
-        n = notes.filter((v) => v >= 0).length;
-      notes.forEach((v, i) => {
-        if (v >= 0) pluck(i, v, 1.35 / sqrt(n), due - ac.currentTime);
-      });
-      events.push({ row, at: due });
-      due += 30 / bpm;
-    }
+  function weave(row, when) {
+    const notes = cloth[row],
+      n = notes.filter((v) => v >= 0).length;
+    notes.forEach((v, i) => {
+      if (v >= 0) pluck(i, v, 1.35 / sqrt(n), max(0, when - ac.currentTime));
+    });
   }
-  let timer,
-    row = 0;
   function cell(p) {
     return [clamp(round((p.x - 159) / 43), 0, 14), clamp(round((p.y - 93) / 21), 0, 15)];
   }
@@ -1185,11 +1181,14 @@ function patternLoom() {
   }
   return {
     start() {
-      schedule();
-      timer = setInterval(schedule, 28);
+      transport.play();
+    },
+    // The scratch loom takes over: hold the row until this view starts again.
+    leave() {
+      transport.pause();
     },
     dispose() {
-      clearInterval(timer);
+      transport.dispose();
     },
     down,
     move,
@@ -1201,13 +1200,10 @@ function patternLoom() {
         cache = workshopPaper(board);
         dirty = false;
       } else c.drawImage(cache, 0, 0, 1000, 500);
-      while (events.length && events[0].at <= ac.currentTime) {
-        const e = events.shift();
-        row = e.row;
-        start = e.at;
-      }
-      const h = y(row),
-        u = clamp(((ac.currentTime - start) * bpm) / 30);
+      const position = max(0, transport.beat * 2),
+        row = floor(position) % 16,
+        h = y(row),
+        u = position % 1;
       if (from >= 0) rect(x(from) - 19, 59, 38, 375, 6, "#fff9c532", "#ffefa2", 2);
       rect(839, 69 + pen * 100, 144, 89, 13, null, "#ffe097", 2);
       line(120, h, 795, h, "#ffde9a", 1.2);

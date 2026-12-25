@@ -1,0 +1,116 @@
+/* The menu follows the instrument's accent, including when rendered in the top layer. */
+:root {
+  --menu-accent: var(--accent, var(--gold, #f2cb92));
+  --menu-paper: #1c1d23;
+  --menu-edge: #ffffff26;
+  --menu-check: url("data:image/svg+xml,%3Csvg viewBox='0 0 14 14' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m2.5 7.4 3 3 6-6.6' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+.instrument-menu {
+  box-sizing: border-box;
+  position: fixed;
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 16px));
+  max-height: min(60dvh, 24rem);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff38 transparent;
+  color: #ecebe8;
+  background: color-mix(in srgb, var(--menu-accent) 5%, #1b1c21eb);
+  backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid #ffffff1f;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px #0005,
+    0 6px 16px -4px #0006,
+    0 20px 44px -12px #0009;
+  font:
+    500 13px/1.35 system-ui,
+    sans-serif;
+  letter-spacing: normal;
+  text-align: start;
+}
+.instrument-menu small {
+  display: block;
+  padding: 7px 10px 4px 32px;
+  color: #ecebe88c;
+  font: inherit;
+  font-size: 11px;
+}
+.instrument-menu [role="option"] + small {
+  margin-top: 4px;
+  border-top: 1px solid #ffffff14;
+}
+.instrument-menu [role="option"] {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 14px 5px 10px;
+  border-radius: 8px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+/* Every row keeps the check's column, so the names line up. */
+.instrument-menu [role="option"]::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.instrument-menu [role="option"][aria-selected="true"] {
+  color: #fff;
+  font-weight: 600;
+}
+.instrument-menu [role="option"][aria-selected="true"]::before {
+  background: var(--menu-accent);
+  mask: var(--menu-check) center / contain no-repeat;
+}
+.instrument-menu [role="option"]:is(:hover, :focus-visible) {
+  color: #fff;
+  background: color-mix(in srgb, var(--menu-accent) 18%, transparent);
+}
+.instrument-menu [role="option"]:active {
+  background: color-mix(in srgb, var(--menu-accent) 28%, transparent);
+}
+.instrument-menu [role="option"][aria-disabled] {
+  color: #ecebe866;
+  background: none;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .instrument-menu {
+    font-size: 15px;
+  }
+  .instrument-menu [role="option"] {
+    min-height: 44px;
+  }
+}
+/* It grows out of the control that opened it: --menu-origin is the corner next to that control. Closing is immediate. */
+@media (prefers-reduced-motion: no-preference) {
+  .instrument-menu:popover-open {
+    transform-origin: var(--menu-origin, top left);
+    transition:
+      opacity 0.14s ease-out,
+      scale 0.14s cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  @starting-style {
+    .instrument-menu:popover-open {
+      opacity: 0;
+      scale: 0.94;
+    }
+  }
+}
+@media (forced-colors: active) {
+  .instrument-menu [role="option"]:is(:hover, :focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .instrument-menu [role="option"][aria-selected="true"]::before {
+    background: CanvasText;
+  }
+}

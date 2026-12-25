@@ -32,7 +32,7 @@ Read only the sections the task needs. A self-contained example can import publi
 | Load a file, draw its waveform, select and loop a range   | [mountWaveformSelector](references/widgets.md#mount-a-selector) with [WavePlayer](references/player.md)                          |
 | Scratch, change tempo or audition a selection             | [LivePlayer and WavePlayer](references/player.md)                                                                                |
 | Sync a playhead, judge input, calibrate latency           | [TimeMap](references/core-time.md), [Beat grid](references/analysis-music.md#beat-grid)                                          |
-| Schedule beats, steps, patterns and scenes                | [Clock](references/clock.md), [StepSequencer](references/sequencer.md), [ClipLauncher](references/launcher.md)                   |
+| Schedule beats, steps, patterns; replace a note timer     | [Clock](references/clock.md), [StepSequencer](references/sequencer.md), [ClipLauncher](references/launcher.md)                   |
 | Record on a bar, overdub, skip back or capture long takes | [AudioRecorder](references/recorder.md)                                                                                          |
 | Import samples and play pads                              | [Samples](references/samples.md), [Pads](references/pads.md)                                                                     |
 | Edit MIDI notes, play a keyboard or map a controller      | [MIDI](references/midi.md)                                                                                                       |

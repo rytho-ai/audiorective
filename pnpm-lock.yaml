@@ -342,6 +342,9 @@ importers:
       '@audiorective/analysis':
         specifier: workspace:^
         version: link:../../packages/analysis
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -464,6 +467,9 @@ importers:
 
   apps/singing-garden:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -569,6 +575,9 @@ importers:
 
   apps/sonic-kaleidoscope:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
@@ -601,6 +610,9 @@ importers:
 
   apps/sound-loom:
     dependencies:
+      '@audiorective/clock':
+        specifier: workspace:^
+        version: link:../../packages/clock
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core

@@ -299,6 +299,12 @@ function resolveRelative(fromRel, spec, srcFiles) {
  *   files: `packages/<pkg>/src/<path>` -> source text. manifests: `<pkg>` -> package.json contents.
  * @returns {{ file: string, line: number, specifier: string, rule: string }[]}
  */
+/** Apps whose own look-ahead loop is right, with the reason. Everything else that repeats in time goes on a `Clock`. */
+const OWN_LOOK_AHEAD = {
+  "apps/earshot-gallery/src/engine/processors.ts": "bird phrases of random length: no tempo, position or pattern to share",
+};
+const LOOK_AHEAD_LOOP = /\bwhile\s*\([^;{}]*<=?\s*[\w.]*\bcurrentTime\s*\+/g;
+
 export function checkLayers({ files, manifests }) {
   const violations = [];
   const used = {}; // pkg -> Set of scoped package names imported
@@ -306,6 +312,14 @@ export function checkLayers({ files, manifests }) {
   for (const [file, content] of Object.entries(files)) {
     // Apps never import an `@audiorective/<pkg>/internal` entry: those are for sibling packages only.
     if (file.startsWith("apps/")) {
+      if (!OWN_LOOK_AHEAD[file])
+        for (const match of stripComments(content).matchAll(LOOK_AHEAD_LOOP))
+          violations.push({
+            file,
+            line: content.slice(0, match.index).split("\n").length,
+            specifier: match[0],
+            rule: "apps schedule repeating sound with @audiorective/clock, not their own look-ahead loop (docs/clock.md, Run your own code on every step)",
+          });
       for (const imp of parseImports(content)) {
         if (isScoped(imp.specifier) && imp.specifier.split("/")[2] === "internal")
           violations.push({
