@@ -145,6 +145,9 @@ All packages use the `@audiorective/` scope and are released together under one 
 | [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                              | core, effects                                |
 | [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, clock, threejs                         |
 | [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, clock, threejs, effects                |
+| [Glass Singer](./apps/glass-singer)             | Let a computed man and woman sing a duet                | core, clock, midi, effects, threejs, mcp     |
+| [Glass Drum](./apps/glass-drum)                 | Strike a modelled drum kit or watch it played           | core, clock, midi, effects, threejs, mcp     |
+| [Glass Bass](./apps/glass-bass)                 | Pluck, fret and slide on four modelled strings          | core, clock, midi, effects, threejs, mcp     |
 | [Sound Loom](./apps/sound-loom)                 | Scratch a song and knit a pattern                       | core, clock, effects                         |
 | [Glassblower](./apps/glassblower)               | Shape glass and tune it with water                      | core, effects, threejs                       |
 | [Sonic Kaleidoscope](./apps/sonic-kaleidoscope) | Compose with mirrored sound fragments                   | core, clock, effects                         |

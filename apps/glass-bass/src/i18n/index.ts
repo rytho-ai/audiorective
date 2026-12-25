@@ -1,0 +1,65 @@
+import { instrumentLanguage } from "../../../instrument-language";
+
+export const t = instrumentLanguage({
+  key: "audiorective.glass-bass.language",
+  anchors: "#instructions .intro, :has(> #how)",
+  labels: { en: "Language", zh: "語言", name: "繁體中文", short: "繁中" },
+  format: (source) => {
+    const note = /^([EADG]) · (open|fret (\d+)) · (index|middle)$/.exec(source);
+    if (note) return `${note[1]} 弦 · ${note[3] ? `第 ${note[3]} 格` : "空弦"} · ${note[4] === "index" ? "食指" : "中指"}`;
+    const midi = /^MIDI on · (\d+)$/.exec(source);
+    if (midi) return `MIDI 已連接 · ${midi[1]}`;
+    return undefined;
+  },
+  messages: {
+    "Close guide": "關閉說明",
+    "Preparing…": "準備中…",
+    "How to play": "怎麼玩",
+    "▶ Play": "▶ 播放",
+    "▶ Resume": "▶ 繼續",
+    "Ⅱ Pause": "Ⅱ 暫停",
+    "■ Stop": "■ 停止",
+    "Explore first": "先自己試試",
+    "Got it": "知道了",
+    "Play melody": "播放旋律",
+    Restore: "還原",
+    "Clean view": "專注模式",
+    Camera: "視角",
+    Wide: "全景",
+    "Fretting hand": "按弦手",
+    "Plucking hand": "撥弦手",
+    Strings: "琴弦",
+    Piece: "曲目",
+    "When the Saints": "聖者進行曲",
+    "Slow Lantern": "慢燈籠",
+    Tempo: "速度",
+    Volume: "音量",
+    Tone: "音色",
+    Pickup: "拾音器",
+    Neck: "琴頸",
+    "Neck to Bridge": "琴頸到琴橋",
+    Bridge: "琴橋",
+    "Pickup blend": "拾音器混合",
+    "Connect MIDI": "連接 MIDI",
+    "No MIDI device": "沒有 MIDI 裝置",
+    "MIDI is not available in this browser.": "這個瀏覽器無法使用 MIDI。",
+    Keys: "鍵盤",
+    pluck: "撥弦",
+    "muted note": "悶音",
+    "hold for fret, Shift adds 10": "按住選格，加 Shift 多 10 格",
+    "Click a string to pluck it. Press on the neck and drag to slide.": "點琴弦撥奏；在琴頸上按住拖曳可以滑音。",
+    "Enable WebGL 2 and reload.": "請啟用 WebGL 2 後重新整理。",
+    "Four strings, computed while you listen.": "四條弦，聲音是邊聽邊算出來的。",
+    Pluck: "撥弦",
+    "Click a string near the pickups, or press A, S, D or F.": "點拾音器附近的琴弦，或按 A、S、D、F。",
+    Fret: "按格",
+    "Press on the neck, or hold a number key and then pluck. Change the number while the string key is down to hammer on.":
+      "按在琴頸上，或先按住數字鍵再撥弦。弦鍵按著時換數字，就是搥弦。",
+    Slide: "滑音",
+    "Press on the neck and drag along the string.": "按住琴頸上的弦，沿著弦拖曳。",
+    Press: "按",
+    "for help": "看說明",
+    "A glass bassist. Click a string to pluck it.": "玻璃貝斯手。點琴弦撥奏。",
+    "Body shape and skeleton:": "人體外形與骨架：",
+  },
+});

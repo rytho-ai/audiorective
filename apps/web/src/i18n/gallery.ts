@@ -91,6 +91,18 @@ export const appDescriptions: Record<string, Copy> = {
     en: "Control breath and valve fingering together to change pitch.",
     zh: "按住空白鍵吹小號，用上下鍵控制氣流，再用數字鍵換指法。",
   },
+  "glass-singer": {
+    en: "Press a glass singer and move to change the note and the vowel, or let the two sing a duet computed from lungs to lips.",
+    zh: "按住玻璃歌手移動，換音高和母音；也可以聽兩人對唱，聲音從肺到嘴唇都是算出來的。",
+  },
+  "glass-drum": {
+    en: "Watch a glass drummer play, then hit the drums yourself: where and how hard you strike changes the sound.",
+    zh: "看玻璃鼓手打鼓，再自己敲：敲在哪裡、多用力，聲音都不一樣。",
+  },
+  "glass-bass": {
+    en: "Watch a glass bassist play, then pluck, fret and slide on four computed strings.",
+    zh: "看玻璃貝斯手彈奏，再自己撥弦、按格、滑音，四條弦都是算出來的。",
+  },
   glassblower: {
     en: "Shape glass and tune it with water.",
     zh: "趁玻璃還熱的時候吹出形狀。換到玻璃杯，敲一下、加點水，再敲一次比比音高。",

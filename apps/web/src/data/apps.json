@@ -135,6 +135,24 @@
     "category": "Instruments"
   },
   {
+    "slug": "glass-singer",
+    "title": "Glass Singer",
+    "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
+    "category": "Instruments"
+  },
+  {
+    "slug": "glass-drum",
+    "title": "Glass Drum",
+    "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
+    "category": "Instruments"
+  },
+  {
+    "slug": "glass-bass",
+    "title": "Glass Bass",
+    "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
+    "category": "Instruments"
+  },
+  {
     "slug": "glassblower",
     "title": "Glassblower",
     "packages": ["core", "effects", "threejs"],
