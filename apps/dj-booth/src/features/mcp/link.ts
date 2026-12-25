@@ -3,6 +3,7 @@
 // ws://127.0.0.1:<port>; the port setting is validated, so no hostname can be typed in.
 import { cell } from "@audiorective/core";
 import { connectMcpBridge, type McpAudioContext, type McpTool } from "@audiorective/mcp/page";
+import { watchLocalAccess, type LocalAccess } from "../../../../agent-connect";
 import { defineSetting } from "../../core/settings";
 
 export type McpStatus = "off" | "waiting" | "connected" | "replaced";
@@ -25,6 +26,14 @@ export class McpLink {
   readonly status = cell<McpStatus>("off");
   /** the last tool the agent called, with the epoch ms; the indicator shows it so a person sees the agent working */
   readonly last = cell<{ tool: string; at: number } | null>(null);
+  /** whether the browser holds the connection back: then "waiting" says nothing about the server */
+  readonly access = cell<LocalAccess>(null);
+  private readonly stopAccess = watchLocalAccess((access) => {
+    const allowed = this.access.value && !access;
+    this.access.value = access;
+    // the person just allowed it: connect now instead of at the next retry
+    if (allowed && this.status.value === "waiting") this.bridge?.connect();
+  });
   private bridge: { close(): void; connect(): void } | null = null;
   private port = DEFAULT_PORT;
 
@@ -61,6 +70,11 @@ export class McpLink {
     this.bridge?.close();
     this.bridge = null;
     this.status.value = "off";
+  }
+  /** close for good and stop following the browser's permission */
+  dispose() {
+    this.close();
+    this.stopAccess();
   }
   get currentPort() {
     return this.port;

@@ -12,7 +12,8 @@ import { reconnectExternal, setExternalOn, setExternalPort } from "../app/extern
 import { $, esc } from "../app/dom";
 import { state } from "../app/state";
 import { locale, t } from "../i18n";
-import { DEFAULT_PORT, connectCommands, statusText, validPort } from "../external-agent";
+import { connectCommands } from "../../../agent-connect";
+import { DEFAULT_PORT, statusText, validPort } from "../external-agent";
 import { syncDock } from "./dock";
 import { renderHistory } from "./history";
 import { renderMixer } from "./parts";
@@ -58,7 +59,7 @@ function renderConnection() {
   $("#extStatusDetail").hidden = !ext.on; // "not connected" is already the status label
   $("#extHowBtn").setAttribute("aria-expanded", String(ext.showHow));
   $("#extHow").hidden = !ext.showHow;
-  const cmd = connectCommands(ext.port);
+  const cmd = connectCommands("staffroom", ext.port);
   $("#cmdClaude").textContent = cmd.claude;
   $("#cmdCodex").textContent = cmd.codex;
   $("#extOrigin").textContent = t("settings.agent.origin", { origin: location.origin });

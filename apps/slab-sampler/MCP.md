@@ -6,15 +6,20 @@ with the reason.
 ## Start
 
 1. Dev server: `pnpm --filter @audiorective/slab-sampler dev`, then `http://127.0.0.1:5397/`.
-2. Register the relay with the agent (MCP over stdio; it opens a WebSocket on `127.0.0.1:<port>` for the page):
+2. Add the relay to the agent (it needs Node.js; MCP over stdio; it opens a WebSocket on `127.0.0.1:<port>` for the page):
 
    ```sh
-   claude mcp add slab -- node <repo>/packages/mcp/dist/cli.js --port 7777
+   claude mcp add slab -- npx -y @audiorective/mcp@next --port 7777
+   codex mcp add slab -- npx -y @audiorective/mcp@next --port 7777
    ```
+
+   To run the server of this checkout instead, build it with `pnpm --filter @audiorective/mcp build` and use `node <repo>/packages/mcp/dist/cli.js` in place of `npx -y @audiorective/mcp@next`.
 
 3. Open the page with the bridge on: **`http://127.0.0.1:5397/?mcp`** (port 7777) or `?mcp=<port>` for another port. Without `?mcp` the page opens no socket.
 4. Audio starts only after a person clicks or presses a key on the page (browser rule). Until then `gb_status` says the audio is not running and tools that need
    sound (`transport`, `play_pad`, `listen`, `resample`) refuse. Click the page once.
+
+**On the public site**, open `https://audiorective.rytho.ai/showroom/apps/slab-sampler/?mcp` and add `--allow-origin https://audiorective.rytho.ai` to the command: the server accepts only pages from this machine by default. Chrome asks once whether the page may reach apps on this device; choose Allow.
 
 A newer page replaces an older one at the relay, so keep one tab on `?mcp`. Add `&fresh` to start from the factory sounds instead of the last saved project.
 

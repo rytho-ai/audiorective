@@ -6,7 +6,8 @@
 
 import type { AgentBridgeStatus } from "../agent-bridge/bridge";
 import type { AgentMode } from "../agent-bridge";
-import { ActivityLog, type LocalAccess } from "../external-agent";
+import type { LocalAccess } from "../../../agent-connect";
+import { ActivityLog } from "../external-agent";
 import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
