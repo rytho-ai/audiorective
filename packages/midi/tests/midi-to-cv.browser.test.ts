@@ -479,3 +479,82 @@ describe("MidiToCv cancel", () => {
     m.dispose();
   });
 });
+
+describe("MidiToCv quick and out of order", () => {
+  /** Pitch as a note number, and the gate, of every voice at `seconds`. */
+  const heard = async (voices: number, script: (m: ModuleOf<typeof MidiToCv>) => void, seconds: number) => {
+    const [pitch, gate] = [await read("pitch", voices, script), await read("gate", voices, script)];
+    return pitch.map((p, v) => [Math.round(at(p, seconds) * 12 + 60), at(gate[v]!, seconds)]);
+  };
+
+  it("plays the newest note when it overtakes one that never sounded", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(48, { when: 0.01 });
+      m.noteOn(50, { when: 0.02 });
+      m.noteOn(72, { when: 0.1 }); // steals the voice of 48, and is let go within the 4 ms its gate is low
+      m.noteOff(72, 0.101);
+      m.noteOn(62, { when: 0.102 });
+    };
+    expect(await heard(2, script, 0.3)).toEqual([
+      [62, 1],
+      [50, 1],
+    ]);
+  });
+  it("with one voice, goes on with the held note after a touch of another", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.01 });
+      m.noteOn(62, { when: 0.1 });
+      m.noteOff(62, 0.102);
+    };
+    expect(await heard(1, script, 0.3)).toEqual([[60, 1]]);
+  });
+  it("gives a note its length back when the one that cut it short is retracted", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      const later = m.noteOn(64, { when: 0.2 });
+      m.noteOn(60, { when: 0.1 }); // asked for afterwards, on the only voice left
+      m.noteOn(67, { when: 0.05 });
+      later.cancel();
+    };
+    const notes = (await heard(2, script, 0.3)).map(([note, gate]) => (gate ? note : 0)).sort();
+    expect(notes).toEqual([60, 67]);
+  });
+  it("keeps the voice a note was given, whatever is scheduled later for before it", async () => {
+    const ctx = new OfflineAudioContext(1, 128, RATE);
+    await MidiToCv.load(ctx);
+    const m = new MidiToCv(ctx, { voices: 2 });
+    const later = m.noteOn(60, { when: 0.5 });
+    const earlier = m.noteOn(67, { when: 0.2 });
+    expect([later.voice, earlier.voice, m.voiceNotes.value]).toEqual([0, 1, [60, 67]]);
+  });
+  it("strikes a voice anew when a note scheduled before runs into it", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.2 });
+      m.noteOn(64, { when: 0.1 });
+      m.noteOn(67, { when: 0.05 }); // both voices are booked by now: this one is taken over at 0.1 or 0.2
+    };
+    const gate = await read("gate", 2, script);
+    const drops = gate.map((g) => g.filter((x, i) => i > 0 && g[i - 1] === 1 && x === 0).length);
+    expect(drops.reduce((a, b) => a + b)).toBe(1);
+  });
+  it("lets go of the very strike a release was for", async () => {
+    // the same key twice, the second asked for first: each lasts as long as it was given
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.2 });
+      m.noteOff(60, 0.25, 0.2);
+      m.noteOn(60, { when: 0.1 });
+      m.noteOff(60, 0.4, 0.1);
+    };
+    const gate = await read("gate", 2, script);
+    expect(gate.map((g) => at(g, 0.3)).sort()).toEqual([0, 1]);
+  });
+  it("holds for the pedal by the time of the events, not the order of the calls", async () => {
+    const script = (m: ModuleOf<typeof MidiToCv>) => {
+      m.noteOn(60, { when: 0.05 });
+      m.noteOff(60, 0.2);
+      m.scheduleMidi(Uint8Array.of(0xb0, 64, 127), 0.1);
+      m.scheduleMidi(Uint8Array.of(0xb0, 64, 0), 0.3);
+    };
+    const [gate] = await read("gate", 1, script);
+    expect([at(gate!, 0.25), at(gate!, 0.35)]).toEqual([1, 0]);
+  });
+});
