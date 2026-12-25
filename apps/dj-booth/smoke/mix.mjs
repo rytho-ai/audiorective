@@ -157,6 +157,43 @@ async function session() {
       await until((was) => JSON.stringify({ ...app.engine.fx.state, target: [...app.engine.fx.state.target] }) === was, fx);
       assert.equal(await at(() => app.mix.made.length), 8);
     },
+    "a start and a jump are exact when the clock ticks while they are made": async () => {
+      await booth();
+      await at(() => {
+        const { deck } = app.B;
+        const seek = deck.seek.bind(deck);
+        window.ticks = [];
+        // the first seek of a move reaches the player one block of the audio clock after the mix has read it
+        deck.seek = (to) => {
+          const [t, late] = [app.ctx.currentTime, performance.now() + 50];
+          if (window.ticks.length < app.mix.made.length + 1) {
+            while (app.ctx.currentTime === t && performance.now() < late);
+            window.ticks.push(app.ctx.currentTime - t);
+          }
+          seek(to);
+        };
+      });
+      await plan([
+        { at: 42, do: "play", deck: "B", from: 10, why },
+        { at: 44, do: "jump", deck: "B", to: 20, why },
+        { at: 46, do: "pause", deck: "A", why },
+      ]);
+      const off = (from, to) =>
+        at(
+          ([from, to]) => {
+            const t = app.ctx.currentTime + 0.05;
+            return (app.B.deck.positionAt(t) - to) * 1.05 - (app.A.deck.positionAt(t) - from);
+          },
+          [from, to],
+        );
+      await until(() => app.mix.made.length === 1);
+      const start = await off(42, 10);
+      await until(() => app.mix.made.length === 2);
+      const jump = await off(44, 20);
+      const ticks = await at(() => window.ticks);
+      assert.ok(ticks.length === 2 && ticks.every((t) => t > 0), `the clock ticked in both: ${ticks}`);
+      assert.ok(Math.abs(start) < 0.0015 && Math.abs(jump) < 0.0015, `off by ${start} s and ${jump} s, ticks ${ticks}`);
+    },
     "the plan follows the record: pause and seek move it, a loop holds it": async () => {
       await booth();
       await plan([{ at: 43, do: "play", deck: "B", from: 0, why }]);

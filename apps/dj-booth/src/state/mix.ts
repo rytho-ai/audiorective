@@ -370,9 +370,12 @@ export class MixPlayer {
         c.deck.play();
         this.started.add(c);
       }
-      // a page that stalled between the two calls starts late: put the record where it belongs
-      const soon = this.app.ctx.currentTime + 0.1;
-      if (k < 0 && Math.abs(c.deck.positionAt(soon) - place(soon)) > 0.004) c.deck.seek(place(this.app.ctx.currentTime + LANDS));
+      // The clock can tick between this reading of it and the player's own, and a page that stalled spends more: put the record where it belongs.
+      for (let tries = 0; k < 0 && tries < 3; tries++) {
+        const soon = this.app.ctx.currentTime + 0.1;
+        if (Math.abs(c.deck.positionAt(soon) - place(soon)) < 0.001) break;
+        c.deck.seek(place(this.app.ctx.currentTime + LANDS));
+      }
     } else if (m.do === "pause") c.deck.pause();
     else if (m.do === "loop_off") c.loopExit();
     else if (m.do === "loop") {
