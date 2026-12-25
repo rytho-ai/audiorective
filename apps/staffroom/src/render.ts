@@ -335,6 +335,19 @@ type Row = {
   jpBandB: number;
 };
 
+/**
+ * VexFlow's vibrato sign does not keep where it was drawn, so it reports a box at the page's corner and its note seems to reach from there down
+ * to the staff. This one keeps its place.
+ */
+class PlacedVibrato extends Vibrato {
+  override draw(): void {
+    super.draw();
+    const note = this.checkAttachedNote();
+    this.setX(note.getModifierStartXY(ModifierPosition.RIGHT, this.checkIndex()).x);
+    this.setY(note.getYForTopText(this.textLine) + 5);
+  }
+}
+
 const ROMAN = ["I", "II", "III", "IV"];
 function rows(parts: readonly RenderPart[]): Row[] {
   const out: Row[] = [];
@@ -1409,7 +1422,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 const note = new TabNote({ positions, duration: ev.duration + (ev.dots ? "d" : "") });
                 const tech = techOf(ev.keys.map((key) => key.noteId));
                 if (tech?.bend) note.addModifier(new Bend([{ type: Bend.UP, text: tech.bend === 1 ? "1/2" : "full" }]), 0);
-                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                if (tech?.vibrato) note.addModifier(new PlacedVibrato(), 0);
                 tabIds.set(
                   note,
                   order.map((o) => o.key.noteId),
@@ -1451,7 +1464,7 @@ function drawScore(host: HTMLElement, input: RenderInput, gaps: ReadonlyMap<stri
                 const tech = ev.rest || ev.tiedFrom || lane.drum ? undefined : techOf(ev.keys.map((key) => key.noteId));
                 if (tech?.bend)
                   note.addModifier(new Annotation(tech.bend === 1 ? "↗ ½" : "↗ full").setFont("Inter", 10).setVerticalJustification(1), 0);
-                if (tech?.vibrato) note.addModifier(new Vibrato(), 0);
+                if (tech?.vibrato) note.addModifier(new PlacedVibrato(), 0);
                 if (!ev.rest && !ev.tiedFrom) {
                   const ids = ev.keys.map((key) => key.noteId);
                   for (const mark of Object.keys(ARTICULATION_CODE))
