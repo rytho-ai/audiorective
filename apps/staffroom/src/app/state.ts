@@ -6,7 +6,7 @@
 
 import type { AgentBridgeStatus } from "../agent-bridge/bridge";
 import type { AgentMode } from "../agent-bridge";
-import { ActivityLog } from "../external-agent";
+import { ActivityLog, type LocalAccess } from "../external-agent";
 import type { PlaybackMirror } from "@audiorective/daw/score";
 import type { Metronome } from "../metronome";
 import type { Layout } from "../render";
@@ -41,7 +41,15 @@ export const state = {
   mode: "propose" as AgentMode,
   showOriginal: false,
   /** The agent: whether the page serves its tools, the relay port, the connection, and what its calls did. */
-  external: { on: false, port: 7777, status: { state: "off", reason: null } as AgentBridgeStatus, log: new ActivityLog(), showHow: false },
+  external: {
+    on: false,
+    port: 7777,
+    status: { state: "off", reason: null } as AgentBridgeStatus,
+    /** Whether the browser holds the connection back. */
+    access: null as LocalAccess,
+    log: new ActivityLog(),
+    showHow: false,
+  },
   /** The last layout drawn: where every staff, note and rest is on the page. */
   layout: undefined as Layout | undefined,
   concert: false,

@@ -45,7 +45,7 @@ function renderAgentOn(on: boolean) {
 function renderConnection() {
   const ext = state.external;
   renderAgentOn(ext.on);
-  const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port);
+  const status = statusText(ext.on ? ext.status : { state: "off", reason: null }, ext.port, ext.access);
   $("#agentSt").textContent = status.label;
   $("#extToggle").setAttribute("aria-pressed", String(ext.on));
   const port = $("#extPort") as HTMLInputElement;
@@ -59,8 +59,8 @@ function renderConnection() {
   $("#extHowBtn").setAttribute("aria-expanded", String(ext.showHow));
   $("#extHow").hidden = !ext.showHow;
   const cmd = connectCommands(ext.port);
-  $("#cmdBuild").textContent = cmd.build;
-  $("#cmdRegister").textContent = cmd.register;
+  $("#cmdClaude").textContent = cmd.claude;
+  $("#cmdCodex").textContent = cmd.codex;
   $("#extOrigin").textContent = t("settings.agent.origin", { origin: location.origin });
   // The Agent tab: the same status, shorter (the connection itself is set in Settings).
   $("#agentStatus").dataset.state = ext.on ? ext.status.state : "off";

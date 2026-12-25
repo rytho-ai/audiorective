@@ -502,15 +502,17 @@
               <p class="hint" data-i18n="agent.how.intro"></p>
               <ol class="howsteps">
                 <li>
-                  <span data-i18n="agent.how.build"></span>
-                  <div class="cmd"><code id="cmdBuild"></code><button class="ghostbtn" data-copy="#cmdBuild" data-i18n="agent.copy"></button></div>
-                </li>
-                <li>
-                  <span data-i18n-html="agent.how.register"></span>
+                  <span data-i18n="agent.how.register"></span>
                   <div class="cmd">
-                    <code id="cmdRegister"></code><button class="ghostbtn" data-copy="#cmdRegister" data-i18n="agent.copy"></button>
+                    <b>Claude Code</b><code id="cmdClaude"></code
+                    ><button class="ghostbtn" data-copy="#cmdClaude" data-i18n="agent.copy" data-i18n-aria="agent.copyClaude"></button>
+                  </div>
+                  <div class="cmd">
+                    <b>Codex</b><code id="cmdCodex"></code
+                    ><button class="ghostbtn" data-copy="#cmdCodex" data-i18n="agent.copy" data-i18n-aria="agent.copyCodex"></button>
                   </div>
                 </li>
+                <li data-i18n="agent.how.allow"></li>
                 <li data-i18n-html="agent.how.use"></li>
               </ol>
               <p class="hint" id="extOrigin"></p>
