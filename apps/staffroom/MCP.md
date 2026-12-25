@@ -6,6 +6,8 @@ The agent always works on the **written** score (what the person edits and saves
 
 ## Connect
 
+The quick way: open Staffroom, go to Settings (the gear), choose Claude Code or Codex and press **複製並連線** / "Copy and connect". Paste the line in a terminal: the agent opens, joins the page and reads the score. The line works in bash, zsh and PowerShell 7.3 or later, connects one session and saves nothing in the agent's settings. The steps below add the relay for good.
+
 1. Add the relay to the agent host. The host runs it from npm by itself (it needs Node.js). It listens on `127.0.0.1:7777`; `--port` changes it.
 
    ```sh
@@ -23,20 +25,20 @@ The agent always works on the **written** score (what the person edits and saves
 
 ### In the page
 
-The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode and the "How to connect" steps with the two commands to run; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
+The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode, "Copy and connect" and the commands that add the relay for good; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
 
-1. Add the relay as in "Connect" above. "How to connect" shows the command for Claude Code and for Codex, each with a copy button, the port you set and, when the page is not served from this machine, `--allow-origin <origin>`. The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was added with.
+1. Add the relay as in "Connect" above. "Add it for good" shows the command for Claude Code and for Codex, each with a copy button, the port you set and, when the page is not served from this machine, `--allow-origin <origin>`. The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was added with.
 2. Turn on **允許外部 Agent 連線** in Settings. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload. On a public address Chrome asks once whether the page may reach apps on this device: choose Allow. Until then, or when it is blocked, the status says so.
 3. Choose **先提議** (the default) or **直接寫入** with the mode switch. The agent reads it on every call, so it takes effect at once.
 
 What the status says:
 
-| status   | meaning                                                                                                                                                                                                                                                                                                                                     |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 未連線   | the switch is off; nothing is served and the relay answers that no page is connected                                                                                                                                                                                                                                                        |
-| 連線中   | trying to reach `ws://127.0.0.1:<port>`                                                                                                                                                                                                                                                                                                     |
-| 已連線   | the relay has the page; the agent can call the tools                                                                                                                                                                                                                                                                                        |
-| 連線失敗 | the reason is written under it: the relay is not reachable (nothing listens on the port; the page retries by itself), the browser does not let the page reach this computer, the connection was lost (the relay stopped), or the page was replaced by another one. **重新連線** tries again now, and takes the relay back from another page |
+| status         | meaning                                                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 未連線         | the switch is off; nothing is served and the relay answers that no page is connected                                                                                               |
+| 等待你的 Agent | the page looks for the relay on `ws://127.0.0.1:<port>` and connects by itself once the agent has started it; also after the agent left, and while the browser asks for permission |
+| 已連線         | the relay has the page; the line under it says what the agent did last                                                                                                             |
+| 連線失敗       | the browser does not let the page reach this computer, or another page took the relay. **重新連線** tries again now, and takes the relay back from another page                    |
 
 While connected, every call is one line in the log: the tool in plain words, its arguments in one line, ok or the error text, and for an edit the part and measures that changed. The newest is at the bottom and the log keeps the last 60.
 

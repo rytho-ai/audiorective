@@ -130,12 +130,20 @@ try {
     expect((await page.textContent("#cmdCodex")) === "codex mcp add staffroom -- npx -y @audiorective/mcp@next --port 7777", "Codex command");
   });
 
-  await step("setting the port updates the commands, and the switch connects to the relay (已連線)", async () => {
+  await step("setting the port updates the commands, and 複製並連線 copies the line and connects to the relay (已連線)", async () => {
     await page.fill("#extPort", String(relayPort));
     await page.press("#extPort", "Enter");
     expect((await page.textContent("#cmdClaude")).includes(`--port ${relayPort}`), "command did not follow the port");
-    await page.click("#extToggle");
+    // 複製並連線: one click copies the line that starts the agent and lets it in.
+    await page.click('[data-agent-pick="codex"]');
+    expect((await page.textContent("#cmdStart")).startsWith("codex -c "), "the line did not follow the chosen agent");
+    await page.click('[data-agent-pick="claude"]');
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.click("#copyConnect");
+    const line = await h(() => navigator.clipboard.readText());
+    expect(line.startsWith("claude '") && line.includes(`"--port","${relayPort}"`) && line === (await page.textContent("#cmdStart")), line);
     await until(() => document.querySelector("#extStatusLabel").textContent === "已連線");
+    expect(!(await page.isVisible("#connectBox")), "the line to paste still shows once the agent is connected");
     expect((await h(() => document.querySelector("#agentSt").textContent)) === "已連線", "top chip does not say 已連線");
     const saved = await h(() => JSON.parse(localStorage.getItem("staffroom.externalAgent")));
     expect(saved.on === true && saved.port === relayPort, JSON.stringify(saved));
@@ -149,6 +157,7 @@ try {
     const r = await op("score.read");
     expect(!r.isError && r.text.includes(cello.clipId), r.text.slice(0, 200));
     await until(() => document.querySelector("#chat").innerText.includes("讀樂譜"));
+    await until(() => document.querySelector("#agentStatusDetail").textContent.includes("讀樂譜"));
   });
 
   await step(

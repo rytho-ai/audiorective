@@ -1,6 +1,8 @@
 /** apps/agent-connect.ts, shared by the apps an agent can join; tested here because this app has a test runner. */
 import { describe, expect, it } from "vitest";
-import { connectCommands, watchLocalAccess } from "../../agent-connect";
+import { en } from "../src/i18n/en";
+import { zh } from "../src/i18n/zh";
+import { connectCommands, startCommands, watchLocalAccess } from "../../agent-connect";
 
 describe("connectCommands", () => {
   it("gives one command per agent that runs the relay from npm, with the port", () => {
@@ -14,6 +16,29 @@ describe("connectCommands", () => {
       for (const command of Object.values(connectCommands("staffroom", 7777, local))) expect(command).not.toContain("--allow-origin");
     for (const command of Object.values(connectCommands("staffroom", 7777, "https://example.com")))
       expect(command).toMatch(/--port 7777 --allow-origin https:\/\/example\.com$/);
+  });
+});
+
+describe("startCommands", () => {
+  /** The words a POSIX shell makes of a line that only uses single quotes. */
+  const words = (line: string) => [...line.matchAll(/(?:'[^']*'|[^\s'])+/g)].map((m) => m[0].replaceAll("'", ""));
+  const relay = ["-y", "@audiorective/mcp@next", "--port", "7790", "--allow-origin", "https://example.com"];
+
+  it("starts Claude Code with the first message, then the relay", () => {
+    const [command, prompt, ...options] = words(startCommands("staffroom", 7790, "Read the score.", "https://example.com").claude);
+    expect([command, prompt]).toEqual(["claude", "Read the score."]);
+    expect(options.slice(0, 3)).toEqual(["--allowedTools", "mcp__staffroom", "--mcp-config"]);
+    expect(JSON.parse(options[3])).toEqual({ mcpServers: { staffroom: { command: "npx", args: relay } } });
+  });
+
+  it("starts Codex with the relay, then the first message", () => {
+    const [command, flag, config, prompt] = words(startCommands("staffroom", 7790, "Read the score.", "https://example.com").codex);
+    expect([command, flag, prompt]).toEqual(["codex", "-c", "Read the score."]);
+    expect(config).toBe(`mcp_servers.staffroom={command="npx",args=${JSON.stringify(relay)}}`);
+  });
+
+  it("has a first message without a quote in every language", () => {
+    for (const messages of [en, zh]) expect(messages["agent.start.prompt"]).not.toMatch(/['"\\$`]/);
   });
 });
 
