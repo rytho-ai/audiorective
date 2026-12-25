@@ -1,8 +1,7 @@
 import { registerWorklet } from "@audiorective/core";
 import type { Plugin } from "./definePlugin";
 import type { Heard, OpenPluginOptions, PluginSamples, Side } from "./openPlugin";
-import { tableLength } from "./openPlugin";
-import { wirePlugin, type WiredPlugin } from "./wirePlugin";
+import { fillData, wirePlugin, type WiredPlugin } from "./wirePlugin";
 
 const TAPE = "audiorective-plugin-tape";
 const TAPE_SOURCE = `registerProcessor(${JSON.stringify(TAPE)}, class extends AudioWorkletProcessor {
@@ -34,20 +33,18 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
     const p = plugin.params[i]!;
     (wired!.modules[p.module]!.params as Record<string, { value: unknown }>)[p.param]!.value = value(i);
   };
-  const putData = (id: string) => {
-    const d = plugin.data[id]!;
-    const v = data.get(id)!;
-    const m = wired!.modules[d.module]! as unknown as {
-      params: Record<string, { value: number }>;
-      tables: Record<string, { set(x: Float32Array, o?: object): Promise<unknown> }>;
-    };
-    let full = v.samples;
-    if (d.length) {
-      full = new Float32Array(tableLength(plugin, id));
-      full.set(v.samples);
-      m.params[d.length]!.value = v.samples.length;
-    }
-    void m.tables[d.table]!.set(full);
+  // a drawing hand gives new samples faster than they cross over: the latest waits its turn, those between are left out
+  const busy = new Map<string, boolean>();
+  const putData = (id: string): void => {
+    if (busy.has(id)) return void busy.set(id, true);
+    busy.set(id, false);
+    void fillData(plugin, wired!.modules, id, data.get(id)!.samples)
+      .catch(() => {}) // the module is gone
+      .then(() => {
+        const again = busy.get(id);
+        busy.delete(id);
+        if (again && !gone) putData(id);
+      });
   };
   const start = () =>
     (starting ??= (async () => {
@@ -100,6 +97,7 @@ export function browserSide(plugin: Plugin, options: OpenPluginOptions, heard: H
       data.set(id, v);
       if (wired) putData(id);
     },
+    saved: () => {},
     record(seconds) {
       void start().then(() => tape?.port.postMessage(Math.round(seconds * context!.sampleRate)));
     },

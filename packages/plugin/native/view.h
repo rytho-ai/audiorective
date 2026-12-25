@@ -12,7 +12,7 @@ typedef struct { int key, index, isBool; double v; } Said; /* what a kernel repo
 typedef struct {
   double (*knob)(void *plug, int i);                /* 0 to 1 */
   void (*flush)(void *plug);                        /* asks are waiting; there may be no audio to fetch them */
-  void (*line)(void *plug, char *line, unsigned *seen); /* "d ..." data and "R ..." record */
+  void (*line)(void *plug, char *line, unsigned *seen); /* "d ..." data, "m ..." what the page keeps and "R ..." record */
   char *(*news)(void *plug, unsigned *seen, size_t *size); /* one long message that is due, or NULL; the caller frees it */
   void (*report)(char *out, size_t room, const Said *s); /* "module","key",value */
 } ViewHost;
@@ -20,6 +20,7 @@ typedef struct {
   Ask ask[RING]; _Atomic unsigned ask_w, ask_r;    /* page -> audio */
   Said said[RING]; _Atomic unsigned said_w, said_r; /* audio -> page */
   _Atomic float peak; _Atomic uint64_t notes[2]; _Atomic bool open, stop;
+  uint64_t held[2]; unsigned char *hand;                     /* the keys and the knobs the page holds; its own thread's */
   int fd, pid, knobs; const ViewHost *host; void *plug, *thread;
 } View;
 

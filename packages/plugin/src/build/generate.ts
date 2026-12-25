@@ -80,7 +80,8 @@ export function generateSynth(plugin: Plugin): string {
     const tables = Object.entries(specs.get(d.module)!.kernel.tables ?? {});
     const i = tables.findIndex(([k]) => k === d.table);
     if (i < 0) throw new KernelError(`data.${id}: ${d.module} has no table "${d.table}"; it has ${tables.map(([k]) => k).join(", ") || "none"}`);
-    return { id, max: tables[i]![1].length, bits: d.length ? 16 : 32, table: `&s->${d.module}.tab[${i}]`, length: d.length ? `${place(d.module, d.length)} = (float)n;` : "(void)n;" };
+    const start = d.start && Array.from(d.start, (x) => `${real(Math.fround(x))}f`).join(",");
+    return { id, start, startLength: d.start?.length ?? 0, max: tables[i]![1].length, bits: d.length ? 16 : 32, table: `&s->${d.module}.tab[${i}]`, length: d.length ? `${place(d.module, d.length)} = (float)n;` : "(void)n;" };
   });
   const mixes = names.filter(isMix);
   const settings = (m: string) =>
@@ -122,17 +123,26 @@ static void mix_process(Mix *m, int at, int n) {
   }
 }
 typedef struct { Keys keys; ${names.map((m) => (isMix(m) ? `Mix ${m};` : `${kernel(m).name}_t ${m};`)).join(" ")} double sr, glide, knob[KNOBS + 1]; int64_t frame; } Synth;
-typedef struct { const char *id; int max, bits; } DataEntry;
-static const DataEntry DATA[DATA_COUNT + 1] = {${data.map((d) => `{${quote(d.id)}, ${d.max}, ${d.bits}}`).join(", ") || "{0}"}};
+typedef struct { const char *id; int max, bits; const float *start; int start_len; } DataEntry;
+${data.map((d, i) => (d.start ? `static const float START_${i}[] = {${d.start}};\n` : "")).join("")}
+static const DataEntry DATA[DATA_COUNT + 1] = {${data.map((d, i) => `{${quote(d.id)}, ${d.max}, ${d.bits}, ${d.start ? `START_${i}` : "0"}, ${d.startLength}}`).join(", ") || "{0}"}};
 static Table *data_table(Synth *s, int i) { (void)s; switch (i) { ${data.map((d, i) => `case ${i}: return ${d.table};`).join(" ")} } return 0; }
 static void data_length(Synth *s, int i, int n) { (void)s; (void)n; switch (i) { ${data.map((d, i) => `case ${i}: ${d.length} break;`).join(" ")} } }
 /* fills the shared tables; once, before the first synth is made */
 static void synth_tables(void) { ${[...kernels.values()].map((k) => `${k.name}_tables();`).join(" ")} }
 static void synth_put(Synth *s) { (void)s; ${plugin.params.map((p, i) => `${place(p.module, p.param)} = (float)s->knob[${i}];`).join(" ")} }
 static void synth_was(Synth *s) { (void)s; ${mixes.map((m) => `s->${m}.was = s->${m}.level;`).join(" ")} }
-static void synth_init(Synth *s, double sr) {
+/* the bytes of memory synth_init needs at this rate; writes over s */
+static size_t synth_room(Synth *s, double sr) {
+  size_t n = 0; (void)s; (void)sr;
+${names.filter((m) => !isMix(m)).map((m) => `  n += ${kernel(m).name}_room(&s->${m}, ${voicesOf(m)}, sr);`).join("\n")}
+  return n;
+}
+/* mem: that many bytes, aligned to 16; the caller keeps them as long as the synth lives. Neither allocates, so it may run on the audio thread */
+static void synth_init(Synth *s, double sr, char *mem) {
   memset(s, 0, sizeof *s); s->sr = sr; s->glide = 1 - exp(-128 / (0.01 * sr)); keys_init(&s->keys, VOICES, sr);
-${names.map((m) => (isMix(m) ? `  s->${m}.level = ${real(Number(plugin.modules[m]!.describe().params.level!.default))};` : `  ${kernel(m).name}_init(&s->${m}, ${voicesOf(m)}, sr);`) + settings(m)).join("\n")}
+${names.map((m) => (isMix(m) ? `  s->${m}.level = ${real(Number(plugin.modules[m]!.describe().params.level!.default))};` : `  mem = ${kernel(m).name}_init(&s->${m}, ${voicesOf(m)}, sr, mem);`) + settings(m)).join("\n")}
+  (void)mem;
   for (int i = 0; i < KNOBS; i++) s->knob[i] = KNOB[i].def;
   synth_put(s); synth_was(s);
 }

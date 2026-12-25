@@ -1,5 +1,6 @@
 import { VoiceMix, defineGraph, type GraphHandle, type Module } from "@audiorective/core";
 import { MidiToCv } from "@audiorective/midi/web";
+import { dspSpecOf } from "@audiorective/core/internal";
 import type { JackRef, Plugin } from "./definePlugin";
 
 /** A plugin's modules, made and wired in one context. */
@@ -35,6 +36,7 @@ export async function wirePlugin(plugin: Plugin, context: BaseAudioContext, dest
       ) as never,
     { context },
   );
+  for (const [id, { start }] of Object.entries(plugin.data)) if (start) void fillData(plugin, modules, id, start, 0);
   const refused = graph.refused.value[0];
   if (refused) throw new Error(refused.message);
   const every = [keys, ...Object.values(modules)];
@@ -49,4 +51,32 @@ export async function wirePlugin(plugin: Plugin, context: BaseAudioContext, dest
       for (const m of every) m.dispose();
     },
   };
+}
+
+/** Gives a data entry's table new samples, crossed over in `fade` seconds; resolves when the audio thread has them. */
+export function fillData(
+  plugin: Plugin,
+  modules: Readonly<Record<string, Module>>,
+  id: string,
+  samples: Float32Array,
+  fade?: number,
+): Promise<unknown> {
+  const d = plugin.data[id]!;
+  const m = modules[d.module]! as unknown as {
+    params: Record<string, { value: number }>;
+    tables: Record<string, { length: number; set(x: Float32Array, o?: object): Promise<unknown> }>;
+  };
+  let full = samples;
+  if (d.length) {
+    full = new Float32Array(tableLength(plugin, id));
+    full.set(samples);
+    m.params[d.length]!.value = samples.length;
+  }
+  return m.tables[d.table]!.set(full, fade === undefined ? {} : { fade });
+}
+export function tableLength(plugin: Plugin, id: string): number {
+  const d = plugin.data[id]!;
+  const length = dspSpecOf(plugin.modules[d.module]!)?.kernel.tables?.[d.table]?.length;
+  if (!length) throw new Error(`openPlugin: ${d.module} has no table "${d.table}"; data.${id} points at it`);
+  return length;
 }

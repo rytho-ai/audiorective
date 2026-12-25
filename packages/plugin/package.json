@@ -41,6 +41,7 @@
     "typescript": "^5.9.3"
   },
   "devDependencies": {
+    "@audiorective/effects": "workspace:^",
     "@audiorective/synth": "workspace:^",
     "@types/node": "^24.9.1",
     "@vitest/browser": "^4.0.18",

@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { openPlugin } from "../src/index";
+import { openPlugin, type Plugin } from "../src/index";
 import { encodeName, pack, unpack } from "../src/windowSide";
 import beep from "./fixtures/beep";
+import echo from "./fixtures/echo";
 
 const w = window as unknown as { webkit?: object; fromPlugin?: (m: object) => void };
 /** The page as the window of a plugin: what it says is kept in `lines`. */
-const inDaw = () => {
+const inDaw = <P, R, D extends string, S>(definition: Plugin<P, R, D, S>) => {
   const lines: string[] = [];
   w.webkit = { messageHandlers: { plugin: { postMessage: (l: string) => void lines.push(l) } } };
-  const plugin = openPlugin(beep);
+  const plugin = openPlugin(definition);
   return { plugin, lines, tell: (m: object) => w.fromPlugin!(m) };
 };
 afterEach(() => {
@@ -18,7 +19,7 @@ afterEach(() => {
 
 describe("openPlugin as a DAW's window", () => {
   it("sends a drag as one gesture and a preset without one", () => {
-    const { plugin, lines } = inDaw();
+    const { plugin, lines } = inDaw(beep);
     expect(plugin.where).toBe("daw");
     expect(lines).toEqual(["r"]);
     const hand = plugin.hold("data");
@@ -30,7 +31,7 @@ describe("openPlugin as a DAW's window", () => {
     expect(lines.slice(1)).toEqual(["b 1 0.5670679", "p 1 1.0000000", "e 1 1.0000000", "q 0 0.0000000", "q 2 1.0000000"]);
   });
   it("takes the DAW's values without sending them back, but not for a knob in the hand", () => {
-    const { plugin, lines, tell } = inDaw();
+    const { plugin, lines, tell } = inDaw(beep);
     tell({ p: [1, 0, 0.25], n: [60], l: 0.5, g: [["osc", "began", 1]] });
     expect([plugin.params.sound.value, plugin.params.data.value, plugin.params.level.value]).toEqual(["table", 100, 0.5]);
     expect([plugin.notes.value, plugin.level.value, plugin.reports.osc.value]).toEqual([[60], 0.5, { began: 1 }]);
@@ -41,7 +42,7 @@ describe("openPlugin as a DAW's window", () => {
     expect(lines.filter((l) => l.startsWith("q"))).toEqual([]);
   });
   it("carries samples both ways", async () => {
-    const { plugin, lines, tell } = inDaw();
+    const { plugin, lines, tell } = inDaw(beep);
     const wave = Float32Array.from({ length: 256 }, (_, i) => Math.sin(i));
     plugin.data.shape.set(wave, { name: "it's 我的" });
     const [d, i, name, n, text] = lines.at(-1)!.split(" ");
@@ -69,6 +70,24 @@ describe("openPlugin as a DAW's window", () => {
     expect(got.sampleRate).toBe(44100);
     expect(got.samples[0]).toBeCloseTo(0.5, 4);
   });
+  it("keeps what the page saves, and starts data where the definition says", () => {
+    const { lines, tell, plugin } = inDaw(echo);
+    expect(plugin.data.shape.value!.samples[0]).toBeCloseTo(0.8);
+    expect(plugin.saved.value).toEqual({ drawn: [1, 2], name: "兔" });
+    expect(lines).toEqual(["r"]); // opening a window changes nothing
+    const heard: unknown[] = [];
+    plugin.saved.subscribe((v) => heard.push(v));
+    plugin.saved.set({ drawn: [3], name: "熊" });
+    const sent = lines.at(-1)!.slice(2);
+    tell({ m: "" });
+    expect(plugin.saved.value.name).toBe("兔");
+    tell({ m: sent });
+    expect(plugin.saved.value).toEqual({ drawn: [3], name: "熊" });
+    tell({ m: "e29vcHM=" }); // damaged
+    expect(plugin.saved.value.name).toBe("熊");
+    expect(heard).toHaveLength(3);
+    expect(lines).toHaveLength(2);
+  });
   it("never sends a name the plugin would refuse", () => {
     for (const name of ["", "兔".repeat(200), "😀".repeat(100), "a\ud800b"]) {
       const e = encodeName(name);
@@ -79,6 +98,24 @@ describe("openPlugin as a DAW's window", () => {
 });
 
 describe("openPlugin in a browser", () => {
+  it("ends on the last of many quick changes to its data", async () => {
+    const context = new AudioContext();
+    const plugin = openPlugin(beep, { context });
+    plugin.set({ sound: "table", data: 8000 });
+    await plugin.start();
+    for (let i = 0; i < 200; i++) plugin.data.shape.set(new Float32Array(256).fill(i / 400));
+    plugin.noteOn(60, 1);
+    // a flat table is a steady level, so the level tells which one is playing
+    const levels: number[] = [];
+    plugin.level.subscribe((l) => levels.push(l));
+    await expect.poll(() => plugin.level.value, { timeout: 3000 }).toBeGreaterThan(0.1);
+    const before = plugin.level.value;
+    plugin.data.shape.set(new Float32Array(256));
+    await expect.poll(() => plugin.level.value, { timeout: 3000 }).toBeLessThan(1e-3);
+    expect(before).toBeLessThan(0.51);
+    plugin.dispose();
+    await context.close();
+  });
   it("plays, reports, records and lets go", async () => {
     const plugin = openPlugin(beep);
     expect(plugin.where).toBe("browser");

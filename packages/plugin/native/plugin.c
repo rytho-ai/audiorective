@@ -36,6 +36,8 @@ typedef struct {
   _Atomic double want[KNOBS + 1];
   uint32_t tell[KNOBS / 32 + 1]; int tell_in; _Atomic bool reread; /* knobs set at once, still to be told to the DAW, and in how many frames */
   Slot slot[DATA_COUNT + 1]; atomic_flag lock; _Atomic bool dirty;
+  char *mem; size_t mem_size;                       /* what the modules need at this sample rate */
+  char *page; size_t page_size; _Atomic unsigned page_changes; /* what the window keeps with the project, as it gave it; behind the lock */
   /* Recording its own output, mono. The window asks (rec_want), the audio thread answers (rec_state: 0 idle, 1 recording, 2 done); the window's thread
      touches the buffer only while idle or done. */
   float *rec; int rec_room, rec_max, rec_n; double rec_rate; _Atomic bool rec_want, rec_drop; _Atomic int rec_state;
@@ -77,6 +79,8 @@ static void samples_set(Plug *x, int i, Samples *o) {
   unlock(x);
   atomic_fetch_add(&s->changes, 1);
 }
+/* any thread but the audio one; takes `d` over */
+static void page_set(Plug *x, char *d, size_t n) { lock(x); char *was = x->page; x->page = d; x->page_size = d ? n : 0; unlock(x); free(was); atomic_fetch_add(&x->page_changes, 1); }
 /* audio thread: new samples fade in over 5 ms, as `tables.x.set` does in the browser; then the old ones go back to be freed */
 static void samples_step(Plug *x) {
   for (int i = 0; i < DATA_COUNT; i++) {
@@ -199,9 +203,17 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
   return CLAP_PROCESS_CONTINUE;
 }
 static void restart(Plug *x) {
-  synth_init(&x->s, x->sr);
+  synth_init(&x->s, x->sr, x->mem);
   for (int i = 0; i < KNOBS; i++) x->s.knob[i] = atomic_load(&x->want[i]);
   synth_put(&x->s); synth_was(&x->s); samples_attach(x);
+}
+
+/* before the audio runs at a new rate: here, and only here, memory is taken for the modules */
+static bool make_room(Plug *x, double sr) {
+  const size_t need = synth_room(&x->s, sr);
+  if (need > x->mem_size) { free(x->mem); x->mem = malloc(need); x->mem_size = x->mem ? need : 0; if (!x->mem) return false; }
+  x->sr = sr;
+  return true;
 }
 
 /* ---- the plugin's life */
@@ -209,9 +221,9 @@ static bool init(const clap_plugin_t *p) { (void)p; return true; }
 static void destroy(const clap_plugin_t *p) {
   SELF; view_close(&x->view);
   for (int i = 0; i < DATA_COUNT; i++) { Slot *s = &x->slot[i]; free(atomic_load(&s->pending)); free(atomic_load(&s->retired)); free(s->playing); free(s->fading); }
-  free(x->rec); free(x);
+  free(x->rec); free(x->mem); free(x->page); free(x);
 }
-static bool activate(const clap_plugin_t *p, double sr, uint32_t a, uint32_t b) { SELF; (void)a; (void)b; x->sr = sr; restart(x); return true; }
+static bool activate(const clap_plugin_t *p, double sr, uint32_t a, uint32_t b) { SELF; (void)a; (void)b; if (!make_room(x, sr)) return false; restart(x); return true; }
 static void deactivate(const clap_plugin_t *p) { (void)p; }
 static bool start(const clap_plugin_t *p) { (void)p; return true; }
 static void stop(const clap_plugin_t *p) { (void)p; }
@@ -264,7 +276,7 @@ static void pr_flush(const clap_plugin_t *p, const clap_input_events_t *in, cons
 static const clap_plugin_params_t PARAMS = {pr_count, pr_info, pr_value, pr_text, pr_parse, pr_flush};
 
 /* ---- the project's copy: "v1", a line per knob by its id, so knobs can be added later, then per data entry "data <id> <name> <samples> <bits>" and
-   the samples themselves */
+   the samples themselves, and last "page json <bytes>" and what the window wants kept */
 static int16_t to16(float f) { const float v = f * 32767.0f; return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v < 0 ? v - 0.5f : v + 0.5f); }
 static size_t samples_pack(const Samples *s, int bits, void *out) {
   if (bits == 32) memcpy(out, s->data, (size_t)s->len * 4);
@@ -297,7 +309,15 @@ static bool st_save(const clap_plugin_t *p, const clap_ostream_t *o) {
     free(d);
     if (!ok) return false;
   }
-  return true;
+  lock(x);
+  const size_t size = x->page_size; char *d = size ? malloc(size) : NULL;
+  if (d) memcpy(d, x->page, size);
+  unlock(x);
+  if (!size) return true;
+  char head[64]; const int h = snprintf(head, sizeof head, "page json %zu\n", size);
+  const bool ok = d && st_write(o, head, (size_t)h) && st_write(o, d, size);
+  free(d);
+  return ok;
 }
 static bool st_load(const clap_plugin_t *p, const clap_istream_t *in) {
   SELF; size_t room = 65536, n = 0; char *b = malloc(room + 1);
@@ -311,6 +331,7 @@ static bool st_load(const clap_plugin_t *p, const clap_istream_t *in) {
   }
   b[n] = 0;
   if (n < 3 || memcmp(b, "v1\n", 3)) { free(b); return false; }
+  char *page = NULL; size_t page_size = 0;
   for (char *l = b + 3, *e; (e = memchr(l, '\n', n - (size_t)(l - b))); l = e + 1) {
     *e = 0;
     char *sp = strchr(l, ' ');
@@ -328,9 +349,17 @@ static bool st_load(const clap_plugin_t *p, const clap_istream_t *in) {
       e += (size_t)len * (size_t)bits / 8;
       continue;
     }
+    if (!strcmp(l, "page") && sscanf(sp + 1, "json %d", &len) == 1) {
+      if (len < 1 || (size_t)(b + n - e - 1) < (size_t)len) break;
+      free(page); page = malloc((size_t)len);
+      if (page) { memcpy(page, e + 1, (size_t)len); page_size = (size_t)len; }
+      e += len;
+      continue;
+    }
     for (int i = 0; i < KNOBS; i++) if (!strcmp(KNOB[i].id, l) || !strcmp(KNOB[i].path, l)) { const double v = strtod(sp + 1, NULL); if (isfinite(v)) atomic_store(&x->want[i], KNOB[i].steps ? to_value(i, to_norm(i, v)) : v < KNOB[i].min ? KNOB[i].min : v > KNOB[i].max ? KNOB[i].max : v); }
   }
   free(b);
+  page_set(x, page, page_size);
   const clap_host_params_t *hp = x->host->get_extension(x->host, CLAP_EXT_PARAMS);
   if (hp) hp->rescan(x->host, CLAP_PARAM_RESCAN_VALUES);
   return true;
@@ -353,9 +382,19 @@ static size_t b64_get(const char *s, unsigned char *out, size_t room) {
 }
 static double view_knob(void *plug, int i) { return to_norm(i, atomic_load(&((Plug *)plug)->want[i])); }
 static void view_flush(void *plug) { Plug *x = plug; const clap_host_params_t *hp = x->host->get_extension(x->host, CLAP_EXT_PARAMS); if (hp) hp->request_flush(x->host); }
-/* "d <entry> <name> <samples> <base64>" and "R <seconds>", 0 to stop */
+/* "d <entry> <name> <samples> <base64>", "m <base64>" and "R <seconds>", 0 to stop */
 static void view_line(void *plug, char *line, unsigned *seen) {
   Plug *x = plug;
+  if (*line == 'm') {
+    const size_t room = strlen(line) / 4 * 3 + 3; char *d = line[1] == ' ' ? malloc(room) : NULL;
+    if (!d) return;
+    const size_t got = b64_get(line + 2, (unsigned char *)d, room);
+    if (!got || got > 1u << 20) { free(d); return; }
+    page_set(x, d, got);
+    seen[DATA_COUNT] = atomic_load(&x->page_changes);
+    atomic_store(&x->dirty, true); x->host->request_callback(x->host);
+    return;
+  }
   if (*line == 'R') {
     const double sec = strtod(line + 1, NULL);
     if (!(sec > 0)) { atomic_store_explicit(&x->rec_want, false, memory_order_release); return; }
@@ -392,6 +431,15 @@ static char *view_news(void *plug, unsigned *seen, size_t *size) {
     if (o && d) { samples_pack(s, DATA[i].bits, d); char *w = o + sprintf(o, "{\"d\":[\"%s\",\"%s\",\"", DATA[i].id, s->name); w = b64_put(w, d, bytes); w += sprintf(w, "\",%d]}\n", DATA[i].bits); *size = (size_t)(w - o); }
     else { free(o); o = NULL; }
     unlock(x); free(d);
+    if (o) return o;
+  }
+  const unsigned c = atomic_load(&x->page_changes);
+  if (c != seen[DATA_COUNT]) {
+    seen[DATA_COUNT] = c;
+    lock(x);
+    char *o = malloc(x->page_size / 3 * 4 + 64);
+    if (o) { char *w = o + sprintf(o, "{\"m\":\""); w = b64_put(w, (unsigned char *)x->page, x->page_size); w += sprintf(w, "\"}\n"); *size = (size_t)(w - o); }
+    unlock(x);
     if (o) return o;
   }
   if (atomic_load_explicit(&x->rec_state, memory_order_acquire) != 2) return NULL;
@@ -455,6 +503,10 @@ static const clap_plugin_t *f_make(const clap_plugin_factory_t *f, const clap_ho
   if (!x) return NULL;
   x->host = h; x->sr = 48000;
   for (int i = 0; i < KNOBS; i++) atomic_store(&x->want[i], KNOB[i].def);
+  for (int i = 0; i < DATA_COUNT; i++) if (DATA[i].start) {
+    Samples *o = samples_new(i, DATA[i].id, DATA[i].start_len);
+    if (o) { memcpy(o->data, DATA[i].start, (size_t)DATA[i].start_len * sizeof(float)); samples_set(x, i, o); }
+  }
   x->p = (clap_plugin_t){&DESC, x, init, destroy, activate, deactivate, start, stop, reset, process, extension, on_main};
   return &x->p;
 }

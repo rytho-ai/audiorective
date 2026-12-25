@@ -6,7 +6,7 @@ Experimental and not on npm yet.
 
 ## Example
 
-```ts
+```ts fragment: osc.ts is yours
 // plugin.ts
 import { VoiceMix } from "@audiorective/core";
 import { definePlugin } from "@audiorective/plugin";
@@ -32,7 +32,7 @@ export default definePlugin({
 });
 ```
 
-```ts
+```ts fragment: goes with the plugin.ts above
 // ui/main.ts: the same page in a browser and in a DAW
 import { openPlugin } from "@audiorective/plugin";
 import plugin from "../plugin";
@@ -48,6 +48,14 @@ audiorective-plugin build plugin.ts                          # VST3, and an AU t
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
 ```
 
+A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule` and `FeedbackDelayModule` of `@audiorective/effects/modules` are effects that can become part of a plugin.
+
+## What a project keeps
+
+- Every knob in `params`.
+- `data`: samples the sound reads, such as a recording or a drawn wave. `start` is what it holds before the musician gives something.
+- `saved`: any JSON the window wants back, such as the drawing behind a wave. The window reads it from `plugin.saved.value` and writes it with `plugin.saved.set(value)`.
+
 ## What a build needs
 
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
@@ -57,7 +65,8 @@ audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, w
 ## Limits today
 
 - Instruments only, no effects.
-- Every module is a `dsp()` module, except `VoiceMix`. State whose size depends on the sample rate is refused.
+- Every module is a `dsp()` module, except `VoiceMix`.
+- Notes, velocity and the sustain pedal arrive; pitch bend and glide do not.
 - The window works on Linux. On a Mac the plugin shows the DAW's own sliders, and the AU build has not been run yet. Windows is untested.
 
-How the C side works is in [native/README.md](native/README.md). A complete example is `experiments/mochi`.
+How the C side works is in [native/README.md](native/README.md). Complete examples are `experiments/mochi` and `experiments/draw-synth`.

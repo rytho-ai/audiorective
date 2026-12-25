@@ -17,6 +17,7 @@ The page sends one line per thing, `window.webkit.messageHandlers.plugin.postMes
 | `q i v`                       | knob `i` is set without a drag, alone or with others                                                                 |
 | `n note velocity`, `o note 0` | a note begins, ends                                                                                                  |
 | `d i name samples base64`     | samples for data entry `i`: 16-bit when the entry has a length param, else 32-bit float; the name is percent-encoded |
+| `m base64`                    | JSON the page wants kept with the project, at most 1 MiB                                                             |
 | `R seconds`                   | record the output, at most that long; `R 0` stops                                                                    |
 
-The plugin calls `window.fromPlugin(message)`, about 30 times a second, with only what changed: `p` all knobs, `n` notes sounding, `g` reports as `[module, key, value]`, `l` the level, `d` data as `[entry, name, base64, bits]`, `r` a recording as `[rate, base64]`.
+The plugin calls `window.fromPlugin(message)`, about 30 times a second, with only what changed: `p` all knobs, `n` notes sounding, `g` reports as `[module, key, value]`, `l` the level, `d` data as `[entry, name, base64, bits]`, `m` what the page kept as base64 of its JSON, empty when the project has none, `r` a recording as `[rate, base64]`.

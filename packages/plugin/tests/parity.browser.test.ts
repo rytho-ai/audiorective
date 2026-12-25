@@ -1,8 +1,9 @@
 import { commands } from "vitest/browser";
 import { describe, expect, it } from "vitest";
-import { wirePlugin } from "../src/index";
+import { wirePlugin, type Plugin } from "../src/index";
 import type { Note, renderNative } from "./native/commands";
 import beep from "./fixtures/beep";
+import echo from "./fixtures/echo";
 const native = (commands as unknown as { renderNative: typeof renderNative }).renderNative;
 
 /** Three voices: a chord, a fourth note that takes the oldest voice, the same key struck again while it sounds, and notes in a release tail. */
@@ -23,9 +24,16 @@ const NOTES: Note[] = [
 const FRAMES = 32000;
 
 describe("the plugin's C against the page's own sound", () => {
-  it.each([44100, 48000, 96000])("agrees at %i Hz", async (sampleRate) => {
+  it.each([
+    ["beep", beep, 44100],
+    ["beep", beep, 48000],
+    ["beep", beep, 96000],
+    ["echo", echo, 44100],
+    ["echo", echo, 48000],
+    ["echo", echo, 96000],
+  ] as const)("%s, %#", async (name, plugin, sampleRate) => {
     const context = new OfflineAudioContext(2, FRAMES, sampleRate);
-    const wired = await wirePlugin(beep, context);
+    const wired = await wirePlugin(plugin as Plugin, context);
     for (const [at, note, velocity] of NOTES) {
       const when = (at - 0.01) / sampleRate; // just before the sample, so rounding cannot push it to the next one
       if (velocity) wired.keys.noteOn(note, { velocity, when });
@@ -34,7 +42,7 @@ describe("the plugin's C against the page's own sound", () => {
     await wired.settled();
     const heard = await context.startRendering();
     const all = new Float32Array(
-      Uint8Array.from(atob(await native("tests/fixtures/beep.ts", NOTES, FRAMES, sampleRate)), (c) => c.charCodeAt(0)).buffer,
+      Uint8Array.from(atob(await native(`tests/fixtures/${name}.ts`, NOTES, FRAMES, sampleRate)), (c) => c.charCodeAt(0)).buffer,
     );
     const sides = [0, 1].map((ch) => {
       const page = heard.getChannelData(ch);

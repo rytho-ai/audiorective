@@ -18,6 +18,8 @@ export interface FromPlugin {
   l?: number;
   /** Data: id, percent-encoded name, base64 samples, `16` for 16-bit or `32` for float. */
   d?: [string, string, string, 16 | 32];
+  /** What the page kept with the project: base64 of its JSON, empty for a project without. */
+  m?: string;
   /** A recording: sample rate, base64 of 16-bit samples. */
   r?: [number, string];
 }
@@ -63,6 +65,7 @@ export function windowSide(plugin: Plugin, port: WindowPort, heard: Heard, value
   const ids = Object.keys(plugin.data);
   port.listen((m) => {
     if (m.d) heard.data(m.d[0], { name: decodeURIComponent(m.d[1]), samples: unpack(m.d[2], m.d[3]) });
+    if (m.m !== undefined) heard.saved(m.m ? new TextDecoder().decode(Uint8Array.from(atob(m.m), (c) => c.charCodeAt(0))) : undefined);
     if (m.p) heard.params(m.p);
     if (m.n) heard.notes(m.n);
     if (m.g) {
@@ -85,6 +88,11 @@ export function windowSide(plugin: Plugin, port: WindowPort, heard: Heard, value
     data(id, v) {
       const bits = plugin.data[id]!.length ? 16 : 32;
       port.post(`d ${ids.indexOf(id)} ${encodeName(v.name)} ${v.samples.length} ${pack(v.samples, bits)}`);
+    },
+    saved(json) {
+      let s = "";
+      for (const b of new TextEncoder().encode(json)) s += String.fromCharCode(b);
+      port.post(`m ${btoa(s)}`);
     },
     record: (seconds) => port.post(`R ${seconds}`),
     start: async () => {},

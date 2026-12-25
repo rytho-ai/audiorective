@@ -71,12 +71,25 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     if (ts.isFunctionDeclaration(st)) preFn.set(st.name.text, st);
   }
   const constText = [...preConst].map(([k, v]) => `const ${k}=${v.node.initializer.getText()};`).join("");
-  const evalConst = (name) => {
-    const at = (rate) => new Function("sampleRate", constText + `return ${name}`)(rate);
-    const [a, b] = [at(44100), at(96000)];
-    if (JSON.stringify(a) !== JSON.stringify(b)) throw new KernelError(`${type}: the prelude's "${name}" depends on the sample rate, which a plugin does not support yet; compute it in the state from io.sampleRate`);
-    return a;
+  // what follows from the sample rate is worked out in C when the DAW tells the rate; everything else is a constant now
+  const rated = new Set(["sampleRate"]);
+  const mentions = (n) => {
+    let yes = false;
+    const walk = (x) => {
+      const named = (ts.isPropertyAccessExpression(x.parent ?? x) && x.parent.name === x) || (ts.isPropertyAssignment(x.parent ?? x) && x.parent.name === x);
+      if (ts.isIdentifier(x) && !named && rated.has(x.text)) yes = true;
+      ts.forEachChild(x, walk);
+    };
+    walk(n);
+    return yes;
   };
+  for (let before = -1; before !== rated.size; ) {
+    before = rated.size;
+    for (const [k, v] of preConst) if (mentions(v.node.initializer)) rated.add(k);
+    for (const [k, f] of preFn) if (mentions(f.body)) rated.add(k);
+  }
+  const rateConsts = [];
+  const evalConst = (name) => new Function("sampleRate", constText + `return ${name}`)(48000);
   // ---- state: the shape is read off one real state() call
   const fields = new Map();
   const shape = (v, where) => {
@@ -94,16 +107,30 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     throw new KernelError(`${type}: state ${where} has a value of a kind not handled (${Object.prototype.toString.call(v)})`);
   };
   if (kernel.state) {
-    const at = (rate) => new Function("sampleRate", "currentFrame", `${kernel.prelude ?? ""}; const s = (${asExpression(kernel.state)})(); return JSON.stringify(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, typeof v === "object" && v ? v.length : v])));`)(rate, 0);
-    let same = true;
-    try {
-      same = at(44100) === at(96000);
-    } catch {
-      /* the prelude does more than declare things; `state` below is then taken as it is */
+    const made = parseFn(kernel.state);
+    let body = made.body;
+    if (ts.isBlock(body) && body.statements.length === 1 && ts.isReturnStatement(body.statements[0])) body = body.statements[0].expression;
+    while (body && ts.isParenthesizedExpression(body)) body = body.expression;
+    const late = new Map(); // fields that follow from the sample rate
+    if (mentions(made.body)) {
+      if (!ts.isObjectLiteralExpression(body)) throw new KernelError(`${type}: its state depends on the sample rate, so state() must be one object literal, such as () => ({ line: new Float32Array(SIZE) })`);
+      for (const p of body.properties) {
+        if (!mentions(p)) continue;
+        if (!ts.isPropertyAssignment(p)) fail(p, "state that depends on the sample rate must be written as name: value");
+        late.set(p.name.text, p.initializer);
+      }
     }
-    if (!same) throw new KernelError(`${type}: its state depends on the sample rate, which a plugin does not support yet`);
-    const s = kernel.state();
-    for (const k in s) fields.set(k, shape(s[k], k));
+    const s = new Function("sampleRate", "currentFrame", `${kernel.prelude ?? ""}; return (${asExpression(kernel.state)})();`)(48000, 0);
+    for (const k in s) {
+      const n = late.get(k);
+      if (!n) fields.set(k, shape(s[k], k));
+      else if (typeof s[k] === "number") fields.set(k, { t: "num", init: "0", late: n });
+      else {
+        const el = { Float32Array: "float", Float64Array: "double", Int32Array: "int" }[ts.isNewExpression(n) ? n.expression.getText() : ""];
+        if (!el || typeof s[k] !== "object" || n.arguments?.length !== 1 || !s[k].every((x) => x === 0)) fail(n, `state ${k} depends on the sample rate; that can be a number or a new Float32Array, Float64Array or Int32Array of a length`);
+        fields.set(k, { t: "arr", el, len: `s->n_${k.replace(/\$/g, "_S_")}`, dyn: true, late: n.arguments[0] });
+      }
+    }
   }
   const tables = Object.entries(kernel.tables ?? {}).map(([name, t], i) => ({
     name,
@@ -136,7 +163,7 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     };
     let uniq = 0;
     const member = (o, key, n) => {
-      if (o.t !== "sym") return o.t === "arr" && key === "length" ? { t: "num", c: num(o.len) } : fail(n, "property of a value");
+      if (o.t !== "sym") return o.t === "arr" && key === "length" ? (o.dyn ? { t: "num", c: `(double)${o.len}`, i: o.len } : { t: "num", c: num(o.len) }) : fail(n, "property of a value");
       switch (o.sym) {
         case "io":
           if (["inputs", "outputs", "params", "connected", "tables", "state", "report"].includes(key)) return { t: "sym", sym: key };
@@ -166,7 +193,7 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
         case "state": {
           const f = fields.get(key);
           if (!f) fail(n, "a state field that state() does not make");
-          return { t: f.t, el: f.el, len: f.len, c: `s->${id(key)}`, lv: 1 };
+          return { t: f.t, el: f.el, len: f.len, dyn: f.dyn, c: `s->${id(key)}`, lv: 1 };
         }
         case "tables": {
           const t = tables.find((x) => x.name === key);
@@ -191,12 +218,23 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
       if (n.text === "NaN") return { t: "num", c: "NAN" };
       if (n.text === "Infinity") return { t: "num", c: "INFINITY" };
       if (n.text === "sampleRate") {
-        if (fnScope.ret !== undefined && fnScope.helper) fail(n, "sampleRate inside a helper; pass it in");
+        if (!fnScope.rate) fail(n, "the sample rate inside a table's init");
         return { t: "num", c: "m->sr" };
       }
       if (preFn.has(n.text)) return { t: "sym", sym: "prefn", fn: n.text };
       if (preConst.has(n.text)) {
         if (!preConst.get(n.text).isConst) fail(n, "a prelude variable that can change");
+        if (rated.has(n.text)) {
+          if (!fnScope.rate) fail(n, "the sample rate inside a table's init");
+          if (!constDone.has(n.text)) {
+            const init = preConst.get(n.text).node.initializer;
+            if (typeof evalConst(n.text) !== "number") fail(init, "a prelude value that depends on the sample rate and is not a number; make it in state()");
+            const c = N(mk({ helper: true, rate: true }).ex(init), init);
+            rateConsts.push({ name: n.text, c });
+            constDone.set(n.text, { t: "num", c: `m->k_${n.text}` });
+          }
+          return constDone.get(n.text);
+        }
         if (!constDone.has(n.text)) {
           const v = evalConst(n.text);
           if (typeof v === "number" || typeof v === "boolean")
@@ -319,7 +357,7 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
           const vs = Array.from({ length: want }, (_, i) => (i < A.length ? ex(A[i]) : { t: "num", c: "NAN" }));
           const h = helper(f.fn, n, vs);
           if (h.void && !ts.isExpressionStatement(n.parent)) fail(n, "uses the result of a helper that returns nothing");
-          return { t: h.void ? "void" : "num", c: `${h.name}(${vs.map((v) => (v.t === "arr" ? v.c : N(v, n))).join(",")})` };
+          return { t: h.void ? "void" : "num", c: `${h.name}(${[...(h.rate ? ["m"] : []), ...vs.map((v) => (v.t === "arr" ? (v.dyn ? `${v.c},${v.len}` : v.c) : N(v, n)))].join(",")})` };
         }
         if (f.sym === "report") {
           if (!ts.isExpressionStatement(n.parent) && !ts.isArrowFunction(n.parent)) fail(n, "report used as a value");
@@ -541,7 +579,7 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     return { scope, bindPattern, st, ex, N };
   }
   function helper(name, at, args) {
-    const tag = args.map((a) => (a.t === "arr" ? `${a.el[0]}${a.len}` : "n")).join("");
+    const tag = args.map((a) => (a.t === "arr" ? `${a.el[0]}${a.dyn ? "v" : a.len}` : "n")).join("");
     const key = name + "_" + tag;
     const had = fnDone.get(key);
     if (had === "busy") fail(at, "a recursive helper");
@@ -554,26 +592,27 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
       ts.forEachChild(x, walk);
     };
     walk(f.body);
-    const m = mk({ ret: hasRet, helper: true });
+    const rate = rated.has(name);
+    const m = mk({ ret: hasRet, helper: true, rate });
     const ps = f.parameters.map((p, i) => {
       if (!ts.isIdentifier(p.name) || p.initializer) fail(p, "helper parameter");
       const a = args[i];
       if (a.t === "arr") {
-        m.scope[0].set(p.name.text, { t: "arr", el: a.el, len: a.len, c: `a${i}` });
-        return `${a.el} *a${i}`;
+        m.scope[0].set(p.name.text, { t: "arr", el: a.el, len: a.dyn ? `n${i}` : a.len, dyn: a.dyn, c: `a${i}` });
+        return a.dyn ? `${a.el} *a${i}, int n${i}` : `${a.el} *a${i}`;
       }
       m.scope[0].set(p.name.text, { t: "num", c: `a${i}`, lv: 1 });
       return `double a${i}`;
     });
     const cn = `${P}_h_${key}`;
     const body = m.st(f.body);
-    topC.push(`static ${hasRet ? "double" : "void"} ${cn}(${ps.join(",") || "void"}) { ${body} ${hasRet ? "return NAN;" : ""} }`);
-    const r = { name: cn, void: !hasRet };
+    topC.push(`static ${hasRet ? "double" : "void"} ${cn}(${[...(rate ? [`const ${P}_t *m`] : []), ...ps].join(",") || "void"}) { ${body} ${hasRet ? "return NAN;" : ""} }`);
+    const r = { name: cn, void: !hasRet, rate };
     fnDone.set(key, r);
     return r;
   }
   const f = parseFn(kernel.sample);
-  const m = mk({ ret: false });
+  const m = mk({ ret: false, rate: true });
   if (f.parameters.length) m.bindPattern(f.parameters[0].name, { t: "sym", sym: "io" });
   const body = ts.isBlock(f.body) ? m.st(f.body) : m.ex(f.body).c + ";";
   // a shared table: its init function becomes C and runs once
@@ -586,6 +625,15 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
       const b = ts.isBlock(fi.body) ? mi.st(fi.body) : `return ${mi.N(mi.ex(fi.body), fi.body)};`;
       topC.push(`static double ${P}_i${t.i}(double a0, double a1) { (void)a0; (void)a1; ${b} }`);
     }
+  // what follows from the sample rate, in the order it is needed. Arrays of such a length lie in memory the plugin gives
+  const all = [...fields];
+  const cLate = (v) => N(mk({ helper: true, rate: true }).ex(v.late), v.late);
+  const lengths = all.filter(([, v]) => v.dyn).map(([k, v]) => ({ c: id(k), n: v.len, el: v.el, len: cLate(v) }));
+  const lateNums = all.filter(([, v]) => v.late && !v.dyn).map(([k, v]) => `s->${id(k)}=${cLate(v)};`);
+  const rateLines = rateConsts.map((x) => `m->k_${x.name}=${x.c};`).join(" ");
+  const fresh = `static void ${P}_fresh(${P}_t *m, ${P}_state *s) { (void)m; ${lengths.map((x, i) => `${x.el} *d${i}=${"s->" + x.c}; const int l${i}=${x.n};`).join(" ")} *s=${P}_INIT; ${lengths.map((x, i) => `s->${x.c}=d${i}; ${x.n}=l${i}; memset(d${i},0,(size_t)l${i}*sizeof *d${i});`).join(" ")} ${lateNums.join(" ")} }
+/* the bytes its state needs at this rate, and the state laid out in them */
+static size_t ${P}_room(${P}_t *m, int voices, double sr) { (void)voices; m->sr=sr; ${rateLines} size_t n=0; ${lengths.map((x) => `n+=room_of(js_length(${x.len}),sizeof(${x.el}));`).join(" ")} return n*(size_t)voices; }`;
   // ---- the C file: same block loop as the library's generated worklet
   const moved = (k) => mods.filter((x) => x.param === k);
   const parExpr = params.map((p, i) => {
@@ -602,9 +650,9 @@ function toC(spec, P = spec.type.replace(/[^a-z0-9]/gi, "_"), { states = 16, liv
     NP = Math.max(1, params.length),
     NT = tables.length;
   const c = `/* generated from the dsp kernel "${type}" */
-typedef struct { ${[...fields].map(([k, v]) => (v.t === "arr" ? `${v.el} ${id(k)}[${v.len}];` : `${v.t === "bool" ? "int" : "double"} ${id(k)};`)).join(" ") || "int unused;"} } ${P}_state;
-static const ${P}_state ${P}_INIT = { ${[...fields].map(([, v]) => v.init).join(", ") || "0"} };
-typedef struct { float in[${NI}][MAXV][128], out[${NO}][MAXV][128], par[${NP}]; int conn[${NI}], nv, live[MAXV]; double sr; ${P}_state st[${states}]; ${NT ? `Table tab[${NT}]; ${live ? tables.map((t) => `float t${t.i}[8][${t.len}];`).join(" ") : ""}` : ""} } ${P}_t;
+typedef struct { ${[...fields].map(([k, v]) => (v.dyn ? `${v.el} *${id(k)}; int ${v.len.slice(3)};` : v.t === "arr" ? `${v.el} ${id(k)}[${v.len}];` : `${v.t === "bool" ? "int" : "double"} ${id(k)};`)).join(" ") || "int unused;"} } ${P}_state;
+static const ${P}_state ${P}_INIT = { ${[...fields].map(([, v]) => (v.dyn ? "0, 0" : v.init)).join(", ") || "0"} };
+typedef struct { float in[${NI}][MAXV][128], out[${NO}][MAXV][128], par[${NP}]; int conn[${NI}], nv, live[MAXV]; double sr${rateConsts.map((x) => `, k_${x.name}`).join("")}; ${P}_state st[${states}]; ${NT ? `Table tab[${NT}]; ${live ? tables.map((t) => `float t${t.i}[8][${t.len}];`).join(" ") : ""}` : ""} } ${P}_t;
 ${tables
   .map((t) =>
     !live
@@ -615,14 +663,15 @@ ${tables
   )
   .join("\n")}
 ${topC.join("\n")}
+${fresh}
 ${live ? "" : `static void ${P}_tables(void) { ${tables.map((t) => (t.init ? `for (int i = 0; i < ${t.len}; i++) { const double v = ${P}_i${t.i}((double)i, ${t.len}.0); ${P}_t${t.i}[i] = v - v == 0 ? (float)v : 0.0f; }` : "")).join(" ")} }`}
 static inline void ${P}_kernel(${P}_t *m, ${P}_state *s, int voice${inputs.map((_, i) => `, double in_${i}`).join("")}${params.map((_, i) => `, double par_${i}`).join("")}${outputs.map((_, i) => `, double *o_${i}`).join("")}) {
 ${body.replace(/\bout_(\d+)\b/g, "(*o_$1)")}
 }
-static void ${P}_init(${P}_t *m, int voices, double sr) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; for(int v=0;v<${states};v++){m->st[v]=${P}_INIT;m->live[v]=1;} ${params.map((p, i) => `m->par[${i}]=${num(p.default)};`).join(" ")} ${tables.map((t) => (live ? `memcpy(m->t${t.i}[0],${P}_t${t.i},sizeof ${P}_t${t.i}); tab_init(&m->tab[${t.i}],&m->t${t.i}[0][0],${t.len});` : `tab_init(&m->tab[${t.i}],${P}_t${t.i},${t.len});`)).join(" ")} }
+static char *${P}_init(${P}_t *m, int voices, double sr, char *mem) { memset(m,0,sizeof *m); m->nv=voices; m->sr=sr; ${rateLines} for(int v=0;v<${states};v++){ ${P}_state *s=&m->st[v]; ${lengths.map((x) => `s->${x.c}=(${x.el} *)(void *)mem; ${x.n}=js_length(${x.len}); mem+=room_of(${x.n},sizeof(${x.el}));`).join(" ")} ${P}_fresh(m,s); m->live[v]=1;} ${params.map((p, i) => `m->par[${i}]=${num(p.default)};`).join(" ")} ${tables.map((t) => (live ? `memcpy(m->t${t.i}[0],${P}_t${t.i},sizeof ${P}_t${t.i}); tab_init(&m->tab[${t.i}],&m->t${t.i}[0][0],${t.len});` : `tab_init(&m->tab[${t.i}],${P}_t${t.i},${t.len});`)).join(" ")} return mem; }
 static void ${P}_process(${P}_t *m, int act, double frame0, int n) {
   if(act<1)act=1; if(act>m->nv)act=m->nv;
-  for(int v=act;v<m->nv;v++) if(m->live[v]){m->st[v]=${P}_INIT;m->live[v]=0;}
+  for(int v=act;v<m->nv;v++) if(m->live[v]){${P}_fresh(m,&m->st[v]);m->live[v]=0;}
   int a=0; while(a<n){ int e=n;
   ${NT ? `for(int t=0;t<${NT};t++){int x=tab_step(&m->tab[t],frame0+a,frame0,a,n); if(x<e)e=x;}` : ""}
   for(int voice=0;voice<act;voice++){ ${P}_state *s=&m->st[voice]; m->live[voice]=1;

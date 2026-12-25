@@ -32,6 +32,8 @@ static void asked(View *v, const char *line) {
   if (!line[0] || !strchr("bpeqno", a.type) || sscanf(line + 1, "%d %lf", &a.i, &a.v) < 1) return;
   const unsigned w = atomic_load_explicit(&v->ask_w, memory_order_relaxed);
   if (w - atomic_load_explicit(&v->ask_r, memory_order_acquire) >= RING) return;
+  if ((a.type == 'n' || a.type == 'o') && a.i >= 0 && a.i < 128) { uint64_t *h = &v->held[a.i >> 6]; const uint64_t bit = 1ull << (a.i & 63); *h = a.type == 'n' ? *h | bit : *h & ~bit; }
+  if ((a.type == 'b' || a.type == 'e') && v->hand && a.i >= 0 && a.i < v->knobs) v->hand[a.i] = a.type == 'b';
   v->ask[w % RING] = a;
   atomic_store_explicit(&v->ask_w, w + 1, memory_order_release);
   v->host->flush(v->plug);
@@ -73,7 +75,7 @@ static void *run(void *arg) {
       while ((e = strchr(from, '\n'))) {
         *e = 0;
         if (!strcmp(line, "r")) ready = true;
-        else if (*line == 'd' || *line == 'R') v->host->line(v->plug, line, seen);
+        else if (*line == 'd' || *line == 'R' || *line == 'm') v->host->line(v->plug, line, seen);
         else asked(v, line);
         from = line = e + 1; lines = true;
       }
@@ -111,6 +113,11 @@ static void *run(void *arg) {
     if (!sent) break;
     if (got > 0) usleep(16000); /* a dragging hand sends often; the picture still needs no more than this */
   }
+  /* a window closed, or a page gone, with a key or a knob still held: let go of it */
+  char off[64];
+  for (int i = 0; i < 128; i++) if (v->held[i >> 6] >> (i & 63) & 1) { snprintf(off, sizeof off, "o %d 0", i); asked(v, off); }
+  for (int i = 0; v->hand && i < v->knobs; i++) if (v->hand[i]) { snprintf(off, sizeof off, "e %d %.7f", i, v->host->knob(v->plug, i)); asked(v, off); }
+  free(v->hand); v->hand = NULL;
   free(in); free(t.at); free(last);
   atomic_store(&v->open, false);
   return NULL;
@@ -139,7 +146,7 @@ bool view_open(View *v, unsigned long parent, int knobs, const ViewHost *host, v
   const int bad = posix_spawn(&pid, exe, &f, NULL, argv, env);
   posix_spawn_file_actions_destroy(&f); free(env); close(s[1]);
   if (bad) { close(s[0]); return false; }
-  v->fd = s[0]; v->pid = pid; v->knobs = knobs; v->host = host; v->plug = plug;
+  v->fd = s[0]; v->pid = pid; v->knobs = knobs; v->host = host; v->plug = plug; v->held[0] = v->held[1] = 0; v->hand = calloc((size_t)knobs + 1, 1);
   atomic_store(&v->stop, false); atomic_store(&v->said_r, atomic_load(&v->said_w)); atomic_store(&v->open, true);
   char head[128];
   const int k = snprintf(head, sizeof head, "%lu %d %d %zu\n", parent, UI_W, UI_H, sizeof UI_HTML);

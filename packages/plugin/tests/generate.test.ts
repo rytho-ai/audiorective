@@ -55,6 +55,19 @@ describe("generateSynth", () => {
     ];
     for (const [kernel, message] of list) expect(said(kernel)).toMatch(message);
   });
+  it("sizes memory by the sample rate, and says when it cannot", () => {
+    const line = (prelude: string, state: string, sample = "io.outputs.out = io.state.a[0]") =>
+      said({ prelude, state: new Function(state), sample: new Function("io", sample) });
+    expect(line("const N = Math.round(sampleRate / 10);", "return { a: new Float32Array(N), c: 1 / N }")).toBe("");
+    expect(line("function n(s) { return Math.ceil(s * sampleRate); }", "return { a: new Float32Array(n(0.1)) }")).toBe("");
+    expect(line("const N = sampleRate / 10;", "return { a: new Float32Array(N).fill(1) }")).toMatch(
+      /state a depends on the sample rate; that can be/,
+    );
+    expect(line("", "const a = new Float32Array(sampleRate); return { a }")).toMatch(/one object literal/);
+    expect(line("const T = [sampleRate, 1];", "return { a: new Float32Array(4) }", "io.outputs.out = T[0]")).toMatch(
+      /not a number; make it in state/,
+    );
+  });
   it("says which module is not a dsp() module", () => {
     const Native = defineModule({
       type: "nat",

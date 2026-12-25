@@ -2,6 +2,7 @@ import { VoiceMix } from "@audiorective/core";
 import { Env, Vca } from "@audiorective/synth";
 import { describe, expect, it } from "vitest";
 import { PluginDefinitionError, definePlugin } from "../src/index";
+import echo from "./fixtures/echo";
 import { Osc, beep } from "./fixtures/beep";
 
 const base = { kind: "instrument", id: "com.example.t", name: "T", voices: 4, modules: { env: Env, osc: Osc, mix: VoiceMix } } as const;
@@ -67,5 +68,28 @@ describe("definePlugin", () => {
     expect(problems({ settings: { osc: { bright: 9 } }, params: { a: "osc.bright", b: "osc.bright" } }).join("\n")).toMatch(
       /9 is outside 100 to 8000[^]*already turned by "a"/,
     );
+  });
+  it("takes a stereo cable as the two it stands for", () => {
+    const of = echo.cables.map(([a, b]) => `${a.module}.${a.jack} ${b.module}.${b.jack}`);
+    expect(of.slice(5)).toEqual([
+      "mix.left drive.left",
+      "mix.right drive.right",
+      "drive.outLeft echo.left",
+      "drive.outRight echo.right",
+      "echo.outLeft out.left",
+      "echo.outRight out.right",
+    ]);
+  });
+  it("says why a stereo cable cannot be", () => {
+    expect(problems({ cables: ({ osc, out }: any) => [[osc, out]] }).join("\n")).toMatch(/osc has no stereo output/);
+    expect(problems({ cables: ({ mix, osc }: any) => [[mix, osc]] }).join("\n")).toMatch(/osc has no stereo input/);
+    expect(problems({ cables: ({ mix, out }: any) => [[mix, out.left]] }).join("\n")).toMatch(/mix -> out\.left: one end is a whole module/);
+    expect(problems({ cables: ({ keys, out }: any) => [[keys, out]] }).join("\n")).toMatch(/keys has no stereo output/);
+  });
+  it("checks what data starts with", () => {
+    const start = (n: number, v = 0) => problems({ data: { shape: { table: "osc.shape", start: Array(n).fill(v) } } }).join();
+    expect(start(256)).toBe("");
+    expect(start(255)).toMatch(/exactly 256 samples; this has 255/);
+    expect(start(256, NaN)).toMatch(/finite/);
   });
 });

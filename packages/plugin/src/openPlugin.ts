@@ -1,6 +1,7 @@
 import { Param, batch, cell, readonlyCell, type Cell, type ReadonlyCell } from "@audiorective/core";
 import type { Plugin, PluginParamInfo } from "./definePlugin";
 import { browserSide } from "./browserSide";
+import { tableLength } from "./wirePlugin";
 import { windowSide, windowPort } from "./windowSide";
 
 /** Samples a plugin keeps with the project. */
@@ -27,13 +28,21 @@ export interface PluginRecording {
   /** The take, in mono. */
   readonly done: Promise<{ samples: Float32Array; sampleRate: number }>;
 }
+/** What the page keeps with the project beside knobs and data. */
+export interface PluginSaved<T> {
+  /** What it last kept, or the definition's `saved`. In a DAW a reopened project changes it. */
+  readonly value: T;
+  subscribe(listener: (value: T) => void, options?: { immediate?: boolean }): () => void;
+  /** Keeps a new value, as JSON of at most 1 MiB. In a browser it lasts as long as the page. */
+  set(value: T): void;
+}
 /** Knobs held by a hand, until `release()`. */
 export interface PluginHold {
   release(): void;
 }
 
 /** A plugin that is open: the same in a browser, where the page makes the sound, and in a DAW, where the plugin does. */
-export interface PluginHandle<Params, Reports, Data extends string> {
+export interface PluginHandle<Params, Reports, Data extends string, Saved = undefined> {
   /** `"browser"`: this page plays it. `"daw"`: the page is the window of the plugin. */
   readonly where: "browser" | "daw";
   /** The knobs, as ordinary `Param`s: bind them to widgets or React as any other. The DAW's automation moves them too. */
@@ -52,6 +61,7 @@ export interface PluginHandle<Params, Reports, Data extends string> {
   /** What each module's kernel has `report`ed, merged. */
   readonly reports: { readonly [K in keyof Reports]: ReadonlyCell<Readonly<Record<string, unknown>>> };
   readonly data: { readonly [K in Data]: PluginData };
+  readonly saved: PluginSaved<Saved>;
   /** Records what the plugin puts out. */
   record(options?: { maxSeconds?: number }): PluginRecording;
   /** Starts the audio in a browser, from a click or a key; does nothing in a DAW. */
@@ -66,6 +76,7 @@ export interface Heard {
   level(peak: number): void;
   report(module: string, values: Readonly<Record<string, unknown>>): void;
   data(id: string, value: PluginSamples): void;
+  saved(json: string | undefined): void;
   take(samples: Float32Array, sampleRate: number): void;
 }
 /** What the page asks of it. */
@@ -74,6 +85,7 @@ export interface Side {
   noteOn(note: number, velocity: number): void;
   noteOff(note: number): void;
   data(id: string, value: PluginSamples): void;
+  saved(json: string): void;
   /** Seconds to record at most, or 0 to stop. */
   record(seconds: number): void;
   start(): Promise<void>;
@@ -107,10 +119,10 @@ export function fromPosition(p: PluginParamInfo, t: number): number | string | b
 /**
  * Opens a plugin for its page. In a browser it plays the plugin's own modules; in a DAW it talks to the running plugin. The page does not need to know which.
  */
-export function openPlugin<Params, Reports, Data extends string>(
-  plugin: Plugin<Params, Reports, Data>,
+export function openPlugin<Params, Reports, Data extends string, Saved = undefined>(
+  plugin: Plugin<Params, Reports, Data, Saved>,
   options: OpenPluginOptions = {},
-): PluginHandle<Params, Reports, Data> {
+): PluginHandle<Params, Reports, Data, Saved> {
   const held = new Map<string, number>();
   let incoming = false; // a value that came from the DAW is not sent back
   let ready = false;
@@ -134,7 +146,10 @@ export function openPlugin<Params, Reports, Data extends string>(
   const notes = cell<readonly number[]>([]);
   const level = cell(0);
   const reports: Record<string, Cell<Readonly<Record<string, unknown>>>> = Object.fromEntries(Object.keys(plugin.modules).map((k) => [k, cell({})]));
-  const stores = Object.fromEntries(Object.keys(plugin.data).map((k) => [k, cell<PluginSamples | null>(null)]));
+  const stores = Object.fromEntries(
+    Object.entries(plugin.data).map(([k, { start }]) => [k, cell<PluginSamples | null>(start ? { name: k, samples: start } : null)]),
+  );
+  const saved = cell(plugin.saved as Saved);
   let take: { resolve(v: { samples: Float32Array; sampleRate: number }): void; reject(e: Error): void } | undefined;
   const value = (i: number) => params[plugin.params[i]!.id]!.value;
   const heard: Heard = {
@@ -152,6 +167,13 @@ export function openPlugin<Params, Reports, Data extends string>(
     level: (peak) => void (level.value = peak),
     report: (module, values) => void (reports[module]!.value = { ...reports[module]!.value, ...values }),
     data: (id, v) => void (stores[id]!.value = v),
+    saved(json) {
+      try {
+        saved.value = (json === undefined ? plugin.saved : JSON.parse(json)) as Saved;
+      } catch {
+        /* a damaged project: the page stays as it is */
+      }
+    },
     take(samples, sampleRate) {
       take?.resolve({ samples, sampleRate });
       take = undefined;
@@ -221,6 +243,19 @@ export function openPlugin<Params, Reports, Data extends string>(
         ];
       }),
     ) as never,
+    saved: {
+      get value() {
+        return saved.value;
+      },
+      subscribe: saved.subscribe,
+      set(value) {
+        const json = JSON.stringify(value);
+        if (json === undefined) throw new TypeError("openPlugin: saved.set takes a value JSON can hold");
+        if (new TextEncoder().encode(json).length > 1 << 20) throw new RangeError("openPlugin: saved.set takes at most 1 MiB of JSON");
+        side.saved(json);
+        saved.value = value;
+      },
+    },
     record({ maxSeconds = 30 } = {}) {
       if (take) throw new Error("openPlugin: a recording is already running; stop it first");
       if (!(maxSeconds > 0 && maxSeconds <= 120)) throw new RangeError(`openPlugin: maxSeconds must be above 0 and at most 120; got ${maxSeconds}`);
@@ -237,14 +272,3 @@ export function openPlugin<Params, Reports, Data extends string>(
     },
   };
 }
-
-export function tableLength(plugin: Plugin, id: string): number {
-  const d = plugin.data[id]!;
-  const length = tablesOf(plugin, d.module)?.[d.table]?.length;
-  if (!length) throw new Error(`openPlugin: ${d.module} has no table "${d.table}"; data.${id} points at it`);
-  return length;
-}
-const tablesOf = (plugin: Plugin, module: string) =>
-  (plugin.modules[module] as unknown as Record<symbol, { kernel: { tables?: Record<string, { length: number }> } } | undefined>)[
-    Symbol.for("audiorective.dspSpec")
-  ]?.kernel.tables;

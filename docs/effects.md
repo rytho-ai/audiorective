@@ -79,6 +79,13 @@ values: normalizeEqualizerBands
 types: EqualizerBand
 ```
 
+### `@audiorective/effects/modules`
+
+```text
+values: DistortionModule, FeedbackDelayModule, createFeedbackDelayModule
+types: FeedbackDelayModuleOptions
+```
+
 ## Common errors
 
 | Message                                                                                                                                             | Cause                                                                                                                                                                           | Fix                                                                                                                                              |

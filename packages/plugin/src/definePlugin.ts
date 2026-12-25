@@ -1,4 +1,5 @@
 import type { ModuleType, ModuleParamSpec, ParamDescription, ParamsOf, ValuesOf } from "@audiorective/core";
+import { dspSpecOf } from "@audiorective/core/internal";
 import { loopIn } from "./loops";
 
 declare const jackBrand: unique symbol;
@@ -10,8 +11,16 @@ export interface JackRef {
   readonly jack: string;
   readonly [jackBrand]?: true;
 }
+const PAIR = Symbol("audiorective.plugin.stereo");
+/** A whole module as one end of a stereo cable: its `left` and `right` (or `inLeft`, `inRight`, `outLeft`, `outRight`) together. */
+export interface StereoRef {
+  /** The module's name in the plugin. */
+  readonly [PAIR]: string;
+}
+/** What a cable joins: a jack to a jack, or a module to a module in stereo. */
+export type PluginCable = readonly [JackRef, JackRef] | readonly [StereoRef, StereoRef];
 type AnyModuleType = ModuleType<any, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-type Jacks<T> = T extends { new (...args: never[]): { readonly jacks: infer J } } ? { readonly [K in keyof J]: JackRef } : never;
+type Jacks<T> = T extends { new (...args: never[]): { readonly jacks: infer J } } ? { readonly [K in keyof J]: JackRef } & StereoRef : never;
 type ParamSpecs<T> = T extends ModuleType<infer P, any> ? P : never; // eslint-disable-line @typescript-eslint/no-explicit-any
 /** What the player's keys send, per voice: `pitch` (1 per octave, 0 at C4), `gate` (0 or 1) and `velocity` (0 to 1). */
 export interface KeyJacks {
@@ -20,7 +29,7 @@ export interface KeyJacks {
   readonly velocity: JackRef;
 }
 /** The two ends of the plugin's stereo output. */
-export interface OutJacks {
+export interface OutJacks extends StereoRef {
   readonly left: JackRef;
   readonly right: JackRef;
 }
@@ -47,7 +56,11 @@ export interface PluginDataSpec {
   table: string;
   /** The number param told how many samples are in use, `"module.param"`. Without it the data must fill the table exactly. */
   length?: string;
+  /** What it holds until the musician gives something else; at most 65536 samples. */
+  start?: ArrayLike<number>;
 }
+/** A value that JSON can hold. */
+export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 /** The plugin's window: a web page. */
 export interface PluginWindowSpec {
   /** The HTML file, relative to the definition's file. */
@@ -81,14 +94,14 @@ export interface PluginDefinition<
   modules: M;
   /** Starting values that differ from a module's own. */
   settings?: { [K in keyof M]?: Partial<ValuesOf<ParamSpecs<M[K]>>> };
-  /** The wiring. Each cable goes from an output jack to an input jack; `keys` is where notes arrive and `out` is what is heard. */
-  cables: (
-    jacks: { readonly [K in keyof M]: Jacks<M[K]> } & { readonly keys: KeyJacks; readonly out: OutJacks },
-  ) => readonly (readonly [JackRef, JackRef])[];
+  /** The wiring. Each cable goes from an output jack to an input jack, or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. */
+  cables: (jacks: { readonly [K in keyof M]: Jacks<M[K]> } & { readonly keys: KeyJacks; readonly out: OutJacks }) => readonly PluginCable[];
   /** The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release. */
   params: P;
   /** Samples saved with the project. */
   data?: Record<string, PluginDataSpec>;
+  /** What the window keeps with the project beside knobs and data, such as a drawing before it is smoothed: any JSON value, given here as it is at the start. The sound does not see it. */
+  saved?: Json;
   /** The window. Without it the DAW shows its own sliders. */
   window?: PluginWindowSpec;
   /** The two four-letter codes of an Audio Unit, each with a capital letter. Needed only for an AU; never change them after a release. */
@@ -109,7 +122,7 @@ export interface PluginParamInfo {
   readonly start: number | string | boolean;
 }
 /** A checked plugin: what `openPlugin` plays and the build tool turns into a file. */
-export interface Plugin<Params = unknown, Reports = unknown, Data extends string = string> {
+export interface Plugin<Params = unknown, Reports = unknown, Data extends string = string, Saved = unknown> {
   readonly kind: "instrument";
   readonly id: string;
   readonly name: string;
@@ -121,11 +134,15 @@ export interface Plugin<Params = unknown, Reports = unknown, Data extends string
   readonly settings: Readonly<Record<string, Readonly<Record<string, number | string | boolean>>>>;
   readonly cables: readonly (readonly [JackRef, JackRef])[];
   readonly params: readonly PluginParamInfo[];
-  readonly data: Readonly<Record<string, { readonly module: string; readonly table: string; readonly length?: string }>>;
+  readonly data: Readonly<
+    Record<string, { readonly module: string; readonly table: string; readonly length?: string; readonly start?: Float32Array }>
+  >;
+  /** What the window keeps with the project, before it has kept anything. */
+  readonly saved?: Json;
   readonly window?: PluginWindowSpec;
   readonly au?: { readonly manufacturer: string; readonly subtype: string };
   /** Types only. */
-  readonly "~types"?: { params: Params; reports: Reports; data: Data };
+  readonly "~types"?: { params: Params; reports: Reports; data: Data; saved: Saved };
 }
 
 /** The live `Param` of each knob. */
@@ -157,7 +174,10 @@ export function definePlugin<
   const M extends Record<string, AnyModuleType>,
   const P extends Record<string, ParamPath<M> | PluginParamOptions<ParamPath<M>>>,
   const D extends Record<string, PluginDataSpec> = {}, // eslint-disable-line @typescript-eslint/no-empty-object-type
->(definition: PluginDefinition<M, P> & { data?: D }): Plugin<PluginParams<M, P>, { [K in keyof M]: Record<string, unknown> }, keyof D & string> {
+  S extends Json | undefined = undefined,
+>(
+  definition: PluginDefinition<M, P> & { data?: D; saved?: S },
+): Plugin<PluginParams<M, P>, { [K in keyof M]: Record<string, unknown> }, keyof D & string, S> {
   const d = definition;
   const problems: string[] = [];
   const bad = (text: string) => void problems.push(text);
@@ -199,6 +219,7 @@ export function definePlugin<
   const refs = (module: string, jacks: readonly string[]) =>
     new Proxy({} as Record<string, JackRef>, {
       get(_, jack) {
+        if (jack === PAIR) return module;
         if (typeof jack !== "string") return undefined;
         if (!jacks.includes(jack)) bad(`cables: ${module} has no jack "${jack}"; it has ${jacks.join(", ") || "none"}`);
         return { module, jack };
@@ -210,13 +231,42 @@ export function definePlugin<
     ...Object.entries(about).map(([k, a]) => [k, refs(k, Object.keys(a.jacks))]),
   ]) as Parameters<typeof d.cables>[0];
   const before = problems.length;
-  const cables = d.cables(all).map(
-    ([a, b]) =>
-      [
-        { module: a.module, jack: a.jack },
-        { module: b.module, jack: b.jack },
-      ] as const,
-  );
+  // a stereo cable is two cables from here on
+  const sides = (module: string, direction: "in" | "out"): readonly [string, string] | undefined => {
+    if (module === "out") return direction === "in" ? OUT_JACKS : undefined;
+    const names: readonly (readonly [string, string])[] = [["left", "right"], direction === "in" ? ["inLeft", "inRight"] : ["outLeft", "outRight"]];
+    return names.find((pair) => pair.every((j) => about[module]?.jacks[j]?.direction === direction));
+  };
+  const cables = d.cables(all).flatMap(([a, b]): (readonly [JackRef, JackRef])[] => {
+    const [from, to] = [(a as StereoRef)[PAIR], (b as StereoRef)[PAIR]] as (string | undefined)[];
+    if (from === undefined && to === undefined) {
+      const [x, y] = [a as JackRef, b as JackRef];
+      return [
+        [
+          { module: x.module, jack: x.jack },
+          { module: y.module, jack: y.jack },
+        ],
+      ];
+    }
+    if (from === undefined || to === undefined) {
+      bad(
+        `cables: ${from ?? `${(a as JackRef).module}.${(a as JackRef).jack}`} -> ${to ?? `${(b as JackRef).module}.${(b as JackRef).jack}`}: one end is a whole module and the other one jack; name a jack on both ends, or on neither for stereo`,
+      );
+      return [];
+    }
+    const [out, into] = [sides(from, "out"), sides(to, "in")];
+    if (!out) bad(`cables: ${from} -> ${to}: ${from} has no stereo output (left and right, or outLeft and outRight); name its jacks one by one`);
+    if (!into) bad(`cables: ${from} -> ${to}: ${to} has no stereo input (left and right, or inLeft and inRight); name its jacks one by one`);
+    return out && into
+      ? [0, 1].map(
+          (i) =>
+            [
+              { module: from, jack: out[i]! },
+              { module: to, jack: into[i]! },
+            ] as const,
+        )
+      : [];
+  });
   if (problems.length === before) {
     const name = (r: JackRef) => `${r.module}.${r.jack}`;
     const voiced = (r: JackRef) => (r.module === "keys" ? true : r.module === "out" ? false : about[r.module]!.jacks[r.jack]!.voices === true);
@@ -264,7 +314,8 @@ export function definePlugin<
       });
   }
 
-  const data: Record<string, { module: string; table: string; length?: string }> = {};
+  const data: Record<string, { module: string; table: string; length?: string; start?: Float32Array }> = {};
+  if (Object.keys(d.data ?? {}).length > 16) bad("data: at most 16 entries");
   for (const [id, spec] of Object.entries((d.data ?? {}) as Record<string, PluginDataSpec>)) {
     if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(id)) bad(`data.${id}: the name must be letters and digits, starting with a letter`);
     const [module, table] = spec.table.split(".") as [string, string];
@@ -274,7 +325,15 @@ export function definePlugin<
       if (l.spec && l.module !== module) bad(`data.${id}.length: "${spec.length}" is not a param of ${module}, whose table this is`);
       if (turned.has(spec.length)) bad(`data.${id}.length: "${spec.length}" is set by the data, so it cannot be a knob too`);
     }
-    data[id] = { module, table, ...(spec.length ? { length: spec.length.split(".")[1]! } : {}) };
+    const start = spec.start && Float32Array.from(spec.start);
+    if (start) {
+      const size = dspSpecOf(modules[module]!)?.kernel.tables?.[table]?.length;
+      if (start.length > 65536) bad(`data.${id}.start: at most 65536 samples; this has ${start.length}`);
+      else if (size !== undefined && (spec.length ? start.length < 2 || start.length > size : start.length !== size))
+        bad(`data.${id}.start: ${spec.table} takes ${spec.length ? `2 to ${size}` : `exactly ${size}`} samples; this has ${start.length}`);
+      if (!start.every(Number.isFinite)) bad(`data.${id}.start: every sample must be finite`);
+    }
+    data[id] = { module, table, ...(spec.length ? { length: spec.length.split(".")[1]! } : {}), ...(start ? { start } : {}) };
   }
   if (d.window && !(d.window.width > 0 && d.window.height > 0)) bad("window: width and height must be above 0");
   if (problems.length) throw new PluginDefinitionError(d.name, problems);
@@ -291,6 +350,7 @@ export function definePlugin<
     cables,
     params,
     data,
+    ...(d.saved !== undefined ? { saved: d.saved } : {}),
     ...(d.window ? { window: d.window } : {}),
     ...(d.au ? { au: d.au } : {}),
   });

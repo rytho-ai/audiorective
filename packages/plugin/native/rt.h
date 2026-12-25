@@ -1,6 +1,7 @@
 #ifndef AR_RT_H
 #define AR_RT_H
 #include <math.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #define MAXV 16
@@ -19,6 +20,9 @@ static inline double js_min(double a,double b){if(a!=a||b!=b)return NAN;if(a==0&
 static inline double js_max(double a,double b){if(a!=a||b!=b)return NAN;if(a==0&&b==0)return signbit(a)?b:a;return a>b?a:b;}
 static inline double js_pow(double a,double b){if(b!=b)return NAN;if(fabs(a)==1.0&&isinf(b))return NAN;return pow(a,b);}
 static inline int32_t js_i32(double x){if(x>-2147483649.0&&x<2147483648.0)return (int32_t)x;if(!isfinite(x))return 0;double m=fmod(trunc(x),4294967296.0);if(m<0)m+=4294967296.0;return (int32_t)(uint32_t)m;}
+/* the length of a typed array made with x, and the bytes set aside for it */
+static inline int js_length(double x){return x>=1&&x<=134217728.0?(int)x:0;}
+static inline size_t room_of(int n,size_t size){return ((size_t)n*size+15u)&~(size_t)15u;}
 #define ARR(T) static inline double rd_##T(const T*a,int n,double x){int i=(int)x;return (x>=0&&x<n&&(double)i==x)?(double)a[i]:NAN;} \
  static inline double wr_##T(T*a,int n,double x,double v){int i=(int)x;if(x>=0&&x<n&&(double)i==x)a[i]=(T)v;return v;}
 ARR(float) ARR(double) ARR(int)

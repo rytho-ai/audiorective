@@ -20,20 +20,20 @@ static int knob(const char *id) { for (int i = 0; i < KNOBS; i++) if (!strcmp(KN
 int main(void) {
   synth_tables(); clap_host_t host = {CLAP_VERSION_INIT, NULL, "t", "", "", "", hx, hn, hn, hn}; p = f_make(&FACTORY, &host, DESC.id); Plug *x = p->plugin_data; const int max = DATA[0].max, snd = knob("sound"), pos = knob("position");
   CHECK(snd >= 0 && pos >= 0);
-  atomic_store(&x->want[snd], KNOB[snd].max); atomic_store(&x->want[pos], 0.77); samples_set(x, 0, tone(220, max)); Mem big = {0}; clap_ostream_t os = {&big, wr}; CHECK(STATE.save(p, &os));
+  atomic_store(&x->want[snd], KNOB[snd].max); atomic_store(&x->want[pos], 0.77); samples_set(x, 0, tone(220, max)); page_set(x, strdup("{\"a\":1}"), 7); Mem big = {0}; clap_ostream_t os = {&big, wr}; CHECK(STATE.save(p, &os));
   p->activate(p, 48000, 1, 128); pthread_t t; pthread_create(&t, NULL, audio, NULL);
   for (int i = 0; i < 60; i++) { samples_set(x, 0, tone(110 + i * 13, i % 7 ? 2000 + i * 3001 : max)); if (i % 3 == 0) usleep(20000); if (i % 10 == 0) { CHECK(load(big.d, big.n)); Mem m = {0}; clap_ostream_t o = {&m, wr}; STATE.save(p, &o); free(m.d); } }
   uint32_t r = 1; for (int i = 0; i < 300; i++) { size_t n = i % 2 ? 600 + r % 3000 : r % 700; char *d = malloc(n + 1); memcpy(d, big.d, n); for (int k = 0; k < 6 && n; k++) { r = r * 1664525u + 1013904223u; d[(r >> 8) % n] = (char)(r >> 24); } load(d, n); free(d); }
-  const char *lies[] = {"v1\nsound x 1048577\nab", "v1\nsound x -5\nab", "v1\nsound x 100\nab", "v1\nsound ../\"<b> 2\nabcd", "v1\ndata own x 100 16\nab", "v1\ndata own x 2 7\nabcd", "v1\ndata gone x 2 16\nabcd", "v1\nsound", "v1\n", "", "v2\n"}; for (int i = 0; i < 11; i++) load(lies[i], strlen(lies[i]));
+  const char *lies[] = {"v1\nsound x 1048577\nab", "v1\nsound x -5\nab", "v1\nsound x 100\nab", "v1\nsound ../\"<b> 2\nabcd", "v1\ndata own x 100 16\nab", "v1\ndata own x 2 7\nabcd", "v1\ndata gone x 2 16\nabcd", "v1\npage json 9\nab", "v1\npage json -1\nab", "v1\nsound", "v1\n", "", "v2\n"}; for (int i = 0; i < 13; i++) load(lies[i], strlen(lies[i]));
   CHECK(load(big.d, big.n)); usleep(100000);
-  CHECK(x->slot[0].now->len == max && !strcmp(x->slot[0].now->name, "a%20tone") && atomic_load(&x->want[snd]) == KNOB[snd].max && atomic_load(&x->want[pos]) == 0.77);
+  CHECK(x->slot[0].now->len == max && !strcmp(x->slot[0].now->name, "a%20tone") && atomic_load(&x->want[snd]) == KNOB[snd].max && atomic_load(&x->want[pos]) == 0.77 && x->page_size == 7 && !memcmp(x->page, "{\"a\":1}", 7));
   /* a project of the first Mochi: knobs by path, samples under "sound", and a knob after them is still read */
   static const char old[] = "v1\ngrains.sound 4\ngrains.position 0.25\nsound riff.wav 3\n\x00\x40\x00\xc0\x01\x00space.volume 0.5\n"; CHECK(load(old, sizeof old - 1));
-  CHECK(atomic_load(&x->want[pos]) == 0.25 && atomic_load(&x->want[snd]) == 4 && atomic_load(&x->want[knob("volume")]) == 0.5 && x->slot[0].now->len == 3 && !strcmp(x->slot[0].now->name, "riff.wav") && fabsf(x->slot[0].now->data[1] + 0.5f) < 1e-3f);
+  CHECK(atomic_load(&x->want[pos]) == 0.25 && atomic_load(&x->want[snd]) == 4 && atomic_load(&x->want[knob("volume")]) == 0.5 && x->slot[0].now->len == 3 && !strcmp(x->slot[0].now->name, "riff.wav") && !x->page && fabsf(x->slot[0].now->data[1] + 0.5f) < 1e-3f);
   CHECK(load(big.d, big.n)); atomic_store(&over, true); pthread_join(t, NULL); CHECK(!bad);
   /* a recording is what was played, stops by itself when full, and one whose window closed is thrown away */
   for (int round = 0; round < 3; round++) {
-    char start[] = "R 1", end[] = "R 0"; unsigned seen[DATA_COUNT + 1]; for (int i = 0; i < DATA_COUNT; i++) seen[i] = atomic_load(&x->slot[i].changes);
+    char start[] = "R 1", end[] = "R 0"; unsigned seen[DATA_COUNT + 1]; for (int i = 0; i < DATA_COUNT; i++) seen[i] = atomic_load(&x->slot[i].changes); seen[DATA_COUNT] = atomic_load(&x->page_changes);
     view_line(x, start, seen); float L[128], R[128]; static float heard[48000 + 128]; const int blocks = round == 1 ? 400 : 200; int n = 0; keys_on(&x->s.keys, 60, 0.9);
     for (int b = 0; b < blocks; b++) { block(L, R); for (int i = 0; i < 128 && n < 48000; i++) heard[n++] = 0.5f * (L[i] + R[i]); }
     if (round == 2) GUI.destroy(p); else view_line(x, end, seen);

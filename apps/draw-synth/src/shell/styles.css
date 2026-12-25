@@ -443,3 +443,15 @@ svg.hw {
   cursor: pointer;
   padding: 0 2px;
 }
+
+/* The window of a plugin: the chassis is the window, so it has no corners and no shadow round it. */
+.in-plugin .chassis {
+  border-radius: 0;
+  box-shadow: none;
+}
+.in-plugin :is(.strip, .modes, .fm) {
+  margin-top: 10px;
+}
+.in-plugin .faders {
+  margin-top: 14px;
+}
