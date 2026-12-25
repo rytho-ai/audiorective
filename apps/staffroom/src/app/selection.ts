@@ -27,6 +27,7 @@ export function selectedMeasure(): number | undefined {
   if (state.input) return measureAtTick(map(), state.input.pos)?.index;
   if (state.selection?.kind === "rest") return measureAtTick(map(), state.selection.start)?.index;
   if (state.selection?.kind === "notes") {
+    if (state.selection.measures) return state.selection.measures[0];
     const first = selectedNotes()?.notes[0];
     return first ? measureAtBeat(map(), first.start)?.index : undefined;
   }

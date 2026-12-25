@@ -631,6 +631,12 @@ h3 {
   touch-action: manipulation;
   overflow-x: clip;
 }
+/* A drag along a staff selects measures, not the text of the page. */
+#score,
+#overlay {
+  user-select: none;
+  -webkit-user-select: none;
+}
 #score svg {
   display: block;
 }
@@ -722,6 +728,20 @@ h3 {
     top 0.28s,
     width 0.28s;
 }
+/* The agent writing: a line that moves along the staff with the notes it changes. */
+.agentwrite {
+  position: absolute;
+  width: 26px;
+  border-left: 2px solid var(--agent);
+  background: linear-gradient(90deg, var(--agent-soft), transparent);
+}
+.measuresel {
+  position: absolute;
+  border-radius: 8px;
+  background: var(--you-soft);
+  box-shadow: inset 0 0 0 1.5px var(--you);
+}
+.agentwrite span,
 .agentcur span {
   position: absolute;
   left: -1.5px;

@@ -8,6 +8,7 @@
 import type { AgentBridge, AgentTool } from "../agent-bridge";
 import { watchLocalAccess } from "../../../agent-connect";
 import { describeCall, loadSettings, relayUrl, saveSettings, validPort } from "../external-agent";
+import { revealSince, snapshotScore } from "../ui/agent-reveal";
 import { refreshChat, refreshPanel, scheduleRender } from "../ui/render-loop";
 import { toast } from "../ui/toast";
 import { proposals } from "./agent-session";
@@ -55,7 +56,16 @@ const makeTools = (agentTools: Awaited<ReturnType<typeof loadBridge>>["agentTool
       status: () => ({ pending: proposals.pendingBy("external"), answered: proposals.takeAnswered("external") }),
     },
     save: saveFile,
-  });
+  }).map((tool) => ({
+    ...tool,
+    // What a call changed is shown along the staff, so the score is remembered as it was before the call.
+    async call(args: unknown) {
+      const before = snapshotScore();
+      const result = await tool.call(args);
+      revealSince(before);
+      return result;
+    },
+  }));
 
 let tools: readonly AgentTool[] | undefined;
 let bridge: AgentBridge | undefined;
@@ -93,9 +103,6 @@ async function connect() {
       const batch = sent;
       sent = [];
       state.external.log.add(describeCall(call, partName, batch));
-      const now = performance.now();
-      for (const id of [...(call.changed?.addedNoteIds ?? []), ...(call.changed?.changedNoteIds ?? [])]) state.recentAgent.set(id, now);
-      if (call.changed) setTimeout(scheduleRender, 2600);
       scheduleRender();
       refreshPanel();
       refreshChat();

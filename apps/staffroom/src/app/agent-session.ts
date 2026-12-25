@@ -6,6 +6,7 @@
 
 import { ProposalStore } from "../proposals";
 import { measureSpan } from "@audiorective/score";
+import { AGENT_GLOW_MS } from "../ui/agent-reveal";
 import { refreshPanel, scheduleRender } from "../ui/render-loop";
 import { map, project } from "./model";
 import { state } from "./state";
@@ -14,7 +15,7 @@ import { state } from "./state";
 function changed(info?: { clipId: string; noteIds: readonly string[] }) {
   const now = performance.now();
   info?.noteIds.forEach((id) => state.recentAgent.set(id, now));
-  if (info?.noteIds.length) setTimeout(scheduleRender, 2600);
+  if (info?.noteIds.length) setTimeout(scheduleRender, AGENT_GLOW_MS + 100);
   scheduleRender();
   refreshPanel();
 }

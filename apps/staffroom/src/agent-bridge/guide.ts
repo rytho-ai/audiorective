@@ -24,7 +24,7 @@ Write
 - Every edit is one undo step under the author "agent". undo takes back only your newest edit; the person's own edits stay. If the person changed what your edit touched, undo answers conflict and does nothing.
 
 Working beside the person
-- The person may be editing at the same time. Read selection in read_project before you write and stay out of the measure they are in. Pass expectedVersion when you have it; a conflict means re-read and plan again.
+- The person may be editing at the same time. Read selection in score_status before you write. When they say "this", "here" or "these measures", they mean the selection (measure to toMeasure of that part). Stay out of the measure they are in unless that is what they asked you to change. Pass expectedVersion when you have it; a conflict means re-read and plan again.
 - Say what you changed in measures and parts, not in note IDs.
 
 Modes

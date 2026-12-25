@@ -5,6 +5,8 @@
  */
 
 import { proposals } from "../app/agent-session";
+import { revealedNotes } from "../reveal";
+import { AGENT_GLOW_MS, drawnNotes } from "./agent-reveal";
 import { notesKept, proposedId, proposedSpelling } from "../proposals";
 import { scoreHost, wrap } from "../app/dom";
 import { staffNotations } from "../notation";
@@ -28,17 +30,11 @@ function paint() {
 export function renderParts(withProposal = true): RenderPart[] {
   const proposal = state.showOriginal || !withProposal ? undefined : proposals;
   return parts().map((p) => {
-    const clip = midiClip(project, p.clipId);
     const voices = voicesCell.value;
-    let notes: SourceNote[] = clip
-      ? clip.midi.notes.value.map((n) => ({
-          id: n.id,
-          pitch: n.pitch,
-          start: n.start,
-          duration: n.duration,
-          ...(voices[n.id] ? { voice: voices[n.id] } : {}),
-        }))
-      : [];
+    let notes: SourceNote[] = drawnNotes(p.clipId);
+    // An agent's edit that is still being shown; what is printed is the written score, which already has all of it.
+    const reveal = withProposal ? state.reveals.get(p.clipId) : undefined;
+    if (reveal) notes = revealedNotes(reveal.before, notes, reveal.beats, reveal.step);
     const proposed = proposal?.byClip.get(p.clipId);
     if (proposed) {
       for (const [m, add] of proposed) {
@@ -68,25 +64,46 @@ function spellings(): Readonly<Record<string, Spelling>> {
   return out;
 }
 
+/** Spelling, frets and marks as drawn: the song's, and for notes an agent's edit has not taken off the staff yet, what they had. */
+function looks() {
+  const spelling = spellings();
+  const frets = fretsCell.value;
+  const marks = marksCell.value;
+  const old = [...state.reveals.values()].map((r) => r.look);
+  if (!old.length) return { spelling, frets, marks };
+  return {
+    spelling: Object.assign({}, ...old.map((o) => o.spelling), spelling) as typeof spelling,
+    frets: Object.assign({}, ...old.map((o) => o.frets), frets) as typeof frets,
+    marks: { ...marks, notes: Object.assign({}, ...old.map((o) => o.marks.notes), marks.notes) as typeof marks.notes },
+  };
+}
+
 export function render() {
   const width = Math.max(320, wrap.clientWidth);
   const rp = renderParts();
   const now = performance.now();
   const agentNotes = new Set<string>();
-  for (const [id, t] of state.recentAgent) if (now - t < 2500) agentNotes.add(id);
+  for (const [id, t] of state.recentAgent) if (now - t < AGENT_GLOW_MS) agentNotes.add(id);
   for (const p of rp) for (const n of p.notes) if (n.id.startsWith("p:")) agentNotes.add(n.id);
+  // An old note the writing has not reached is still the old one, also when the edit keeps its id.
+  for (const p of rp) {
+    const reveal = state.reveals.get(p.clipId);
+    const edge = reveal?.beats[reveal.step + 1];
+    if (edge !== undefined) for (const n of p.notes) if (n.start >= edge) agentNotes.delete(n.id);
+  }
+  // In selected measures the box says what is selected, so what the agent just wrote there keeps the agent's colour.
+  const sel = state.selection?.kind === "notes" ? state.selection : undefined;
+  const selected = new Set(sel?.measures ? sel.ids.filter((id) => !agentNotes.has(id)) : sel?.ids);
   state.layout = renderScore(scoreHost, {
     parts: rp,
     map: map(),
     width,
-    spelling: spellings(),
-    frets: fretsCell.value,
-    marks: marksCell.value,
+    ...looks(),
     repeats: repeatsCell.value,
     registry,
     key: keyCell.value.fifths,
     concert: state.concert,
-    selected: new Set(state.selection?.kind === "notes" ? state.selection.ids : []),
+    selected,
     agentNotes,
     paint: paint(),
     ...(state.lyricEntry
