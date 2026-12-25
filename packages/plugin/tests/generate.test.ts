@@ -1,4 +1,5 @@
 import { VoiceMix, defineModule, dsp, jack, param } from "@audiorective/core";
+import { DynamicsCompressorModule } from "@audiorective/effects/modules";
 import { describe, expect, it } from "vitest";
 import { generateSynth, noticesOf } from "../src/build/generate";
 import { definePlugin } from "../src/index";
@@ -96,9 +97,13 @@ describe("generateSynth", () => {
   });
   it("finds the license notices its modules carry, each once, and keeps them out of what has none", () => {
     expect(noticesOf(beep)).toEqual([]);
-    const [notice, ...more] = noticesOf(filtered);
-    expect(more).toEqual([]);
-    expect(notice).toMatch(/^DynamicsCompressorModule: ported[^]*Copyright \(C\) 2011 Google Inc\.[^]*POSSIBILITY OF SUCH DAMAGE\.$/);
+    const notices = noticesOf({ ...filtered, modules: { ...filtered.modules, again: DynamicsCompressorModule } } as never);
+    expect(notices).toEqual([
+      expect.stringMatching(/^DynamicsCompressorModule: ported[^]*Copyright \(C\) 2011 Google Inc\.[^]*POSSIBILITY OF SUCH DAMAGE\.$/),
+      expect.stringMatching(/^DynamicsCompressorModule: decibels[^]*Copyright \(C\) 1993 by Sun Microsystems[^]*is preserved\.$/),
+    ]);
+    const c = generateSynth(filtered);
+    for (const notice of notices) expect(c.split(notice)).toHaveLength(2);
   });
   it("says which module is not a dsp() module", () => {
     const Native = defineModule({

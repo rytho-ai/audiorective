@@ -73,8 +73,8 @@ describe("DynamicsCompressorModule", () => {
     expect(peak).toBeGreaterThan(0.1);
     let apart = 0;
     a.forEach((side, s) => side.forEach((v, i) => (apart = Math.max(apart, Math.abs(v - b[s]![i]!)))));
-    // -60 dB. In the Chromium this was made against it is far less, but the node takes its logarithms from the system it runs on
-    expect(apart / peak).toBeLessThan(1e-3);
+    // -80 dB. In the Chromium this was made against it is far less, but the node takes its logarithms from the system it runs on
+    expect(apart / peak).toBeLessThan(1e-4);
   });
 
   it("does not click when a knob jumps, where the node does", async () => {
@@ -130,5 +130,25 @@ describe("DynamicsCompressorModule", () => {
     source.start();
     const out = (await context.startRendering()).getChannelData(0);
     expect(out.slice(3000).every((x) => Number.isFinite(x) && x > 0.1)).toBe(true);
+  });
+
+  it.each([[[0]], [[1]], [[0, 1]]])("lets a sample that is no number on side %o leave the gain alone, as the node does", async (sides) => {
+    const run = async (connect: (context: OfflineAudioContext, source: AudioNode) => Promise<void>) => {
+      const context = new OfflineAudioContext(2, 12000, 48000);
+      const buffer = new AudioBuffer({ numberOfChannels: 2, length: 12000, sampleRate: 48000 });
+      for (const side of [0, 1]) buffer.getChannelData(side).fill(0.4 + side / 10);
+      // the last frame of 32: what the detector says there sets the gain of the next ones
+      for (const side of sides) buffer.getChannelData(side)[5023] = NaN;
+      const source = new AudioBufferSourceNode(context, { buffer });
+      await connect(context, source);
+      source.start();
+      const out = await context.startRendering();
+      return [out.getChannelData(0), out.getChannelData(1)];
+    };
+    const settings = { release: 0.02 };
+    const [a, b] = [await run(node(settings)), await run(module(settings))];
+    a.forEach((side, s) =>
+      side.forEach((v, i) => Number.isNaN(v) || (Math.abs(v - b[s]![i]!) < 1e-4 ? 0 : expect.fail(`side ${s}, frame ${i}: ${v} and ${b[s]![i]}`))),
+    );
   });
 });

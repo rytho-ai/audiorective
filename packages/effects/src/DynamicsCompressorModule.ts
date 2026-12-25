@@ -1,7 +1,7 @@
 import { defineModule, dsp, jack, param } from "@audiorective/core";
 
-/** Goes with every copy of the kernel below: it is text of the prelude, so it reaches the package's build, the worklet and the C of a plugin, whose build hands it on. */
-const NOTICE = `/*!
+/** Go with every copy of the kernel below: they are text of the prelude, so they reach the package's build and the worklet, and the plugin build puts them into its C and its LICENSES.txt. */
+const NOTICES = `/*!
 DynamicsCompressorModule: ported to JavaScript from Chromium, third_party/blink/renderer/platform/audio/dynamics_compressor.cc
 
 Copyright (C) 2011 Google Inc. All rights reserved.
@@ -13,6 +13,14 @@ Redistribution and use in source and binary forms, with or without modification,
 3. Neither the name of Apple Computer, Inc. ("Apple") nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY APPLE AND ITS CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE OR ITS CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/
+/*!
+DynamicsCompressorModule: decibels() follows log10f of fdlibm, e_log10f.c
+
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.
 */`;
 
 interface CompressorState {
@@ -51,11 +59,12 @@ declare function setRate(s: CompressorState, attack: number, release: number): v
 declare function follow(s: CompressorState, level: number): number;
 
 /**
- * The browser's `DynamicsCompressorNode` as a module, as Chromium computes it: at most -60 dB from the node, and mostly the same to the last bits, while the knobs rest. For moving an app that uses the node into a plugin.
+ * The browser's `DynamicsCompressorNode` as a module, as Chromium computes it, for moving an app that uses the node into a plugin. While the knobs rest it is mostly the same to the last bits. About 1 in 10,000 random settings is further off than -60 dB: its curve turns on the last bit of a logarithm, which the node takes from the system it runs on.
+ * After a pause it can differ more: the node stops about 1.6 s after its input falls silent and keeps its gain until sound returns, while this goes on letting go. That takes a very low threshold and a long release.
  * It is another compressor than this package's `Compressor`: it has the node's knee, a look-ahead of 6 ms, a release that quickens with the reduction, and a gain after it that makes up for the threshold, which cannot be switched off.
  * Params are the node's: `threshold`, `knee` (dB), `ratio`, `attack`, `release` (seconds). The sound comes 6 ms late, as from the node, and like the node it declares no latency: a dry path beside it is not delayed to match.
  * Stereo: `left` and `right` in, `outLeft` and `outRight` out; the louder side turns both down.
- * Ported from Chromium under its BSD license; the notice is in the package's NOTICE.md and has to go with copies, a plugin made with it included, where the plugin build sees to it.
+ * Ported from Chromium under its BSD license; the notices are in the package's NOTICE.md and have to go with copies, a plugin made with it included, where the plugin build sees to that.
  */
 export const DynamicsCompressorModule = defineModule({
   type: "dynamics-compressor",
@@ -70,7 +79,7 @@ export const DynamicsCompressorModule = defineModule({
   },
   jacks: { left: jack.audioIn(), right: jack.audioIn(), outLeft: jack.audioOut(), outRight: jack.audioOut() },
   dsp: dsp({
-    prelude: `${NOTICE}
+    prelude: `${NOTICES}
 // Chromium computes in single precision, and where the curve ends up depends on how that rounds: hence F after every step
 function F(x) { return Math.fround(x); }
 const HALF_PI = Math.fround(Math.PI / 2);
@@ -79,7 +88,7 @@ const RECOVER = Math.fround(Math.fround(0.0025) * sampleRate);
 // the release curve, a polynomial through 9, 16, 42 and 98 percent of the release time at 12, 8, 4 and 0 dB still to go
 const A = 0.09000000357627869, B = 0.005988746881484985, C = 0.05040951073169708, D = 0.012655416503548622, E = 0.0009463205933570862;
 function linear(db) { return F(Math.pow(10, F(F(0.05) * db))); }
-// 20 log10(x), its power of two split off first, as C libraries do it in single precision
+// 20 log10(x) as fdlibm has it in single precision, its power of two split off first
 function decibels(x) {
   if (!(x > 0 && x < Infinity)) return F(20 * Math.log10(x));
   let n = Math.floor(Math.log2(x));
@@ -197,7 +206,8 @@ function follow(s, level) {
       s.lineRight[at] = inputs.right;
       const l = Math.abs(inputs.left);
       const r = Math.abs(inputs.right);
-      const gain = F(s.at * follow(s, r > l ? r : l));
+      // the louder side; one that is no number does not count
+      const gain = F(s.at * follow(s, l > r ? l : r > 0 ? r : l > 0 ? l : 0));
       const back = (at - DELAY) & 1023;
       outputs.outLeft = F(s.lineLeft[back]! * gain);
       outputs.outRight = F(s.lineRight[back]! * gain);

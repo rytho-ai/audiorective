@@ -22,3 +22,10 @@ Two of them wrote that rare settings are off by much more, which the 21 cases do
 - Only this Chromium was measured. Another version or system may round otherwise.
 
 `DynamicsCompressorModule` in `packages/effects` comes from `bare-2`, with the logarithm of `tool-2`, which needs no table, and checked against Chromium's source line by line. Over 3,000 other random settings its worst is -61.7 dB, 99.7 % are at or below -100 dB, and 97.4 % are the same to the sample; its C equals its JavaScript in all of 180. Chromium takes its decibels from the C library of the system, so on another system its own sound differs in the rare settings too. The code is a port of Chromium's, under its BSD license: see `packages/effects/NOTICE.md`.
+
+A review of the module then looked for worse settings on purpose, over about 100,000 random ones. About 1 in 10,000 is further off than -60 dB, and with knobs at rest the worst found is -38.3 dB (threshold -37.1, knee 28.1, ratio 10.4, attack 0.013, release 0.41, a 616 Hz tone in steps of level; the gain is off for 32 frames at a time). The logarithm explains it: with the table of Arm's `logf`, which this system's C library uses, the cases tried are the same to the sample. The module keeps the short logarithm, because on a system with another C library the node itself lands elsewhere in just these cases. Two things more came out of it:
+
+- A release of 0 with a constant input can put the full gain at another moment than the node does. The node jumps too.
+- The node stops 1.6 s after its input falls silent and keeps its gain until sound returns; the module goes on letting go. After a pause that is up to -15 dB apart, with a threshold of -60 or lower, a high ratio and a release of 1 s.
+
+The code others wrote that these answers repeat is listed in [NOTICE.md](../NOTICE.md).

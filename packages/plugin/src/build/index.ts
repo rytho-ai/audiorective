@@ -1,14 +1,15 @@
 import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { build as bundle } from "esbuild";
 import type { Plugin } from "../definePlugin";
 import { generateSynth, noticesOf } from "./generate";
-import { inlinePage } from "./page";
+import { bundlePage, inlinePage, licensesOf } from "./page";
 export { KernelError } from "./errors";
 export { generateSynth } from "./generate";
 export { inlinePage } from "./page";
@@ -42,7 +43,9 @@ const exists = (p: string) =>
     () => true,
     () => false,
   );
-const native = fileURLToPath(new URL("../native/", import.meta.url));
+/** This package's own folder. */
+const home = dirname(createRequire(import.meta.url).resolve("@audiorective/plugin/package.json"));
+const native = join(home, "native");
 
 /** Loads the plugin a file defines. */
 export async function loadPlugin(entry: string): Promise<Plugin> {
@@ -88,15 +91,16 @@ async function sdks(names: readonly (keyof typeof SDKS)[], log: (line: string) =
   }
   return root;
 }
-/** The licenses of what a built plugin has in it beside its maker's own work: this package, the SDKs, and modules that carry a notice. */
-async function licenses(plugin: Plugin, root: string, names: readonly (keyof typeof SDKS)[]): Promise<string> {
-  const parts: [string, string][] = [["audiorective", await readFile(join(native, "..", "LICENSE"), "utf8")]];
+/** The licenses of what a built plugin has in it beside its maker's own work: this package, the SDKs, modules that carry a notice, and `more`. */
+async function licenses(plugin: Plugin, root: string, names: readonly (keyof typeof SDKS)[], more: readonly [string, string][]): Promise<string> {
+  const parts: [string, string][] = [["audiorective", await readFile(join(home, "LICENSE"), "utf8")]];
   for (const name of names) {
     const file = (await readdir(join(root, name))).find((x) => /^licen[cs]e/i.test(x));
     if (!file) throw new Error(`${join(root, name)} has no license file; delete the folder and build again`);
     parts.push([name, await readFile(join(root, name, file), "utf8")]);
   }
   for (const text of noticesOf(plugin)) parts.push([text.split("\n", 1)[0]!, text.slice(text.indexOf("\n") + 1)]);
+  parts.push(...more);
   return `${plugin.name} contains the work of others. Keep this file with it when you give it to someone.\n${parts.map(([name, text]) => `\n${"-".repeat(80)}\n${name}\n\n${text.trim()}\n`).join("")}`;
 }
 async function run(command: string, args: readonly string[], what: string): Promise<void> {
@@ -138,8 +142,11 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     if ((await readFile(file, "utf8").catch(() => undefined)) !== text) await writeFile(file, text);
   };
   await put(join(gen, "synth.h"), generateSynth(plugin));
+  let inPage: [string, string][] = [];
   if (plugin.window) {
-    const html = Buffer.from(await inlinePage(join(dirname(resolve(entry)), plugin.window.page)));
+    const page = await bundlePage(join(dirname(resolve(entry)), plugin.window.page));
+    inPage = await licensesOf(page.packages);
+    const html = Buffer.from(page.html);
     await put(
       join(gen, "ui.h"),
       `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`,
@@ -157,7 +164,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   if (desktop.length) {
     const parts = ["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])] as const;
     const root = await sdks(parts, log);
-    const notices = await licenses(plugin, root, parts);
+    const notices = await licenses(plugin, root, parts, inPage);
     log(`compiling ${desktop.join(", ")}`);
     const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
     const set = {
@@ -178,8 +185,9 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const out = join(cmake, "out");
     const suffix = { vst3: ".vst3", au: ".component", clap: ".clap" } as const;
     for (const f of desktop as Exclude<PluginFormat, "webclap">[]) {
-      const file = (await readdir(out)).find((x) => x.endsWith(suffix[f]));
-      if (!file) throw new Error(`The build ended without a ${suffix[f]}`);
+      // by its name: the folder may still hold the plugin under an earlier one
+      const file = plugin.name + suffix[f];
+      if (!(await exists(join(out, file)))) throw new Error(`The build ended without ${file}`);
       // inside where the plugin is a folder, so that it travels with it, and before the signature, which covers it; else beside it
       const folder = (await stat(join(out, file))).isDirectory();
       if (folder) await mkdir(join(out, file, "Contents", "Resources"), { recursive: true });
@@ -236,7 +244,8 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
       ],
       "Linking the WebCLAP",
     );
-    await put(join(dir, "LICENSES.txt"), await licenses(plugin, root, ["clap"]));
+    const library: [string, string] = ["The C library of the WebCLAP", await readFile(join(native, "LICENSES-webclap.txt"), "utf8")];
+    await put(join(dir, "LICENSES.txt"), await licenses(plugin, root, ["clap"], [...inPage, library]));
     await place(dir);
   }
   return made;

@@ -5,6 +5,7 @@
 - `plugin.c`: the CLAP plugin. clap-wrapper makes the VST3 and the AU of it; compiled to WebAssembly it is a WebCLAP.
 - `rt.h`, `keys.h`: JavaScript's arithmetic in C, and notes to voices: the rules of `keyRules.ts` of `@audiorective/midi`, generated, and the events and wheels that meet them.
 - `view.h`, `view_linux.c`, `webview_linux.c`: the window, a web page in a process of its own.
+- `LICENSES-webclap.txt`: the licenses of the C library that zig links into a WebCLAP, for its `LICENSES.txt`.
 
 ## What the page and the plugin say
 

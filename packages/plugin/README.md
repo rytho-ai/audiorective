@@ -49,7 +49,7 @@ audiorective-plugin build plugin.ts                          # VST3, and an AU t
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
 ```
 
-A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule`, `ChannelModule` (level and pan) and `DynamicsCompressorModule` (the browser's compressor) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound.
+A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule`, `ChannelModule` (level and pan) and `DynamicsCompressorModule` (the browser's compressor) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound. `DynamicsCompressorModule` sounds as the browser's `DynamicsCompressorNode`, not as `Compressor`, which is another compressor.
 
 Cables that end in one jack add up. A signal there is one of, such as the wheel, reaches every voice.
 
@@ -86,7 +86,9 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 
 ## When you give a plugin to others
 
-A plugin contains the work of others: parts of this package, the plugin SDKs, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3 or an AU, `LICENSES.txt` in a WebCLAP, and `<name>.clap.LICENSES.txt` beside a `.clap`. Leave it there. A module of your own can add its notice: begin a comment of its `prelude` with `/*!`.
+A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere; and `LICENSES.txt` in a WebCLAP. Leave it there.
+
+The build does not see what else you took from others, such as a kernel you copied, a font or a sound; that is yours to add. The notice of a kernel goes into its `prelude`, in a comment that begins with `/*!`, and from there into the file.
 
 ## Limits today
 
