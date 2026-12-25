@@ -302,7 +302,7 @@ export class Clock<TRulers extends Record<string, Ruler<unknown, unknown>> = Rec
   /**
    * The clicks of a window: one per pulse of every bar in `window.beat`, at their audio time, with the bar's number, the pulse's place in it and `downbeat` on the first. Pass the window an `onTick`
    * callback or a scheduler's `schedule` receives; each click is handed out once, so a metronome built on it never doubles a click. Bars follow `meter`, `meterChanges` and the tempo.
-   * `options.pulse` picks what counts as one pulse (see `ClickPulse`).
+   * `options.pulse` picks what counts as one pulse (see `ClickPulse`). A number makes this a step grid for any sound of your own: `{ pulse: 0.5 }` hands out every eighth note.
    */
   clicks(window: Readonly<{ beat: Readonly<{ start: number; end: number }> }>, options?: ClickOptions): Generator<Click> {
     return clickPoints(this.bars, window.beat.start, window.beat.end, this._timeline, options);

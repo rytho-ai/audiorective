@@ -26,7 +26,7 @@
   {
     "slug": "guitar-studio",
     "title": "Guitar Studio",
-    "packages": ["recorder", "effects", "analysis"],
+    "packages": ["recorder", "effects", "analysis", "clock"],
     "category": "Instruments"
   },
   {
@@ -64,14 +64,14 @@
   {
     "slug": "sound-loom",
     "title": "Sound Loom",
-    "packages": ["core", "effects"],
+    "packages": ["core", "clock", "effects"],
     "category": "Sound Art",
     "featured": 6
   },
   {
     "slug": "singing-garden",
     "title": "Singing Garden",
-    "packages": ["core", "effects", "threejs"],
+    "packages": ["core", "clock", "effects", "threejs"],
     "category": "Games & Worlds"
   },
   {
@@ -143,7 +143,7 @@
   {
     "slug": "sonic-kaleidoscope",
     "title": "Sonic Kaleidoscope",
-    "packages": ["core", "effects"],
+    "packages": ["core", "clock", "effects"],
     "category": "Sound Art"
   }
 ]

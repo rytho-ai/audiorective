@@ -12,6 +12,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages   | Role in Sound Loom                                                     |
 | ---------- | ---------------------------------------------------------------------- |
+| `clock`    | Step through the pattern loom’s rows and place the shuttle.            |
 | `core`     | Register the turntable audio worklet and encode recorded audio as WAV. |
 | `recorder` | Keep the last 60 seconds of processed audio for replay and export.     |
 | `effects`  | Set the output level of the loom’s mix.                                |
@@ -35,6 +36,12 @@ The loom measures bass, high frequencies, and accents in 20 ms windows. Keeping 
 For an ordinary jog wheel, start with [LivePlayer](../../docs/player.md#scratch). Sound Loom needs the rendered audio after each needle effect. Its worklet counts held frames and writes the processed signal to [RollingAudioBuffer](../../docs/recorder.md#keep-recent-audio) for 60 seconds of replay. Pausing leaves the take intact.
 
 [Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`Platter`](./src/platter.js)
+
+### Weave a row on every step
+
+The pattern loom asks its `Clock` for the steps to queue and draws the shuttle from `clock.beat`. Sound and picture read one position, so the tempo slider moves both.
+
+[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`patternLoom()`](./src/main.js)
 
 ### Make one material control sound and texture
 

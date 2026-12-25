@@ -1,4 +1,5 @@
 import { playSound } from "@audiorective/core";
+import { Clock } from "@audiorective/clock";
 import {
   mount,
   ac,
@@ -18,7 +19,6 @@ import {
   out,
   floor,
   tone,
-  playing,
   max,
   cos,
   clamp,
@@ -73,8 +73,7 @@ mount({
     let selected = 0,
       night = false,
       list = [],
-      step = 0,
-      until = 0;
+      step = 0;
     let listening = false,
       near = false,
       earX = 0,
@@ -149,6 +148,13 @@ mount({
     let season = 0,
       cycling = false,
       nextSky = 0;
+    // A long step and a short one share each beat. The season and the time of day set the tempo.
+    const LONG = 1.09;
+    const tempo = () => 30 / ([1, 0.91, 1.07, 1.17][season] * (night ? 0.421 : 0.31));
+    const transport = new Clock({ context: ac, bpm: tempo(), lookAhead: 0.28 });
+    transport.attach({ schedule });
+    // Steps already queued keep their times, so the new tempo starts where the look-ahead ends.
+    const retime = () => transport.bpm.setValueAtTime(tempo(), ac.currentTime + transport.lookAhead.value);
     const seasons = ["Spring", "Summer", "Autumn", "Winter"];
     const seasonMenu = document.createElement("select");
     seasonMenu.setAttribute("aria-label", "Season");
@@ -157,6 +163,7 @@ mount({
     seasonMenu.onchange = () => {
       play();
       season = seasonMenu.selectedIndex;
+      retime();
       chime(9 - season);
     };
     function sunset() {
@@ -166,6 +173,7 @@ mount({
         season = (season + 1) % 4;
         seasonMenu.selectedIndex = season;
       }
+      retime();
       nextSky = ac.currentTime + 12;
     }
     const daylight = button("Night", () => {
@@ -187,7 +195,7 @@ mount({
     session.connect(echo);
     echo.connect(feed).connect(echo);
     echo.connect(send).connect(out);
-    // Eight-bar phrases. Schedule against the audio clock, even on slow GPUs.
+    // Eight-bar phrases, eight steps to a bar.
     const chords = [
       [48, 55, 59, 62, 64],
       [47, 55, 59, 62, 67],
@@ -198,8 +206,7 @@ mount({
       [41, 53, 57, 60, 67],
       [43, 50, 57, 60, 62],
     ];
-    let timer,
-      bar = 0;
+    let bar = 0;
     function sing(a, vol = 1, delay = 0) {
       const chord = chords[bar],
         degree = ((a.note + floor(step / 16)) % 4) + 1;
@@ -247,19 +254,19 @@ mount({
           voice(2, 1.5, 0.21);
       }
     }
-    function schedule() {
-      if (!playing) return;
-      until = max(until, ac.currentTime);
-      while (until < ac.currentTime + 0.28) {
-        const delay = max(0, until - ac.currentTime),
-          beat = step % 8;
-        if (cycling && until >= nextSky) sunset();
-        bar = (floor(step / 8) + season * 2) % 8;
+    function schedule(window) {
+      for (const click of transport.clicks(window, { pulse: 0.5 })) {
+        const beat = click.pulse,
+          at = click.when + (beat % 2 ? ((LONG - 1) * 30) / transport.bpm.valueAtTime(click.when) : 0),
+          delay = max(0, at - ac.currentTime);
+        step = click.bar * 8 + beat;
+        if (cycling && at >= nextSky) sunset();
+        bar = (click.bar + season * 2) % 8;
         const chord = chords[bar];
         if (weather === 1) {
           const x = sin(step * 2.7) * 1.02 - 1.58,
             z = 1.59 + 0.48 * cos(step * 4.7);
-          drops.push({ x, z, at: until });
+          drops.push({ x, z, at });
           tone(
             beat % 2 ? 1370 : 872,
             0.13,
@@ -294,8 +301,6 @@ mount({
             sing(reply, 0.65, delay + [0.22, 0.15, 0.26, 0.37][season]);
           }
         }
-        until += [1, 0.91, 1.07, 1.17][season] * (night ? 0.421 : 0.31) * (beat % 2 ? 0.91 : 1.09);
-        step++;
       }
     }
     return studio(({ B, world, camera, add, light }) => {
@@ -589,11 +594,10 @@ mount({
       return {
         start() {
           loop(air, noise);
-          schedule();
-          timer = setInterval(schedule, 60);
+          transport.play();
         },
         dispose() {
-          clearInterval(timer);
+          transport.dispose();
           removeEventListener("keydown", press);
           removeEventListener("keyup", release);
           removeEventListener("blur", stop);

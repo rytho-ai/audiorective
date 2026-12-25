@@ -1,10 +1,11 @@
-import { createMeter, type Meter, defineGraph, type GraphHandle } from "@audiorective/core";
+import { createMeter, type Meter, defineGraph, type GraphHandle, timeMapOf } from "@audiorective/core";
 import { Chorus, Effect, EffectChain, FeedbackDelay, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
 import { Amp } from "../engine/Amp";
 import { Cab } from "../engine/Cab";
 import { Fuzz, Overdrive } from "../engine/pedals";
 import { loadRigWorklets } from "../engine/worklets";
 import { StudioStrings } from "./audio-strings";
+import { StudioPlayer } from "./player";
 
 class StudioEffect extends Effect<{}, {}> {
   constructor(ctx: BaseAudioContext, arm: { input: AudioNode; output: AudioNode }, wet = 1) {
@@ -19,6 +20,8 @@ const clamp = (v: number) => Math.max(0, Math.min(1, v));
 /** Public consumer boundary: controls are normalized; frets are absolute semitones. */
 export class StudioAudio {
   private context?: AudioContext;
+  /** Plays the demo, a recorded loop and the rhythm round. Set once `start()` resolves. */
+  player!: StudioPlayer;
   private starting?: Promise<void>;
   private strings!: StudioStrings;
   private amp!: Amp;
@@ -53,6 +56,7 @@ export class StudioAudio {
   private async build(ctx: AudioContext, resumed: Promise<void>) {
     await Promise.all([resumed, loadRigWorklets(ctx), StudioStrings.load(ctx)]);
     this.strings = new StudioStrings(ctx);
+    this.player = new StudioPlayer(ctx, this);
     this.amp = new Amp(ctx);
     this.cab = new Cab(ctx);
     const od = new Overdrive(ctx),
@@ -109,13 +113,26 @@ export class StudioAudio {
     this.set("amp:gain", 0.35);
     this.set("amp:master", 0.7);
   }
-  pluck(string: number, fret: number, velocity: number) {
-    if (!this.strings || !Number.isInteger(string) || !OPEN[string] || !Number.isFinite(fret)) return;
-    this.strings.send({ kind: "pluck", string, hz: OPEN[string] * 2 ** (fret / 12), velocity: clamp(velocity) });
+  /** AudioContext time now, in seconds. */
+  get now(): number {
+    return this.context?.currentTime ?? 0;
   }
-  pitch(string: number, fret: number) {
+  /** AudioContext time the listener is hearing now, to compare with a `when`. */
+  get heard(): number {
+    return this.context ? timeMapOf(this.context).heard : 0;
+  }
+  /** Runs `callback` when a sound scheduled for `when` is heard. Returns a function that cancels it. */
+  atHeard(when: number, callback: () => void): () => void {
+    return timeMapOf(this.context!).atHeard(when, callback);
+  }
+  /** `when` is AudioContext seconds; without it the string sounds at once. */
+  pluck(string: number, fret: number, velocity: number, when?: number) {
     if (!this.strings || !Number.isInteger(string) || !OPEN[string] || !Number.isFinite(fret)) return;
-    this.strings.send({ kind: "pitch", string, hz: OPEN[string] * 2 ** (fret / 12) });
+    this.strings.send({ kind: "pluck", string, hz: OPEN[string] * 2 ** (fret / 12), velocity: clamp(velocity), when });
+  }
+  pitch(string: number, fret: number, when?: number) {
+    if (!this.strings || !Number.isInteger(string) || !OPEN[string] || !Number.isFinite(fret)) return;
+    this.strings.send({ kind: "pitch", string, hz: OPEN[string] * 2 ** (fret / 12), when });
   }
   mute() {
     this.strings?.send({ kind: "mute" });
@@ -220,6 +237,7 @@ export class StudioAudio {
     this.chain?.dispose();
     this.amp?.dispose();
     this.cab?.dispose();
+    this.player?.dispose();
     await this.context?.close();
   }
 }

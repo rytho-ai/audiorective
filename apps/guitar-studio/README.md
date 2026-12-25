@@ -12,6 +12,7 @@ All packages below use the `@audiorective/` scope.
 
 | Packages               | Role in Guitar Studio                                            |
 | ---------------------- | ---------------------------------------------------------------- |
+| `clock`                | Time the demo, the recorded loop and the rhythm round.           |
 | `core`                 | Run the string model and connect the signal path.                |
 | `effects`              | Process the guitar through pedals and a speaker cabinet.         |
 | `analysis`, `recorder` | Analyze the signal, accept live input, and capture performances. |
@@ -30,6 +31,12 @@ All packages below use the `@audiorective/` scope.
 Each string keeps its own phase and amplitude between audio blocks. Changing its target pitch lets a bend continue the existing note without adding another pick attack.
 
 [Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`StudioStrings`](./src/studio/audio-strings.ts)
+
+### Play a worklet voice on time
+
+[StudioPlayer](./src/studio/player.ts) holds one `Clock` for the demo, the loop and the rhythm round. It sends each pluck with its audio time, and the string worklet starts it on that sample. The hands move through `atHeard`, when the listener hears the note.
+
+[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`StudioPlayer`](./src/studio/player.ts)
 
 ### Move a microphone across a speaker
 

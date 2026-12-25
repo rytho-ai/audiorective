@@ -4,7 +4,8 @@ import { StudioAudio } from "./audio";
 import { createGuitar } from "./guitar";
 import { createGear } from "./gear";
 import { room } from "./room";
-import { chords, params, values, tones, riff } from "./music";
+import { ROUND_BEATS, type LoopNote, type PlayedNote } from "./player";
+import { chords, params, values, tones } from "./music";
 import "./style.css";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -56,6 +57,7 @@ function start() {
       for (const [k, v] of Object.entries(values)) audio.set(k, v);
       for (const id of order) audio.toggle(id, on[id]);
       audio.reorder(order);
+      audio.player.onNote = heardNote;
       ready = true;
     })
     .catch((err) => {
@@ -164,52 +166,59 @@ function trace(s: number) {
   };
 }
 view(0);
-let demo = 0,
-  step = 0,
-  beat = 0,
-  score = 0,
+let score = 0,
   lastBeat = -1;
-let loopTimer = 0,
-  recording = false,
+let recording = false,
   recordStart = 0;
-type Note = [number, number, number, number];
-const notes: Note[] = [];
-const timers = new Set<number>();
-function later(fn: () => void, ms: number) {
-  const t = window.setTimeout(() => {
-    timers.delete(t);
-    fn();
-  }, ms);
-  timers.add(t);
+const notes: LoopNote[] = [];
+const waiting = new Set<() => void>();
+/** Move the hands and the camera when the listener hears the note, not when it is queued. */
+function whenHeard(when: number, show: () => void) {
+  const cancel = audio.atHeard(when, () => {
+    waiting.delete(cancel);
+    show();
+  });
+  waiting.add(cancel);
 }
-function play(s: number, f: number, v = 0.76, manual = true) {
-  if (f < 0) return;
+function fretted(s: number, f: number) {
   lastString = s;
   frets[s] = f;
-  audio.pluck(s, f, v);
   trace(s);
-  if (manual && recording) {
-    if (!notes.length) recordStart = performance.now();
-    notes.push([performance.now() - recordStart, s, f, v]);
+}
+function heardNote({ string, fret, when, bend, chord: name }: PlayedNote) {
+  whenHeard(when, () => {
+    if (name) chord.value = name;
+    fretted(string, fret);
+  });
+  if (bend) whenHeard(bend.when, () => (frets[string] = bend.fret));
+}
+/** A note from the person playing, `delay` seconds from now. */
+function play(s: number, f: number, v = 0.76, delay = 0) {
+  if (f < 0) return;
+  const when = audio.now + delay;
+  audio.pluck(s, f, v, delay ? when : undefined);
+  if (delay) whenHeard(when, () => fretted(s, f));
+  else fretted(s, f);
+  if (recording) {
+    if (!notes.length) recordStart = when;
+    notes.push({ time: when - recordStart, string: s, fret: f, velocity: v });
   }
-  if (manual && beat) {
-    const offset = (performance.now() - beat) / 650,
+  if (audio.player.mode.value === "round") {
+    const offset = audio.player.beatAt(audio.heard + delay),
       idx = Math.round(offset);
-    if (idx >= 0 && idx < 16 && lastBeat !== idx && Math.abs(offset - idx) < 0.24) {
+    if (idx >= 0 && idx < ROUND_BEATS && lastBeat !== idx && Math.abs(offset - idx) < 0.24) {
       lastBeat = idx;
       score++;
     }
   }
 }
 function strum() {
-  chords[chord.value].forEach((f, i) => later(() => play(i, f, 0.68 - i * 0.033), i * 21));
+  chords[chord.value].forEach((f, i) => play(i, f, 0.68 - i * 0.033, i * 0.021));
 }
 function stop() {
-  clearInterval(demo);
-  clearInterval(loopTimer);
-  timers.forEach((t) => clearTimeout(t));
-  timers.clear();
-  demo = loopTimer = beat = 0;
+  audio.player?.stop();
+  waiting.forEach((cancel) => cancel());
+  waiting.clear();
   recording = false;
   follow = undefined;
   audio.mute();
@@ -220,7 +229,7 @@ function stop() {
 $("strum").onclick = () => void start().then(strum);
 $("loop").onclick = async () => {
   await start();
-  if (loopTimer) {
+  if (audio.player.mode.value === "loop") {
     stop();
     return;
   }
@@ -237,52 +246,25 @@ $("loop").onclick = async () => {
   }
   recording = false;
   $("loop").textContent = "■ Stop loop";
-  const repeat = () => notes.forEach(([t, s, f, v]) => later(() => play(s, f, v, false), t));
-  loopTimer = window.setInterval(repeat, Math.max(350, performance.now() - recordStart));
-  repeat();
+  audio.player.loop(notes, audio.now - recordStart);
 };
 $("game").onclick = async () => {
   await start();
-  const active = beat;
+  const active = audio.player.mode.value === "round";
   stop();
   if (active) return;
-  beat = performance.now() + 1300;
   lastBeat = -1;
   score = 0;
   $("game").textContent = "End round";
-  for (let i = -2; i < 16; i++)
-    later(
-      () => {
-        chord.value = ["Em", "C", "G", "D"][Math.max(0, Math.floor(i / 4))];
-        play(0, [0, 8, 3, 10][Math.max(0, Math.floor(i / 4))], 0.45, false);
-      },
-      (i + 2) * 650,
-    );
+  audio.player.round();
 };
 $("demo").onclick = async () => {
   await start();
-  const active = demo;
+  const active = audio.player.mode.value === "demo";
   stop();
   if (active) return;
-  step = 0;
   $("demo").textContent = "■ Stop demo";
-  const next = () => {
-    // Move low frets to the same pitch one string down, in view of the studio camera.
-    let [s, f] = riff[step % riff.length];
-    if (s > 0 && f > 0 && f < 5) {
-      f += s === 4 ? 4 : 5;
-      s--;
-    }
-    play(s, f, step % 8 === 0 ? 0.92 : step % 2 ? 0.54 : 0.72, false);
-    if (step % 16 === 12)
-      later(() => {
-        frets[s] = f + 1;
-        audio.pitch(s, f + 1);
-      }, 115);
-    step++;
-  };
-  next();
-  demo = window.setInterval(next, 295);
+  audio.player.demo();
 };
 let vibrato = false;
 function release() {
@@ -498,13 +480,13 @@ function frame(ms: number) {
       traceIndex = at;
     } else follow = undefined;
   }
-  if (beat) {
-    const b = (ms - beat) / 650;
-    caption = (b < 0 ? "Get ready" : b < 16 ? chord.value + " · Strum" : "Round complete") + "   " + score + " / 16";
+  if (ready && audio.player.mode.value === "round") {
+    const b = audio.player.beatAt(audio.heard);
+    caption = (b < 0 ? "Get ready" : b < ROUND_BEATS ? chord.value + " · Strum" : "Round complete") + "   " + score + " / 16";
     meter.hidden = false;
     meter.value = 1 - (b - Math.floor(b));
-    if (b >= 18) {
-      beat = 0;
+    if (b >= ROUND_BEATS + 2) {
+      audio.player.stop();
       $("game").textContent = "Rhythm";
     }
   }
