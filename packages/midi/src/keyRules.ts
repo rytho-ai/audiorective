@@ -12,7 +12,9 @@ const MAX = 16,
 
 /** Everything the rules remember. An array has one entry per voice unless it says otherwise. */
 export interface Keys {
+  /** How many voices play. */
   voices: number;
+  /** Samples per second, or whatever unit `t` counts in. */
   sampleRate: number;
   /** Seconds. */
   glide: number;
@@ -24,30 +26,40 @@ export interface Keys {
   order: Float64Array;
   /** When it was struck. */
   since: Float64Array;
-  /** Octaves from C4, now, and where it glides to. */
+  /** Octaves from C4, now. */
   pitch: Float64Array;
+  /** The pitch it glides to. */
   goal: Float64Array;
   /** The part of the way it goes per sample, 0 when it does not glide. */
   pull: Float64Array;
+  /** 1 while it sounds, 0 in its tail and for a moment before a new strike. */
   gate: Float64Array;
+  /** 0 to 1, of its latest strike. */
   velocity: Float64Array;
   /** When the trigger ends, -1 when it is low. */
   triggerEnd: Float64Array;
   /** When a strike that waits for the low gate sounds, -1 for none, and as what. */
   due: Float64Array;
+  /** The pitch it will have. */
   duePitch: Float64Array;
+  /** The velocity it will have. */
   dueVelocity: Float64Array;
   /** One voice only: the keys down, oldest first, when each was struck, and how many. */
   stack: Float64Array;
+  /** When each key of the stack was struck. */
   stackSince: Float64Array;
+  /** How many keys the stack holds. */
   stacked: number;
+  /** Strikes so far. */
   strikes: number;
+  /** 1 while the sustain pedal is down. */
   pedal: number;
   /** 1 when it is known that a later note will need it: a note that may choose takes another. All 0 for one who does not know the future. */
   booked: Float64Array;
   /** Per key: 1 when it was let go while the pedal is down. */
   waiting: Float64Array;
 }
+/** Keys with nothing played. */
 export const newKeys = (): Keys => ({
   voices: 1,
   sampleRate: 48000,
@@ -232,6 +244,7 @@ export function setPedal(k: Keys, down: number): void {
   }
   for (let n = 0; n < 128; n++) k.waiting[n] = 0;
 }
+/** Ends every note, those the pedal keeps too. */
 export function allNotesOff(k: Keys): void {
   for (let n = 0; n < 128; n++) k.waiting[n] = 0;
   k.stacked = 0;

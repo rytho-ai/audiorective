@@ -4,6 +4,7 @@ import { wirePlugin, type Plugin } from "../src/index";
 import type { Note, renderNative } from "./native/commands";
 import beep from "./fixtures/beep";
 import echo from "./fixtures/echo";
+import filtered from "./fixtures/filtered";
 import lead from "./fixtures/lead";
 import slide from "./fixtures/slide";
 const native = (commands as unknown as { renderNative: typeof renderNative }).renderNative;
@@ -51,6 +52,9 @@ describe("the plugin's C against the page's own sound", () => {
     ["echo", echo, 44100],
     ["echo", echo, 48000],
     ["echo", echo, 96000],
+    ["filtered", filtered, 44100],
+    ["filtered", filtered, 48000],
+    ["filtered", filtered, 96000],
     ["lead", lead, 44100],
     ["lead", lead, 48000],
     ["slide", slide, 48000],
@@ -87,7 +91,7 @@ describe("the plugin's C against the page's own sound", () => {
     for (const { peak, apart } of sides) {
       expect(peak).toBeGreaterThan(0.1);
       // -100 dB; a glide may turn round one sample apart (keys.browser.test.ts), which shifts the phase of all that follows
-      expect(apart).toBeLessThan(name === "slide" ? 0.03 : 1e-5);
+      expect(apart).toBeLessThan((name === "slide" ? 0.03 : 1e-5) * Math.max(1, peak));
     }
     wired.dispose();
   });

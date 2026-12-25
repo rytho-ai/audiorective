@@ -17,6 +17,7 @@ Criteria first: [CRITERIA.md](CRITERIA.md). All six answers (`filter/answers/`) 
 
 Found on the way:
 
+- `FilterModule` and `VoiceFilterModule` in `packages/effects` come from `answers/bare-3.ts`, without what it does for absurd settings.
 - When a source stops, Chromium cuts what the filter still rings on with, after a while; a module rings out. In one case (60 Hz, Q 30) that is -54 dB at the widest, reproduced here. A plugin has no such cut, and ringing out is the better of the two.
 - `packages/plugin`: a knob bound such as 3.4e38 is written as `3.4e+38.0`, which is not C, so the build stops with a compiler error. An agent met it and worked round it. Fixed since; endless bounds are refused with a message.
 - `compare.mjs` said nothing when the graph refused a cable; it does now.

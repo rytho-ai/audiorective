@@ -1683,6 +1683,16 @@ types: MidiInputMessageEvent, MidiInputsOptions, MidiKeyboardOptions, MidiRecord
   MidiToCvNote, MidiToCvOptions, MidiToCvScale, NoteLength, Quantize, RecorderResetReason, RecorderTransport
 ```
 
+### `@audiorective/midi/internal`
+
+For the toolkit's own packages only; apps do not import it. It may change without notice.
+
+```text
+values: KEY_KERNEL, advance, allNotesOff, heldSince, newKeys, noteOff, noteOn, pickVoice, setPedal, setVoices, settle,
+  strikeOn
+types: Keys
+```
+
 ## Common errors
 
 | Message                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Cause and fix                                                                                                                                                                                                                                                                                                                     |

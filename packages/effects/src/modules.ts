@@ -44,6 +44,21 @@ function shape(x, k, peak) {
   }),
 });
 
+/** Prelude shared by the modules below: `slide`. */
+const SLIDE = `
+// a param arrives once per 128 frames; a straight line between two of them keeps those steps out of the sound. r: value, target, step, per param
+function slide(r, i, to, first) {
+  const v = i | 0;
+  if (first) { r[v] = to; r[v + 1] = to; r[v + 2] = 0; return to; }
+  if (to !== r[v + 1]) { r[v + 1] = to; r[v + 2] = (to - r[v]) / 128; }
+  if (r[v + 2] !== 0) {
+    r[v] += r[v + 2];
+    if (r[v + 2] > 0 ? r[v] >= to : r[v] <= to) { r[v] = to; r[v + 2] = 0; }
+  }
+  return r[v];
+}
+`;
+
 declare const MAX_SAMPLES: number, GLIDE: number;
 declare function ringSize(samples: number): number;
 declare function slide(r: Float64Array, i: number, to: number, first: boolean): number;
@@ -79,18 +94,7 @@ export function createFeedbackDelayModule({ maxDelay = 1 }: FeedbackDelayModuleO
       prelude: `
 const MAX_SAMPLES = Math.floor(${maxDelay} * sampleRate), GLIDE = 1 - Math.exp(-1 / (0.015 * sampleRate)), DC_R = 1 - (2 * Math.PI * 5) / sampleRate;
 function ringSize(samples) { let n = 8; while (n < samples) n *= 2; return n; }
-// a param arrives once per 128 frames; a straight line between two of them keeps those steps out of the sound. r: value, target, step, three times over
-function slide(r, i, to, first) {
-  const v = i | 0;
-  if (first) { r[v] = to; r[v + 1] = to; r[v + 2] = 0; return to; }
-  if (to !== r[v + 1]) { r[v + 1] = to; r[v + 2] = (to - r[v]) / 128; }
-  if (r[v + 2] !== 0) {
-    r[v] += r[v + 2];
-    if (r[v + 2] > 0 ? r[v] >= to : r[v] <= to) { r[v] = to; r[v + 2] = 0; }
-  }
-  return r[v];
-}
-function tap(buf, t, delay, newest) {
+${SLIDE}function tap(buf, t, delay, newest) {
   const mask = buf.length - 1;
   const pos = t - delay;
   const r = Math.round(pos);
@@ -166,3 +170,147 @@ function loop(lp, dcX, dcY, c, v0, cTone, fb) {
  * Stereo: `left` and `right` in, `outLeft` and `outRight` out, each side with its own line. `wet` is the echo's share against the dry signal. A change of `delayTime` glides and bends the pitch of the repeats; it never clicks.
  */
 export const FeedbackDelayModule = createFeedbackDelayModule();
+
+/** What one filter remembers: the coefficients, what they were made for, and four numbers per stage and side. */
+interface FilterState {
+  c: Float64Array;
+  r: Float64Array;
+  z: Float64Array;
+  type: number;
+  frequency: number;
+  Q: number;
+  gain: number;
+  octaves: number;
+  fresh: boolean;
+}
+declare function tune(s: FilterState, type: number, frequency: number, Q: number, gain: number, octaves: number, nyquist: number): void;
+declare function filter(s: FilterState, side: number, stages: number, x: number): number;
+
+const FILTER_PRELUDE = `
+${SLIDE}
+function put(c, b0, b1, b2, a0, a1, a2) { const n = 1 / a0; c[0] = b0 * n; c[1] = b1 * n; c[2] = b2 * n; c[3] = a1 * n; c[4] = a2 * n; }
+function flat(c, g) { put(c, g, 0, 0, 1, 0, 0); }
+function gainOf(dB) { return Math.fround(Math.pow(10, dB / 20)); }
+// the formulas of the Web Audio specification. type: its place in the choices; f: 1 is half the sample rate, where a filter is a plain gain, as it is at 0
+function design(c, type, f, Q, gain) {
+  const edge = f <= 0 || f >= 1, high = f >= 1;
+  const cos = Math.cos(Math.PI * f), sin = Math.sin(Math.PI * f);
+  const a = gainOf(gain / 2);
+  if (type < 2) {
+    const low = type === 0;
+    if (edge) flat(c, low === high ? 1 : 0);
+    else {
+      const alpha = sin / (2 * gainOf(Q)), b = low ? (1 - cos) / 2 : (1 + cos) / 2;
+      put(c, b, low ? 2 * b : -2 * b, b, 1 + alpha, -2 * cos, 1 - alpha);
+    }
+  } else if (type === 3 || type === 4) {
+    const low = type === 3;
+    if (edge) flat(c, low === high ? a * a : 1);
+    else {
+      // a high shelf is a low shelf with the spectrum turned round
+      const k = low ? cos : -cos, t = low ? 1 : -1, r = 2 * Math.sqrt(a) * sin * Math.SQRT1_2, p = a + 1, m = a - 1;
+      put(c, a * (p - m * k + r), t * 2 * a * (m - p * k), a * (p - m * k - r), p + m * k + r, t * -2 * (m + p * k), p + m * k - r);
+    }
+  } else if (edge) flat(c, type === 2 ? 0 : 1);
+  else if (Q <= 0) flat(c, type === 2 ? 1 : type === 5 ? a * a : type === 6 ? 0 : -1);
+  else {
+    const alpha = sin / (2 * Q);
+    if (type === 2) put(c, alpha, 0, -alpha, 1 + alpha, -2 * cos, 1 - alpha);
+    else if (type === 5) put(c, 1 + alpha * a, -2 * cos, 1 - alpha * a, 1 + alpha / a, -2 * cos, 1 - alpha / a);
+    else if (type === 6) put(c, 1, -2 * cos, 1, 1 + alpha, -2 * cos, 1 - alpha);
+    else put(c, 1 - alpha, -2 * cos, 1 + alpha, 1 + alpha, -2 * cos, 1 - alpha);
+  }
+}
+function tune(s, type, frequency, Q, gain, octaves, nyquist) {
+  const f = slide(s.r, 0, frequency, s.fresh), q = slide(s.r, 3, Q, s.fresh), g = slide(s.r, 6, gain, s.fresh);
+  if (!s.fresh && type === s.type && f === s.frequency && q === s.Q && g === s.gain && octaves === s.octaves) return;
+  s.fresh = false;
+  s.type = type; s.frequency = f; s.Q = q; s.gain = g; s.octaves = octaves;
+  const at = (f > nyquist ? nyquist : f) / nyquist * Math.pow(2, octaves);
+  design(s.c, type, at > 1 ? 1 : at, q, g);
+}
+// as many filters in a row as there are stages. Outputs are kept in single precision, as in the browser's filter
+function filter(s, side, stages, x) {
+  let v = x;
+  for (let k = 0; k < stages; k++) {
+    const i = (side * 16 + k * 4) | 0;
+    let y = Math.fround(s.c[0] * v + s.c[1] * s.z[i] + s.c[2] * s.z[i + 1] - s.c[3] * s.z[i + 2] - s.c[4] * s.z[i + 3]);
+    if (!(Math.abs(y) > 1e-37 && Math.abs(y) < 1e30)) y = 0;
+    s.z[i + 1] = s.z[i]; s.z[i] = v;
+    s.z[i + 3] = s.z[i + 2]; s.z[i + 2] = y;
+    v = y;
+  }
+  return v;
+}
+`;
+const filterState = (): FilterState => ({
+  c: new Float64Array(5),
+  r: new Float64Array(9),
+  z: new Float64Array(32),
+  type: 0,
+  frequency: 0,
+  Q: 0,
+  gain: 0,
+  octaves: 0,
+  fresh: true,
+});
+const filterParams = () => ({
+  type: param.choice({
+    label: "Type",
+    default: "lowpass",
+    choices: ["lowpass", "highpass", "bandpass", "lowshelf", "highshelf", "peaking", "notch", "allpass"],
+  }),
+  frequency: param.number({ label: "Frequency", default: 350, min: 10, max: 22050, unit: "Hz", scale: "log" }),
+  Q: param.number({ label: "Q", default: 1, min: -40, max: 40 }),
+  gain: param.number({ label: "Gain", default: 0, min: -40, max: 40, unit: "dB" }),
+  rolloff: param.choice({ label: "Rolloff", default: "-12", choices: ["-12", "-24", "-48"] }),
+});
+
+/**
+ * `Filter` as a module, and with it the browser's `BiquadFilterNode`: within 1e-6 of the class while the knobs rest, and while the `octaves` jack moves the frequency at audio rate, by one octave per 1.
+ * A change of a knob goes in a straight line over 128 samples, so it never clicks.
+ * Params are the class's: `type`, `frequency` in Hz, `Q` (decibels for `lowpass` and `highpass`, linear and above 0 for `bandpass`, `notch`, `allpass` and `peaking`; -40 to 40 here), `gain` in dB for shelves and `peaking`,
+ * and `rolloff` in dB per octave, which puts one, two or four equal filters in a row. A change of `type` or `rolloff` takes effect at once and can click.
+ * Stereo: `left` and `right` in, `outLeft` and `outRight` out. For a filter in every voice of a synth use {@link VoiceFilterModule}.
+ */
+export const FilterModule = defineModule({
+  type: "filter",
+  title: "Filter",
+  description: "The browser's filter: eight types, 12 to 48 dB per octave.",
+  params: filterParams(),
+  jacks: { ...stereo(), octaves: jack.controlIn({ label: "Octaves", description: "Moves the frequency by one octave per 1." }) },
+  dsp: dsp({
+    prelude: FILTER_PRELUDE,
+    state: filterState,
+    sample({ inputs, outputs, params, state: s, sampleRate }) {
+      tune(s, params.type, params.frequency, params.Q, params.gain, inputs.octaves, sampleRate / 2);
+      const stages = Math.pow(2, params.rolloff);
+      outputs.outLeft = filter(s, 0, stages, inputs.left);
+      outputs.outRight = filter(s, 1, stages, inputs.right);
+    },
+  }),
+});
+
+/**
+ * {@link FilterModule} for a synth: a filter of its own for every voice, between an oscillator and a `VoiceMix`. Same params.
+ * Jacks: `in`, `out` and `octaves`, one signal per voice; cable an envelope to `octaves` and it opens the filter by that many octaves, through a `Vca` for less or more.
+ */
+export const VoiceFilterModule = defineModule({
+  type: "voice-filter",
+  title: "Voice filter",
+  description: "The browser's filter, one for each voice.",
+  params: filterParams(),
+  jacks: {
+    in: jack.audioIn({ voices: true }),
+    out: jack.audioOut({ voices: true }),
+    octaves: jack.controlIn({ label: "Octaves", description: "Moves the frequency by one octave per 1.", voices: true }),
+  },
+  dsp: dsp({
+    prelude: FILTER_PRELUDE,
+    state: filterState,
+    sample({ inputs, outputs, params, state: s, sampleRate }) {
+      tune(s, params.type, params.frequency, params.Q, params.gain, inputs.octaves, sampleRate / 2);
+      outputs.out = filter(s, 0, Math.pow(2, params.rolloff), inputs.in);
+    },
+  }),
+});
