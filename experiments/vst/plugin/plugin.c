@@ -29,6 +29,9 @@ typedef struct { clap_plugin_t p; const clap_host_t *host; Synth s; _Atomic doub
   Own *own;                       /* the latest, for saving and showing; behind `lock`, never touched by the audio thread */
   atomic_flag lock; _Atomic unsigned own_seq;
   _Atomic(Own *) pending, retired; /* to the audio thread, and back to be freed */
+  /* recording its own output, mono, at the DAW's rate. The window asks (`rec_want`), the audio thread answers (`rec_state`: 0 idle, 1 recording, 2 done);
+     the buffer is touched by the window's thread only while idle or done. */
+  float *rec; int rec_room, rec_n; double rec_rate; _Atomic bool rec_want, rec_drop; _Atomic int rec_state;
   _Atomic bool dirty;             /* the DAW should know the project changed */
   Own *playing, *fading;          /* the audio thread's */
 #endif
@@ -53,6 +56,13 @@ static void own_step(Plug *x) {
   if (x->fading && !t->b) { atomic_store(&x->retired, x->playing); x->playing = x->fading; x->fading = NULL; }
   if (!x->fading && !atomic_load(&x->retired)) { Own *o = atomic_exchange(&x->pending, NULL); if (o) { x->fading = o; OWN_LEN(&x->s) = (float)o->len; t->b = o->data; t->fs = (double)x->s.frame; t->end = t->fs + floor(0.005 * x->sr); } }
 }
+static void rec_step(Plug *x, const float *l, const float *r, int n) {
+  int st = atomic_load_explicit(&x->rec_state, memory_order_acquire); const bool want = atomic_load_explicit(&x->rec_want, memory_order_acquire);
+  if (st == 0 && want) { x->rec_n = 0; atomic_store_explicit(&x->rec_state, st = 1, memory_order_relaxed); }
+  if (st != 1) return;
+  if (want) for (int i = 0; i < n && x->rec_n < x->rec_room; i++) x->rec[x->rec_n++] = 0.5f * (l[i] + r[i]);
+  if (!want || x->rec_n >= x->rec_room) atomic_store_explicit(&x->rec_state, 2, memory_order_release);
+}
 /* after the synth is made anew */
 static void own_attach(Plug *x) {
   Table *t = &OWN_TAB(&x->s); if (!x->playing && !x->fading) x->playing = atomic_exchange(&x->pending, NULL);
@@ -61,6 +71,7 @@ static void own_attach(Plug *x) {
 }
 #else
 #define own_step(x) (void)0
+#define rec_step(x, l, r, n) (void)0
 #define own_attach(x) (void)0
 #endif
 
@@ -101,7 +112,7 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
     double want[KNOBS]; for (int i = 0; i < KNOBS; i++) want[i] = atomic_load(&x->want[i]);
     own_step(x);
     float l[128], r[128]; synth_process(&x->s, want, l, r, (int)len);
-    view_level(&x->view, l, r, (int)len);
+    view_level(&x->view, l, r, (int)len); rec_step(x, l, r, (int)len);
     if (out) { memcpy(out[0] + at, l, len * 4); if (q->audio_outputs[0].channel_count > 1) memcpy(out[1] + at, r, len * 4); }
     at += len;
   }
@@ -112,7 +123,7 @@ static void restart(Plug *x) { synth_init(&x->s, x->sr); for (int i = 0; i < KNO
 static bool init(const clap_plugin_t *p) { (void)p; return true; }
 static void destroy(const clap_plugin_t *p) { SELF; view_close(&x->view);
 #ifdef OWN_MAX
-  free(atomic_load(&x->pending)); free(atomic_load(&x->retired)); free(x->playing); free(x->fading);
+  free(atomic_load(&x->pending)); free(atomic_load(&x->retired)); free(x->playing); free(x->fading); free(x->rec);
 #endif
   free(x); }
 static bool activate(const clap_plugin_t *p, double sr, uint32_t a, uint32_t b) { SELF; (void)a; (void)b; x->sr = sr; restart(x); return true; }
@@ -177,11 +188,32 @@ static void view_flush(void *plug) { Plug *x = plug; const clap_host_params_t *h
 #if defined(OWN_MAX) && defined(VIEW)
 /* page -> plugin: "<name> <samples> <base64 of 16-bit samples>" */
 static void own_heard(void *plug, char *s) {
-  Plug *x = plug; char *a = strchr(s, ' '), *d = a ? strchr(a + 1, ' ') : NULL; if (!d) return; *a = 0; *d++ = 0; const int len = atoi(a + 1); if (len < 2 || len > OWN_MAX || strlen(s) > 500 || !plain(s)) return;
+  Plug *x = plug;
+  if (*s == '!') { /* "!1" record, "!0" stop */
+    if (s[1] != '1') { atomic_store_explicit(&x->rec_want, false, memory_order_release); return; }
+    if (atomic_load_explicit(&x->rec_state, memory_order_acquire) || atomic_load(&x->rec_want)) return;
+    const int room = (int)(x->sr * OWN_MAX / 48000); if (room > x->rec_room) { free(x->rec); x->rec = malloc((size_t)room * 4); x->rec_room = x->rec ? room : 0; } if (!x->rec) return;
+    x->rec_rate = x->sr; atomic_store_explicit(&x->rec_want, true, memory_order_release); return;
+  }
+  char *a = strchr(s, ' '), *d = a ? strchr(a + 1, ' ') : NULL; if (!d) return; *a = 0; *d++ = 0; const int len = atoi(a + 1); if (len < 2 || len > OWN_MAX || strlen(s) > 500 || !plain(s)) return;
   Own *o = calloc(1, sizeof *o); if (!o) return; strcpy(o->name, s); o->len = len; uint32_t acc = 0; int bits = 0, n = 0, lo = -1;
   for (; *d && n < len; d++) { const char k = *d; const int v = k >= 'A' && k <= 'Z' ? k - 'A' : k >= 'a' && k <= 'z' ? k - 'a' + 26 : k >= '0' && k <= '9' ? k - '0' + 52 : k == '+' ? 62 : k == '/' ? 63 : -1; if (v < 0) break; acc = acc << 6 | (uint32_t)v; bits += 6; if (bits >= 8) { bits -= 8; const int byte = acc >> bits & 255; if (lo < 0) lo = byte; else { o->data[n++] = (float)(int16_t)(lo | byte << 8) / 32767.0f; lo = -1; } } }
   if (n == len) own_set(x, o); else free(o);
   atomic_store(&x->dirty, true); x->host->request_callback(x->host);
+}
+/* plugin -> page: a finished recording as {"r":[rate,"base64 of 16-bit samples"]}; the page cleans it up and feeds it back like any file. The caller frees it. */
+static char *rec_tell(void *plug, size_t *size) {
+  Plug *x = plug; if (atomic_load_explicit(&x->rec_state, memory_order_acquire) != 2) return NULL;
+  if (atomic_exchange(&x->rec_drop, false)) { atomic_store_explicit(&x->rec_state, 0, memory_order_release); return NULL; } /* its window was closed */
+  static const char D[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const size_t bytes = (size_t)x->rec_n * 2; char *o = malloc(bytes / 3 * 4 + 64), *w = o;
+  if (o) {
+    w += sprintf(w, "{\"r\":[%d,\"", (int)x->rec_rate); uint32_t acc = 0; int bits = 0;
+    for (size_t i = 0; i < bytes; i++) { const uint16_t v = (uint16_t)to16(x->rec[i / 2]); acc = acc << 8 | (i & 1 ? v >> 8 : v & 255); bits += 8; while (bits >= 6) { bits -= 6; *w++ = D[acc >> bits & 63]; } }
+    if (bits) *w++ = D[acc << (6 - bits) & 63];
+    w += sprintf(w, "\"]}\n"); *size = (size_t)(w - o);
+  }
+  atomic_store_explicit(&x->rec_want, false, memory_order_relaxed); atomic_store_explicit(&x->rec_state, 0, memory_order_release); return o;
 }
 /* plugin -> page: the name and 180 peaks, when it changed */
 static int own_tell(void *plug, unsigned *seen, char *out, size_t room) {
@@ -192,18 +224,24 @@ static int own_tell(void *plug, unsigned *seen, char *out, size_t room) {
 #else
 #define own_heard NULL
 #define own_tell NULL
+#define rec_tell NULL
 #endif
 #ifdef VIEW
 static bool g_api(const clap_plugin_t *p, const char *api, bool floating) { (void)p; return !floating && !strcmp(api, VIEW); }
 static bool g_pref(const clap_plugin_t *p, const char **api, bool *floating) { (void)p; *api = VIEW; *floating = false; return true; }
 static bool g_create(const clap_plugin_t *p, const char *api, bool floating) { return g_api(p, api, floating); }
-static void g_destroy(const clap_plugin_t *p) { SELF; view_close(&x->view); }
+static void g_destroy(const clap_plugin_t *p) {
+  SELF; view_close(&x->view);
+#ifdef OWN_MAX
+  if (atomic_load(&x->rec_want) || atomic_load(&x->rec_state)) { atomic_store(&x->rec_drop, true); atomic_store(&x->rec_want, false); } /* nobody is left to take the recording */
+#endif
+}
 static bool g_scale(const clap_plugin_t *p, double k) { (void)p; (void)k; return false; }
 static bool g_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { (void)p; *w = UI_W; *h = UI_H; return true; }
 static bool g_no(const clap_plugin_t *p) { (void)p; return false; }
 static bool g_hints(const clap_plugin_t *p, clap_gui_resize_hints_t *h) { (void)p; (void)h; return false; }
 static bool g_set(const clap_plugin_t *p, uint32_t w, uint32_t h) { (void)p; return w == UI_W && h == UI_H; }
-static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) { SELF; return view_open(&x->view, w->x11, KNOBS, view_knob, view_flush, own_heard, own_tell, x); }
+static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) { SELF; return view_open(&x->view, w->x11, KNOBS, view_knob, view_flush, own_heard, own_tell, rec_tell, x); }
 static bool g_trans(const clap_plugin_t *p, const clap_window_t *w) { (void)p; (void)w; return false; }
 static void g_title(const clap_plugin_t *p, const char *t) { (void)p; (void)t; }
 static bool g_yes(const clap_plugin_t *p) { (void)p; return true; }

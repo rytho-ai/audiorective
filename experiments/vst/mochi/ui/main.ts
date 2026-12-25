@@ -3,7 +3,7 @@ import { pluginHost, toNorm, toValue, type Host, type Knob } from "./host";
 import { webHost } from "./web-host";
 import { Rabbit, SNACK_COLORS } from "./rabbit";
 import { drawSnack } from "./snacks";
-import { readSound } from "./sound";
+import { OWN_MAX, readSound, readTake, type Own } from "./sound";
 declare const PLUGIN: boolean;
 
 const KNOBS = knobTable as Knob[];
@@ -21,6 +21,10 @@ const T = zh
       cut: "太長了，只吃前 21 秒",
       bad: "這個咬不動，試試 WAV 或 MP3",
       silent: "這裡面沒有聲音",
+      record: "錄下來",
+      recording: "停止，讓牠吃掉",
+      take: "錄音",
+      again: "吃下自己的聲音了！",
       size: "顆粒長短",
       density: "顆粒多寡",
       position: "取聲位置",
@@ -47,6 +51,10 @@ const T = zh
       cut: "Too long: it ate the first 21 seconds",
       bad: "Can't bite that. Try a WAV or MP3",
       silent: "There is no sound in it",
+      record: "Record",
+      recording: "Stop and let it eat this",
+      take: "Take",
+      again: "It ate its own voice!",
       size: "Grain size",
       density: "Density",
       position: "Position",
@@ -149,24 +157,24 @@ const snacks = KNOBS[SOUND]!.choices.map((c, i) => {
   $("snacks").append(b);
   return { b, g, label };
 });
-const eat = async (f: File | undefined, from: [number, number]) => {
-  if (!f) return;
+const eat = async (cook: () => Promise<Own>, from: [number, number], yum = T.yum) => {
   rabbit.say(T.eating, 30);
   try {
-    const sound = await readSound(f);
+    const sound = await cook();
     host.own(sound);
     events.own(sound.name, []);
     rabbit.feed(YOURS, ...from);
     choose(YOURS);
-    rabbit.say(sound.cut ? T.cut : T.yum);
+    rabbit.say(sound.cut ? T.cut : yum);
   } catch (e) {
     console.warn(e);
     rabbit.refuse();
     rabbit.say(e instanceof Error && e.message === "silent" ? T.silent : T.bad);
   }
 };
+const eatFile = (f: File | undefined, from: [number, number]) => f && void eat(() => readSound(f), from);
 file.onchange = () => {
-  void eat(file.files?.[0], middle(snacks[YOURS]!.b));
+  eatFile(file.files?.[0], middle(snacks[YOURS]!.b));
   file.value = "";
 };
 addEventListener("dragover", (e) => {
@@ -179,8 +187,37 @@ addEventListener("drop", (e) => {
   rabbit.hungry = false;
   const s = stage.getBoundingClientRect(),
     z = s.width / 860;
-  void eat(e.dataTransfer?.files[0], [(e.clientX - s.left) / z, (e.clientY - s.top) / z]);
+  eatFile(e.dataTransfer?.files[0], [(e.clientX - s.left) / z, (e.clientY - s.top) / z]);
 });
+
+// the red button: what the rabbit sings now becomes its next snack
+const rec = $("rec");
+const LONGEST = OWN_MAX / 48000;
+let since = 0; // when the recording began; 0: none
+let takes = 0;
+const showRec = () => {
+  const t = since ? Math.min(LONGEST, (performance.now() - since) / 1000) : 0;
+  rec.querySelector("span")!.textContent = since ? `${t.toFixed(1)} s` : T.record;
+  rec.querySelector<SVGElement>(".full")!.style.opacity = since ? "1" : "0";
+  rec.querySelector(".full")!.setAttribute("stroke-dasharray", `${(100 * t) / LONGEST} 200`);
+  if (since) requestAnimationFrame(showRec);
+};
+const setRec = (on: boolean) => {
+  since = on ? performance.now() : 0;
+  rec.setAttribute("aria-pressed", String(on));
+  rec.title = on ? T.recording : T.record;
+  const [at, size, round] = on ? [14.5, 15, 4] : [12, 20, 10];
+  const r = rec.querySelector("rect")!;
+  for (const [k, v] of Object.entries({ x: at, y: at, width: size, height: size, rx: round })) r.setAttribute(k, String(v));
+  showRec();
+};
+rec.onclick = () => {
+  if (since) host.record(false);
+  else {
+    host.record(true);
+    setRec(true);
+  }
+};
 
 // knobs
 const arc = (a: number, b: number) => {
@@ -299,6 +336,10 @@ addEventListener("blur", () => (typed.forEach((n) => play(n, 0)), typed.clear(),
 const events = {
   knobs: (v: number[]) => v.forEach((n, i) => !held.has(i) && Math.abs(n - values[i]!) > 1e-6 && ((values[i] = n), paint(i))),
   grains: (list: [number, number][]) => list.forEach(([, v]) => rabbit.grain(v - Math.floor(v), Math.floor(v / 2) % 2 === 1)),
+  take: (data: Float32Array, rate: number) => {
+    setRec(false);
+    void eat(() => readTake(data, rate, `${T.take} ${++takes}`), middle(rec), T.again);
+  },
   own: (name: string, peaks: number[]) => {
     ownName = name;
     if (peaks.length) rabbit.own = peaks;
@@ -313,5 +354,6 @@ const events = {
   },
 };
 KNOBS.forEach((_, i) => paint(i));
+setRec(false);
 host = PLUGIN ? pluginHost(events) : webHost(KNOBS, events);
 if (!PLUGIN) (window as any).mochi = { host, rabbit, values, KNOBS };

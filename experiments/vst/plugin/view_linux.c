@@ -48,11 +48,12 @@ static void *run(void *arg) {
     n += snprintf(out + n, sizeof out - (size_t)n, "}\n");
     if (any && !put(v, out, (size_t)n)) break;
     if (v->tell && (n = v->tell(v->plug, &seen, out, sizeof out)) > 0 && !put(v, out, (size_t)n)) break;
+    size_t big = 0; char *b = v->bulk ? v->bulk(v->plug, &big) : NULL; const bool sent = !b || put(v, b, big); free(b); if (!sent) break;
     if (got > 0) usleep(16000); /* a dragging hand sends often; the picture still needs no more than this */
   }
   free(in); atomic_store(&v->open, false); return NULL;
 }
-bool view_open(View *v, unsigned long parent, int knobs, double (*knob)(void *, int), void (*flush)(void *), void (*sound)(void *, char *), int (*tell)(void *, unsigned *, char *, size_t), void *plug) {
+bool view_open(View *v, unsigned long parent, int knobs, double (*knob)(void *, int), void (*flush)(void *), void (*sound)(void *, char *), int (*tell)(void *, unsigned *, char *, size_t), char *(*bulk)(void *, size_t *), void *plug) {
   view_close(v);
   Dl_info me; char exe[4096]; if (!dladdr((void *)view_open, &me) || !me.dli_fname) return false;
   snprintf(exe, sizeof exe - 32, "%s", me.dli_fname); char *cut = strrchr(exe, '/'); if (!cut) return false; strcpy(cut + 1, "mochi-webview");
@@ -64,7 +65,7 @@ bool view_open(View *v, unsigned long parent, int knobs, double (*knob)(void *, 
   env[m++] = "GDK_BACKEND=x11"; env[m++] = "WEBKIT_DISABLE_DMABUF_RENDERER=1"; env[m] = NULL;
   char *argv[] = {exe, NULL}; pid_t pid; int bad = posix_spawn(&pid, exe, &f, NULL, argv, env); posix_spawn_file_actions_destroy(&f); free(env); close(s[1]);
   if (bad) { close(s[0]); return false; }
-  v->fd = s[0]; v->pid = pid; v->knobs = knobs; v->knob = knob; v->flush = flush; v->sound = sound; v->tell = tell; v->plug = plug; atomic_store(&v->stop, false); atomic_store(&v->rep_r, atomic_load(&v->rep_w));
+  v->fd = s[0]; v->pid = pid; v->knobs = knobs; v->knob = knob; v->flush = flush; v->sound = sound; v->tell = tell; v->bulk = bulk; v->plug = plug; atomic_store(&v->stop, false); atomic_store(&v->rep_r, atomic_load(&v->rep_w));
   char head[128]; int k = snprintf(head, sizeof head, "%lu %d %d %zu\n", parent, UI_W, UI_H, sizeof UI_HTML);
   pthread_t *t = malloc(sizeof *t); v->thread = t; atomic_store(&v->open, true);
   if (!t || !put(v, head, (size_t)k) || !put(v, UI_HTML, sizeof UI_HTML) || pthread_create(t, NULL, run, v)) { free(t); v->thread = NULL; view_close(v); return false; }
