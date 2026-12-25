@@ -54,6 +54,7 @@ export function toggleTechnique(kind: TechKey) {
   if (state.selection?.kind !== "notes") return toast(t("marks.needGuitar"));
   const sel = state.selection;
   if (!acceptsGuitarMarks(parts()[sel.part].instrument)) return toast(t("marks.guitarOnly"));
+  if (!sel.ids.length) return toast(t("marks.needGuitar"));
   const current = marksCell.value.notes[sel.ids[0]] ?? {};
   const mark = TECH_MARK[kind];
   project.edit(

@@ -15,7 +15,7 @@ import {
   type WorkspaceOptions,
 } from "../src";
 import { TrackEffects, type CustomSlotHost } from "../src/track-effects";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, played, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const TARGET = 1e-6;
@@ -136,7 +136,7 @@ describe("custom effect in a Workspace", () => {
     const capture = await LiveCapture.on(context, workspace.output);
     await workspace.play();
     const startTime = workspace.transport.timeline.beatToTime(0);
-    await sleep((startTime - context.currentTime + 1.2) * 1000);
+    await played(context, (startTime - context.currentTime + 1.2) * 1000);
     workspace.stop();
     const { first, data } = await capture.stop();
     const offset = Math.round(startTime * RATE) - first;
@@ -308,7 +308,7 @@ describe("custom effect in a Workspace", () => {
       const capture = await LiveCapture.on(context, workspace.output);
       await workspace.play();
       const startTime = workspace.transport.timeline.beatToTime(0);
-      await sleep((startTime - context.currentTime + 0.3) * 1000);
+      await played(context, (startTime - context.currentTime + 0.3) * 1000);
       workspace.stop();
       const { first, data } = await capture.stop();
       const offset = Math.round(startTime * RATE) - first;

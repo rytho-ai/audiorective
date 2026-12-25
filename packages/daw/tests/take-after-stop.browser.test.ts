@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "vitest";
 import { MidiRecorder } from "@audiorective/midi/web";
 import { AudioRecorder } from "@audiorective/recorder";
 import { Project, Workspace } from "../src";
+import { played } from "./helpers/live-capture";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -47,13 +47,13 @@ test.each([0, 8])("a MIDI take closed after ws.stop() keeps its notes, length an
   const when = ws.transport.timeline.beatToTime(fromBeat); // the take starts on the beat it was asked for, like the app's
   const anchor = ws.takeAnchor(when);
   const take = recorder.record({ when });
-  await sleep(300);
+  await played(context, 300);
   send([0x90, 60, 100]);
-  await sleep(500);
+  await played(context, 500);
   send([0x80, 60, 0]);
-  await sleep(300);
+  await played(context, 300);
   ws.stop(); // the transport stops first
-  await sleep(100);
+  await played(context, 100);
   await recorder.stop();
   const result = await take;
   // about 1.2 s at 120 bpm is 2.4 beats; the first note sounds about 0.6 beats after the take began and lasts 1 beat.
@@ -86,9 +86,9 @@ test("an audio take closed after ws.stop() keeps its length and place", async ()
   await ws.play();
   const anchor = ws.takeAnchor();
   const take = recorder.record();
-  await sleep(900);
+  await played(context, 900);
   ws.stop();
-  await sleep(100);
+  await played(context, 100);
   await recorder.stop();
   const result = await take;
   expect(result.channels[0]!.length / result.sampleRate).toBeGreaterThan(0.9);

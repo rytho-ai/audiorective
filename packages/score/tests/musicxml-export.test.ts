@@ -172,7 +172,7 @@ describe("what the export decides on its own", () => {
     const d = doc({ parts: [part("P1", "Guitar", "guitar", [note("a", 52, 0, 1), note("b", 64, 1, 1)])], frets: { a: { string: 5, fret: 7 } } });
     const xml = exportMusicXml(d);
     expect(xml).toContain("<string>5</string><fret>7</fret>");
-    expect(xml).toContain("<string>1</string><fret>0</fret>"); // E4 on the open first string
+    expect(xml).toContain("<string>3</string><fret>9</fret>"); // E4 beside the chosen fret 7, not on the open first string
     const explicit = importMusicXml(exportMusicXml(d, { fingering: "explicit" })).doc;
     expect(explicit.frets).toEqual({ p0n0: { string: 5, fret: 7 } });
   });

@@ -8,13 +8,16 @@ import { proposals } from "../app/agent-session";
 import { wrap } from "../app/dom";
 import { context, map, mine, parts, syncMine, tabOf } from "../app/model";
 import { endTriplet, state } from "../app/state";
-import { extendSelection, selectHit } from "../edit/entry";
+import { extendSelection, selectHit, selectMeasures } from "../edit/entry";
 import type { Layout } from "../render";
 import { toBeats } from "@audiorective/score";
 import { staffBox } from "../ui/overlay";
 import { scheduleRender } from "../ui/render-loop";
 
-/** Clicks on the score: accept or drop a proposal, select, extend a range, move the input cursor. */
+/** A drag along a staff longer than this selects whole measures. */
+const DRAG = 28;
+
+/** Clicks on the score: accept or drop a proposal, select, extend a range, move the input cursor; a drag selects whole measures. */
 export function bindPointer() {
   wrap.addEventListener("pointerdown", (ev) => {
     const t = ev.target as HTMLElement;
@@ -82,6 +85,7 @@ export function bindPointer() {
       scheduleRender();
       return;
     }
+    if (ev.button === 0 && ev.pointerType !== "touch") dragMeasures(ev.clientX, box); // a finger scrolls the page
     if (best) selectHit(best, best.rest ? undefined : bestKey);
     else {
       const rest = hits.filter((h) => h.rest).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
@@ -93,4 +97,32 @@ export function bindPointer() {
       }
     }
   });
+}
+
+/** Follow a drag that started at `x0` in the measure of `box`, along its staff, and select the measures it covers. */
+function dragMeasures(x0: number, box: Layout["staves"][number]) {
+  let dragging = false;
+  let last = -1;
+  const move = (ev: PointerEvent) => {
+    dragging ||= Math.abs(ev.clientX - x0) > DRAG;
+    if (!dragging || !state.layout) return;
+    const r = wrap.getBoundingClientRect();
+    const [x, y] = [ev.clientX - r.left, ev.clientY - r.top];
+    // The staves of the part the drag began on; the pointer may leave them up or down, and may go on to another system.
+    const mine = state.layout.staves.filter((s) => s.part === box.part && s.staff === box.staff);
+    const system = [...state.layout.systems].sort((a, b) => Math.abs((a.top + a.bottom) / 2 - y) - Math.abs((b.top + b.bottom) / 2 - y))[0];
+    const row = mine.filter((s) => s.system === system.system);
+    const over = row.find((s) => x <= s.x + s.width) ?? row[row.length - 1];
+    if (!over || over.measure === last) return;
+    last = over.measure;
+    selectMeasures(box.part, box.staff, box.measure, over.measure);
+  };
+  const stop = () => {
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", stop);
+    removeEventListener("pointercancel", stop);
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", stop);
+  addEventListener("pointercancel", stop);
 }

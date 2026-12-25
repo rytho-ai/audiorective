@@ -1,6 +1,7 @@
 import type { SoundFactory } from "@audiorective/core";
 import { afterEach, expect, test, vi } from "vitest";
 import { Project, Workspace, type MidiClip } from "../src";
+import { played } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -101,12 +102,12 @@ test("trackIds picks the tracks that sound; audio and MIDI mix", async () => {
   const { workspace, midi, logs } = await setup([{ notes: note }, { notes: note }], true);
   const starts = vi.spyOn(AudioBufferSourceNode.prototype, "start");
   await workspace.auditionRange({ start: 0, end: 1 }, { trackIds: [midi[1].track.id] });
-  await wait(300);
+  await played(workspace.context, 300);
   expect(logs[0]).toHaveLength(0);
   expect(ons(logs[1], 60).length).toBeGreaterThan(0);
   expect(starts).not.toHaveBeenCalled();
   await workspace.auditionRange({ start: 0, end: 1 });
-  await wait(300);
+  await played(workspace.context, 300);
   expect(ons(logs[0], 60).length).toBeGreaterThan(0);
   expect(starts).toHaveBeenCalled();
 });
@@ -122,7 +123,7 @@ test("a wrap ends the note held at the range end and does not retrigger one begu
     },
   ]);
   await workspace.auditionRange({ start: 0.5, end: 1.5 });
-  await wait(2600);
+  await played(workspace.context, 2600);
   const log = logs[0];
   expect(ons(log, 64)).toHaveLength(0);
   const passes = ons(log, 60);
@@ -139,7 +140,7 @@ test("a wrap ends the note held at the range end and does not retrigger one begu
 test("stop ends the sounding notes now, on that instrument only", async () => {
   const { workspace, context, midi, logs } = await setup([{ notes: [{ pitch: 60, start: 0, duration: 3 }] }]);
   await workspace.auditionRange({ start: 0, end: 2 });
-  await wait(400);
+  await played(workspace.context, 400);
   const before = logs[0].length;
   expect(ons(logs[0], 60).length).toBeGreaterThan(0);
   const allNotesOff = vi.spyOn(sinkOf(workspace, midi[0].track.id), "allNotesOff");
@@ -152,20 +153,20 @@ test("stop ends the sounding notes now, on that instrument only", async () => {
   expect(allNotesOff).not.toHaveBeenCalled();
   // Nothing else is sent once it has stopped.
   const settled = logs[0].length;
-  await wait(300);
+  await played(workspace.context, 300);
   expect(logs[0].length).toBe(settled);
 });
 
 test("a new audition replaces a running one and ends its notes", async () => {
   const { workspace, logs } = await setup([{ notes: [{ pitch: 60, start: 0, duration: 3 }] }], true);
   await workspace.auditionRange({ start: 0, end: 2 });
-  await wait(400);
+  await played(workspace.context, 400);
   const before = logs[0].length;
   await workspace.auditionRange({ start: 3, end: 4 });
   expect(logs[0].slice(before).some(({ data }) => (data[0] & 0xf0) === 0x80 && data[1] === 60)).toBe(true);
   const audioClip = workspace.project.tracks.find((track) => track.kind === "audio")!.clips[0];
   await workspace.auditionRange({ start: 0, end: 2 });
-  await wait(400);
+  await played(workspace.context, 400);
   const again = logs[0].length;
   await workspace.auditionAudioClip(audioClip.id);
   expect(workspace.cells.auditioningRange.value).toBeNull();
@@ -175,7 +176,7 @@ test("a new audition replaces a running one and ends its notes", async () => {
 test("a note edit in an auditioned clip stops the audition and releases its notes", async () => {
   const { workspace, midi, logs } = await setup([{ notes: [{ pitch: 60, start: 0, duration: 3 }] }]);
   await workspace.auditionRange({ start: 0, end: 2 });
-  await wait(400);
+  await played(workspace.context, 400);
   const before = logs[0].length;
   (midi[0].clip as MidiClip).midi.setNotes([{ pitch: 62, start: 0, duration: 1, velocity: 0.8 }]);
   expect(workspace.cells.auditioningRange.value).toBeNull();
@@ -185,10 +186,10 @@ test("a note edit in an auditioned clip stops the audition and releases its note
 test("a clip edit on the track stops the audition", async () => {
   const { workspace, project, midi, logs } = await setup([{ notes: [{ pitch: 60, start: 0, duration: 3 }] }]);
   await workspace.auditionRange({ start: 0, end: 2 });
-  await wait(300);
+  await played(workspace.context, 300);
   const before = logs[0].length;
   project.addMidiClip(midi[0].track.id, { notes: [], duration: 1 }, 20);
-  await wait(300);
+  await played(workspace.context, 300);
   expect(workspace.cells.auditioningRange.value).toBeNull();
   expect(logs[0].slice(before).some(({ data }) => (data[0] & 0xf0) === 0x80 && data[1] === 60)).toBe(true);
 });

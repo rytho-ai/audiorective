@@ -401,9 +401,8 @@ test.each(["effect", "subscribe"] as const)(
     expect(newer).toBeDefined();
     expect(await newer).toBe(second);
     expect(view(player)).toMatchObject({ isPlaying: true, position: 0 });
-    await new Promise((done) => setTimeout(done, 700));
-    // Past the superseded `first`: still queued for `second`, so the playhead has not moved.
-    expect(context.currentTime).toBeGreaterThan(first);
+    // Past the superseded `first` on the audio clock: still queued for `second`, so the playhead has not moved.
+    await vi.waitFor(() => expect(context.currentTime).toBeGreaterThan(first + 0.1), { timeout: 4000 });
     expect(player.position).toBe(0);
 
     // A pause alone from an observer leaves the player stopped and the request unanswered.

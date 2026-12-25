@@ -197,10 +197,13 @@ export function writtenKey(fifths: number, transpose: number): number {
   return ((((moved + 5) % 12) + 12) % 12) - 5;
 }
 
+/** The highest fret a tab staff is written with. */
+export const MAX_FRET = 24;
+
 /**
  * Choose strings and frets for notes sounding together: highest pitch on the highest string that can play it,
  * each note on its own string, preferring low frets. Returns string numbers (1 = highest) and frets, or
- * undefined for a pitch no free string reaches.
+ * undefined for a pitch no free string reaches. It looks at these notes alone; `fingerNotes` fingers a whole part.
  */
 export function finger(
   pitches: readonly number[],
@@ -214,7 +217,7 @@ export function finger(
     let best: { string: number; fret: number } | undefined;
     tuning.forEach((open, s) => {
       const fret = pitch - open;
-      if (fret < 0 || fret > 20 || used.has(s + 1)) return;
+      if (fret < 0 || fret > MAX_FRET || used.has(s + 1)) return;
       if (!best || fret < best.fret) best = { string: s + 1, fret };
     });
     if (best) used.add(best.string);

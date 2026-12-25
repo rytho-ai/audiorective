@@ -1,7 +1,5 @@
 /** apps/agent-connect.ts, shared by the apps an agent can join; tested here because this app has a test runner. */
 import { describe, expect, it } from "vitest";
-import { en } from "../src/i18n/en";
-import { zh } from "../src/i18n/zh";
 import { connectCommands, startCommands, watchLocalAccess } from "../../agent-connect";
 
 describe("connectCommands", () => {
@@ -37,8 +35,9 @@ describe("startCommands", () => {
     expect(config).toBe(`mcp_servers.staffroom={command="npx",args=${JSON.stringify(relay)}}`);
   });
 
-  it("has a first message without a quote in every language", () => {
-    for (const messages of [en, zh]) expect(messages["agent.start.prompt"]).not.toMatch(/['"\\$`]/);
+  it("keeps a first message with an apostrophe in one piece", () => {
+    for (const line of Object.values(startCommands("staffroom", 7790, "Read what's open.", "https://example.com")))
+      expect(words(line)).toContain("Read what’s open.");
   });
 });
 

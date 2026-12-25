@@ -15,6 +15,7 @@ import { commandApplies, INSTRUMENTS, isKit, isTab, measureAtTick, pitchName, ty
 import { renderDynMenu, renderKeyMenu, renderMeterMenu, renderRepeatMenu } from "./menus";
 import { renderTempo } from "./tempo";
 import { drumNameOfKey, instrumentName } from "../names";
+import { measureRanges } from "../external-agent";
 
 /** The name of a palette value (`state.duration`): "quarter note". */
 const durName = (duration: string) => t(`dur.${duration}` as MsgId);
@@ -77,9 +78,11 @@ export function renderStatus() {
     const sel = state.selection;
     const clip = midiClip(project, parts()[sel.part]?.clipId ?? "");
     const notes = clip?.midi.notes.value.filter((n) => sel.ids.includes(n.id!)) ?? [];
-    el.textContent = notes.length
-      ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? t("status.notesSelected", { n: notes.length }) : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join(t("list.sep"))} · ${t("status.beats", { n: notes[0].duration })}${markWords(notes[0].id, sel.part).length ? ` · ${markWords(notes[0].id, sel.part).join(t("list.sep"))}` : ""}${voiceWords(notes[0].id, sel.part)}`
-      : t("status.clickNote");
+    el.textContent = sel.measures
+      ? `${t("agent.where", { name: instrumentName(parts()[sel.part].instrument), measures: measureRanges(Array.from({ length: sel.measures[1] - sel.measures[0] + 1 }, (_, i) => sel.measures![0] + i + 1)) })} · ${t("status.notesSelected", { n: notes.length })}`
+      : notes.length
+        ? `${where(sel.part, toTicks(notes[0].start))} · ${notes.length > 5 ? t("status.notesSelected", { n: notes.length }) : notes.map((n) => noteName(sel.part, n.pitch, n.id)).join(t("list.sep"))} · ${t("status.beats", { n: notes[0].duration })}${markWords(notes[0].id, sel.part).length ? ` · ${markWords(notes[0].id, sel.part).join(t("list.sep"))}` : ""}${voiceWords(notes[0].id, sel.part)}`
+        : t("status.clickNote");
   } else if (state.selection?.kind === "rest") el.textContent = t("status.rest", { where: where(state.selection.part, state.selection.start) });
   else el.textContent = t("status.idle");
   document.querySelectorAll<HTMLButtonElement>("[data-dur]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dur === state.duration)));
