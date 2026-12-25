@@ -475,6 +475,15 @@
             <div class="dsec extbox" id="extBox">
               <h3 data-i18n="settings.agent.title"></h3>
               <p class="hint" data-i18n="settings.agent.intro"></p>
+              <div class="connectbox" id="connectBox">
+                <div class="seg" role="group" data-i18n-aria="agent.start.pick">
+                  <button data-agent-pick="claude" aria-pressed="true">Claude Code</button>
+                  <button data-agent-pick="codex" aria-pressed="false">Codex</button>
+                </div>
+                <button class="prim" id="copyConnect" data-i18n="agent.start.copy"></button>
+                <p class="hint" data-i18n="agent.start.hint"></p>
+                <div class="cmd"><code id="cmdStart"></code></div>
+              </div>
               <div class="extrow">
                 <button class="toggle" id="extToggle" aria-pressed="false"><span class="sw"></span><span data-i18n="agent.connect"></span></button>
                 <label class="portfield"
@@ -512,7 +521,6 @@
                     ><button class="ghostbtn" data-copy="#cmdCodex" data-i18n="agent.copy" data-i18n-aria="agent.copyCodex"></button>
                   </div>
                 </li>
-                <li data-i18n="agent.how.allow"></li>
                 <li data-i18n-html="agent.how.use"></li>
               </ol>
               <p class="hint" id="extOrigin"></p>

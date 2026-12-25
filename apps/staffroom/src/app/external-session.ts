@@ -86,6 +86,8 @@ async function connect() {
     tools,
     project,
     url: relayUrl(state.external.port),
+    // The person has just pasted the command and is watching: look again soon, not after a long back-off.
+    maxReconnectMs: 1500,
     onStatus: setStatus,
     onCall: (call) => {
       const batch = sent;

@@ -48,26 +48,33 @@ export function saveSettings(settings: ExternalSettings, storage: Store | undefi
   }
 }
 
-/** Connection status in plain words. A connection the browser itself holds back looks like a relay that is not there, so `access` names the real reason. */
-export function statusText(status: AgentBridgeStatus, port: number, access: LocalAccess = null): { label: string; detail: string } {
-  const held = access && (access === "denied" ? t("agent.status.browserBlocked") : t("agent.status.browserAsks"));
+/**
+ * Connection status in plain words, and which `state` its dot shows. A relay that is not there yet is not an error: the person's agent starts
+ * it, so the page waits. A connection the browser itself holds back looks the same, so `access` names the real reason. `last` is what the
+ * agent did last.
+ */
+export function statusText(
+  status: AgentBridgeStatus,
+  port: number,
+  access: LocalAccess = null,
+  last = "",
+): { label: string; detail: string; state: AgentBridgeStatus["state"] } {
   switch (status.state) {
     case "off":
-      return { label: t("agent.status.off"), detail: "" };
-    case "connecting":
-      return { label: t("agent.status.connecting"), detail: held || t("agent.status.connectingTo", { port }) };
+      return { label: t("agent.status.off"), detail: "", state: "off" };
     case "connected":
-      return { label: t("agent.status.connected"), detail: t("agent.status.connectedDetail") };
-    case "failed":
       return {
-        label: t("agent.status.failed"),
-        detail:
-          status.reason === "replaced"
-            ? t("agent.status.replaced")
-            : status.reason === "lost"
-              ? t("agent.status.lost")
-              : held || t("agent.status.unreachable", { port }),
+        label: t("agent.status.connected"),
+        detail: last ? t("agent.status.last", { what: last }) : t("agent.status.connectedDetail"),
+        state: "connected",
       };
+    case "connecting":
+    case "failed":
+      if (status.reason === "replaced") return { label: t("agent.status.failed"), detail: t("agent.status.replaced"), state: "failed" };
+      if (access === "denied") return { label: t("agent.status.failed"), detail: t("agent.status.browserBlocked"), state: "failed" };
+      if (access === "prompt") return { label: t("agent.status.waiting"), detail: t("agent.status.browserAsks"), state: "connecting" };
+      if (status.reason === "lost") return { label: t("agent.status.waiting"), detail: t("agent.status.lost"), state: "connecting" };
+      return { label: t("agent.status.waiting"), detail: t("agent.status.waitingFor", { port }), state: "connecting" };
   }
 }
 

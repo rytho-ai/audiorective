@@ -50,6 +50,8 @@ export const state = {
     access: null as LocalAccess,
     log: new ActivityLog(),
     showHow: false,
+    /** Which agent the command to copy is for. */
+    agent: "claude" as "claude" | "codex",
   },
   /** The last layout drawn: where every staff, note and rest is on the page. */
   layout: undefined as Layout | undefined,

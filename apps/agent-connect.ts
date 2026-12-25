@@ -6,13 +6,32 @@
 const LOOPBACK_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
 const pageOrigin = () => globalThis.location?.origin ?? "";
 
+/** How an agent host runs the relay from npm. The relay only accepts loopback page origins by default, so any other page names its own. */
+function relayArgs(port: number, origin: string): string[] {
+  const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ["--allow-origin", origin] : [];
+  return ["-y", "@audiorective/mcp@next", "--port", String(port), ...allow];
+}
+
 /**
- * The command that adds the relay to each agent host under `name`; the host then runs it from npm by itself. The relay only accepts loopback
- * page origins by default, so a page served from anywhere else adds its own origin with `--allow-origin`.
+ * One line per agent that starts it with the relay for this session only and gives it `prompt` as its first message: pasted into a terminal,
+ * the agent joins the page by itself. Nothing is saved in the agent's settings, so it can be pasted again and again. For a shell that knows
+ * single quotes (bash, zsh, PowerShell 7.3 and later); `prompt` must have none. Claude Code may use this relay's tools without asking each time.
+ */
+export function startCommands(name: string, port: number, prompt: string, origin: string = pageOrigin()): { claude: string; codex: string } {
+  const args = relayArgs(port, origin);
+  const config = JSON.stringify({ mcpServers: { [name]: { command: "npx", args } } });
+  return {
+    // The prompt goes first: the options after it take any number of values and would swallow it.
+    claude: `claude '${prompt}' --allowedTools mcp__${name} --mcp-config '${config}'`,
+    codex: `codex -c 'mcp_servers.${name}={command="npx",args=${JSON.stringify(args)}}' '${prompt}'`,
+  };
+}
+
+/**
+ * The command that adds the relay for good to each agent host under `name`; the host then runs it from npm by itself.
  */
 export function connectCommands(name: string, port: number, origin: string = pageOrigin()): { claude: string; codex: string } {
-  const allow = origin && origin !== "null" && !LOOPBACK_ORIGIN.test(origin) ? ` --allow-origin ${origin}` : "";
-  const add = `mcp add ${name} -- npx -y @audiorective/mcp@next --port ${port}${allow}`;
+  const add = `mcp add ${name} -- npx ${relayArgs(port, origin).join(" ")}`;
   return { claude: `claude ${add}`, codex: `codex ${add}` };
 }
 
