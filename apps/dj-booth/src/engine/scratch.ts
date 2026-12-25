@@ -5,6 +5,7 @@
 // The figures follow measurements of DJs (K. F. Hansen, "The basics of scratching", 2002; Hansen, Fabiani and Bresin, Acta Acustica
 // 2011): a stroke moves the record 34 to 41 degrees, about 0.19 s of sound at 33 rpm, mostly in eighth and sixteenth notes; the fader
 // cuts every 75 to 150 ms; a chirp is silent for about 0.1 s around the far turn.
+import { createStft, melFilterbank } from "@audiorective/analysis/dsp";
 
 interface Figure {
   /** strokes of the record hand over one step: share of the step, and how far as a share of the reach (negative = back) */
@@ -215,35 +216,73 @@ export interface Sound {
   seconds: number;
   /** its level against the loudest of the list, dB */
   db: number;
+  /** where most of it lies: a kick is low, a voice or a snare mid, a hat high */
+  range: "low" | "mid" | "high";
 }
-/** The sounds with a clear start between two moments of a track: what a hand can hold on to. Times are good to about 3 ms. */
+const FFT = 1024;
+const HOP = 128;
+const BANDS = 32;
+/**
+ * The sounds with a clear start between two moments of a track: what a hand can hold on to. A new sound shows as a rise in some bands
+ * even while others go on, so a word over a beat is found as well. Times are good to about 5 ms.
+ */
 export function findSounds(track: readonly Float32Array[], sampleRate: number, from: number, to: number): Sound[] {
-  const hop = Math.round(sampleRate * 0.0025);
-  const start = Math.max(1, Math.floor(from * sampleRate) - hop * 40);
-  const end = Math.min(track[0]!.length, Math.ceil(to * sampleRate) + hop * 80);
-  const env: number[] = [];
-  for (let i = start; i + hop <= end; i += hop) {
-    let e = 0;
-    // the difference between samples brings out attacks over a held bass
-    for (let k = i; k < i + hop; k++) for (const x of track) e += (x[k]! - 0.85 * x[k - 1]!) ** 2;
-    env.push(10 * Math.log10(e / hop + 1e-9));
+  const start = Math.max(0, Math.floor((from - 0.2) * sampleRate));
+  const end = Math.min(track[0]!.length, Math.ceil((to + 0.4) * sampleRate));
+  const mono = new Float32Array(Math.max(0, end - start));
+  for (const x of track) for (let i = 0; i < mono.length; i++) mono[i]! += x[start + i]! / track.length;
+  const stft = createStft(FFT, HOP, "hann");
+  const mel = melFilterbank({ sampleRate, fftSize: FFT, bands: BANDS, fMin: 60, fMax: Math.min(14000, sampleRate / 2) });
+  const frames = stft.frameCount(mono.length);
+  const spectrum = new Float64Array(stft.bins);
+  const levels: Float32Array[] = [];
+  const power: number[] = [];
+  for (let n = 0; n < frames; n++) {
+    stft.magnitudes(mono, n, spectrum);
+    const e = mel.apply(spectrum);
+    power.push(10 * Math.log10(e.reduce((sum, v) => sum + v * v, 1e-6)));
+    levels.push(e.map((v) => Math.log10(1 + 10 * v)));
   }
-  const time = (i: number) => (start + i * hop) / sampleRate;
-  const found: { i: number; peak: number }[] = [];
-  for (let i = 12; i < env.length - 12; i++) {
-    const quiet = Math.max(...env.slice(i - 10, i - 1));
-    const peak = Math.max(...env.slice(i, i + 8));
-    if (env[i]! - quiet < 4 || peak - quiet < 8) continue;
-    found.push({ i, peak });
-    i += 20; // 50 ms until the next one counts
+  const ms = (t: number) => Math.round(((t / 1000) * sampleRate) / HOP);
+  const LAG = ms(11);
+  // how much louder each band is than it or its neighbours were 11 ms ago (vibrato and sliding notes stay out)
+  const rise = levels.map((now, n) => {
+    const was = levels[n - LAG];
+    if (!was) return 0;
+    let sum = 0;
+    for (let b = 0; b < BANDS; b++) sum += Math.max(0, now[b]! - Math.max(was[b]!, was[b - 1] ?? 0, was[b + 1] ?? 0));
+    return sum / BANDS;
+  });
+  const found: number[] = [];
+  for (let n = LAG; n < frames; n++) {
+    const near = rise.slice(Math.max(0, n - ms(35)), n + ms(35) + 1);
+    const wide = rise.slice(Math.max(0, n - ms(150)), n + ms(150) + 1);
+    const usual = wide.reduce((a, b) => a + b, 0) / wide.length;
+    if (rise[n]! < Math.max(...near) || rise[n]! < usual * 1.6 + 0.03) continue;
+    if (found.length && n - found[found.length - 1]! < ms(50)) continue;
+    found.push(n);
   }
-  const top = Math.max(...found.map((f) => f.peak));
+  const loud = (n: number) => Math.max(...power.slice(n, n + ms(40)));
+  const top = Math.max(...found.map(loud));
   return found
-    .map((f, k) => {
-      const stop = found[k + 1]?.i ?? env.length;
-      let last = f.i + 1;
-      while (last < stop && Math.max(...env.slice(last, last + 8)) > f.peak - 18) last++;
-      return { at: time(f.i), seconds: (last - f.i) * (hop / sampleRate), db: f.peak - top };
+    .map((n, k): Sound => {
+      const peak = loud(n);
+      const stop = found[k + 1] ?? frames;
+      let last = n + ms(20);
+      while (last < stop && power[last]! > peak - 18) last++;
+      // which bands came in: the middle of the rise
+      const now = levels[Math.min(frames - 1, n + LAG)]!;
+      const was = levels[Math.max(0, n - LAG)]!;
+      const up = Array.from(now, (v, b) => Math.max(0, v - was[b]!));
+      const half = up.reduce((a, b) => a + b, 0) / 2;
+      let sum = 0;
+      const hz = mel.centres[up.findIndex((v) => (sum += v) >= half)] ?? 0;
+      return {
+        at: (start + n * HOP) / sampleRate,
+        seconds: ((last - n) * HOP) / sampleRate,
+        db: peak - top,
+        range: hz < 350 ? "low" : hz < 5000 ? "mid" : "high",
+      };
     })
     .filter((s) => s.at >= from && s.at <= to && s.db > -24);
 }

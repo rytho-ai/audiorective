@@ -159,7 +159,7 @@ export function mixTools(
     {
       name: "find_sounds",
       description:
-        "The sounds with a clear start in a loaded deck's track between two moments: exactly where each begins, how long it lasts and how loud it is (dB below the loudest listed). A scratch wants a short, loud one with a sharp start and a character of its own: a word, a snare, a horn stab. You know from listening what is there; this gives its exact place.",
+        "The sounds with a clear start in a loaded deck's track between two moments: exactly where each begins, how long it lasts, how loud it is (dB below the loudest listed) and where it lies (a kick is low, a voice or a snare mid, a hat high). A scratch wants a short, loud one with a sharp start and a character of its own: a word, a snare, a horn stab. You know from listening what is there; this gives its exact place.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -179,6 +179,7 @@ export function mixTools(
           at: r3(s.at),
           seconds: +s.seconds.toFixed(2),
           db: +s.db.toFixed(1),
+          range: s.range,
         }));
         return ok({ deck: c.id, sounds });
       },

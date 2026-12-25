@@ -378,6 +378,9 @@ async function session() {
       );
       await refused([{ at: 60, do: "set", deck: "A", control: ["crossfader"], to: 1, why }], /"control" must be one of/);
       const scratch = { at: 60, do: "scratch", deck: "B", from: 2, phrase: ["drop", "baby"], why };
+      const heard = async (to) => (await plan([scratch, { at: 60, do: "set", control: "crossfader", to, why }])).warnings.join();
+      assert.deepEqual([await heard(0.5), /hardly be heard/.test(await heard(0))], ["", true]);
+      await at(() => app.mix.cancel());
       await refused([scratch, { at: 60.5, do: "play", deck: "B", from: 0, why }], /hand is still on deck B then. It lets go at 61\.000/);
       await refused([{ ...scratch, phrase: ["moonwalk"] }], /"phrase" must be a list/);
       const silent = await plan([

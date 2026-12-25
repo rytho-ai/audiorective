@@ -283,7 +283,9 @@ export function checkPlan(booth: BoothView, clockId: DeckId, moves: readonly Mix
       d.hand = m.at + gestureBeats(m) * beat;
       d.stops = m.do !== "scratch";
       hands.push({ do: m.do, deck: d.id, at: m.at, until: +d.hand.toFixed(3) });
-      const g = crossfadeGains(fade ? fade.to : xf, booth.curve);
+      // a crossfader move of the same moment counts, wherever it is written
+      const cut = moves.find((x) => x.control === "crossfader" && Math.abs(x.at - m.at) < TOGETHER);
+      const g = crossfadeGains(cut ? cut.to! : fade ? fade.to : xf, booth.curve);
       if ((d.id === "A" ? g.a : g.b) < 0.3)
         warnings.push(`Move ${i + 1}: the crossfader is away from deck ${d.id}, so the ${m.do} will hardly be heard.`);
     }
