@@ -88,7 +88,10 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 
 A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere; and `LICENSES.txt` in a WebCLAP. Leave it there.
 
-The build does not see what else you took from others, such as a kernel you copied, a font or a sound; that is yours to add. The notice of a kernel goes into its `prelude`, in a comment that begins with `/*!`, and from there into the file.
+The build cannot know what else you took from others. Tell it, and it goes into the file too:
+
+- A font, picture or sound in the window: put its license beside it, under the name the files begin with. `saira-LICENSE.txt` is for `saira-500.woff2` and `saira-700.woff2`.
+- A kernel you copied: put its notice into the `prelude`, in a comment that begins with `/*!`.
 
 ## Limits today
 

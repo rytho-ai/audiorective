@@ -49,7 +49,11 @@ fi
       "one.ts": plugin("One"),
       "two.ts": plugin("Another"),
       "windowed.ts": plugin("Windowed", true),
-      ...page(`import { drawn } from "drawn"; import { bare } from "bare"; console.log(drawn, bare);`),
+      ...page(`import { drawn } from "drawn"; import { bare } from "bare"; import "./page.css"; console.log(drawn, bare);`),
+      "page.css": `@font-face { font-family: Round; src: url("./round-500.woff2") }`,
+      "round-500.woff2": "a font",
+      "round-LICENSE.txt": "the license of round",
+      "square-LICENSE.txt": "the license of a font the page does not use",
     });
     await chmod(join(dir, "bin/cmake"), 0o755);
     vi.stubEnv("PATH", `${join(dir, "bin")}:${process.env.PATH}`);
@@ -76,12 +80,14 @@ fi
       expect(text).toContain(part);
     expect(text).not.toContain("the license of vst3sdk");
   });
-  it.skipIf(process.platform !== "linux")("are inside a VST3 and beside a .clap, with those of the packages in the window", async () => {
+  it.skipIf(process.platform !== "linux")("are inside a VST3 and beside a .clap, with those of the packages and fonts in the window", async () => {
     await build("windowed.ts", ["vst3", "clap"], "desktop");
     const inside = await readFile(join(dir, "desktop/Windowed.vst3/Contents/Resources/LICENSES.txt"), "utf8");
     for (const part of ["the license of clap", "the license of clap-wrapper", "the license of vst3sdk", "drawn 1.2.3\n\nthe license of drawn"])
       expect(inside).toContain(part);
     expect(inside).toMatch(/bare 2\.0\.0\n\nNo license file; its package\.json says: "ISC"/);
+    expect(inside).toContain("round\n\nthe license of round");
+    expect(inside).not.toContain("does not use");
     expect(inside).not.toContain("Rich Felker");
     expect(await readFile(join(dir, "desktop/Windowed.clap.LICENSES.txt"), "utf8")).toBe(inside);
   });

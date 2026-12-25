@@ -145,7 +145,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   let inPage: [string, string][] = [];
   if (plugin.window) {
     const page = await bundlePage(join(dirname(resolve(entry)), plugin.window.page));
-    inPage = await licensesOf(page.packages);
+    inPage = await licensesOf(page.files);
     const html = Buffer.from(page.html);
     await put(
       join(gen, "ui.h"),
