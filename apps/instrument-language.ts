@@ -1,5 +1,6 @@
 // The same small control works with HTML instruments, imperative panels and the React gallery.
 // Each app owns its copy, preference key and mounting points. Keep audio and input nodes alive.
+import { menusSupported, toggleMenu } from "./instrument-menu";
 import "./instrument-language.css";
 
 type Options = {
@@ -91,40 +92,49 @@ export function instrumentLanguage({ key, messages, labels, anchors, format }: O
   }
 
   function sync() {
-    document.querySelectorAll<HTMLSelectElement>(".instrument-language select").forEach((control) => {
-      control.value = document.documentElement.lang;
-      control.setAttribute("aria-label", lang() ? labels.zh : labels.en);
-      control.previousElementSibling!.textContent = lang() ? labels.short : "EN";
-    });
+    document.querySelectorAll<HTMLButtonElement>(".instrument-language > button").forEach(label);
     update(document.body);
+  }
+
+  function label(control: HTMLButtonElement) {
+    control.textContent = lang() ? labels.short : "EN";
+    control.setAttribute("aria-label", (lang() ? labels.zh : labels.en) + ": " + (lang() ? labels.name : "English"));
+  }
+
+  function choose(value: string) {
+    document.documentElement.lang = value;
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      /* Keep the choice for this visit. */
+    }
+    sync();
   }
 
   function mount(host: Element) {
     if (host.querySelector(":scope > .instrument-language")) return;
     const wrapper = document.createElement("span");
     wrapper.className = "instrument-language";
-    const current = document.createElement("span");
-    current.setAttribute("aria-hidden", "true");
-    const select = document.createElement("select");
-    select.add(new Option("English", "en"));
-    select.add(new Option(labels.name, "zh-Hant"));
-    wrapper.append(current, select);
+    const control = document.createElement("button");
+    control.type = "button";
+    wrapper.append(control);
     for (const event of ["pointerdown", "mousedown", "click", "keydown", "keyup", "input", "change", "touchstart"])
       wrapper.addEventListener(event, (e) => e.stopPropagation());
-    select.onchange = () => {
-      document.documentElement.lang = select.value;
-      try {
-        localStorage.setItem(key, select.value);
-      } catch {
-        /* Keep the choice for this visit. */
-      }
-      sync();
+    if (menusSupported) {
+      control.setAttribute("aria-haspopup", "listbox");
+      control.setAttribute("aria-expanded", "false");
+    }
+    control.onclick = () => {
+      // Without the Popover API the two languages simply alternate.
+      if (!menusSupported) return choose(lang() ? "en" : "zh-Hant");
+      toggleMenu(control, lang() ? labels.zh : labels.en, [
+        { label: "English", selected: !lang(), choose: () => choose("en") },
+        { label: labels.name, selected: lang(), choose: () => choose("zh-Hant") },
+      ]);
     };
     const help = host.querySelector(":scope > #how");
     host.insertBefore(wrapper, help);
-    select.value = document.documentElement.lang;
-    select.setAttribute("aria-label", lang() ? labels.zh : labels.en);
-    current.textContent = lang() ? labels.short : "EN";
+    label(control);
   }
 
   // Only visit newly rendered controls and changed strings, never poll the scene or replace markup.

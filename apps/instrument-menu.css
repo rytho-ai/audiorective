@@ -1,0 +1,76 @@
+/* The menu follows the instrument's accent, including when rendered in the top layer. */
+:root {
+  --menu-accent: var(--accent, var(--gold, #f2cb92));
+  --menu-paper: #1c1d23;
+  --menu-edge: #ffffff26;
+}
+.instrument-menu {
+  box-sizing: border-box;
+  position: fixed;
+  margin: 0;
+  padding: 6px;
+  color: #f6f5f3;
+  background: var(--menu-paper);
+  border: 1px solid var(--menu-edge);
+  border-radius: 13px;
+  box-shadow: 0 12px 40px #0008;
+  font: 550 14px/1.4 system-ui;
+  max-height: min(60dvh, 24rem);
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.instrument-menu small {
+  display: block;
+  padding: 6px 10px;
+  color: var(--menu-accent);
+  font-size: 12px;
+}
+.instrument-menu [role="option"] {
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-height: 40px;
+  cursor: pointer;
+  text-align: left;
+}
+.instrument-menu [role="option"][aria-selected="true"] {
+  color: var(--menu-accent);
+  background: #ffffff0c;
+}
+.instrument-menu [role="option"][aria-selected="true"]::after {
+  content: "✓";
+}
+.instrument-menu [role="option"]:is(:hover, :focus-visible) {
+  background: #ffffff1c;
+  outline: none;
+}
+.instrument-menu [role="option"][aria-disabled] {
+  opacity: 0.45;
+  cursor: default;
+}
+.instrument-menu {
+  width: max-content;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff44 transparent;
+}
+.instrument-menu [role="option"] {
+  white-space: normal;
+}
+.instrument-menu [role="option"]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--menu-accent);
+}
+@media (pointer: coarse) {
+  .instrument-menu [role="option"] {
+    min-height: 44px;
+  }
+}

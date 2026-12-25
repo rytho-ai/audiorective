@@ -98,20 +98,36 @@ test("a choice tapped in Safari is applied, and a press outside still closes the
   }
 });
 
-test("instrument apps let a press through to the native language picker and still theme their own selects", async () => {
-  // The shared control files of the instrument apps are plain scripts next to the app folders.
-  const file = "../../../instrument-controls.js";
-  await import(/* @vite-ignore */ new URL(file, import.meta.url).href);
-  const host = document.createElement("div");
-  host.innerHTML =
-    '<span class="instrument-language"><select id="language"><option>English</option></select></span><select id="sound"><option>Tape</option></select>';
-  document.body.append(host);
+test("the instrument language menu opens inside a modal guide, where a menu outside it would be inert", async () => {
+  // The shared control files of the instrument apps sit next to the app folders.
+  const file = "../../../instrument-language.ts";
+  const { instrumentLanguage } = await import(/* @vite-ignore */ new URL(file, import.meta.url).href);
+  const key = "test.instrument.language";
+  const lang = document.documentElement.lang;
+  const guide = document.createElement("dialog");
+  guide.innerHTML = '<div class="intro"><button id="how">Help</button></div>';
+  document.body.append(guide);
+  guide.showModal();
+  localStorage.setItem(key, "en");
   try {
-    const blocked = (id: string) =>
-      !host.querySelector(id)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
-    expect(blocked("#language")).toBe(false);
-    expect(blocked("#sound")).toBe(true);
+    const labels = { en: "Language", zh: "語言", name: "繁體中文", short: "繁" };
+    instrumentLanguage({ key, messages: { Help: "說明" }, labels, anchors: ".intro" });
+    const control = guide.querySelector<HTMLButtonElement>(".instrument-language > button")!;
+    control.click();
+    const menu = guide.querySelector<HTMLElement>(".instrument-menu")!;
+    expect(menu.matches(":popover-open")).toBe(true);
+    expect(control.getAttribute("aria-expanded")).not.toBeNull();
+    const chinese = [...menu.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "繁體中文")!;
+    const box = chinese.getBoundingClientRect();
+    expect(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)).toBe(chinese);
+    chinese.click();
+    expect(menu.matches(":popover-open")).toBe(false);
+    expect(document.documentElement.lang).toBe("zh-Hant");
+    expect(localStorage.getItem(key)).toBe("zh-Hant");
+    expect(guide.querySelector("#how")!.textContent).toBe("說明");
   } finally {
-    host.remove();
+    guide.remove();
+    localStorage.removeItem(key);
+    document.documentElement.lang = lang;
   }
 });
