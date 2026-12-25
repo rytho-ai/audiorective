@@ -19,3 +19,19 @@ What this says:
 - What stood in the agents' way is what the package lacks: pitch bend in all four, and the return to a held key with one voice, which both one-voice synths had to warn of.
 
 Not tested: weaker models, longer sessions, a page of its own, repair of a wrong plugin.
+
+## The same task again, with the wheel in the package
+
+The rules are in `packages/plugin` now, with `keys.bend`, `keys.mod`, glide and one-voice playing. Four new runs with the two plugin prompts, word for word:
+
+|                                     | Before                                 | After                                      |
+| ----------------------------------- | -------------------------------------- | ------------------------------------------ |
+| Pitch wheel, full up and down       | 0 of 4 do anything                     | 4 of 4: +200 and -200 cents                |
+| A held key comes back after a trill | neither of the 2 one-voice synths      | 4 of 4, all start with one voice           |
+| Glide knob                          | in the 2 that were asked, made by hand | 4 of 4, from `keys.glide`                  |
+| Mod wheel                           | 0 of 4                                 | 4 of 4, as vibrato, which nobody asked for |
+| Time, cost                          | 83 to 105 s, US$0.48 to 0.69           | 113 to 165 s, US$0.63 to 0.86              |
+
+`agents/hear.py` measured the VST3s; an old one through the same script gives 0 cents and no sound after the trill. The later runs took longer; all four also built the plugin and played it in a host of their own.
+
+What they still warn the musician of, all four: no legato (every note starts the envelope again), no aftertouch, an echo that does not follow the tempo. One avoided `FeedbackDelayModule`, because at full feedback it goes on at full level; one noted that turning Voices during a phrase cuts notes off, and one that renders may cut echoes longer than the 3 seconds of tail the plugin reports.
