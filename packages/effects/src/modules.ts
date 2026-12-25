@@ -314,3 +314,84 @@ export const VoiceFilterModule = defineModule({
     },
   }),
 });
+
+/** What a panner remembers: its knobs on their way, and the gains for the place it was last at. */
+interface PanState {
+  r: Float64Array;
+  at: number;
+  same: number;
+  cross: number;
+  fresh: boolean;
+}
+declare function within(pan: number): number;
+const PAN_PRELUDE = `
+${SLIDE}
+// equal power, by the formulas of the Web Audio specification: \`same\` and \`cross\` are the cosine and sine of the way across
+function turn(s, x) { if (x !== s.at) { s.at = x; s.same = Math.cos(x * Math.PI / 2); s.cross = Math.sin(x * Math.PI / 2); } }
+function within(pan) { return pan < -1 ? -1 : pan > 1 ? 1 : pan; }
+`;
+declare function turn(s: PanState, x: number): void;
+const panState = (): PanState => ({ r: new Float64Array(6), at: -1, same: 1, cross: 0, fresh: true });
+
+/**
+ * The level and place of `Channel`, as a module: within 1e-6 of the class while the knobs rest. `gain` is linear, `pan` goes from -1 (left) to 1 (right) with equal power; the `pan` jack adds to it at audio rate.
+ * A turn of a knob goes in a straight line over 128 samples. No sends, mute or meter. Stereo: `left` and `right` in, `outLeft` and `outRight` out. To place each note of a synth use {@link VoicePanModule}.
+ */
+export const ChannelModule = defineModule({
+  type: "channel",
+  title: "Channel",
+  description: "Level and place of a stereo sound.",
+  params: {
+    gain: param.number({ label: "Gain", default: 1, min: 0, max: 2 }),
+    pan: param.number({ label: "Pan", default: 0, min: -1, max: 1 }),
+  },
+  jacks: { ...stereo(), pan: jack.controlIn({ label: "Pan", description: "Adds to the pan param." }) },
+  dsp: dsp({
+    prelude: PAN_PRELUDE,
+    state: panState,
+    sample({ inputs, outputs, params, state: s }) {
+      const gain = slide(s.r, 0, params.gain, s.fresh);
+      const pan = within(slide(s.r, 3, params.pan, s.fresh) + inputs.pan);
+      s.fresh = false;
+      const l = inputs.left * gain;
+      const r = inputs.right * gain;
+      // the side it moves away from gives what it loses to the other
+      if (pan <= 0) {
+        turn(s, pan + 1);
+        outputs.outLeft = l + r * s.same;
+        outputs.outRight = r * s.cross;
+      } else {
+        turn(s, pan);
+        outputs.outLeft = l * s.same;
+        outputs.outRight = r + l * s.cross;
+      }
+    },
+  }),
+});
+
+/**
+ * A place for every voice of a synth, with the sound of the browser's `StereoPannerNode` on a mono sound: equal power, 3 dB down on both sides in the middle. `pan` goes from -1 (left) to 1 (right) and the `pan` jack adds to it, one signal per voice.
+ * Jacks: `in`, `pan`, and `left` and `right`, one signal per voice; take each side to a `VoiceMix` of its own.
+ */
+export const VoicePanModule = defineModule({
+  type: "voice-pan",
+  title: "Voice pan",
+  description: "Places each voice between left and right.",
+  params: { pan: param.number({ label: "Pan", default: 0, min: -1, max: 1 }) },
+  jacks: {
+    in: jack.audioIn({ voices: true }),
+    pan: jack.controlIn({ label: "Pan", description: "Adds to the pan param.", voices: true }),
+    left: jack.audioOut({ voices: true }),
+    right: jack.audioOut({ voices: true }),
+  },
+  dsp: dsp({
+    prelude: PAN_PRELUDE,
+    state: panState,
+    sample({ inputs, outputs, params, state: s }) {
+      turn(s, (within(slide(s.r, 0, params.pan, s.fresh) + inputs.pan) + 1) / 2);
+      s.fresh = false;
+      outputs.left = inputs.in * s.same;
+      outputs.right = inputs.in * s.cross;
+    },
+  }),
+});

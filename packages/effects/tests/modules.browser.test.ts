@@ -1,7 +1,15 @@
 import { defineGraph } from "@audiorective/core";
 import { describe, expect, it } from "vitest";
-import { Distortion, FeedbackDelay, Filter } from "../src/index";
-import { DistortionModule, FeedbackDelayModule, FilterModule, VoiceFilterModule, createFeedbackDelayModule } from "../src/modules";
+import { Channel, Distortion, FeedbackDelay, Filter } from "../src/index";
+import {
+  ChannelModule,
+  DistortionModule,
+  FeedbackDelayModule,
+  FilterModule,
+  VoiceFilterModule,
+  VoicePanModule,
+  createFeedbackDelayModule,
+} from "../src/modules";
 
 const FRAMES = 48000;
 /** Bursts of noise and a tone, louder than 1 at times, different left and right. */
@@ -28,7 +36,11 @@ async function render(sampleRate: number, make: (context: OfflineAudioContext, s
 }
 const apart = (a: Float32Array[], b: Float32Array[]) =>
   Math.max(...a.map((x, ch) => x.reduce((m, v, i) => Math.max(m, Math.abs(v - b[ch]![i]!)), 0)));
-type Stereo = InstanceType<typeof FilterModule> | InstanceType<typeof DistortionModule> | InstanceType<typeof FeedbackDelayModule>;
+type Stereo =
+  | InstanceType<typeof ChannelModule>
+  | InstanceType<typeof FilterModule>
+  | InstanceType<typeof DistortionModule>
+  | InstanceType<typeof FeedbackDelayModule>;
 async function through(context: OfflineAudioContext, source: AudioNode, module: Stereo) {
   const split = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
   const merge = new ChannelMergerNode(context, { numberOfInputs: 2 });
@@ -228,5 +240,53 @@ describe("FilterModule sounds like Filter", () => {
     let bend = 0;
     for (let i = 20000; i < 30000; i++) bend = Math.max(bend, Math.abs(out[i + 1]! - 2 * out[i]! + out[i - 1]!));
     expect(bend).toBeLessThan(6e-3);
+  });
+});
+
+describe("level and place", () => {
+  it.each([-1, -0.35, 0, 0.6, 1])("ChannelModule at pan %f sounds like Channel", async (pan) => {
+    const a = await render(48000, async (context, source) => {
+      const channel = new Channel(context, { gain: 0.7, pan });
+      defineGraph(
+        () => [
+          [source, channel],
+          [channel, context.destination],
+        ],
+        { context },
+      );
+    });
+    const b = await render(48000, async (context, source) => {
+      await ChannelModule.load(context);
+      await through(context, source, new ChannelModule(context, { params: { gain: 0.7, pan } }));
+    });
+    expect(Math.max(...a.map((x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0)))).toBeGreaterThan(0.5);
+    expect(apart(a, b)).toBeLessThan(1e-6);
+  });
+  it("VoicePanModule follows its jack as StereoPannerNode follows its pan", async () => {
+    const play = async (module: boolean) => {
+      const context = new OfflineAudioContext(2, FRAMES, 48000);
+      const tone = new OscillatorNode(context, { frequency: 440 });
+      const sway = new OscillatorNode(context, { frequency: 30 }); // from -1 to 1, on top of 0.2: past the right end too
+      if (module) {
+        await VoicePanModule.load(context);
+        const pan = new VoicePanModule(context, { voices: 1, params: { pan: 0.2 } });
+        const merge = new ChannelMergerNode(context, { numberOfInputs: 2 });
+        tone.connect(pan.jacks.in.node);
+        sway.connect(pan.jacks.pan.node);
+        pan.jacks.left.node.connect(merge, 0, 0);
+        pan.jacks.right.node.connect(merge, 0, 1);
+        merge.connect(context.destination);
+        await pan.settled();
+      } else {
+        const node = new StereoPannerNode(context, { pan: 0.2 });
+        sway.connect(node.pan);
+        tone.connect(node).connect(context.destination);
+      }
+      tone.start();
+      sway.start();
+      const out = await context.startRendering();
+      return [out.getChannelData(0), out.getChannelData(1)];
+    };
+    expect(apart(await play(false), await play(true))).toBeLessThan(1e-6);
   });
 });

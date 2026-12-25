@@ -82,7 +82,8 @@ types: EqualizerBand
 ### `@audiorective/effects/modules`
 
 ```text
-values: DistortionModule, FeedbackDelayModule, FilterModule, VoiceFilterModule, createFeedbackDelayModule
+values: ChannelModule, DistortionModule, FeedbackDelayModule, FilterModule, VoiceFilterModule, VoicePanModule,
+  createFeedbackDelayModule
 types: FeedbackDelayModuleOptions
 ```
 

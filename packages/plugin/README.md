@@ -49,7 +49,7 @@ audiorective-plugin build plugin.ts                          # VST3, and an AU t
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
 ```
 
-A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule` and `FilterModule` of `@audiorective/effects/modules` are effects that can become part of a plugin, and `VoiceFilterModule` is the filter for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound.
+A cable joins two jacks, or two whole modules in stereo: `[mix, drive]` joins `left` and `right` of both. `DistortionModule`, `FeedbackDelayModule`, `FilterModule` and `ChannelModule` (level and pan) of `@audiorective/effects/modules` can become part of a plugin; `VoiceFilterModule` and `VoicePanModule` do the same for every voice of a synth. They sound as the classes of the same names do, so an app that uses those keeps its sound.
 
 Cables that end in one jack add up. A signal there is one of, such as the wheel, reaches every voice.
 
