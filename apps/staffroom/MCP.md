@@ -27,7 +27,7 @@ The quick way: open Staffroom, go to Settings (the gear), choose Claude Code or 
 
 The agent is an optional extra and is off by default. Settings (the gear in the top bar, a panel docked on the right) holds the switch, the port, the status, the mode, "Copy and connect" and the commands that add the relay for good; with no agent connected it says 未連線. Once it is on, a You chip and an Agent chip appear in the top bar; the Agent chip opens the Agent tab (status, mode, the proposal card and the activity log), and the History tab shows "Undo the agent's last batch".
 
-1. Add the relay as in "Connect" above. "Add it for good" shows the command for Claude Code and for Codex, each with a copy button, the port you set and, when the page is not served from this machine, `--allow-origin <origin>`. The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was added with.
+1. Add the relay as in "Connect" above. "Advanced" shows the switch, the port and the command for Claude Code and for Codex, each with a copy button, the port you set and, when the page is not served from this machine, `--allow-origin <origin>`. The default port is 7777; type another in the port box and press Enter, and the commands follow it. It must match the `--port` the relay was added with.
 2. Turn on **允許外部 Agent 連線** in Settings. Settings (switch, port) are kept in `localStorage`, so the page connects again after a reload. On a public address Chrome asks once whether the page may reach apps on this device: choose Allow. Until then, or when it is blocked, the status says so.
 3. Choose **先提議** (the default) or **直接寫入** with the mode switch. The agent reads it on every call, so it takes effect at once.
 
