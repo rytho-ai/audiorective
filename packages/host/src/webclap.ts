@@ -82,8 +82,13 @@ export type WebClapParamAccess = WebClapParams & {
   readonly [id: string]: Param<number> | undefined;
   readonly [id: number]: Param<number> | undefined;
 };
-/** Width and height in CSS pixels. */
-export type WebClapEditorSize = Readonly<{ width: number; height: number }>;
+/** The size a plug-in names for its editor. */
+export type WebClapEditorSize = Readonly<{
+  /** Width in CSS pixels. */
+  width: number;
+  /** Height in CSS pixels. */
+  height: number;
+}>;
 type HostMessage = LoadedMessage | { type: string; [key: string]: unknown };
 type Waiter<T> = { resolve(value: T): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
 
