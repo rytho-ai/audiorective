@@ -1,5 +1,5 @@
-/** MPE-style output for notes with `detune` or `expression`: each such note sounds on its own channel from a pool, with pitch bend for its cents. Pure; times are audio seconds. */
-import type { HitExpression } from "./midi-data";
+/** MPE-style output for notes with `detune` or `expression`: each such note sounds on its own channel from a pool, with pitch bend for its cents and controller 74 for its timbre. Pure; times are audio seconds. */
+import { expressionValue, type HitExpression } from "./midi-data";
 
 /** Semitones either side of centre that a channel's pitch bend spans once `mpeSetupMessages` has run. */
 export const MPE_BEND_SEMITONES = 48;
@@ -7,9 +7,11 @@ export const MPE_BEND_SEMITONES = 48;
 export const MPE_FIRST_CHANNEL = 1;
 /** The last zero-based channel of the pool (channel 16). */
 export const MPE_LAST_CHANNEL = 15;
-/** Seconds between the pitch-bend messages that follow a pitch curve. */
+/** Seconds between the messages that follow a pitch or timbre curve. */
 export const MPE_BEND_INTERVAL = 0.01;
 
+/** The controller a note's `timbre` curve is sent on: MPE's third dimension. */
+const MPE_TIMBRE_CONTROLLER = 74;
 const CENTRE = 8192;
 /** The 14-bit pitch-bend value for `cents` from centre, within the ±48 semitone range. */
 export function bendValue(cents: number): number {
@@ -39,11 +41,17 @@ export type MpeState = {
   readonly lastOn: number[];
   /** Channels whose bend range has been sent. */
   readonly ready: Set<number>;
+  /** Channels on which every note sends its timbre, 0 without a curve: those that have been sent one, or all of them (`expectTimbre`). */
+  readonly timbred: Set<number>;
 };
 const states = new WeakMap<object, MpeState>();
+/** For a part with a timbre curve somewhere in it: from now on every note on every channel sends its timbre, so a note sounds the same before and after one with a curve, and after a jump back. */
+export function expectTimbre(state: MpeState): void {
+  for (let channel = MPE_FIRST_CHANNEL; channel <= MPE_LAST_CHANNEL; channel++) state.timbred.add(channel);
+}
 /** A fresh pool state. */
 export function createMpeState(): MpeState {
-  return { busyUntil: new Array<number>(16).fill(-Infinity), lastOn: new Array<number>(16).fill(-Infinity), ready: new Set() };
+  return { busyUntil: new Array<number>(16).fill(-Infinity), lastOn: new Array<number>(16).fill(-Infinity), ready: new Set(), timbred: new Set() };
 }
 /** The pool state that goes with `instrument`: every clip that plays into it shares one, so two clips never take the same channel. */
 export function mpeState(instrument: object): MpeState {
@@ -64,7 +72,7 @@ export type MpeNote = Readonly<{
   end: number;
   /** Cents added for the whole note. */
   detune: number;
-  /** The note's curves, times in seconds from `on`; only `pitch` is sent to a device. */
+  /** The note's curves, times in seconds from `on`; `pitch` and `timbre` are sent to a device. */
   expression?: HitExpression;
 }>;
 /** One message of an MPE note, with the time to send it. */
@@ -73,10 +81,10 @@ export type MpeMessage = Readonly<{
   time: number;
   /** Wire bytes. */
   data: Uint8Array;
-  /** What the message is: a bend-range `setup`, a `bend`, or the `on`. */
-  kind: "setup" | "bend" | "on";
+  /** What the message is: a bend-range `setup`, a `bend`, a `timbre` (controller 74), or the `on`. */
+  kind: "setup" | "bend" | "timbre" | "on";
 }>;
-/** The channel a note was given and every message that starts it, in sending order (setup, first bend, note-on, then the bends that follow the pitch curve); the note-off is `noteOff`. */
+/** The channel a note was given and every message that starts it, in sending order (setup, first bend, first timbre, note-on, then the bends and timbres that follow the curves); the note-off is `noteOff`. */
 export type MpeVoice = Readonly<{
   /** Zero-based channel, 1..15. */
   channel: number;
@@ -105,7 +113,8 @@ function allocate(state: MpeState, on: number, off: number): number {
 
 /**
  * Gives `note` a channel from the pool 2-16 (the free one released longest ago; the oldest when all sound) and returns its messages: the bend-range setup (RPN 0, ±48 semitones) before the channel's first use,
- * a pitch bend for `detune` plus the pitch curve at the note's start, the note-on, and, along a pitch curve, a bend every 10 ms to the curve's last point. `note.expression.gain` is not sent.
+ * a pitch bend for `detune` plus the pitch curve at the note's start, the note-on, and, along a pitch curve, a bend every 10 ms to the curve's last point.
+ * A `timbre` curve goes the same way as controller 74 (0..1 as 0..127), its first value before the note-on; a later note without one on that channel sends 0. `note.expression.gain` is not sent.
  */
 export function mpeNoteVoice(state: MpeState, note: MpeNote): MpeVoice {
   const channel = allocate(state, note.start, Math.max(note.end, note.start));
@@ -114,31 +123,47 @@ export function mpeNoteVoice(state: MpeState, note: MpeNote): MpeVoice {
     state.ready.add(channel);
     for (const data of mpeSetupMessages(channel)) messages.push({ time: note.start, data, kind: "setup" });
   }
-  const curve = note.expression?.pitch;
-  const cents = (time: number): number => {
-    if (!curve?.length) return note.detune;
-    if (time <= curve[0]!.time) return note.detune + curve[0]!.value;
-    for (let i = 1; i < curve.length; i++) {
-      const a = curve[i - 1]!,
-        b = curve[i]!;
-      if (time <= b.time) return note.detune + a.value + ((b.value - a.value) * (time - a.time)) / (b.time - a.time);
-    }
-    return note.detune + curve[curve.length - 1]!.value;
-  };
-  let last = bendValue(cents(0));
-  messages.push({ time: note.start, data: bendMessage(channel, last), kind: "bend" });
+  const { pitch, timbre } = note.expression ?? {};
+  if (timbre?.length) state.timbred.add(channel);
+  /** One value that follows a curve on the channel: how it reads at a time, and how it is sent. */
+  const lane = (kind: "bend" | "timbre", curve: typeof pitch, value: (time: number) => number, data: (value: number) => Uint8Array) => ({
+    kind,
+    data,
+    value,
+    end: curve && curve.length > 1 ? Math.min(curve[curve.length - 1]!.time, Math.max(0, note.end - note.start)) : 0,
+    last: value(0),
+  });
+  const lanes = [
+    lane(
+      "bend",
+      pitch,
+      (t) => bendValue(note.detune + expressionValue(pitch, t, 0)),
+      (v) => bendMessage(channel, v),
+    ),
+  ];
+  if (state.timbred.has(channel))
+    lanes.push(
+      lane(
+        "timbre",
+        timbre,
+        (t) => Math.round(expressionValue(timbre, t, 0) * 127),
+        (v) => Uint8Array.of(0xb0 | channel, MPE_TIMBRE_CONTROLLER, v),
+      ),
+    );
+  for (const { kind, data, last } of lanes) messages.push({ time: note.start, data: data(last), kind });
   messages.push({ time: note.start, data: Uint8Array.of(0x90 | channel, note.pitch, note.velocity), kind: "on" });
-  if (curve && curve.length > 1) {
-    const end = Math.min(curve[curve.length - 1]!.time, Math.max(0, note.end - note.start));
-    for (let k = 1; k * MPE_BEND_INTERVAL < end - 1e-9; k++) {
-      const value = bendValue(cents(k * MPE_BEND_INTERVAL));
-      if (value === last) continue;
-      last = value;
-      messages.push({ time: note.start + k * MPE_BEND_INTERVAL, data: bendMessage(channel, value), kind: "bend" });
-    }
-    const final = bendValue(cents(end));
-    if (final !== last) messages.push({ time: note.start + end, data: bendMessage(channel, final), kind: "bend" });
-  }
+  const follow = (l: (typeof lanes)[number], time: number) => {
+    const value = l.value(time);
+    if (value === l.last) return;
+    l.last = value;
+    messages.push({ time: note.start + time, data: l.data(value), kind: l.kind });
+  };
+  const longest = Math.max(...lanes.map((l) => l.end));
+  for (let k = 1; k * MPE_BEND_INTERVAL < longest - 1e-9; k++)
+    for (const l of lanes) if (k * MPE_BEND_INTERVAL < l.end - 1e-9) follow(l, k * MPE_BEND_INTERVAL);
+  // each curve's last point, the earlier first, so the times do not go back
+  for (const l of [...lanes].sort((a, b) => a.end - b.end)) if (l.end > 0) follow(l, l.end);
+  messages.sort((a, b) => a.time - b.time);
   return { channel, messages, noteOff: Uint8Array.of(0x80 | channel, note.pitch, 0) };
 }
 
@@ -156,7 +181,7 @@ export type MpeEvent = Readonly<{
   expressive?: Readonly<{
     /** Cents added for the whole note. */
     detune: number;
-    /** The note's curves, times in seconds from the note's start; only `pitch` is sent. */
+    /** The note's curves, times in seconds from the note's start; `pitch` and `timbre` are sent. */
     expression?: HitExpression;
   }>;
 }>;
@@ -170,7 +195,8 @@ export type MpeTiming = Readonly<{
 
 /**
  * Turns `events`, one track's messages on a beat axis, into MPE output: each note-on that has `expressive` and a `noteId` is replaced by the messages that start it on its own channel from the pool 2-16
- * (the bend-range setup, a bend for `detune` plus the pitch curve's first value, the note-on, then a bend every 10 ms along the pitch curve), and the note-off of that `noteId` goes to the same channel.
+ * (the bend-range setup, a bend for `detune` plus the pitch curve's first value, the note-on, then a bend every 10 ms along the pitch curve; a timbre curve goes as controller 74 the same way), and the note-off of that `noteId` goes to the same channel.
+ * When any of `events` has a timbre curve, every expressive note without one sends controller 74 at 0 before its note-on; when none has, none sends it.
  * Channels are allocated across all of `events` in the order the notes start (ties keep input order), so overlapping notes get different channels; `expressive.expression.gain` is not sent.
  * Bend times are computed in seconds (`timing.beatToSeconds` of the note's beats) and mapped back with `timing.secondsToBeat`. Returns the result sorted by beat, equal beats in input order.
  * Setup messages carry `mpeSetup: true`. When no event is expressive, returns `events` itself, unchanged. A note whose note-off is missing ends at its start. Other messages pass through.
@@ -185,6 +211,7 @@ export function mpeEvents(events: readonly MpeEvent[], timing: MpeTiming): reado
   // Notes are given channels in the order they start.
   const ordered = events.map((event, index) => ({ event, index })).sort((a, b) => a.event.beat - b.event.beat || a.index - b.index);
   const state = createMpeState();
+  if (events.some((event) => event.expressive?.expression?.timbre?.length)) expectTimbre(state);
   const channels = new Map<string, number>();
   const made = new Map<number, MpeEvent[]>();
   for (const { event, index } of ordered) {

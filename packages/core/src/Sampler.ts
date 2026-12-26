@@ -46,7 +46,7 @@ export class Sampler extends AudioProcessor<
     heldNotes: ReadonlyCell<readonly number[]>;
   }
 > {
-  /** `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages. */
+  /** `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages. The sampler has no timbre: it ignores a `timbre` curve. */
   readonly appliesExpression = true;
   private readonly _output: GainNode;
   private readonly _active: Cell<number>;

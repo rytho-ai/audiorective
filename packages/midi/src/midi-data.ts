@@ -4,7 +4,7 @@
 export type ExpressionPoint = Readonly<{
   /** From the note's start, 0..`duration`, in the unit of the note's times. */
   time: number;
-  /** Cents for a `pitch` curve (-4800..4800), a linear multiplier of the note's level (0 or more) for a `gain` curve. */
+  /** Cents for a `pitch` curve (-4800..4800), a linear multiplier of the note's level (0 or more) for a `gain` curve, 0 to 1 for a `timbre` curve. */
   value: number;
 }>;
 /** Per-note curves that move while the note sounds. Points are sorted with unique times; the curve is linear between points, holds the first value before the first point and the last value after the last. */
@@ -13,6 +13,8 @@ export type NoteExpression = Readonly<{
   pitch?: readonly ExpressionPoint[];
   /** Linear multiplier of the note's level over its length; 1 leaves it alone. */
   gain?: readonly ExpressionPoint[];
+  /** One free value of the note over its length, 0 to 1 (0 without a curve): such as where a stick lands on a drum head, or MPE's third dimension. The instrument decides what it changes. */
+  timbre?: readonly ExpressionPoint[];
 }>;
 
 /**
@@ -34,7 +36,7 @@ export type MidiNote = Readonly<{
   channel: number;
   /** Cents added to `pitch` for the whole note, -1200..1200. Default 0 (absent). */
   detune?: number;
-  /** Curves for pitch (cents) and level (linear gain) over the note's length. Default none (absent). */
+  /** Curves for pitch (cents), level (linear gain) and timbre (0 to 1) over the note's length. Default none (absent). */
   expression?: NoteExpression;
 }>;
 /** A note to add: `id` and `channel` may be omitted; `detune` and `expression` are optional. */
@@ -132,7 +134,7 @@ export interface Instrument {
       channel?: number;
       /** Cents added to `note` for the whole hit (a note's `detune`); default 0. */
       detune?: number;
-      /** The note's curves with `time` in seconds from `when`: pitch in cents (added to `detune`), gain as a linear multiplier of the level. */
+      /** The note's curves with `time` in seconds from `when`: pitch in cents (added to `detune`), gain as a linear multiplier of the level, timbre from 0 to 1. */
       expression?: HitExpression;
     }>,
   ): unknown;
@@ -146,9 +148,9 @@ export interface Instrument {
    */
   scheduleMidi?(data: Uint8Array, when: number): unknown;
   /**
-   * True when `noteOn` applies `detune` and `expression` itself (the built-in sampler does). A `MidiClip` then passes them to `noteOn`; for an instrument without it that has `scheduleMidi`,
+   * True when `noteOn` applies `detune` and `expression` itself (`Sampler` and `MidiToCv` do). A `MidiClip` then passes them to `noteOn`; for an instrument without it that has `scheduleMidi`,
    * a note with `detune` or `expression` is sent as MPE-style MIDI messages (see `mpeNoteMessages`) on a channel from 2 to 16.
-   * The device must honor RPN 0, because the bend range is set to 48 semitones either side of centre; `gain` curves are not sent. An instrument of your own that wants the curves sets this to true and reads them from `noteOn`.
+   * The device must honor RPN 0, because the bend range is set to 48 semitones either side of centre; a `timbre` curve is sent as controller 74 on the note's channel (0 for the other such notes of a clip that has one) and `gain` curves are not sent. An instrument of your own that wants the curves sets this to true and reads them from `noteOn`.
    */
   readonly appliesExpression?: boolean;
 }
@@ -159,6 +161,8 @@ export type HitExpression = Readonly<{
   pitch?: readonly ExpressionPoint[];
   /** Linear multiplier of the note's level over its length. */
   gain?: readonly ExpressionPoint[];
+  /** The note's free value over its length, 0 to 1. */
+  timbre?: readonly ExpressionPoint[];
 }>;
 
 /** A message other than a note, at a beat from the take's start. */
@@ -214,13 +218,13 @@ export function noteProblem(note: NoteInit): string | null {
   return null;
 }
 
-const EXPRESSION_LIMITS = { pitch: [-4800, 4800], gain: [0, Infinity] } as const;
+const EXPRESSION_LIMITS = { pitch: [-4800, 4800], gain: [0, Infinity], timbre: [0, 1] } as const;
 function expressionProblem(expression: unknown, duration: number): string | null {
   if (typeof expression !== "object" || expression === null || Array.isArray(expression))
-    return "expression must be an object with pitch and gain points";
+    return "expression must be an object with pitch, gain and timbre points";
   for (const [name, points] of Object.entries(expression)) {
-    if (points === undefined && (name === "pitch" || name === "gain")) continue;
-    if (name !== "pitch" && name !== "gain") return `expression has an unknown curve "${name}" (use pitch or gain)`;
+    if (name !== "pitch" && name !== "gain" && name !== "timbre") return `expression has an unknown curve "${name}" (use pitch, gain or timbre)`;
+    if (points === undefined) continue;
     if (!Array.isArray(points)) return `expression.${name} must be a list of { time, value } points`;
     const [low, high] = EXPRESSION_LIMITS[name];
     let last = -Infinity;
@@ -233,7 +237,9 @@ function expressionProblem(expression: unknown, duration: number): string | null
       if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high)
         return name === "pitch"
           ? "expression.pitch point value must be finite cents from -4800 to 4800"
-          : "expression.gain point value must be a finite gain of 0 or more";
+          : name === "gain"
+            ? "expression.gain point value must be a finite gain of 0 or more"
+            : "expression.timbre point value must be from 0 to 1";
       if (!(time > last)) return `expression.${name} point times must be sorted and unique`;
       last = time;
     }
@@ -278,19 +284,21 @@ function sliceCurve(curve: readonly ExpressionPoint[], offset: number, length: n
  */
 export function sliceExpression(expression: NoteExpression | undefined, offset: number, length: number): NoteExpression | undefined {
   if (!expression) return undefined;
-  const out: { pitch?: readonly ExpressionPoint[]; gain?: readonly ExpressionPoint[] } = {};
+  const out: { pitch?: readonly ExpressionPoint[]; gain?: readonly ExpressionPoint[]; timbre?: readonly ExpressionPoint[] } = {};
   if (expression.pitch?.length) out.pitch = sliceCurve(expression.pitch, offset, length);
   if (expression.gain?.length) out.gain = sliceCurve(expression.gain, offset, length);
-  return out.pitch || out.gain ? out : undefined;
+  if (expression.timbre?.length) out.timbre = sliceCurve(expression.timbre, offset, length);
+  return out.pitch || out.gain || out.timbre ? out : undefined;
 }
 
 function freezeExpression(expression: NoteExpression): NoteExpression | undefined {
   const curve = (points: readonly ExpressionPoint[] | undefined) =>
     points?.length ? Object.freeze(points.map(({ time, value }) => Object.freeze({ time, value }))) : undefined;
   const pitch = curve(expression.pitch),
-    gain = curve(expression.gain);
-  if (!pitch && !gain) return undefined;
-  return Object.freeze({ ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) });
+    gain = curve(expression.gain),
+    timbre = curve(expression.timbre);
+  if (!pitch && !gain && !timbre) return undefined;
+  return Object.freeze({ ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}), ...(timbre ? { timbre } : {}) });
 }
 
 let generated = 0;

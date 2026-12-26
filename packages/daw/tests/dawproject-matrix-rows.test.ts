@@ -142,7 +142,7 @@ describe("Clip@reference on audio", () => {
 });
 
 describe("Points inside a Note", () => {
-  const expression = `<Note time="0" duration="1" key="60" channel="0" vel="0.8"><Points id="np1" unit="normalized"><Target expression="timbre"/><RealPoint time="0" value="0.2"/><RealPoint time="0.5" value="0.8"/></Points></Note>`;
+  const expression = `<Note time="0" duration="1" key="60" channel="0" vel="0.8"><Points id="np1" unit="normalized"><Target expression="pressure"/><RealPoint time="0" value="0.2"/><RealPoint time="0.5" value="0.8"/></Points></Note>`;
   const archive = pack(
     base(
       noteTrack("t1", "Keys") + master,
@@ -153,7 +153,7 @@ describe("Points inside a Note", () => {
   test("the clip is read, the expression is kept untouched while the clip is not edited, and the warning names it", () => {
     const project = openAndCheckKept(archive, "Note/Points");
     expect(project.tracks[0].clips).toHaveLength(2);
-    expect(projectXmlOf(saveDawProject(project))).toContain('<Target expression="timbre"/>');
+    expect(projectXmlOf(saveDawProject(project))).toContain('<Target expression="pressure"/>');
     project.dispose();
   });
 
@@ -165,7 +165,7 @@ describe("Points inside a Note", () => {
     });
     const out = projectXmlOf(saveDawProject(project));
     expect(out).toContain('vel="0.5"');
-    expect(out).not.toContain("timbre");
+    expect(out).not.toContain("pressure");
     project.dispose();
   });
 });

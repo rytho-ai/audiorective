@@ -1,6 +1,6 @@
-import { catalogEntry, defineModule, jack, param } from "@audiorective/core";
+import { catalogEntry, cell, createCatalog, defineModule, jack, param } from "@audiorective/core";
 import { MidiToCv } from "@audiorective/midi/web";
-import type { Patch } from "@audiorective/rack";
+import { createRack, type Patch } from "@audiorective/rack";
 import { Env, Vca, Vco } from "@audiorective/synth";
 import { afterEach, describe, expect, test } from "vitest";
 import {
@@ -14,8 +14,10 @@ import {
   renderMixRange,
   saveWorkspace,
   type DeviceParameterRecord,
+  type Tuning,
   type WorkspaceOptions,
 } from "../src";
+import { PatchSink } from "../src/rack-runtime";
 import { LiveCapture, played } from "./helpers/live-capture";
 
 const RATE = 48_000;
@@ -326,6 +328,113 @@ describe("a patch as a track instrument", () => {
     const part = (from: number, to: number) => rms(left.slice(Math.round(from * RATE), Math.round(to * RATE)));
     expect(part(0.05, 0.4)).toBeGreaterThan(0.01);
     expect(part(0.9, 1.4)).toBeLessThan(0.0005);
+  });
+
+  /** The amplitude of `hertz` in `samples` (a single-bin Fourier transform, with a Hann window so that a tone a few hertz away does not leak in). */
+  const amplitude = (samples: ArrayLike<number>, hertz: number) => {
+    let re = 0,
+      im = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const phase = (2 * Math.PI * hertz * i) / RATE;
+      const windowed = samples[i] * (1 - Math.cos((2 * Math.PI * i) / samples.length));
+      re += windowed * Math.cos(phase);
+      im += windowed * Math.sin(phase);
+    }
+    return (2 * Math.hypot(re, im)) / samples.length;
+  };
+
+  /** Renders two notes of one clip through a patch whose `amp` is opened per voice by the `keys` jack `open`, and returns the second second. */
+  async function renderTwo(open: "gate" | "timbre", notes: Array<Record<string, unknown>>, tuning: Tuning | null = null) {
+    const patch: Patch = {
+      version: 1,
+      modules: [
+        { id: "keys", type: "midi-to-cv" },
+        { id: "osc", type: "vco" },
+        { id: "amp", type: "vca", params: { level: 0, cv: 1 } },
+        { id: "out", type: "audio-out" },
+      ],
+      cables: [
+        { from: "keys.pitch", to: "osc.voct" },
+        { from: `keys.${open}`, to: "amp.cv" },
+        { from: "osc.tri", to: "amp.in" },
+        { from: "amp.out", to: "out.voices" },
+      ],
+    };
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Keys", "midi");
+    project.setTrackPatch(track.id, { patch, parameters: [], voices: 2 });
+    project.addMidiClip(track.id, { notes: notes as never, duration: 4 }, 0);
+    project.setTuning(tuning);
+    const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+    const workspace = await Workspace.create(context, project, { modules });
+    cleanups.push(async () => {
+      workspace.dispose();
+      project.dispose();
+      await context.close();
+    });
+    const [left] = await render(workspace, 0, 1.5);
+    return left.slice(Math.round(0.8 * RATE), Math.round(1.4 * RATE));
+  }
+
+  test("a clip note's pitch curve moves only the voice that plays it", async () => {
+    const curve = [
+      { time: 0, value: 0 },
+      { time: 1, value: 600 },
+    ];
+    const heard = await renderTwo("gate", [
+      { pitch: 69, start: 0, duration: 4, velocity: 1, expression: { pitch: curve } },
+      { pitch: 60, start: 0, duration: 4, velocity: 1 },
+    ]);
+    const c4 = 440 * 2 ** (-9 / 12);
+    expect(amplitude(heard, 440 * Math.SQRT2)).toBeGreaterThan(0.05); // the bent A4, six semitones up
+    expect(amplitude(heard, c4)).toBeGreaterThan(0.05); // the other note where it was
+    expect(amplitude(heard, 440)).toBeLessThan(0.01);
+    expect(amplitude(heard, c4 * Math.SQRT2)).toBeLessThan(0.01);
+  });
+
+  test("a clip note's detune and the cents of a tuning table move only the voice that plays it", async () => {
+    const c4 = 440 * 2 ** (-9 / 12);
+    // twelve equal steps, but the A 30 cents high
+    const tuning = { reference: { key: 60, hz: c4 }, period: 1200, degrees: Array.from({ length: 12 }, (_, i) => i * 100 + (i === 9 ? 30 : 0)) };
+    const heard = await renderTwo(
+      "gate",
+      [
+        { pitch: 69, start: 0, duration: 4, velocity: 1, detune: 20 },
+        { pitch: 60, start: 0, duration: 4, velocity: 1 },
+      ],
+      tuning,
+    );
+    expect(amplitude(heard, 440 * 2 ** (50 / 1200))).toBeGreaterThan(0.05);
+    expect(amplitude(heard, 440)).toBeLessThan(0.01);
+    expect(amplitude(heard, c4)).toBeGreaterThan(0.05);
+  });
+
+  test("a note played straight into the sink keeps its detune and curves", async () => {
+    const context = new OfflineAudioContext(1, RATE / 2, RATE);
+    const catalog = createCatalog([MidiToCv]);
+    await catalog.load(context);
+    const patch = cell<Patch>({ version: 1, modules: [{ id: "keys", type: "midi-to-cv" }], cables: [] });
+    const rack = createRack({ host: { context, destination: context.destination }, catalog, patch, apply: () => {}, voices: 1 });
+    cleanups.push(() => rack.dispose());
+    const expression = {
+      pitch: [
+        { time: 0, value: 0 },
+        { time: 0.4, value: 1200 },
+      ],
+    };
+    new PatchSink(() => rack, context).noteOn(60, { when: 0, velocity: 1, detune: 300, expression });
+    rack.module("keys")!.jack("pitch")!.node.connect(context.destination);
+    const out = (await context.startRendering()).getChannelData(0);
+    expect(out[Math.round(0.2 * RATE)]).toBeCloseTo(0.25 + 0.5, 4);
+  });
+
+  test("a clip note's timbre curve reaches the voice's timbre jack", async () => {
+    const heard = await renderTwo("timbre", [
+      { pitch: 69, start: 0, duration: 4, velocity: 1, expression: { timbre: [{ time: 0, value: 1 }] } },
+      { pitch: 60, start: 0, duration: 4, velocity: 1 },
+    ]);
+    expect(amplitude(heard, 440)).toBeGreaterThan(0.05);
+    expect(amplitude(heard, 440 * 2 ** (-9 / 12))).toBeLessThan(0.01);
   });
 
   test("a catalog entry's options reach the patch instrument: the pitch scale of MidiToCv moves the oscillator", async () => {
