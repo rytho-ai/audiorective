@@ -7,7 +7,7 @@
  * where the knuckles need to be, and every finger pad is then bent onto its point.
  */
 import * as THREE from "three";
-import { FINGERS, type Human, type Finger, type Side } from "../../glass-kit/src/human";
+import { type Human, type Finger, type Side } from "../../glass-kit/src/human";
 import { fretPoint, stringY, stringZ, PLUCK_X, type Bass } from "./bass";
 import { departs, EARLY, type Plan, type Planned } from "./score";
 import type { PlayerState } from "./player";
@@ -413,114 +413,6 @@ export function createBassist(human: Human, bass: Pick<Bass, "group"> & Partial<
     return o;
   };
 
-  /** The thumb bends at its root, which `touch` cannot do: find the turn that brings its pad to `point`. */
-  function thumbTo(s: Side, point: THREE.Vector3): number {
-    const x = [0, 0, 0, 0.35];
-    const lo = [-1.1, -1.1, -1.1, 0],
-      hi = [1.1, 1.1, 1.1, 1.2];
-    const put = () => {
-      human.finger(s, "thumb", { mcp: 0.1, pip: x[3]!, dip: x[3]! * 0.7 });
-      human.turn(`finger1-1.${s}`, x[0]!, x[1]!, x[2]!);
-      return human.pad(s, "thumb").sub(point);
-    };
-    let e = put();
-    for (let step = 0; step < 10 && e.length() > 6e-4; step++) {
-      const J = x.map((v, i) => {
-        x[i] = v + 0.01;
-        const d = put().sub(e).multiplyScalar(100);
-        x[i] = v;
-        return d;
-      });
-      // damped least squares through the three dimensional error
-      const m = new THREE.Matrix3();
-      const jj = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-      for (const c of J) {
-        const a = c.toArray();
-        for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) jj[r * 3 + q] += a[r]! * a[q]!;
-      }
-      for (let r = 0; r < 3; r++) jj[r * 3 + r] += 6e-5;
-      m.set(...(jj as [number, number, number, number, number, number, number, number, number])).invert();
-      const y = e.clone().applyMatrix3(m);
-      for (let i = 0; i < 4; i++) x[i] = clamp(x[i]! - clamp(J[i]!.dot(y), -0.4, 0.4), lo[i]!, hi[i]!);
-      e = put();
-    }
-    return e.length();
-  }
-
-  /**
-   * Bends a finger until its pad is at `point`: how far the two outer joints curl gives the distance from the knuckle, then
-   * the knuckle turns that onto the point. Solved in closed form, so that a small move of the point is a small move of the
-   * finger (the kit's `touch` searches, and flicked between two answers near the edge of a finger's reach).
-   */
-  function bendTo(s: Side, finger: Finger, point: THREE.Vector3): void {
-    const shape = shapes.get(finger + s) ?? shapes.set(finger + s, fingerShape(s, finger)).get(finger + s)!;
-    const { flex, out, a, b, c } = shape;
-    const t = point
-      .clone()
-      .sub(human.at(shape.root))
-      .applyQuaternion(human.turned(`wrist.${s}`).invert());
-    const reach = t.length();
-    const bent = (pip: number) =>
-      c
-        .clone()
-        .applyAxisAngle(flex, pip * 0.62)
-        .add(b)
-        .applyAxisAngle(flex, pip)
-        .add(a);
-    let lo = 0.02,
-      hi = 1.85;
-    for (let i = 0; i < 18; i++) {
-      const mid = (lo + hi) / 2;
-      if (bent(mid).length() > reach) lo = mid;
-      else hi = mid;
-    }
-    const v = bent(lo);
-    // sideways: turn until the point lies in the plane the finger curls in
-    const along = t.dot(flex),
-      across = t.dot(out.clone().cross(flex)),
-      radius = Math.hypot(along, across) || 1;
-    const side = clamp(
-      Math.atan2(across, along) - Math.sign(Math.atan2(across, along) || 1) * Math.acos(clamp(v.dot(flex) / radius, -1, 1)),
-      -0.42,
-      0.42,
-    );
-    const u = t.clone().applyAxisAngle(out, -side);
-    const flat = (w: THREE.Vector3) => w.clone().addScaledVector(flex, -w.dot(flex));
-    const from = flat(v),
-      to = flat(u);
-    const mcp = clamp(Math.atan2(from.clone().cross(to).dot(flex), from.dot(to)), -0.6, 1.65);
-    human.finger(s, finger, { mcp, pip: lo, side });
-  }
-  const shapes = new Map<string, ReturnType<typeof fingerShape>>();
-  /** The axes a finger bends about and its three segments, in the resting body: the same ones the kit turns. */
-  function fingerShape(s: Side, finger: Finger) {
-    const n = FINGERS.indexOf(finger) + 1;
-    const rest = (name: string) => human.rest[`${name}.${s}`]!;
-    const fingers = rest("finger3-1").clone().sub(rest("wrist")).normalize();
-    const palm = rest("finger2-1")
-      .clone()
-      .sub(rest("finger5-1"))
-      .cross(fingers)
-      .multiplyScalar(s === "R" ? 1 : -1)
-      .normalize();
-    const first = rest(`finger${n}-2`)
-      .clone()
-      .sub(rest(`finger${n}-1`));
-    const second = rest(`finger${n}-3`)
-      .clone()
-      .sub(rest(`finger${n}-2`));
-    const third = human.restTail[`finger${n}-3.${s}`]!.clone()
-      .sub(rest(`finger${n}-3`))
-      .multiplyScalar(0.72)
-      .addScaledVector(palm, 0.0065);
-    const along = first.clone().normalize();
-    const across = rest("finger5-1").clone().sub(rest("finger2-1")).normalize();
-    const away = finger === "index" ? 1 : finger === "middle" ? 0.2 : -1;
-    const flex = along.clone().cross(palm).normalize();
-    const out = along.clone().cross(across.multiplyScalar(-away)).normalize();
-    return { root: `finger${n}-1.${s}`, flex, out, a: first, b: second, c: third };
-  }
-
   function apply(f: Frame): Report {
     const life = f.life;
     // the weight moves from foot to foot, and the bass rides with the hips and the breath
@@ -582,11 +474,11 @@ export function createBassist(human: Human, bass: Pick<Bass, "group"> & Partial<
     short = Math.max(short, h.arm("L", wristL, elbowL, qL));
     FRETTING.forEach((name, k) => {
       const target = toWorld(f.fingers[k]!);
-      bendTo("L", name, target);
+      h.bendTo("L", name, target);
     });
     // thumb behind the neck, about opposite the middle finger
     const behind = V(clamp(f.fingers[1]!.x + tune.thumb[0]!, 0.27, 0.86), tune.thumb[1]! + 0.15 * (f.left.y + 0.049), -0.0125);
-    report.thumbs[0] = thumbTo("L", toWorld(behind));
+    report.thumbs[0] = h.bendTo("L", "thumb", toWorld(behind));
 
     // ---- the plucking hand, the forearm lying over the top edge of the body
     const fingersR = dir(...(tune.fingersR as [number, number, number]));
@@ -597,10 +489,10 @@ export function createBassist(human: Human, bass: Pick<Bass, "group"> & Partial<
     const wristR = toWorld(right).sub(toKnuckles("R").clone().applyQuaternion(qR));
     const elbowR = toWorld(V(...(tune.elbowR as [number, number, number])));
     short = Math.max(short, h.arm("R", wristR, elbowR, qR));
-    (["index", "middle"] as const).forEach((name, k) => bendTo("R", name, toWorld(f.pads[k]!)));
+    (["index", "middle"] as const).forEach((name, k) => h.bendTo("R", name, toWorld(f.pads[k]!)));
     h.finger("R", "ring", { mcp: tune.ringR[0]!, pip: tune.ringR[1]! });
     h.finger("R", "pinky", { mcp: tune.pinkyR[0]!, pip: tune.pinkyR[1]! });
-    report.thumbs[1] = thumbTo("R", toWorld(f.thumb));
+    report.thumbs[1] = h.bendTo("R", "thumb", toWorld(f.thumb));
 
     // ---- the face
     const shut = Math.max(f.lids, blink(life));

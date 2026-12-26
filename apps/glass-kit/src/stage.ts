@@ -3,6 +3,7 @@
  */
 import * as THREE from "three";
 import { GlassPass, studioLights, type StudioColors } from "./pass";
+import { Quality } from "./quality";
 import type { Human } from "./human";
 
 export interface View {
@@ -39,10 +40,7 @@ export class Stage {
   private readonly orbitTo = new THREE.Vector2();
   private view?: View;
   private lastRatio = 0;
-  private slow = 0;
-  private quality = 1;
-  private smooth = 0;
-  private retries = 2;
+  private readonly quality = new Quality();
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -140,7 +138,7 @@ export class Stage {
   }
 
   private resize(): void {
-    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = Math.min(this.maxRatio, devicePixelRatio, 2300 / w) * this.quality; // prettier-ignore
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = Math.min(this.maxRatio, devicePixelRatio, 2300 / w) * this.quality.scale; // prettier-ignore
     const size = this.renderer.getSize(new THREE.Vector2());
     if (size.x === w && size.y === h && this.lastRatio === ratio) return;
     this.lastRatio = ratio;
@@ -169,8 +167,7 @@ export class Stage {
   }
 
   /**
-   * Calls `draw(seconds since the last picture)` for every picture. The resolution goes down while the machine cannot keep up and is tried again, twice, after five
-   * smooth seconds: a busy start should not leave the picture coarse. Returns a stop function.
+   * Calls `draw(seconds since the last picture)` for every picture. The resolution follows a `Quality`. Returns a stop function.
    */
   run(draw: (dt: number) => void): () => void {
     let last = performance.now(), id = 0; // prettier-ignore
@@ -178,16 +175,7 @@ export class Stage {
       id = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      this.slow = dt > 0.04 ? this.slow + 1 : Math.max(0, this.slow - 0.25);
-      this.smooth = dt < 0.025 ? this.smooth + dt : 0;
-      if (this.slow > 14 && this.quality > 0.5) {
-        this.quality *= 0.75;
-        this.slow = 0;
-      } else if (this.quality < 1 && this.smooth > 5 && this.retries > 0) {
-        this.quality = 1;
-        this.retries--;
-        this.smooth = 0;
-      }
+      this.quality.step(dt); // `render` sizes the canvas
       draw(dt);
       this.render(dt);
     };

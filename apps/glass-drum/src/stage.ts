@@ -3,6 +3,7 @@
 import * as THREE from "three";
 import type { Human } from "../../glass-kit/src/human";
 import { GlassPass } from "../../glass-kit/src/pass";
+import { Quality } from "../../glass-kit/src/quality";
 
 export type View = "Wide" | "Hands" | "Feet" | "Overhead";
 /** Where each view stands, what it looks at, its lens, and the width and height in metres it must keep in frame. */
@@ -162,17 +163,21 @@ export function createStage(canvas: HTMLCanvasElement) {
       fov = goalFov;
     }
   }
+  // a machine that cannot keep up gets a coarser picture, so that the page stays in time
+  const quality = new Quality();
   let size = "";
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    if (!w || !h || size === `${w}x${h}`) return;
-    size = `${w}x${h}`;
-    renderer.setPixelRatio(Math.min(1.6, 1920 / w, devicePixelRatio));
+    if (!w || !h || size === `${w}x${h}x${quality.scale}`) return;
+    const turned = !size.startsWith(`${w}x${h}x`);
+    size = `${w}x${h}x${quality.scale}`;
+    renderer.setPixelRatio(Math.min(1.6, 1920 / w, devicePixelRatio) * quality.scale);
     renderer.setSize(w, h, false);
     aspect = w / h;
     camera.aspect = aspect;
-    aim(view, true);
+    // a new shape frames the view again at once; a coarser picture leaves a glide alone
+    if (turned) aim(view, true);
   }
   const pass = new GlassPass(renderer, scene, camera);
   resize();
@@ -191,6 +196,7 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     add: (human: Human) => void pass.add(human),
     render(dt: number) {
+      if (quality.step(dt)) resize();
       const k = 1 - Math.exp(-dt * 6);
       eye.lerp(goalEye, k);
       look.lerp(goalLook, k);

@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { GlassPass, studioLights } from "../../glass-kit/src/pass";
+import { Quality } from "../../glass-kit/src/quality";
 import type { Human } from "../../glass-kit/src/human";
 import { createAmp, createBass, fretX, SCALE } from "./bass";
 import { bassMount } from "./bassist";
@@ -191,13 +192,12 @@ export function createStage(canvas: HTMLCanvasElement) {
 
   let fresh = true;
   // a machine that cannot keep up gets a coarser picture, so that the page stays in time
-  let quality = 1,
-    slow = 0;
+  const quality = new Quality({ slow: 0.045, floor: 0.55 });
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const ratio = Math.min(1.6, 1920 / w, devicePixelRatio) * quality;
+    const ratio = Math.min(1.6, 1920 / w, devicePixelRatio) * quality.scale;
     renderer.setDrawingBufferSize(w, h, ratio);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -218,12 +218,7 @@ export function createStage(canvas: HTMLCanvasElement) {
   }
 
   function draw(view: View, hand: number, dt: number) {
-    slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 0.25);
-    if (slow > 14 && quality > 0.55) {
-      quality *= 0.75;
-      slow = 0;
-      resize();
-    }
+    if (quality.step(dt)) resize();
     aim(view, hand);
     const k = fresh ? 1 : 1 - Math.exp(-dt / 0.22);
     fresh = false;
