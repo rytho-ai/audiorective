@@ -144,7 +144,10 @@ export interface GraphHandle {
    * `without` lists edges to treat as removed for this question, such as the cable being moved.
    */
   check(edge: GraphEdge, options?: GraphCheckOptions): EdgeVerdict;
-  /** The edges the graph left out of its last solve (an edge that would close a delay-free loop, or that ends or starts at the wrong jack), with the reason. Tracked. */
+  /**
+   * The edges the graph left out of its last solve (an edge that would close a delay-free loop, or that ends or starts at the wrong jack), with the reason. Tracked.
+   * The graph also prints one `console.warn` with the reason when a solve refuses an edge that the solve before it did not refuse.
+   */
   readonly refused: ReadonlyCell<readonly RefusedEdge[]>;
   /** Target arrival in samples at `node`'s output in the last solve; live compensation may still be crossfading. */
   arrivalOf(node: GraphSource): number;
@@ -269,13 +272,14 @@ const isModule = (v: unknown): v is Module => v instanceof AudioProcessor && (v 
 const isDelayNode = (n: AudioNode): boolean => typeof DelayNode !== "undefined" && n instanceof DelayNode;
 const ownerName = (m: Module): string => m.id ?? m.title;
 
-/** Text for an endpoint in a message: `vco1.saw` for a jack, the module's name, else the edge label or the constructor name. */
-function describeEndpoint(v: object, label?: string): string {
-  if (label) return label;
+/** Text for an endpoint in a message: `vco1.saw` for a jack, the module's name, else the constructor name. */
+function describeEndpoint(v: object): string {
   if (v instanceof Jack) return `${ownerName(v.owner)}.${v.name}`;
   if (isModule(v)) return ownerName(v);
   return v.constructor.name;
 }
+/** Text for an edge in a message: its label, else its two ends. */
+const describeEdge = (from: object, to: object, label?: string): string => label || `${describeEndpoint(from)} -> ${describeEndpoint(to)}`;
 
 interface Resolved<N> {
   node: N;
@@ -308,7 +312,7 @@ const resolveTo = (v: GraphSink, label?: string): Resolved<Endpoint> => {
 
 /** The reason an edge cannot join the graph because of which jacks it joins, or undefined. */
 function directionProblem(from: GraphSource, to: GraphSink, label?: string): string | undefined {
-  const edge = `${describeEndpoint(from, label)} -> ${describeEndpoint(to, label)}`;
+  const edge = describeEdge(from, to, label);
   if (from instanceof Jack && from.direction !== "out")
     return `defineGraph: ${edge}: ${describeEndpoint(from)} is an input jack, and an edge starts at an output jack`;
   if (to instanceof Jack && to.direction !== "in")
@@ -328,10 +332,7 @@ function voicesProblem(from: GraphSource, to: GraphSink, label?: string): string
   if (!src || src.direction !== "out" || !src.voices) return undefined;
   const dst = endpointJack(to, "in");
   if (dst?.voices) return undefined;
-  const a = describeEndpoint(from, label);
-  const b = describeEndpoint(to, label);
-  const what = dst ? `${describeEndpoint(dst)} takes a single signal` : `${b} takes a single signal`;
-  return `defineGraph: ${a} -> ${b}: ${describeEndpoint(src)} carries one signal per voice and ${what}; fold the voices down first (a VoiceMix module sums them), or give the receiving jack voices: true`;
+  return `defineGraph: ${describeEdge(from, to, label)}: ${describeEndpoint(src)} carries one signal per voice and ${describeEndpoint(dst ?? to)} takes a single signal; fold the voices down first (a VoiceMix module sums them), or give the receiving jack voices: true`;
 }
 
 /** The node a cable from `from` to the `to` endpoint ends on: a mono cable into a `voices` jack ends on its `spread` entry, anything else on the endpoint itself. */
@@ -604,6 +605,7 @@ function outNodeOf(v: GraphSource | AudioParam): AudioNode | AudioParam | undefi
  * `fn` runs inside an `effect()`; every re-run diffs the new list against the current one (keyed by endpoint identity) so only added or removed connections touch the audio graph, then re-solves compensation. Use `options.fade` to set a default fade in seconds for every edge.
  * An edge is `[from, to]` or `[from, to, { output?, input?, label?, fade?, compensate? }]`, and a falsy entry is skipped. `from` is an `AudioNode`, a processor (its `output`) or an output `Jack`; `to` also accepts an `AudioParam`, a `SchedulableParam` and an input `Jack`.
  * An edge that would close a loop with no delay in it (every hop a wire between native nodes other than a `DelayNode`, or a module path not declared `delays: true`) is left out and listed in `handle.refused`; a loop through a `DelayNode`, a delaying module path or a plain `AudioProcessor` is allowed. `handle.check(edge)` asks first.
+ * Each left-out edge, for this or for a wrong jack direction or a `voices` output into a mono input, also prints one `console.warn` with its reason; it warns again only after a solve that did not refuse it.
  * A bare `AudioWorkletNode` is rejected, at the type level (any value with `port` and `parameters` narrows to `never` at that edge position) and at run time (`instanceof AudioWorkletNode` throws), because its latency cannot be known from outside; wrap it in an `AudioProcessor` that declares `latency`.
  * Inside a processor, call the protected `this.defineGraph` after `super()`; this standalone form is for a graph owned by no processor, as the engine's root graph is. Returns a `GraphHandle`; `dispose()` it when the graph is no longer needed.
  */
@@ -655,6 +657,8 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
   let solveId = 0;
   const refusedCell = cell<readonly RefusedEdge[]>([]);
   let lastRefused: readonly RefusedEdge[] = [];
+  // The edges the last solve refused, by endpoints and ports: an edge list may build new edge arrays on every run.
+  let warned = new Set<string>();
   // Processors this graph currently owns an entry for in `_graphRegistry` — diffed each
   // render so a processor that leaves the edge list (or the graph itself disposes) has
   // its entry removed instead of going stale.
@@ -833,11 +837,10 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       if (j && loop[loop.length - 1] !== j.owner) loop.push(j.owner);
       if (names[names.length - 1] !== name) names.push(name);
     }
-    const edgeName = `${describeEndpoint(edge[0], edge[2]?.label)} -> ${describeEndpoint(edge[1], edge[2]?.label)}`;
     return {
       ok: false,
       reason: "delay-free-loop",
-      message: `defineGraph: ${edgeName} would close a delay-free loop (${names.join(" -> ")} -> ${names[0]}). A feedback loop needs a DelayNode, a module path declared with delays: true, or an AudioProcessor in it.`,
+      message: `defineGraph: ${describeEdge(edge[0], edge[1], edge[2]?.label)} would close a delay-free loop (${names.join(" -> ")} -> ${names[0]}). A feedback loop needs a DelayNode, a module path declared with delays: true, or an AudioProcessor in it.`,
       loop,
     };
   };
@@ -893,8 +896,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
           .map((e) => wireKey(makeWire(e), idOf)),
       );
       if (current.has(wireKey(wire, idOf)) && !skipped.has(wireKey(wire, idOf))) {
-        const name = `${describeEndpoint(edge[0], edge[2]?.label)} -> ${describeEndpoint(edge[1], edge[2]?.label)}`;
-        return { ok: false, reason: "duplicate", message: `defineGraph: ${name} is already in the graph` };
+        return { ok: false, reason: "duplicate", message: `defineGraph: ${describeEdge(edge[0], edge[1], edge[2]?.label)} is already in the graph` };
       }
       const seen = new Set(lastSeen);
       if (wire.fromOwner) seen.add(wire.fromOwner);
@@ -997,6 +999,26 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       return until;
     },
   });
+
+  /** Prints each edge that the last solve did not refuse. */
+  const warnRefused = (refused: readonly RefusedEdge[]) => {
+    const now = new Set<string>();
+    for (const { edge, message } of refused) {
+      const key = `${idOf(edge[0])}>${idOf(edge[1])}@${edge[2]?.output ?? 0},${edge[2]?.input ?? 0}`;
+      if (!warned.has(key) && !now.has(key)) {
+        try {
+          // untracked: a console the app has replaced may read a cell, which must not become an input of the graph
+          untracked(() =>
+            console.warn(`${message.replace(/\.$/, "")}. The edge is left out of the graph, and listed in \`refused\` on the graph's handle.`),
+          );
+        } catch {
+          // a console that throws must not stop the solve
+        }
+      }
+      now.add(key);
+    }
+    warned = now;
+  };
 
   const apply = (edges: EdgeList) => {
     interface Candidate {
@@ -1137,6 +1159,7 @@ export function defineGraph(fn: () => EdgeList, options: GraphOptions): GraphHan
       }
     }
 
+    warnRefused(refusedNow);
     const same =
       refusedNow.length === lastRefused.length && refusedNow.every((r, i) => r.edge === lastRefused[i]!.edge && r.reason === lastRefused[i]!.reason);
     if (!same) {

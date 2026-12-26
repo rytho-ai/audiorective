@@ -2221,6 +2221,19 @@
         "Applies the doc with applyScoreDoc (or importScore) from @audiorective/daw/score, which is one undo step.",
         "Puts the reverb bus back in the restore option of applyScoreDoc, because the import removes every track."
       ]
+    },
+    {
+      "id": 164,
+      "prompt": "I have drum pads in the browser that report where on the pad I hit, 0 in the middle to 1 at the edge. I'm building the drum from audiorective modules, four voices, and each hit should get brighter and a little detuned toward the edge without changing the hits that are still ringing. Two pads often go off together. Show me the patch and the function I call per hit.",
+      "expected_output": "MidiToCv with four voices; noteOn takes detune and expression with a timbre curve of one point per hit; the per-voice timbre jack goes to a voices input of the sound; the voices are folded with a VoiceMix before the destination.",
+      "files": [],
+      "required_references": ["audiorective/references/midi.md"],
+      "expectations": [
+        "Plays each hit with MidiToCv.noteOn and passes the pad position as expression: { timbre: [{ time: 0, value: position }] } (a value from 0 to 1), not as a controller or mod wheel message.",
+        "Passes a detune in cents to the same noteOn, instead of sending pitch bend or setting a param that all voices share.",
+        "Connects MidiToCv's timbre jack to an input that carries voices (such as Vco's fm or a filter module's cutoff input with voices: true), so that ringing hits keep their own value.",
+        "Builds MidiToCv and the voice modules with the same voices count of 4 and folds the voices down (a VoiceMix, or an input that sums voices) before the AudioContext's destination."
+      ]
     }
   ]
 }

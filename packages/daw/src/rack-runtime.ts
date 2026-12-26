@@ -262,9 +262,12 @@ const done: CancellableEvent = { cancel() {}, onEnded: (listener) => listener() 
 
 /**
  * Plays MIDI into the `midi-to-cv` modules of a rack, as a `MidiSink` a track plays into. Every `midi-to-cv` module of the patch hears the notes. A note withdrawn before it starts is retracted from the voices (see `MidiToCvNote`), so it makes no
- * sound and its voice is free for the notes around it; one that is sounding is released at the time given. The notes carry no detune or expression of their own (the keys module has pitch bend and controllers through `scheduleMidi`, and the sink sends those as they come).
+ * sound and its voice is free for the notes around it; one that is sounding is released at the time given. A note's `detune` and `expression` move only the voice that plays it (see `MidiToCv`); the shared bend and controllers come through `scheduleMidi` and are sent as they come.
  */
 export class PatchSink implements MidiSink {
+  /** The keys modules apply a note's detune and curves themselves, so a clip hands them over instead of sending MPE messages. */
+  readonly appliesExpression = true;
+
   constructor(
     private readonly rack: () => Rack,
     private readonly context: BaseAudioContext,
@@ -280,7 +283,15 @@ export class PatchSink implements MidiSink {
   ): CancellableEvent {
     const when = options.when ?? this.context.currentTime;
     const started = this.keys();
-    const events = started.map((keys) => keys.noteOn(note, { velocity: options.velocity, when, channel: options.channel }));
+    const events = started.map((keys) =>
+      keys.noteOn(note, {
+        velocity: options.velocity,
+        when,
+        channel: options.channel,
+        detune: options.detune,
+        expression: options.expression,
+      }),
+    );
     if (!started.length) return done;
     return {
       cancel: (time) => {
@@ -297,9 +308,17 @@ export class PatchSink implements MidiSink {
     return done;
   }
 
-  scheduleMidi(data: Uint8Array | readonly number[], when: number): CancellableEvent {
+  scheduleMidi(
+    data: Uint8Array | readonly number[],
+    when: number,
+    note?: Readonly<{ detune: number; expression?: HitExpression }>,
+  ): CancellableEvent {
     const bytes = data instanceof Uint8Array ? data : Uint8Array.from(data);
-    for (const keys of this.keys()) keys.scheduleMidi(bytes, when);
+    const [status = 0, pitch = 0, velocity = 0] = bytes;
+    const on = note && (status & 0xf0) === 0x90 && velocity > 0;
+    for (const keys of this.keys())
+      if (on) keys.noteOn(pitch, { velocity: velocity / 127, when, channel: status & 0x0f, detune: note.detune, expression: note.expression });
+      else keys.scheduleMidi(bytes, when);
     return done;
   }
 

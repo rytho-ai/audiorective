@@ -13,10 +13,10 @@
 export type Point = {
   /** Where the point sits, in beats from the note's start. */
   time: number;
-  /** The curve's value there: cents for a pitch curve, a multiplier for a gain curve. */
+  /** The curve's value there: cents for a pitch curve, a multiplier for a gain curve, 0 to 1 for a timbre curve. */
   value: number;
 };
-export type Expression = { pitch?: Point[]; gain?: Point[] };
+export type Expression = { pitch?: Point[]; gain?: Point[]; timbre?: Point[] };
 /** The note data marks and layering read: what a note needs for its sound, structurally the same as a `MidiClip` note. */
 export type NoteLike = {
   /** The note's ID; marks and layer records are keyed by it. */
@@ -29,12 +29,14 @@ export type NoteLike = {
   duration: number;
   /** Velocity from 0 to 1; 0.8 when a note has none. */
   velocity?: number;
-  /** The note's own curves over its length: `pitch` in cents and `gain` as a multiplier, `time` in beats from the note's start. */
+  /** The note's own curves over its length: `pitch` in cents, `gain` as a multiplier and `timbre` 0 to 1, `time` in beats from the note's start. */
   expression?: Readonly<{
     /** The pitch curve, in cents. */
     pitch?: readonly Point[];
     /** The gain curve, as a multiplier. */
     gain?: readonly Point[];
+    /** The timbre curve, 0 to 1. No mark changes it. */
+    timbre?: readonly Point[];
   }>;
 };
 

@@ -32,7 +32,7 @@ import { longEnough, naturalVibratoCurve, type Vibrato } from "./vibrato";
 
 export { evalAt };
 
-type Curves = Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[] }>;
+type Curves = Readonly<{ pitch?: readonly Point[]; gain?: readonly Point[]; timbre?: readonly Point[] }>;
 
 /** The curve score manages on a note: the curve found when it took over, and a hash of the curve it last wrote. */
 export type CurveLayer = Readonly<{ manual: Expression | null; wrote: string }>;
@@ -74,13 +74,14 @@ const r4 = (x: number) => Math.round(x * 10000) / 10000;
 /** A velocity from a base and a multiplier: kept inside 0..1. */
 export const scaleVelocity = (base: number, multiplier: number) => r4(Math.max(0, Math.min(1, base * multiplier)));
 
-/** Base layer and mark layer together: pitch adds (exact for piecewise-linear curves), gain multiplies. */
+/** Base layer and mark layer together: pitch adds (exact for piecewise-linear curves), gain multiplies, timbre stays the base's (no mark makes one). */
 export function compose(base: Curves | null | undefined, marks: Curves | undefined): Expression | undefined {
   if (!base) return marks as Expression | undefined;
   if (!marks) return base as Expression;
   const pitch = addPitch([base.pitch, marks.pitch].filter((c): c is readonly Point[] => !!c));
   const gain = multiplyGain([base.gain, marks.gain].filter((c): c is readonly Point[] => !!c));
-  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) };
+  const timbre = base.timbre as Point[] | undefined;
+  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}), ...(timbre ? { timbre } : {}) };
 }
 
 /**
@@ -97,8 +98,9 @@ export function fitToDuration<T extends Curves | undefined>(expression: T, durat
   };
   const pitch = fit(expression.pitch);
   const gain = fit(expression.gain);
-  if (pitch === expression.pitch && gain === expression.gain) return expression;
-  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) } as T;
+  const timbre = fit(expression.timbre);
+  if (pitch === expression.pitch && gain === expression.gain && timbre === expression.timbre) return expression;
+  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}), ...(timbre ? { timbre } : {}) } as T;
 }
 
 /** A short fingerprint of a curve, to tell whether someone else changed it. */

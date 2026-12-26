@@ -5,8 +5,7 @@
  * The processor, the panel (ui/panels.ts) and the patch refer to the same ids.
  */
 import { createCatalog, type ModuleDescription, type ModulePath, type ModuleType as DefinedModule } from "@audiorective/core";
-import { MidiToCv } from "@audiorective/midi/web";
-import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
+import { Clock, Echo, Env, Lfo, MidiCv, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "../engine/defs";
 import { V } from "../engine/signal";
 import { t } from "../i18n";
 
@@ -136,7 +135,7 @@ export const TYPES: Record<ModuleType, DefinedModule> = {
   echo: Echo,
   out: Out,
   clock: Clock,
-  midicv: MidiToCv,
+  midicv: MidiCv,
   lfo: Lfo,
   noise: Noise,
   mixer: Mixer,

@@ -11,8 +11,7 @@ import {
   type ReadonlyCell,
 } from "@audiorective/core";
 import type { Limiter } from "@audiorective/effects";
-import { MidiToCv } from "@audiorective/midi/web";
-import { Clock, Echo, Env, Lfo, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "./defs";
+import { Clock, Echo, Env, Lfo, MidiCv, Mixer, Noise, Out, Scope, Seq, Vca, Vcf, Vco } from "./defs";
 import { LIMIT_DB, takeHandoff, type Handoff } from "./builds";
 import { GATE_HIGH, V } from "./signal";
 
@@ -306,19 +305,19 @@ const MIDICV_SCALE = { pitch: V, bend: V, gate: GATE_HIGH, velocity: GATE_HIGH, 
  * signal scale (the catalog entry), under the ids the patch files already use. What the rack adds: the held-voices mask the LEDs and the keyboard strip
  * read, and the id mapping above.
  */
-export class MidiCvModule extends withRack(MidiToCv) {
+export class MidiCvModule extends withRack(MidiCv) {
   private readonly _held = cell(0);
   /** bit v is set while voice v has its gate high; the voice LEDs and the keyboard strip read it */
   readonly held: ReadonlyCell<number> = readonlyCell(this._held);
   private readonly stopHeld: () => void;
-  constructor(ctx: BaseAudioContext, options?: ConstructorParameters<typeof MidiToCv>[1]) {
+  constructor(ctx: BaseAudioContext, options?: ConstructorParameters<typeof MidiCv>[1]) {
     super(ctx, options);
     this.stopHeld = this.voiceNotes.subscribe((notes) => (this._held.value = notes.reduce((m, n, v) => (n >= 0 ? m | (1 << v) : m), 0)), {
       immediate: true,
     });
   }
   override jack(name: string): Jack | undefined {
-    return super.jack(MIDICV_JACKS[name] ?? name);
+    return name === "timbre" ? undefined : super.jack(MIDICV_JACKS[name] ?? name); // see `MidiCv`
   }
   override knob(id: string): Param<number> {
     return super.knob(MIDICV_KNOBS[id] ?? id);

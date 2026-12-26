@@ -40,7 +40,7 @@ export type GeneratedEvent = Readonly<{ beat: number; data: Uint8Array; expressi
 /** How a generated note is sent under a table: the device it plays into and the table in force. */
 export type GeneratedSound = Readonly<{
   tuning: Tuning | null;
-  /** True for a device that applies a note's cents itself (the built-in sampler); the others get the cents as MPE messages on a channel of their own. */
+  /** True for a device that applies a note's cents itself (the built-in sampler, a patch instrument); the others get the cents as MPE messages on a channel of their own. */
   applies: boolean;
 }>;
 
