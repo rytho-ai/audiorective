@@ -430,6 +430,8 @@ export function createGear() {
       on: Record<string, boolean>,
       levels: Record<string, number>,
       transparent: boolean,
+      /** Everything where it belongs at once, for a picture that is held. */
+      settled = false,
     ) {
       const sequence = [...order.filter((id) => pedals[id]), ...defs.map((d) => d.id).filter((id) => !order.includes(id))].slice(0, 6);
       if (priorOrder !== sequence.join(",")) {
@@ -444,7 +446,7 @@ export function createGear() {
         p.led.emissiveIntensity = enabled ? 1.8 + level * 6 : 0;
         p.led.color.set(enabled ? "#8cdbc1" : "#23302b");
         p.signal.emissiveIntensity = level * 3;
-        p.foot.position.z += ((enabled ? 0.455 : 0.48) - p.foot.position.z) * 0.22;
+        p.foot.position.z += ((enabled ? 0.455 : 0.48) - p.foot.position.z) * (settled ? 1 : 0.22);
       }
       const ampLevel = Math.max(0, Math.min(1, levels.amp ?? 0));
       embers.forEach((sprite) => (sprite.material.opacity = 0.67 + ampLevel * 2));

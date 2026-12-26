@@ -40,8 +40,15 @@ const ROUND = [
   { chord: "D", fret: 10 },
 ];
 export const EIGHTH_SECONDS = 0.295;
-const ROUND_BEAT_SECONDS = 0.65;
+export const ROUND_BEAT_SECONDS = 0.65;
+/** The round counts itself in with this many beats before beat 0. */
+export const ROUND_LEAD = 2;
 const SHORTEST_LOOP = 0.35;
+
+/** The bass note the round plays on `beat`, from `-ROUND_LEAD`: the chord the player is asked to strum and its fret on the low string. */
+export function roundNote(beat: number): { chord: string; fret: number } {
+  return ROUND[Math.max(0, Math.floor(beat / 4))]!;
+}
 
 /** The note of the demo riff on its eighth note `step`; `bend` is the fret it slides to, `BEND_AFTER` seconds later. */
 export function demoNote(step: number): { string: number; fret: number; velocity: number; bend?: number } {
@@ -93,10 +100,10 @@ export class StudioPlayer {
 
   /** Plays the bass note of each beat, from two beats before beat 0. */
   round(): void {
-    this.begin("round", 60 / ROUND_BEAT_SECONDS, -2, (window) => {
+    this.begin("round", 60 / ROUND_BEAT_SECONDS, -ROUND_LEAD, (window) => {
       for (const { beat, when } of this.clock.clicks(window)) {
         if (beat >= ROUND_BEATS) return;
-        const { chord, fret } = ROUND[Math.max(0, Math.floor(beat / 4))];
+        const { chord, fret } = roundNote(beat);
         this.play({ string: 0, fret, velocity: 0.45, when, chord });
       }
     });

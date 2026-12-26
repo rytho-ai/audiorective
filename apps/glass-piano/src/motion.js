@@ -6,7 +6,7 @@ import { isBlack, keyX } from "./score.js";
 /** One white key is this wide; the app's piano is drawn in units of it. */
 export const U = 0.0235;
 /** The height of the keyboard above the floor. */
-export const DECK = 0.72;
+export const DECK = 0.73;
 /** Where the middle finger plays a white key, from the player's side. */
 export const PLAY_Z = 0.019;
 /** How much farther in the hand goes while it has a black key to play. */
@@ -29,7 +29,7 @@ export const smooth = (u) => {
 /** The top of a key at `z`, pressed by `depth` 0 to 1: the key turns about its back end. */
 export const surface = (n, z, depth = 0) => (isBlack(n) ? BLACK_TOP : WHITE_TOP) - 0.037 * depth * Math.max(0, z - PIVOT);
 /** Above a finger that rests: the black keys reach to about here. */
-const under = (z) => lerp(WHITE_TOP, BLACK_TOP, smooth((0.022 - z) / 0.014));
+const under = (z) => lerp(WHITE_TOP, BLACK_TOP, smooth((0.026 - z) / 0.013));
 /** How far a hand turns inward, in radians, with its middle finger at `x`: in front of the body the forearm comes in from the side. */
 export const yawAt = (h, x) => clamp((h ? 0.17 : 0.22) - (h ? x - 0.05 : -x - 0.05) * 1.1, -0.2, 0.24);
 
@@ -97,8 +97,8 @@ export function createPlan(score, rest) {
   for (const a of score) {
     let e = a.start + a.len;
     const next = score.find((b) => b.start > a.start && (b.n === a.n || (b.h === a.h && b.finger === a.finger)));
-    if (next) e = Math.min(e, next.start - 0.24);
-    for (let t = a.start + 0.2; t < e; t += 0.02) if (overreach(a.h, a.finger, a.n, places[a.h](t)) > 0.25) e = t;
+    if (next) e = Math.min(e, next.start - 0.18);
+    for (let t = a.start + 0.2; t < e; t += 0.02) if (overreach(a.h, a.finger, a.n, places[a.h](t)) > 0.9) e = t;
     ends.set(a, e);
   }
   const byKey = new Map();
@@ -109,6 +109,39 @@ export function createPlan(score, rest) {
   const homeAt = (h, f, t) => home(rest, h, f, places[h](t) * U, inward[h](t));
   // where each note is played, worked out once
   const spots = new Map(score.map((a) => [a, onKey(a.n, homeAt(a.h, a.finger, a.start).z)]));
+
+  /** What a finger last played and plays next at step `t`. */
+  const around = (list, t) => {
+    let prev, next;
+    for (const a of list) {
+      if (a.start <= t) prev = a;
+      else {
+        next = a;
+        break;
+      }
+    }
+    return [prev, next];
+  };
+  /** How long before a note its finger sets off, and how much of the way it has come: `u` 0 to 1. */
+  const coming = (next, e, t) => {
+    const long = Math.min(1.5, next.start - e);
+    return { long, u: (t - (next.start - long)) / long };
+  };
+  const FALL = (u) => smooth((u - 0.55) / 0.45);
+  /** How much a finger is on a key, evened out over the time around `t`: a hand does not tip for a finger that is back in a moment. */
+  const weight = (list, t) => {
+    let sum = 0,
+      all = 0;
+    for (let k = -4; k <= 4; k++) {
+      const at = t + k * 0.09,
+        [prev, next] = around(list, at),
+        e = prev ? ends.get(prev) : -Infinity,
+        w = 5 - Math.abs(k);
+      sum += w * Math.max(prev ? 1 - smooth((at - e) / 0.5) : 0, next ? FALL(coming(next, e, at).u) : 0);
+      all += w;
+    }
+    return sum / all;
+  };
 
   return {
     ends,
@@ -132,15 +165,8 @@ export function createPlan(score, rest) {
           b = inward[h](t);
         let wrist = 0;
         const fingers = notes[h].map((list, f) => {
-          let prev, next;
-          for (const a of list) {
-            if (a.start <= t) prev = a;
-            else {
-              next = a;
-              break;
-            }
-          }
-          const mine = home(rest, h, f, place, b),
+          const [prev, next] = around(list, t),
+            mine = home(rest, h, f, place, b),
             e = prev ? ends.get(prev) : -Infinity,
             sounding = t < e;
           // sideways a finger is thought of from the hand, which carries it
@@ -166,12 +192,11 @@ export function createPlan(score, rest) {
             }
           }
           if (next) {
-            const long = Math.min(1.5, next.start - e),
-              u = (t - (next.start - long)) / long;
+            const { long, u } = coming(next, e, t);
             if (u > 0) {
               const at = spots.get(next),
                 over = smooth(u / 0.72),
-                fall = smooth((u - 0.55) / 0.45),
+                fall = FALL(u),
                 lift = LIFT * Math.min(1, long / 0.6) * smooth(u / 0.55) * (1 - fall);
               // over the key exactly as it comes down on it
               off = lerp(off, at.x - places[h](next.start) * U, over);
@@ -179,21 +204,27 @@ export function createPlan(score, rest) {
               z = lerp(z, at.z, over);
               base = lerp(base, surface(next.n, at.z), over);
               height = height * (1 - fall) + lift;
-              wrist += 0.0035 * smooth(u / 0.6) * (1 - fall);
+              wrist += 0.0035 * Math.min(1, long / 0.6) * smooth(u / 0.6) * (1 - fall);
               contact = Math.max(contact, fall);
               if (fall > 0.999) key = next.n;
             }
           }
           return { x, y: base + height, z, contact, key, sounding };
         });
-        return { place, inward: b, lift: clamp(wrist, -0.005, 0.006) + places[h].arc(t) * U * 0.2, fingers: apart(h, fingers) };
+        return {
+          place,
+          inward: b,
+          lift: clamp(wrist, -0.005, 0.006) + places[h].arc(t) * U * 0.2,
+          press: [weight(notes[h][0], t), weight(notes[h][4], t)],
+          fingers: apart(h, fingers),
+        };
       });
     },
   };
 }
 
 /** Brings `s[k]` to `goal` as a well damped spring does, so that a hand starts and stops softly even when it hurries. */
-function ease(s, k, goal, pace, dt) {
+export function ease(s, k, goal, pace, dt) {
   const off = s[k] - goal,
     c = (s.speed[k] ?? 0) + pace * off,
     fall = Math.exp(-pace * dt);
@@ -206,7 +237,11 @@ export function createFree(rest, places = [-9, 2]) {
   const held = new Map();
   const at = Object.assign([...places], { speed: [] }),
     want = [...places],
-    b = [0, 0];
+    b = [0, 0],
+    press = [
+      [0, 0],
+      [0, 0],
+    ];
   const fingers = [0, 1].map((h) =>
     [0, 1, 2, 3, 4].map((f) => ({ x: at[h] * U + rest[h][f].x, z: PLAY_Z + rest[h][f].z, contact: 0, n: null, speed: {} })),
   );
@@ -231,6 +266,7 @@ export function createFree(rest, places = [-9, 2]) {
       hands.forEach((hand, h) => {
         at[h] = want[h] = hand.place / U;
         b[h] = hand.inward;
+        press[h] = [...hand.press];
         hand.fingers.forEach((p, f) => Object.assign(fingers[h][f], { x: p.x, z: p.z, contact: 0, n: null, speed: {} }));
       });
       at.speed = [];
@@ -276,7 +312,8 @@ export function createFree(rest, places = [-9, 2]) {
             sounding: note !== null,
           };
         });
-        return { place: at[h] * U, inward: b[h], lift: dip + Math.min(0.012, away * U * 0.15), fingers: apart(h, list) };
+        [0, 4].forEach((f, k) => (press[h][k] += (fingers[h][f].contact - press[h][k]) * (1 - Math.exp(-dt * 16))));
+        return { place: at[h] * U, inward: b[h], lift: dip + Math.min(0.012, away * U * 0.15), press: [...press[h]], fingers: apart(h, list) };
       });
     },
   };
@@ -320,17 +357,20 @@ export function createCarry(pace) {
 }
 
 /** The hands as a list of numbers and back, for `createCarry`. A finger on its way over the keys stays above them. */
-export const flat = (hands) => hands.flatMap((hand) => [hand.place, hand.inward, hand.lift, ...hand.fingers.flatMap((p) => [p.x, p.y, p.z])]);
+export const flat = (hands) =>
+  hands.flatMap((hand) => [hand.place, hand.inward, hand.lift, ...hand.press, ...hand.moved, ...hand.fingers.flatMap((p) => [p.x, p.y, p.z])]);
 export function unflat(hands, list) {
   return hands.map((hand, h) => {
-    const i = h * 18;
+    const i = h * 23;
     return {
       ...hand,
       place: list[i],
       inward: list[i + 1],
       lift: list[i + 2],
+      press: list.slice(i + 3, i + 5),
+      moved: list.slice(i + 5, i + 8),
       fingers: hand.fingers.map((p, f) => {
-        const [x, y, z] = list.slice(i + 3 + f * 3, i + 6 + f * 3),
+        const [x, y, z] = list.slice(i + 8 + f * 3, i + 11 + f * 3),
           away = Math.hypot(x - p.x, z - p.z);
         return { ...p, x, z, y: away < 0.001 ? y : Math.max(y, under(z)) + Math.min(0.01, away * 0.25) };
       }),

@@ -4,9 +4,12 @@
  */
 import * as B from "three";
 const V = B.Vector3;
-const { PI, sin, cos, max, min } = Math,
+const { PI, sin, cos, max, min, ceil } = Math,
   TAU = 2 * PI;
 const seq = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+
+/** The ring of the third slide, in the trumpet's units: its middle, the way through it, its size and the thickness of its wire. */
+export const RING = { at: new V(0.305, -0.465, 0.101), out: new V(-0.296, 0.095, 0.951).normalize(), radius: 0.16, wire: 0.022 };
 
 export function buildHorn() {
   const scene = new B.Group();
@@ -17,7 +20,8 @@ export function buildHorn() {
     brass = metal(0xc77938, 0.21),
     silver = metal(0xe6edf5, 0.145),
     black = metal(0x191419, 0.38, 0.4),
-    pearl = metal(0xffedcc, 0.21, 0.27);
+    pearl = metal(0xc4bbab, 0.3, 0.1);
+  pearl.envMapIntensity = 0.55; // brighter, it burns out, and so do the fingertips that bend it
   function add(geo, mat, x = 0, y = 0, z = 0, parent = scene) {
     const mesh = new B.Mesh(geo, mat);
     mesh.position.set(x, y, z);
@@ -29,9 +33,11 @@ export function buildHorn() {
     return add(new B.CylinderGeometry(r, r, h, 44), m, x, y, z, parent);
   }
   function tube(points, r, m = gold, parent = scene) {
-    const path = new B.CatmullRomCurve3(points.map((p) => new V(...p))).getSpacedPoints(48);
-    for (let i = 0; i < 48; i++) solid(path[i].toArray(), path[i + 1].toArray(), r, "tube");
-    return add(new B.TubeGeometry(new B.CatmullRomCurve3(points.map((p) => new V(...p))), max(20, points.length * 7), r, 16), m, 0, 0, 0, parent);
+    const curve = new B.CatmullRomCurve3(points.map((p) => new V(...p))),
+      steps = max(24, ceil(curve.getLength() / 0.02)); // short enough that a bend stays round in a close-up
+    const path = curve.getSpacedPoints(ceil(steps / 3));
+    for (let i = 1; i < path.length; i++) solid(path[i - 1].toArray(), path[i].toArray(), r, "tube");
+    return add(new B.TubeGeometry(curve, steps, r, 24), m, 0, 0, 0, parent);
   }
   function hoop(x, y, z, r, w, m = gold, normal = "z", parent = scene) {
     if (parent === scene && m.type !== "MeshBasicMaterial") {
@@ -220,16 +226,21 @@ export function buildHorn() {
     pickable.push(target);
   }
   function slide(x, y, z, l, dir) {
-    const X = x + l;
+    const X = x + l,
+      way = Math.sign(l),
+      r = 0.125;
     const branch = tube(
       [
         [x, y, 0.13 * Math.sign(z)],
-        [x + 0.11 * Math.sign(l), y, z],
-        [X, y, z],
-        [X + 0.12 * Math.sign(l), y + dir * 0.12, z],
-        [X, y + dir * 0.25, z],
-        [x + 0.07 * Math.sign(l), y + dir * 0.25, z],
-        [x, y + dir * 0.25, 0.14 * Math.sign(z)],
+        [x + 0.11 * way, y, z],
+        [x + 0.3 * way, y, z],
+        [X - 0.1 * way, y, z],
+        // the crook, a half circle
+        ...seq(9, (i) => [X + way * r * sin((i * PI) / 8), y + dir * r * (1 - cos((i * PI) / 8)), z]),
+        [X - 0.1 * way, y + dir * 2 * r, z],
+        [x + 0.3 * way, y + dir * 2 * r, z],
+        [x + 0.07 * way, y + dir * 2 * r, z],
+        [x, y + dir * 2 * r, 0.14 * Math.sign(z)],
       ],
       0.075,
     );
@@ -249,7 +260,24 @@ export function buildHorn() {
     0.071,
   );
   pipe(-1.03, -0.13, -0.39, -0.065, 0.078);
-  hoop(1.08, -0.266, 0.4, 0.162, 0.025, silver);
+  // the ring on the third slide, where her left ring finger goes through it, and the arm that carries it
+  const ring = new B.Mesh(new B.TorusGeometry(RING.radius, RING.wire, 16, 72), silver);
+  ring.position.copy(RING.at);
+  ring.quaternion.setFromUnitVectors(new V(0, 0, 1), RING.out);
+  ring.updateMatrix();
+  scene.add(ring);
+  const round = seq(25, (i) => new V(RING.radius * cos((i * TAU) / 24), RING.radius * sin((i * TAU) / 24), 0).applyMatrix4(ring.matrix));
+  for (let i = 0; i < 24; i++) solid(round[i].toArray(), round[i + 1].toArray(), RING.wire, "ring");
+  tube(
+    [
+      [0.465, -0.462, 0.155],
+      [0.55, -0.42, 0.2],
+      [0.63, -0.33, 0.28],
+      [0.66, -0.25, 0.35],
+    ],
+    0.024,
+    silver,
+  );
   for (let x of [1.14, 2.26]) {
     tube(
       [

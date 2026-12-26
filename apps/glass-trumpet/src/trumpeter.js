@@ -5,7 +5,7 @@
  */
 import * as B from "three";
 import { createFace, EMBOUCHURE } from "./face.js";
-import { cutNeckline } from "./shirt.js";
+import { cutNeckline, shapeBreath } from "./shirt.js";
 
 const V = (x = 0, y = 0, z = 0) => new B.Vector3(x, y, z);
 const { clamp, lerp } = B.MathUtils;
@@ -14,8 +14,11 @@ const { clamp, lerp } = B.MathUtils;
 export const S = 0.063;
 /** The middle of the rim's face, in the trumpet's units. */
 const RIM = V(-3.61, 0.34, 0.23);
-/** The horn points a little below level. */
-const TILT = 0.22;
+/**
+ * How she stands to the horn: how far it points below the direction of her face, how far she turns her body to her left under it (her
+ * head stays on the horn, so her right shoulder comes forward to the valves), and how far she bows her head, radians.
+ */
+export const STANCE = { tilt: 0.27, turn: 0.26, head: 0.1 };
 
 export const BUTTON = { top: 1.2975, travel: 0.31, radius: 0.142, z: 0.04 };
 
@@ -25,10 +28,15 @@ export const BUTTON = { top: 1.2975, travel: 0.31, radius: 0.142, z: 0.04 };
  */
 export const GRIP = {
   R: {
-    wrist: [-0.31, -0.114, 1.677],
-    fingers: [-0.055, 0.824, -0.565],
-    palm: [-0.054, -0.567, -0.822],
-    elbow: [-0.248, -0.375, -0.1],
+    wrist: [-0.411, -0.309, 1.668],
+    fingers: [0.045, 0.83, -0.556],
+    palm: [-0.045, -0.554, -0.831],
+    elbow: [-0.09, -0.44, -0.2],
+    on: [
+      [0.063, 0.028],
+      [-0.063, -0.076],
+      [-0.011, 0.054],
+    ],
     thumb: { at: [-0.96, 0.366, 0.314], out: [0, 0.296, 0.955] },
     pinky: { at: [0.24, 0.428, 0.23], out: [0, 1, 0] },
   },
@@ -45,13 +53,20 @@ export const GRIP = {
   },
 };
 
+/** With a breath her shoulders come up, and her head with the horn, radians; both settle on the first note. */
+const SHRUG = 0.07,
+  LIFT = 0.032;
+/** How far each finger comes off its button when the hand lets go, metres. */
+const LOOSE = { index: 0.0055, middle: 0.0035, ring: 0.0065 };
+
 const FINGER = { thumb: 1, index: 2, middle: 3, ring: 4, pinky: 5 };
 
 /** Where the pad of `finger` rests, in the trumpet's units, and the way out of the metal. */
 function seat(side, finger, depth, grip) {
   if (side === "R" && (finger === "index" || finger === "middle" || finger === "ring")) {
     const i = FINGER[finger] - 2;
-    return { at: V([-1.03, -0.58, -0.13][i], BUTTON.top - BUTTON.travel * depth[i], BUTTON.z), out: V(0, 1, 0) };
+    const [dx, dz] = grip.R.on[i]; // where on its button each fingertip lands
+    return { at: V([-1.03, -0.58, -0.13][i] + dx, BUTTON.top - BUTTON.travel * depth[i], BUTTON.z + dz), out: V(0, 1, 0) };
   }
   const s = grip[side][finger];
   return { at: V(...s.at), out: V(...s.out).normalize() };
@@ -84,13 +99,14 @@ function valveSolids(depth) {
   });
 }
 
-export function createTrumpeter(human, horn, grip = GRIP) {
+export function createTrumpeter(human, horn, grip = GRIP, stance = STANCE) {
   const skin = human.meshes.skin;
   const position = skin.geometry.attributes.position;
   const vertex = (i, out = V()) => skin.getVertexPosition(i, out).applyMatrix4(skin.matrixWorld);
 
-  cutNeckline(human);
-  const face = createFace(human, TILT);
+  shapeBreath(human);
+  const layNeckline = cutNeckline(human);
+  const face = createFace(human, stance.tilt);
   const { mouth } = face;
 
   // ---- hand vertices
@@ -98,7 +114,9 @@ export function createTrumpeter(human, horn, grip = GRIP) {
   const joints = skin.geometry.attributes.skinIndex,
     weights = skin.geometry.attributes.skinWeight;
   const tips = {},
-    hands = { L: [], R: [] };
+    hands = { L: [], R: [] },
+    threaded = [], // the left ring finger, in the ring of the third slide
+    wire = horn.solids.filter((solid) => solid.part === "ring");
   for (let i = 0; i < position.count; i++) {
     let best = 0;
     for (let k = 1; k < 4; k++) if (weights.getComponent(i, k) > weights.getComponent(i, best)) best = k;
@@ -107,113 +125,7 @@ export function createTrumpeter(human, horn, grip = GRIP) {
     if (!/^(wrist|finger|metacarpal|lowerarm02)/.test(name.replace(/\.[LR]$/, "")) && !/^(wrist|finger|metacarpal|lowerarm02)/.test(name)) continue;
     hands[side]?.push(i);
     if (/^finger\d-3/.test(name)) (tips[name] ??= []).push(i);
-  }
-
-  // ---- fingers
-  const shapes = new Map();
-  function fingerShape(s, finger) {
-    // how much the last joint follows the middle one: little where the pad lies flat on a button
-    const curl = (s === "R" && /index|middle|ring/.test(finger)) || (s === "L" && finger === "pinky") ? 0.35 : 0.62;
-    const n = FINGER[finger];
-    const at = (name) => human.rest[`${name}.${s}`];
-    const along0 = at("finger3-1").clone().sub(at("wrist")).normalize();
-    const palm = at("finger2-1")
-      .clone()
-      .sub(at("finger5-1"))
-      .cross(along0)
-      .multiplyScalar(s === "R" ? 1 : -1)
-      .normalize();
-    const a = at(`finger${n}-2`)
-      .clone()
-      .sub(at(`finger${n}-1`));
-    const b = at(`finger${n}-3`)
-      .clone()
-      .sub(at(`finger${n}-2`));
-    const c = human.restTail[`finger${n}-3.${s}`]
-      .clone()
-      .sub(at(`finger${n}-3`))
-      .multiplyScalar(0.72)
-      .addScaledVector(palm, 0.0065);
-    const along = a.clone().normalize();
-    const across = at("finger5-1").clone().sub(at("finger2-1")).normalize();
-    const away = finger === "index" ? 1 : finger === "middle" ? 0.2 : -1;
-    return {
-      curl,
-      root: `finger${n}-1.${s}`,
-      flex: along.clone().cross(palm).normalize(),
-      out: along.clone().cross(across.multiplyScalar(-away)).normalize(),
-      a,
-      b,
-      c,
-    };
-  }
-  /** Bends a finger (not the thumb) until its pad is at `point`, in closed form, so that a small move stays a small move. */
-  function bendTo(s, finger, point) {
-    const key = finger + s;
-    if (!shapes.has(key)) shapes.set(key, fingerShape(s, finger));
-    const { root, flex, out, a, b, c, curl } = shapes.get(key);
-    const t = point
-      .clone()
-      .sub(human.at(root))
-      .applyQuaternion(human.turned(`wrist.${s}`).invert());
-    const reach = t.length();
-    const bent = (pip) =>
-      c
-        .clone()
-        .applyAxisAngle(flex, pip * curl)
-        .add(b)
-        .applyAxisAngle(flex, pip)
-        .add(a);
-    let lo = 0.02,
-      hi = 1.85;
-    for (let i = 0; i < 18; i++) {
-      const mid = (lo + hi) / 2;
-      if (bent(mid).length() > reach) lo = mid;
-      else hi = mid;
-    }
-    const v = bent(lo);
-    const along = t.dot(flex),
-      across = t.dot(out.clone().cross(flex)),
-      radius = Math.hypot(along, across) || 1;
-    const turn = Math.atan2(across, along);
-    const side = clamp(turn - Math.sign(turn || 1) * Math.acos(clamp(v.dot(flex) / radius, -1, 1)), -0.45, 0.45);
-    const u = t.clone().applyAxisAngle(out, -side);
-    const flat = (w) => w.clone().addScaledVector(flex, -w.dot(flex));
-    const from = flat(v),
-      to = flat(u);
-    const mcp = clamp(Math.atan2(from.clone().cross(to).dot(flex), from.dot(to)), -0.6, 1.65);
-    human.finger(s, finger, { mcp, pip: lo, dip: lo * curl, side });
-  }
-  const thumbs = { L: [0, 0, 0, 0.35], R: [0, 0, 0, 0.35] };
-  const lo = [-1.1, -1.1, -1.1, 0],
-    hi = [1.1, 1.1, 1.1, 1.2];
-  /** The thumb bends at its root too: a damped search for the turn that brings its pad to `point`. */
-  function thumbTo(s, point) {
-    const x = [0, 0, 0, 0.35];
-    const put = () => {
-      human.finger(s, "thumb", { mcp: 0.1, pip: x[3], dip: x[3] * 0.7 });
-      human.turn(`finger1-1.${s}`, x[0], x[1], x[2]);
-      return human.pad(s, "thumb").sub(point);
-    };
-    let e = put();
-    for (let step = 0; step < 14 && e.length() > 1e-4; step++) {
-      const J = x.map((v, i) => {
-        x[i] = v + 0.01;
-        const d = put().sub(e).multiplyScalar(100);
-        x[i] = v;
-        return d;
-      });
-      const jj = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-      for (const column of J) {
-        const a = column.toArray();
-        for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) jj[r * 3 + q] += a[r] * a[q];
-      }
-      for (let r = 0; r < 3; r++) jj[r * 3 + r] += 3e-5;
-      const y = e.clone().applyMatrix3(new B.Matrix3().set(...jj).invert());
-      for (let i = 0; i < 4; i++) x[i] = clamp(x[i] - clamp(J[i].dot(y), -0.4, 0.4), lo[i], hi[i]);
-      e = put();
-    }
-    thumbs[s] = x;
+    if (/^finger4-\d\.L/.test(name)) threaded.push(i);
   }
 
   const toRoom = (p) => p.clone().applyMatrix4(horn.group.matrixWorld);
@@ -240,8 +152,9 @@ export function createTrumpeter(human, horn, grip = GRIP) {
   /** Bends one finger so that its pad is `lift` metres out from the metal. Returns how far the pad ends up from there. */
   function aim(s, finger, spot, lift) {
     const target = toRoom(spot.at).addScaledVector(spot.out.clone().transformDirection(horn.group.matrixWorld), lift);
-    if (finger === "thumb") thumbTo(s, target);
-    else bendTo(s, finger, target);
+    // the last joint follows the middle one little where the pad lies flat on a button
+    const flat = (s === "R" && /index|middle|ring/.test(finger)) || (s === "L" && finger === "pinky");
+    human.bendTo(s, finger, target, { curl: flat ? 0.35 : 0.62, side: 0.45 });
     human.at(`finger${FINGER[finger]}-3.${s}`);
     return human.pad(s, finger).distanceTo(target);
   }
@@ -296,13 +209,13 @@ export function createTrumpeter(human, horn, grip = GRIP) {
     // the weight drifts from foot to foot, with the beat in the knees
     const sway = f.sway;
     const shift = V(0.016 * sway, -0.006 - 0.004 * f.nod - 0.002 * Math.abs(sway), 0.003 * Math.sin(life * 0.83));
-    h.hips(shift, new B.Quaternion().setFromEuler(new B.Euler(0, 0.06 + 0.015 * sway, -0.016 * sway, "YXZ")));
-    h.spine(-0.035 - 0.022 * chest + 0.012 * f.nod + f.lean, -0.05 + 0.02 * sway, 0.022 * sway);
+    h.hips(shift, new B.Quaternion().setFromEuler(new B.Euler(0, stance.turn + 0.015 * sway, -0.016 * sway, "YXZ")));
+    h.spine(-0.035 - 0.022 * chest - 0.012 * f.rise + 0.012 * f.nod + f.lean, -0.05 + 0.02 * sway, 0.022 * sway);
     h.breath(chest);
-    for (const s of ["L", "R"]) h.turn(`clavicle.${s}`, 0, 0, (s === "L" ? 1 : -1) * (0.015 + 0.05 * chest));
+    for (const s of ["L", "R"]) h.turn(`clavicle.${s}`, 0, 0, (s === "L" ? 1 : -1) * (0.015 + 0.05 * chest + SHRUG * f.rise));
     h.head(
-      0.05 + f.head + 0.012 * Math.sin(life * 0.47),
-      -0.02 + 0.025 * Math.sin(life * 0.31) - 0.01 * sway,
+      stance.head + f.head - LIFT * f.rise + 0.012 * Math.sin(life * 0.47),
+      0.04 - stance.turn + 0.025 * Math.sin(life * 0.31) - 0.01 * sway,
       0.012 * Math.sin(life * 0.23) - 0.012 * sway,
     );
     let short = 0;
@@ -313,7 +226,7 @@ export function createTrumpeter(human, horn, grip = GRIP) {
     const turned = h.turned("head");
     const q = turned
       .clone()
-      .multiply(new B.Quaternion().setFromAxisAngle(V(1, 0, 0), TILT))
+      .multiply(new B.Quaternion().setFromAxisAngle(V(1, 0, 0), stance.tilt))
       .multiply(new B.Quaternion().setFromAxisAngle(V(0, 1, 0), -Math.PI / 2));
     const lipsNow = mouth.clone().sub(h.rest.head).applyQuaternion(turned).add(h.at("head"));
     horn.group.scale.setScalar(S);
@@ -341,21 +254,53 @@ export function createTrumpeter(human, horn, grip = GRIP) {
         if (f.rough) report.contacts[key] = aim(s, finger, spot, 0.0015);
         else if (fitting) (lifts[key] ??= []).push(fit(s, finger, spot, f.depth));
         else {
-          const [up, down] = lifts[key],
+          const [up, half, down] = lifts[key],
             i = FINGER[finger] - 2;
           const pressed = s === "L" ? 0 : i >= 0 && i < 3 ? f.depth[i] : (f.depth[0] + f.depth[1] + f.depth[2]) / 3;
-          aim(s, finger, spot, lerp(up, down, pressed));
+          const lift = pressed < 0.5 ? lerp(up, half, pressed * 2) : lerp(half, down, pressed * 2 - 1);
+          // a hand at rest lifts the fingers on the valves a little off their buttons, each its own way
+          const idle = s === "R" && LOOSE[finger] ? f.loose * (1 - pressed) * LOOSE[finger] * (1 + 0.25 * Math.sin(f.life * 1.7 + LOOSE[finger] * 900)) : 0; // prettier-ignore
+          aim(s, finger, spot, lift + idle);
         }
       }
 
     // ---- the face: eyes on nothing far off, half closed on a long note, and blinking
     const shut = Math.max(f.lids, blink(life));
-    const gaze = lipsNow.clone().add(V(0.22 * Math.sin(life * 0.19), -0.34 - 0.1 * f.lids, 3));
-    h.face({ ...EMBOUCHURE, blinkL: shut, blinkR: shut, brow: f.brow, open: 0, part: 0 }, 0, gaze);
+    // between phrases they come up and wander; on a note they rest
+    const gaze = lipsNow.clone().add(V((0.22 + 0.3 * f.loose) * Math.sin(life * 0.19) + 0.25 * f.loose * Math.sin(life * 1.3), -0.34 - 0.1 * f.lids + 0.42 * f.loose, 3)); // prettier-ignore
+    // breathing in, the jaw drops and the corners let go: the rim stays on the upper lip, the lower one leaves it
+    const sip = f.sip;
+    h.face(
+      {
+        ...EMBOUCHURE,
+        closed: Math.max(0, 1 - 1.3 * sip),
+        open: 0.28 * sip,
+        corners: (0.35 + 0.65 * f.puff) * (1 - sip),
+        puff: f.puff * 0.55 * (1 + 0.03 * Math.sin(life * 31)),
+        buzz: f.puff * Math.sin(life * 42) * 0.6,
+        blinkL: shut,
+        blinkR: shut,
+        brow: f.brow,
+      },
+      0.1 * sip,
+      gaze,
+    );
+    face.inside(sip > 0);
     h.finish();
-    face.set(f.puff * (1 + 0.03 * Math.sin(life * 31)), f.sip, f.puff * Math.sin(life * 42));
     report.short = short;
     return report;
+  }
+
+  /** How far the finger in the ring of the third slide is from its wire, metres; negative when the wire cuts it. */
+  function ringed() {
+    let least = Infinity;
+    const p = V(),
+      inverse = horn.group.matrixWorld.clone().invert();
+    for (const i of threaded) {
+      vertex(i, p).applyMatrix4(inverse);
+      for (const solid of wire) least = Math.min(least, distanceTo(p, solid) * S);
+    }
+    return least;
   }
 
   let fitted = false;
@@ -365,17 +310,23 @@ export function createTrumpeter(human, horn, grip = GRIP) {
     // twice: the first round starts from a body that has never been posed
     for (let round = 0; round < 2; round++) {
       for (const key in lifts) delete lifts[key];
-      for (const d of [0, 1]) pose({ ...restingFrame(), depth: [d, d, d] });
+      for (const d of [0, 0.5, 1]) pose({ ...restingFrame(), depth: [d, d, d] });
     }
     fitting = false;
+    if (!fitted) layNeckline();
     fitted = true;
   }
-  /** After a pose: metres each pad or lip is off its target. */
-  function contacts(depth) {
-    const out = { lips: face.gap() };
+  /**
+   * After the pose of a frame: metres each pad or lip is off its target. A finger a resting hand has lifted is not touching, and is left
+   * out; while she breathes in, only the upper lip is on the rim.
+   */
+  function contacts({ depth, loose, sip }) {
+    const out = { lips: face.gap(sip > 0), "L ring in the ring": Math.abs(ringed()) };
     for (const s of ["R", "L"])
-      for (const finger of ["thumb", "index", "middle", "ring", "pinky"])
+      for (const finger of ["thumb", "index", "middle", "ring", "pinky"]) {
+        if (s === "R" && LOOSE[finger] && loose * (1 - depth[FINGER[finger] - 2]) > 0.05) continue;
         out[`${s} ${finger}`] = Math.abs(gap(s, finger, seat(s, finger, depth, grip), depth));
+      }
     return out;
   }
 
@@ -398,6 +349,8 @@ export const restingFrame = () => ({
   chest: 0.5,
   puff: 0,
   sip: 0,
+  rise: 0,
+  loose: 0,
   lids: 0,
   brow: 0.05,
   nod: 0,

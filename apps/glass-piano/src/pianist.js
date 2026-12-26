@@ -2,10 +2,11 @@
 // on the sustain pedal), then each wrist is put over its keys and every finger is bent until its pad meets its point.
 import * as THREE from "three";
 import { Human } from "@audiorective/glass-kit/human";
-import { LOOKS } from "@audiorective/glass-kit/glass";
 import man from "@audiorective/glass-kit/assets/man.bin?url";
+import { drape } from "./drape.js";
+import { createShoes, SOLE } from "./shoes.js";
 import { calmFolds, dressSkin } from "./glass.js";
-import { DECK, PLAY_Z, REACH_IN, smooth, U, yawAt } from "./motion.js";
+import { createFree, DECK, PLAY_Z, REACH_IN, smooth, yawAt } from "./motion.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -14,30 +15,40 @@ const lerp = THREE.MathUtils.lerp;
 const bump = (x) => (Math.abs(x) >= 1 ? 0 : Math.cos((x * Math.PI) / 2) ** 2);
 const NAMES = ["thumb", "index", "middle", "ring", "pinky"];
 /** Hip joints, and the top of the bench under them. */
-export const HIP = V(-0.03, 0.585, 0.52);
-export const SEAT = 0.482;
-/** The sustain pedal under the right foot: its top when up and when down. */
-export const PEDAL = { x: 0.085, z: -0.045, up: 0.052, down: 0.033 };
+export const HIP = V(-0.03, 0.595, 0.52);
+export const SEAT = 0.492;
+/** The sustain pedal under the right foot: the front edge of its round end, the height of that edge when up and when down. */
+export const PEDAL = { x: 0.085, z: -0.016, up: 0.052, down: 0.033 };
+/** Where the heels stand on the floor. */
+const HEEL = { R: V(PEDAL.x + 0.012, 0, 0.155), L: V(-0.15, 0, 0.146) };
 /** The resting curl of each finger but the thumb (knuckle, middle joint), and the same with the hand opened wide for a chord. */
 const CURL = [null, [0.1, 0.45], [0.1, 0.55], [0.12, 0.46], [0.16, 0.26]];
 const OPEN = [null, [0.2, 0.2], [0.22, 0.26], [0.2, 0.2], [0.18, 0.08]];
 const THUMB = [0.05, 0, 0.15, 0.25];
 /** How steeply a thumb points down as it lies along the keys: the height of its direction. */
 const THUMB_SLOPE = -0.28;
+/** So far off its key a finger may be before the hand moves for it at once, metres. */
+const SLACK = 0.0006;
+
+/** His glass: clear and silver white. The drummer is blue and the bassist amber. */
+export const LOOK = { tint: "#dfe8ea", rim: "#dde8f4", rim2: "#ffd8b8", cloth: "#a9b2b8" };
 
 export async function loadPianist() {
-  const human = await Human.load({ url: man, look: LOOKS.smoke });
+  const human = await Human.load({ url: man, look: LOOK });
   return createPianist(human);
 }
 
-function createPianist(h) {
+export function createPianist(h) {
   h.group.rotation.y = Math.PI;
   h.group.position.set(HIP.x, 0, HIP.z - 0.01);
 
   calmFolds(h);
-  // smoke is the darkest of the glasses, and his room is darker than a stage: his clothes gather more light
-  for (const [part, body, sheen] of [["shirt", 4.4, 0.45], ["trousers", 2.6, 0.3], ["hair", 1.5, 0.6]]) // prettier-ignore
-    Object.assign(h.meshes[part].material.uniforms, { body: { value: body }, sheen: { value: sheen } });
+  // hair a shade deeper than the cloth, or it looks like a cap of the same stuff
+  h.meshes.hair.material.uniforms.tint.value.set("#6d7078");
+  // clearer than the kit's people: the room is brighter than theirs, and what stands behind him is to show through skin and cloth
+  for (const [part, set] of Object.entries({ skin: { body: 0.4 }, shirt: { body: 1.1, frost: 0.62 }, trousers: { body: 1.2 } }))
+    for (const [k, value] of Object.entries(set)) h.meshes[part].material.uniforms[k].value = value;
+  const shoes = createShoes(h, new THREE.MeshPhysicalMaterial({ color: 0x0a0a0d, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.3 }));
   /** Only the arms, for the views that look at the hands. */
   const close = dressSkin(h.meshes.skin);
 
@@ -260,7 +271,11 @@ function createPianist(h) {
       const low = lowest(side, 0).y,
         mid = V();
       let n = 0;
-      for (const i of tips[side + 0]) if (vertex(i, v).y < low + 0.0012) (mid.add(v), n++);
+      for (const i of tips[side + 0])
+        if (vertex(i, v).y < low + 0.0012) {
+          mid.add(v);
+          n++;
+        }
       mid.multiplyScalar(1 / n).setY(low + 0.0004);
       joints[side + 0].pad.copy(mid).applyMatrix4(h.bones[last(side, 0)].matrixWorld.clone().invert());
     }
@@ -274,7 +289,87 @@ function createPianist(h) {
   /** The wrist above the keys. */
   const height = (pads) => -(pads[1].y + pads[2].y + pads[3].y) / 3 - 0.004;
 
-  const report = { contacts: [], short: [0, 0], off: [], moved: [V(), V()] };
+  /** Where the wrist is for a hand, how the hand is turned and how wide it is opened. */
+  function hold(hand, i) {
+    const s = i ? 1 : -1,
+      // the forearm turns into an outer finger as it plays: toward the little finger most, which is short
+      [under, little] = hand.press,
+      yaw = yawAt(i, hand.place);
+    // a wide chord opens the hand: the fingers flatten and the wrist comes down
+    const out = (f) => Math.max(0, s * (f ? 1 : -1) * (hand.fingers[f].x - hand.place) - 0.056) * (f ? little : under),
+      open = smooth((out(0) + out(4) - 0.02) / 0.035),
+      shaped = rel[i].map((p, f) => p.clone().lerp(wide[i][f], open));
+    const wrist = shaped[2]
+      .clone()
+      .applyAxisAngle(UP, s * yaw)
+      .negate()
+      .add(V(hand.place, 0, PLAY_Z - REACH_IN * hand.inward))
+      .setY(DECK + height(shaped) + hand.lift - 0.005 * little - 0.004 * under + 0.008 * hand.inward);
+    return { wrist, open, turned: turnOf(i ? "R" : "L", yaw, 0.17 + 0.13 * little - 0.1 * under) };
+  }
+  const homeOf = (side, f, open) => (f ? [lerp(CURL[f][0], OPEN[f][0], open), lerp(CURL[f][1], OPEN[f][1], open), 0] : thumbHome[side]);
+  /** A finger that is on no key goes with the hand. */
+  const along = (p, moved) => ({ x: p.x + moved.x * (1 - p.contact), y: p.y, z: p.z + moved.z * (1 - p.contact) });
+  /** Bends finger `f` until the lowest point of its tip is where it is to be. Starts from `x`, leaves the bends there, returns what it misses. */
+  function put(side, f, p, x, home) {
+    const target = V(p.x, p.y + (f ? 0.003 : 0), p.z);
+    solve(side, f, target, x, home);
+    let low = lowest(side, f).y;
+    for (let pass = 0; pass < 3 && Math.abs(low - p.y) > 2e-4; pass++) {
+      // (bounded: a tip that cannot get there must not be chased)
+      target.y = clamp(target.y + p.y - low, p.y - 0.006, p.y + 0.012);
+      solve(side, f, target, x, home);
+      low = lowest(side, f).y;
+    }
+    const at = pad(side, f);
+    return V(at.x - p.x, low - p.y, at.z - p.z);
+  }
+  /** The bones between wrist and fingers, each after its parent. */
+  const palms = Object.fromEntries(
+    ["L", "R"].map((side) => {
+      const list = [];
+      h.bones[`wrist.${side}`].traverse((b) => b.isBone && !/^finger/.test(b.name) && !/^wrist/.test(b.name) && list.push(b));
+      return [side, list];
+    }),
+  );
+  const ONE = V(1, 1, 1);
+  /**
+   * How far the whole hand is to go for what its fingers cannot reach on the keys they hold, in metres. Worked out for the hand alone, so
+   * it depends on nothing but `hand`. It comes and goes suddenly: whoever draws it evens it out over time.
+   */
+  function stretch(hand, i) {
+    const side = i ? "R" : "L",
+      moved = V();
+    if (!hand.fingers.some((p) => p.contact > 0.01)) return moved;
+    const { wrist, turned, open } = hold(hand, i),
+      bend = hand.fingers.map((_, f) => homeOf(side, f, open).slice()),
+      at = V();
+    for (let round = 0; round < 11; round++) {
+      h.bones[`wrist.${side}`].matrixWorld.compose(at.copy(wrist).add(moved), turned, ONE);
+      for (const b of palms[side]) {
+        b.quaternion.identity();
+        b.updateMatrix();
+        b.matrixWorld.multiplyMatrices(b.parent.matrixWorld, b.matrix);
+      }
+      const miss = V();
+      let all = 0,
+        most = 0;
+      hand.fingers.forEach((p, f) => {
+        if (p.contact < 0.01) return;
+        const w = p.contact ** 2,
+          off = put(side, f, along(p, moved), bend[f], homeOf(side, f, open));
+        all += w;
+        miss.addScaledVector(off, w);
+        most = Math.max(most, w * off.length());
+      });
+      miss.multiplyScalar(-1.5 / Math.max(1, all));
+      if (most < 2e-4 || miss.length() < 2e-4) break;
+      moved.add(miss).clampLength(0, 0.03);
+    }
+    return moved;
+  }
+
+  const report = { contacts: [], short: [0, 0], off: [] };
   /** The bends of the last picture, to start the next one from. */
   const bends = [0, 1].map(() => NAMES.map(() => null));
 
@@ -320,91 +415,54 @@ function createPianist(h) {
     h.head(clamp(down * 0.62 - lean - 0.06 + 0.02 * beat, -0.2, 0.42), clamp(turn * 0.55, -0.5, 0.5), sway * 2 - mean * 0.2);
 
     // ---------- legs ----------
-    const foot = (side, x, z, y, angle) => {
-      // the heel stays on the floor and the foot turns about it
-      const heel = V(x, 0.004, z + 0.14);
-      const ankle = heel.clone().add(V(0, y + 0.072 * Math.cos(angle) + 0.04 * Math.sin(angle), -0.04 * Math.cos(angle) + 0.072 * Math.sin(angle))); // prettier-ignore
-      const hip = h.at(`upperleg01.${side}`);
-      h.leg(side, ankle, hip.add(V(x * 0.5, 0.45, -1)), V(x * 0.35, 0, -1), -angle);
-    };
-    const tread = PEDAL.up + (PEDAL.down - PEDAL.up) * pedal;
-    foot("R", PEDAL.x + 0.012, PEDAL.z, 0, Math.asin(clamp(tread / 0.19, 0, 0.5)));
-    foot("L", -0.15, -0.005, 0, 0);
+    // the heel stays on the floor and the foot turns about it; the ankle is this far ahead of the heel and above the sole
+    const ahead = 0.051,
+      above = 0.073 + SOLE;
+    for (const side of ["R", "L"]) {
+      const heel = HEEL[side],
+        // the sole lies on the edge of the pedal
+        angle = side === "R" ? Math.atan2(lerp(PEDAL.up, PEDAL.down, pedal), heel.z - PEDAL.z) : 0,
+        ankle = V(0, above * Math.cos(angle) + ahead * Math.sin(angle), above * Math.sin(angle) - ahead * Math.cos(angle)).add(heel),
+        hip = h.at(`upperleg01.${side}`);
+      h.leg(side, ankle, hip.add(V(heel.x * 0.5, 0.45, -1)), V(heel.x * 0.35, 0, -1), -angle);
+    }
 
     // ---------- arms and hands ----------
     report.contacts.length = report.off.length = 0;
     hands.forEach((hand, i) => {
       const side = i ? "R" : "L",
         s = i ? 1 : -1,
-        yaw = yawAt(i, hand.place);
-      // the forearm turns into an outer finger as it plays: toward the little finger most, which is short
-      const little = hand.fingers[4].contact,
-        under = hand.fingers[0].contact;
-      // a wide chord opens the hand: the fingers flatten and the wrist comes down
-      const out = (f) => Math.max(0, s * (f ? 1 : -1) * (hand.fingers[f].x - hand.place) - 0.056) * hand.fingers[f].contact,
-        open = smooth((out(0) + out(4) - 0.02) / 0.035);
-      const shaped = rel[i].map((p, f) => p.clone().lerp(wide[i][f], open)),
-        level = height(shaped);
-      const wrist = shaped[2]
-        .clone()
-        .applyAxisAngle(UP, s * yaw)
-        .negate()
-        .add(V(hand.place, 0, PLAY_Z - REACH_IN * hand.inward))
-        .setY(DECK + level + hand.lift - 0.005 * little - 0.004 * under + 0.008 * hand.inward + (i ? driftR : driftL));
+        { wrist, turned, open } = hold(hand, i);
+      wrist.y += i ? driftR : driftL;
+      const moved = V(...(hand.moved ?? [0, 0, 0]));
+      wrist.add(moved);
       const pole = h.at(`upperarm01.${side}`).add(V(s * 0.055, -0.3, 0.1)),
-        turned = turnOf(side, yaw, 0.17 + 0.13 * little - 0.1 * under),
         clavicle = h.local[`clavicle.${side}`].clone();
-      const reach = () => {
+      const off = [];
+      for (let round = 0; round < 2; round++) {
         h.local[`clavicle.${side}`].copy(clavicle);
         report.short[i] = h.arm(side, wrist, pole, turned);
         settle(side);
-      };
-      /** Bends finger `f` until the lowest point of its tip is where it is to be. Returns what it misses. */
-      const put = (f) => {
-        const p = hand.fingers[f],
-          home = f ? [lerp(CURL[f][0], OPEN[f][0], open), lerp(CURL[f][1], OPEN[f][1], open), 0] : thumbHome[side],
-          x = (follow && bends[i][f]) || home.slice(),
-          target = V(p.x, p.y + (f ? 0.003 : 0), p.z);
-        solve(side, f, target, x, home);
-        let low = lowest(side, f).y;
-        for (let pass = 0; pass < 3 && Math.abs(low - p.y) > 2e-4; pass++) {
-          // (bounded: a tip that cannot get there must not be chased)
-          target.y = clamp(target.y + p.y - low, p.y - 0.006, p.y + 0.012);
-          solve(side, f, target, x, home);
-          low = lowest(side, f).y;
-        }
-        bends[i][f] = x;
-        const at = pad(side, f);
-        return V(at.x - p.x, low - p.y, at.z - p.z);
-      };
-      // what the fingers on the keys cannot reach the whole hand goes for
-      const moved = V(),
-        found = [];
-      for (let round = 0; round < 6; round++) {
-        reach();
-        found.length = 0;
         const miss = V();
-        let all = 0,
-          most = 0;
+        let all = 0;
         hand.fingers.forEach((p, f) => {
-          if (p.contact < 0.01) return;
+          const home = homeOf(side, f, open),
+            x = (follow && bends[i][f]) || home.slice();
+          off[f] = put(side, f, along(p, moved), x, home);
+          bends[i][f] = x;
           const w = p.contact ** 2;
+          miss.addScaledVector(off[f], w);
           all += w;
-          miss.addScaledVector((found[f] = put(f)), w);
-          most = Math.max(most, w * found[f].length());
         });
-        miss.multiplyScalar(-1.15 / Math.max(1, all));
-        if (round === 5 || most < 2e-4 || miss.length() < 2e-4) break;
-        const was = moved.clone();
-        moved.add(miss).clampLength(0, 0.03);
-        wrist.add(moved).sub(was);
+        // what evening out the way of the hand left over beyond a hair, it goes now
+        const left = miss.divideScalar(Math.max(1, all)).length() - SLACK;
+        if (left <= 0 || round) break;
+        wrist.addScaledVector(miss, (-1.4 * left) / (left + SLACK));
       }
-      report.moved[i].copy(moved);
       hand.fingers.forEach((p, f) => {
-        const off = found[f] ?? put(f);
         if (!p.sounding) return;
-        report.contacts.push(off.length());
-        report.off.push({ hand: side, finger: NAMES[f], key: p.key, x: off.x, y: off.y, z: off.z });
+        report.contacts.push(off[f].length());
+        report.off.push({ hand: side, finger: NAMES[f], key: p.key, x: off[f].x, y: off[f].y, z: off[f].z });
       });
     });
 
@@ -416,5 +474,9 @@ function createPianist(h) {
     return report;
   }
 
-  return { human: h, rest, close, mood, perform, slope, vertex, mats };
+  // once, as he sits with his hands in the middle of the keys
+  perform({ hands: createFree(rest).update(0, new Map(), new Map()), mood: mood({ life: 0, beat: 0, phrase: 0, up: 0, middle: 0 }), pedal: 0 });
+  const lap = drape(h);
+
+  return { human: h, rest, shoes, lap, close, mood, perform, stretch, slope, vertex, mats };
 }

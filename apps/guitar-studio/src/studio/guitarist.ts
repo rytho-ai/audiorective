@@ -5,8 +5,10 @@
  */
 import * as THREE from "three";
 import { FINGERS, type Human, type Side } from "@audiorective/glass-kit/human";
-import { calm, curlTo, measureHand, place, untangle, type Arm, type Curl } from "./hand";
-import { STRING_Z, UNIT } from "./neck";
+import { withKept } from "./grips";
+import type { Pressed } from "./guitar";
+import { bendFingers, measureHand, place, type Arm } from "./hand";
+import { backAt, FRET_Z, PRESS_Z, STRING_Z, stringRadius, stringY, UNIT } from "./neck";
 import type { Hands, Place } from "./score";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -35,8 +37,8 @@ export const tune = {
   point: 0.0145,
   /** How much of the way to another string the forearm goes; the wrist does the rest. */
   follow: 0.65,
-  /** Half the thickness of the forearm where it lies on the body. */
-  forearm: 0.0305,
+  /** Half the thickness of the forearm at the wrist, and how much more it is at the elbow. */
+  forearm: [0.0245, 0.0265],
 };
 
 /** The body around the hands. */
@@ -118,28 +120,49 @@ export function createGuitarist(human: Human, guitar: THREE.Object3D, outline: r
     front: inGuitar(0, 0, 1),
     body: outline.filter((_, i) => i % 6 === 0).map((p) => p.clone().multiplyScalar(UNIT)),
   };
-  const grip: Place = (pressed, position, string, from) => place(shape, arm, pressed, position, string, from);
+  const search = (...[pressed, position, string, from, open, tries]: [...Parameters<Place>, tries?: boolean]) =>
+    place(shape, arm, pressed, position, string, from, open, tries);
+  const grip = withKept(search);
   /** The hand with nothing to play. */
   const rest = grip([], 5, 2.5);
-  const curl: Curl = [0, 0, 0];
   const NAMES = FINGERS.slice(1);
-  const free = untangle(shape);
+  const bend = bendFingers(shape);
 
   function fret(hands: Hands): number {
-    free(hands.wrist, hands.turn, hands.pads, hands.down);
-    const q = turn.clone().multiply(hands.turn);
-    const short = h.arm("R", on(hands.wrist), on(hands.elbow), q);
-    const wrist = h.at("wrist.R"),
-      back = q.invert();
+    const short = h.arm("R", on(hands.wrist), on(hands.elbow), turn.clone().multiply(hands.turn));
+    bend(hands);
     NAMES.forEach((name, k) => {
-      const f = shape.fingers[k]!,
-        p = on(hands.pads[k]!).sub(wrist).applyQuaternion(back);
-      curlTo(f, p.x - f.root[0], p.y - f.root[1], p.z - f.root[2], curl, calm(hands.pads[k]!) + 0.0015 * hands.between);
-      h.finger("R", name, { mcp: curl[0], pip: curl[1], side: curl[2] });
+      const [mcp, pip, side] = hands.curls[k]!;
+      h.finger("R", name, { mcp, pip, side });
     });
     const [x, y, z, pip, dip] = hands.thumb as [number, number, number, number, number];
     h.finger("R", "thumb", { mcp: 0.1, pip, dip }).turn("finger1-1.R", x, y, z);
+    lay(1 - hands.between);
     return short;
+  }
+
+  /**
+   * Behind the neck the thumb was found by its bones; here the skin of its pad is brought the last few millimetres onto the
+   * back of the neck, bending at its middle joint. While the hand travels it only keeps out of the wood, a little off it. Fades out
+   * where the thumb is not near the back.
+   */
+  function lay(still: number): void {
+    const pad = off(h.skinPad("R", "thumb")),
+      // a millimetre short: the flesh beside the pad would go into the round of the neck
+      gap = backAt(pad.y / UNIT) * UNIT - 0.001 - 0.0025 * (1 - still) - pad.z;
+    const near =
+      (gap > 0 ? still * (1 - THREE.MathUtils.smoothstep(gap, 0.006, 0.012)) : THREE.MathUtils.smoothstep(gap, -0.022, -0.013)) *
+      THREE.MathUtils.smoothstep(pad.y, 2.8 * UNIT, 2.95 * UNIT) *
+      (1 - THREE.MathUtils.smoothstep(pad.y, 3.95 * UNIT, 4.1 * UNIT));
+    if (!near) return;
+    const root = h.at("finger1-2.R"),
+      arm = on(pad).sub(root),
+      ahead = V(0, 0, 1).applyQuaternion(turn);
+    const axis = arm.clone().cross(ahead).normalize();
+    const world = h.turned("finger1-2.R"),
+      lean = Q().setFromAxisAngle(axis, (near * gap) / arm.length());
+    const e = new THREE.Euler().setFromQuaternion(world.clone().invert().multiply(lean).multiply(world), "YXZ");
+    h.turn("finger1-2.R", e.x, e.y, e.z);
   }
 
   // ---- the picking hand -------------------------------------------------------------------------------------------------------
@@ -186,12 +209,17 @@ export function createGuitarist(human: Human, guitar: THREE.Object3D, outline: r
         b = outline[Math.min(outline.length - 1, i + 1)]!;
       const out = V(-(b.y - a.y), b.x - a.x).normalize();
       if (out.x * p.x + out.y * (p.y - 3) < 0) out.negate();
-      return V(p.x * UNIT, p.y * UNIT, 0.17 * UNIT).addScaledVector(out, 0.004 + 0.5 * tune.forearm).add(V(0, 0, 0.866 * tune.forearm)); // prettier-ignore
+      return { p: V(p.x * UNIT, p.y * UNIT, 0.17 * UNIT).addScaledVector(out, 0.004), out: out.multiplyScalar(0.5).add(V(0, 0, 0.866)) };
     })
-    .filter((p) => p.x > 1.1 * UNIT && p.y > 2.4 * UNIT);
+    .filter(({ p }) => p.x > 1.1 * UNIT && p.y > 2.4 * UNIT);
   /** Where the elbow is when the forearm from `wrist` lies on the edge: an upper arm's length from `shoulder`. */
   function leaning(wrist: THREE.Vector3, shoulder: THREE.Vector3): THREE.Vector3 {
-    const at = (p: THREE.Vector3) => p.clone().sub(wrist).setLength(foreL).add(wrist);
+    const [thin, more] = tune.forearm as [number, number];
+    const at = ({ p, out }: (typeof rim)[number]) => {
+      const over = p.clone().sub(wrist),
+        thick = thin + more * Math.min(1, over.length() / foreL);
+      return over.addScaledVector(out, thick).setLength(foreL).add(wrist);
+    };
     let best = V(),
       least = Infinity,
       last = 0;
@@ -199,7 +227,7 @@ export function createGuitarist(human: Human, guitar: THREE.Object3D, outline: r
       const e = at(p),
         miss = e.distanceTo(shoulder) - upperL;
       if (i && last * miss <= 0 && least > 0) {
-        best = at(rim[i - 1]!.clone().lerp(p, last / (last - miss || 1)));
+        best = at(rim[i - 1]!).lerp(e, last / (last - miss || 1));
         least = 0;
       } else if (Math.abs(miss) < least) {
         best = e;
@@ -304,5 +332,18 @@ export function createGuitarist(human: Human, guitar: THREE.Object3D, outline: r
     return out;
   }
 
-  return { human: h, pick, tip, grip, rest, apply, contacts };
+  /** Where his fingers are on or near a string, for the guitar to draw it held down there. After `apply`. */
+  function pressing(): Pressed[] {
+    const found: Pressed[] = [];
+    for (const name of NAMES) {
+      const pad = off(h.pad("R", name)).divideScalar(UNIT),
+        string = clamp(Math.round((stringY(0) - pad.y) / (stringY(0) - stringY(1))), 0, 5);
+      // the skin lies on the string while the pad is at PRESS_Z and the string at its fret
+      const z = pad.z - PRESS_Z + FRET_Z - 0.3 * stringRadius(string);
+      if (z < STRING_Z && Math.abs(pad.y - stringY(string)) < 0.05) found.push({ string, x: pad.x, z });
+    }
+    return found;
+  }
+
+  return { human: h, pick, tip, grip, search, rest, apply, contacts, pressing };
 }

@@ -4,14 +4,16 @@ import { StudioAudio } from "./audio";
 import { createGuitar } from "./guitar";
 import { AMP_SHIFT, createGear } from "./gear";
 import { room } from "./room";
-import { EIGHTH_SECONDS, ROUND_BEATS, type LoopNote, type PlayedNote } from "./player";
+import { EIGHTH_SECONDS, ROUND_BEAT_SECONDS, ROUND_BEATS, ROUND_LEAD, type LoopNote, type PlayedNote } from "./player";
 import { Human } from "@audiorective/glass-kit/human";
 import { LOOKS } from "@audiorective/glass-kit/glass";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
 import man from "@audiorective/glass-kit/assets/man.bin?url";
 import { createGuitarist, SEAT } from "./guitarist";
-import { createStagehand } from "./stagehand";
-import { UNIT } from "./neck";
+import { Quality } from "@audiorective/glass-kit/quality";
+import { createStagehand, PIECES } from "./stagehand";
+import { t as say } from "../i18n";
+import { BOARD_END, pickupX, UNIT } from "./neck";
 import { chords, params, values, tones } from "./music";
 import "./style.css";
 
@@ -184,7 +186,7 @@ function trace(s: number) {
     trace: [],
     stages: [
       ["String " + (s + 1), "string" + s, [...onGuitar(-2, 3.795 - s * 0.151), 5.6, 6]],
-      ["Pickup", "pickup", [...onGuitar(-1.21 + values.pickup * 1.68, 3.35), 4.8, 10]],
+      ["Pickup", "pickup", [...onGuitar(pickupX(values.pickup), 3.35), 4.8, 10]],
       ...order.map((id, i): [string, string, Pose] => [id + (on[id] ? "" : " · bypass"), id, [-0.5 + (i - 2.5) * 1.765, 0.85, 4.35, 6.2, 60]]),
       ["Preamp", "amp", [amp, 4.1, 0, 6.2, 7]],
       ["Valves", "amp", [amp, 5, 0, 4, 4]],
@@ -211,9 +213,9 @@ function whenHeard(when: number, show: () => void) {
 function fretted(s: number, f: number, shaped = false) {
   lastString = s;
   frets[s] = f;
-  // in the demo and a loop the hands know the part already
+  // in the demo, a loop and the round the hands know the part already
   const mode = ready ? audio.player.mode.value : "idle";
-  if (!shaped && mode !== "demo" && mode !== "loop") hands.played(s, f);
+  if (!shaped && mode === "idle") hands.played(s, f);
   trace(s);
 }
 function heardNote({ string, fret, when, bend, chord: name }: PlayedNote) {
@@ -228,6 +230,8 @@ function play(s: number, f: number, v = 0.76, delay = 0, shaped = false) {
   if (f < 0) return;
   const when = audio.now + delay;
   audio.pluck(s, f, v, delay ? when : undefined);
+  // a hand's own note in the round is shown, the round's are part of what he already plays
+  if (!shaped && audio.player.mode.value === "round") hands.played(s, f);
   if (delay) whenHeard(when, () => fretted(s, f, shaped));
   else fretted(s, f, shaped);
   if (recording) {
@@ -353,7 +357,7 @@ function pick(e: PointerEvent) {
     });
     if (!visible || !hit.object.visible) continue;
     action = hit.object.userData.action || action;
-    if (action === "fret" && guitar.group.worldToLocal(hit.point.clone()).x > -2.95) action = "strum";
+    if (action === "fret" && guitar.group.worldToLocal(hit.point.clone()).x > BOARD_END - 0.02) action = "strum";
     if (action) return { action, ...guitar.hit(hit.point) };
   }
 }
@@ -426,7 +430,7 @@ canvas.onpointermove = (e) => {
   if (key === "mic") {
     set("micX", initial + dx / 2.9);
     set("distance", distance + dy / 175);
-  } else if (key === "pickup") set(key, initial + dx / 1.68);
+  } else if (key === "pickup") set(key, initial + dx / (pickupX(1) - pickupX(0)));
   else if (key in values) set(key, initial - dy / 150);
   else if (key === "fret") {
     const next = Math.max(0, Math.min(22, f + dx * 2 - dy / 42));
@@ -476,19 +480,16 @@ let width = 0,
   angle = 13,
   prev = 0,
   wide = false;
-/** Set by `window.people`: the instant of the first piece that is held. */
-let held: number | undefined;
-// the picture gets coarser while the machine cannot keep up, and is tried again twice after five smooth seconds
-let slow = 0,
-  smooth = 0,
-  quality = 1,
-  retries = 2;
+/** Set by `window.people`: the instant of a piece that is held, and the camera it is seen from. */
+let held: { seconds: number; piece: number; camera?: Camera } | undefined;
+// the picture gets coarser while the machine cannot keep up, and is tried again after smooth seconds
+const quality = new Quality();
+let fov = 26;
 function resize() {
-  slow = 0;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, 2300 / innerWidth) * quality);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, 2300 / innerWidth) * quality.scale);
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
-  camera.fov = T.MathUtils.radToDeg(2 * Math.atan(0.41 / camera.aspect));
+  camera.fov = fov = T.MathUtils.radToDeg(2 * Math.atan(0.41 / camera.aspect));
   camera.updateProjectionMatrix();
   if (wide !== camera.aspect >= 0.9) {
     wide = camera.aspect >= 0.9;
@@ -497,17 +498,21 @@ function resize() {
 }
 resize();
 window.addEventListener("resize", resize);
-/** Seconds into the demo or the loop that the listener is hearing. */
-function songTime(): number | undefined {
+/** Seconds into what the clock plays at an AudioContext time, and which of the pieces that is (none for a recorded loop). */
+function songAt(time: number): { seconds: number; piece?: number } | undefined {
   if (!ready) return;
   const mode = audio.player.mode.value;
-  if (mode === "demo") return audio.player.beatAt(audio.heard) * 2 * EIGHTH_SECONDS;
-  if (mode === "loop") return audio.player.beatAt(audio.heard) * hands.loopSeconds;
+  if (mode === "idle") return;
+  const beat = audio.player.beatAt(time);
+  if (mode === "demo") return { seconds: beat * 2 * EIGHTH_SECONDS, piece: 0 };
+  if (mode === "round") return { seconds: (beat + ROUND_LEAD) * ROUND_BEAT_SECONDS, piece: 1 };
+  return { seconds: beat * hands.loopSeconds };
 }
-/** Draws one picture. `dt` 0 jumps the camera to its view. */
-function draw(ms: number, dt: number) {
+type Camera = { from: number[]; to: number[]; fov: number };
+/** Draws one picture, `dt` seconds after the last; 0 jumps the camera and the player to where they belong. */
+function draw(ms: number, dt: number, seen?: Camera) {
   const t = ms / 1000;
-  const blend = dt ? 1 - Math.exp(-dt * 5.5) : 1;
+  const blend = dt ? 1 - Math.exp(-Math.min(0.1, dt) * 5.5) : 1;
   const levels = ready ? audio.levels() : silent;
   if (vibrato && ready) audio.pitch(lastString, frets[lastString] + 0.27 * Math.sin(t * 33));
   let at = pose(current),
@@ -515,7 +520,8 @@ function draw(ms: number, dt: number) {
     inside = transparent;
   meter.hidden = true;
   if (follow) {
-    const elapsed = ms - follow.start;
+    // the picture's own time can be a moment before the note that started this
+    const elapsed = Math.max(0, ms - follow.start);
     if (elapsed < 1400 || !follow.trace.length) follow.trace.push(levels);
     const progress = elapsed / 850,
       stage = follow.stages[Math.floor(progress)];
@@ -554,38 +560,38 @@ function draw(ms: number, dt: number) {
     .multiplyScalar((width / 0.82) * UNIT)
     .add(target);
   camera.lookAt(target);
+  camera.fov = fov;
+  if (seen) {
+    camera.position.fromArray(seen.from);
+    camera.lookAt(focus.fromArray(seen.to));
+    camera.fov = seen.fov;
+  }
+  camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
-  const song = held ?? songTime();
   let contacts: Record<string, number>;
   if (held !== undefined) {
-    const shown = hands.fretsAt(held);
-    guitar.update(held, shown, silent, values.pickup);
-    contacts = hands.song(held, values.pluck, held, 0);
+    contacts = hands.song(held.piece, held.seconds, values.pluck, held.seconds, 0);
   } else {
-    guitar.update(t, frets, levels, values.pickup);
-    contacts =
-      song === undefined
-        ? hands.live(t, values.pluck, dt, vibrato)
-        : hands.song(song, values.pluck, t, dt, ready && audio.player.mode.value === "loop");
+    const song = songAt(audio.heard);
+    contacts = !song
+      ? hands.live(t, values.pluck, dt, vibrato)
+      : song.piece === undefined
+        ? hands.looping(song.seconds, values.pluck, t, dt)
+        : song.piece === 1 && hands.byHand
+          ? hands.live(t, values.pluck, dt, vibrato)
+          : hands.song(song.piece, song.seconds, values.pluck, t, dt);
   }
-  gear.update(held ?? t, values, order, on, follow?.trace[traceIndex] ?? levels, inside);
+  // the strings lie where his fingers have just been put
+  guitar.update(held?.seconds ?? t, guitarist.pressing(), held ? hands.strings(held.piece, held.seconds) : levels, values.pickup);
+  gear.update(held?.seconds ?? t, values, order, on, follow?.trace[traceIndex] ?? levels, inside, held !== undefined);
   pass.render();
   return contacts;
 }
 function frame(ms: number) {
-  const dt = prev ? Math.min(0.1, (ms - prev) / 1000) : 0;
+  // the player needs the real time, also on a machine that draws a few pictures a second: his hands belong to the music
+  const dt = prev ? Math.min(1, (ms - prev) / 1000) : 0;
   prev = ms;
-  slow = dt > 0.04 ? slow + 1 : Math.max(0, slow - 0.25);
-  smooth = dt && dt < 0.025 ? smooth + dt : 0;
-  if (slow > 14 && quality > 0.5) {
-    quality *= 0.75;
-    resize();
-  } else if (quality < 1 && smooth > 5 && retries > 0) {
-    quality = 1;
-    retries--;
-    smooth = 0;
-    resize();
-  }
+  if (held === undefined && quality.step(Math.min(0.1, dt))) resize();
   if (held === undefined) draw(ms, dt);
   people.ready = true;
   requestAnimationFrame(frame);
@@ -593,21 +599,36 @@ function frame(ms: number) {
 const people = {
   ready: false,
   views,
+  get pieces() {
+    return PIECES.map(({ title, seconds }) => ({ title: say(title), seconds }));
+  },
   show(name: string) {
     view(name);
     width = 0;
-    draw(performance.now(), 0);
+    draw(performance.now(), 0, held?.camera);
   },
-  /** Draws that instant of the demo in the shown view and holds it. */
-  at(seconds: number) {
-    held = seconds;
-    return { contacts: draw(performance.now(), 0) };
+  /** Draws that instant of a piece and holds it; `camera` in metres of the room, else the shown view. */
+  at(seconds: number, camera?: Camera, piece = 0) {
+    held = { seconds, piece, camera };
+    // a held picture is never coarse
+    if (quality.scale < 1) {
+      quality.scale = 1;
+      resize();
+    }
+    return { contacts: draw(performance.now(), 0, camera) };
   },
   release() {
     held = undefined;
     prev = 0;
+    width = 0;
+  },
+  /** The second of the piece that belongs to AudioContext time `context`, while one of them plays. */
+  song(): { seconds: number; context: number } | null {
+    const context = ready ? audio.now : 0;
+    const song = songAt(context);
+    return song?.piece === undefined ? null : { seconds: song.seconds, context };
   },
 };
-window.addEventListener("resize", () => held !== undefined && draw(performance.now(), 0));
+window.addEventListener("resize", () => held !== undefined && draw(performance.now(), 0, held.camera));
 (window as unknown as { people: typeof people }).people = people;
 requestAnimationFrame(frame);

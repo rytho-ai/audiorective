@@ -6,10 +6,13 @@ import { attachRenderer, openAudio, channel } from "./audio.js";
 import { Human } from "@audiorective/glass-kit/human";
 import { LOOKS } from "@audiorective/glass-kit/glass";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
+import { Quality } from "@audiorective/glass-kit/quality";
 import woman from "@audiorective/glass-kit/assets/woman.bin?url";
 import { buildHorn } from "./horn.js";
+import { createBackdrop, lightPlayer } from "./light.js";
 import { createTrumpeter } from "./trumpeter.js";
-import { createHand, createJoin, plan, songFrame } from "./motion.js";
+import { combos, melodies } from "./score.js";
+import { createPerformer, plan, songFrame } from "./motion.js";
 const B = await import("three");
 const $ = (id) => document.getElementById(id),
   canvas = $("stage"),
@@ -20,29 +23,17 @@ await new Promise((resolve) => setTimeout(resolve, max(0, 440 - performance.now(
 const scene = new B.Scene(),
   camera = new B.PerspectiveCamera(22, 2, 0.02, 40);
 const renderer = new B.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-// The picture gets coarser while the machine cannot keep up; after five smooth seconds it is tried sharp again, a few times.
-let quality = 1,
-  slow = 0,
-  smooth = 0,
-  retries = 3;
-function pace(ms) {
-  slow = ms > 45 ? slow + 1 : max(0, slow - 0.25);
-  smooth = ms < 25 ? smooth + ms / 1000 : 0;
-  if (slow > 14 && quality > 0.5) {
-    quality *= 0.75;
-    slow = 0;
-  } else if (quality < 1 && smooth > 5 && retries > 0) {
-    quality = 1;
-    smooth = 0;
-    retries--;
-  } else return;
-  resize();
-}
+renderer.toneMapping = B.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+// The picture gets coarser while the machine cannot keep up; a picture held for a film is always drawn in full.
+const sharpness = new Quality();
+let frozen = false;
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   if (!w || !h) return;
-  renderer.setDrawingBufferSize(w, h, min(1.6, 1700 / w, devicePixelRatio) * quality);
+  const ratio = frozen ? min(2, devicePixelRatio) : min(1.6, 2300 / w, devicePixelRatio) * sharpness.scale;
+  renderer.setDrawingBufferSize(w, h, ratio);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
 }
@@ -84,48 +75,15 @@ for (let [x, y, z, col, p] of [
   light.position.set(x, y, z);
   scene.add(light);
 }
-// The room behind her: the figure's soft lights, drawn in the scene so that the glass can bend them.
-const backdrop = new B.Mesh(
-  new B.PlaneGeometry(2, 2),
-  new B.ShaderMaterial({
-    depthWrite: false,
-    uniforms: { size: { value: new B.Vector2(1, 1) } },
-    vertexShader: "void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }",
-    fragmentShader: `uniform vec2 size;
-float ellipse(vec2 p, vec2 at) { return length((p - at) / (1.4142 * max(at, 1.0 - at))); }
-float spot(vec2 p, vec2 at, float a, float b) {
-  float far = length(max(at, 1.0 - at) * size);
-  return 1.0 - smoothstep(a * far - 5.0, b * far + 5.0, length((p - at) * size));
-}
-void main() {
-  vec2 p = gl_FragCoord.xy / size; p.y = 1.0 - p.y;
-  vec3 c = mix(vec3(0.075, 0.188, 0.278), vec3(0.024, 0.035, 0.075), clamp(ellipse(p, vec2(0.3, 0.55)) / 0.72, 0.0, 1.0));
-  c = mix(c, vec3(0.412, 0.227, 0.133), 0.18 * clamp(1.0 - ellipse(p, vec2(0.8, 0.52)) / 0.46, 0.0, 1.0));
-  c = mix(c, vec3(1.0, 0.851, 0.553), 0.24 * spot(p, vec2(0.91, 0.24), 0.008, 0.013));
-  c = mix(c, vec3(1.0, 0.596, 0.275), 0.14 * spot(p, vec2(0.87, 0.20), 0.015, 0.021));
-  c = mix(c, vec3(1.0, 0.600, 0.267), 0.14 * spot(p, vec2(0.72, 0.83), 0.01, 0.016));
-  c = mix(c, vec3(1.0, 0.855, 0.561), 0.11 * spot(p, vec2(0.76, 0.79), 0.015, 0.02));
-  c = mix(c, vec3(0.416, 0.812, 0.973), 0.15 * spot(p, vec2(0.32, 0.13), 0.011, 0.016));
-  c = mix(c, vec3(0.459, 0.773, 0.965), 0.12 * spot(p, vec2(0.35, 0.20), 0.018, 0.024));
-  gl_FragColor = vec4(pow(c, vec3(2.2)), 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`,
-  }),
-);
-backdrop.frustumCulled = false;
-backdrop.renderOrder = -10;
-backdrop.onBeforeRender = (r) => {
-  const target = r.getRenderTarget();
-  if (target) backdrop.material.uniforms.size.value.set(target.width, target.height);
-};
-scene.add(backdrop);
+const backdrop = createBackdrop();
+scene.add(backdrop.mesh);
 // The trumpet is built in its own units and hung on the player in metres.
 const horn = buildHorn();
 const { valves, pickable, ripples, bendTube, firstSlide, secondSlide, thirdSlide, bowTube, by, bz } = horn;
 scene.add(horn.group);
 const human = await Human.load({ url: woman, look: LOOKS.ice });
 const trumpeter = createTrumpeter(human, horn);
+const followHands = lightPlayer(human, horn);
 const pass = new GlassPass(renderer, scene, camera, studioLights(["#fff1da", "#96d5ff", "#ffdcad", "#bfe2ff"]));
 pass.add(human);
 function seq(n, fn) {
@@ -135,7 +93,6 @@ function sqrtSafe(x) {
   return Math.sqrt(max(0, x));
 }
 
-const combos = ["", "123", "13", "23", "12", "1", "2", "", "23", "12", "1", "2", "", "12", "1", "2", "", "1", "2", "", "23", "12", "1", "2", ""];
 const note = (n) => "C C♯ D E♭ E F F♯ G A♭ A B♭ B".split(" ")[n % 12] + (Math.floor(n / 12) - 1);
 let ac,
   master,
@@ -417,61 +374,6 @@ window.addEventListener("pagehide", () => {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && (mic || pending)) closeMic();
 });
-const melodies = [
-  [
-    [60, 1],
-    [63, 0.5],
-    [65, 0.5],
-    [67, 1.5],
-    [0, 0.5],
-    [70, 0.75],
-    [69, 0.25],
-    [67, 0.5],
-    [65, 0.5],
-    [63, 1.5],
-    [0, 0.5],
-    [60, 0.5],
-    [63, 0.5],
-    [67, 1],
-    [72, 1.5],
-    [70, 0.5],
-    [67, 1],
-    [65, 0.75],
-    [63, 0.25],
-    [60, 1.5],
-    [0, 0.5],
-    [65, 1],
-    [67, 0.5],
-    [70, 0.5],
-    [72, 2],
-    [0, 1],
-  ],
-  [
-    [60, 0.5],
-    [60, 0.5],
-    [67, 1],
-    [67, 0.5],
-    [64, 0.5],
-    [67, 1],
-    [72, 1.5],
-    [0, 0.5],
-    [72, 0.5],
-    [74, 0.5],
-    [76, 1],
-    [74, 0.5],
-    [72, 0.5],
-    [67, 1],
-    [64, 1],
-    [0, 0.5],
-    [67, 0.5],
-    [72, 0.5],
-    [76, 0.5],
-    [79, 1.5],
-    [76, 0.5],
-    [72, 2],
-    [0, 1],
-  ],
-];
 // The player's fingers and breath follow what is heard. A stop takes back what is still waiting.
 const waiting = new Set();
 function whenHeard(when, show) {
@@ -498,6 +400,8 @@ function stop() {
   token++;
   hold();
   playing = false;
+  performer.sniff.drop();
+  breathing = 0;
   held.clear();
   continuous = false;
   dragId = null;
@@ -559,6 +463,8 @@ function begin() {
   // Queue the first notes now instead of at the next tick, which a slow frame can hold up.
   transport.start(ac.currentTime + 0.05);
   transport.refresh();
+  // she has until that note is heard to take her breath
+  performer.sniff.due(0.05 + max(0, ac.currentTime - timeMapOf(ac).heard));
 }
 $("play").onclick = async () => {
   if (playing) {
@@ -678,8 +584,8 @@ const VIEWS = [
     margin: 1.02,
   },
   { from: [-0.9, 0.1, 0.43], points: () => box(0, 1.49, 0.17, 0.02, 0.07, 0.085), margin: 1.05 },
-  // from her left and above, where her own arm does not stand before the fingertips
-  { from: [0.72, 0.42, 0.62], points: () => [...box(-0.02, 1.46, 0.33, 0.045, 0.075, 0.06), at(0, 1.53, 0.12)], margin: 1.05 },
+  // from her left and above, where her own arm does not stand before the fingertips; her eyes and brows belong to it
+  { from: [0.72, 0.42, 0.62], points: () => [...box(-0.02, 1.46, 0.33, 0.045, 0.075, 0.06), at(0, 1.6, 0.06)], margin: 1.05 },
   { from: [0.46, 0.05, 0.88], points: () => [...box(0, 1.42, 0.61, 0.066, 0.068, 0.02), at(0, 1.665, 0.06), at(-0.05, 1.5, 0.33)], margin: 1.08 },
 ];
 const goal = { position: new V(), target: new V() },
@@ -716,8 +622,8 @@ const traceScene = new B.Scene(),
 traceScene.add(trace);
 trace.matrixAutoUpdate = false;
 trace.visible = false;
-const glow = new B.MeshBasicMaterial({ color: 0x39faff, transparent: true, depthTest: false, depthWrite: false });
-const bead = new B.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, depthWrite: false });
+const glow = new B.MeshBasicMaterial({ color: 0x39faff, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+const bead = new B.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
 const pulses = seq(23, () => {
   const dot = new B.Mesh(new B.SphereGeometry(0.044, 10, 8), bead);
   trace.add(dot);
@@ -732,12 +638,13 @@ $("flow").onclick = () => {
   $("flow").classList.toggle("on", trace.visible);
   $("flow").setAttribute("aria-pressed", trace.visible);
 };
-function airPath(dt) {
+/** `down`: the valves down in this picture, such as "13". */
+function airPath(dt, down) {
   if (!trace.visible) return;
-  if (active !== lastMask) {
-    lastMask = active;
+  if (down !== lastMask) {
+    lastMask = down;
     const pts = (mesh) => mesh.geometry.parameters.path.points;
-    const branch = (i, mesh) => (active.includes(String(i)) ? pts(mesh).slice().reverse() : []);
+    const branch = (i, mesh) => (down.includes(String(i)) ? pts(mesh).slice().reverse() : []);
     const curve = new B.CatmullRomCurve3([
       new V(-3.59, by, bz),
       new V(-1, by, bz),
@@ -769,40 +676,67 @@ function airPath(dt) {
 }
 // ---- the player: the song when a piece plays, her own hands otherwise
 const pieces = melodies.map((melody) => plan(melody, (n) => combos[n - 60]));
-const handFrame = createHand(),
-  join = createJoin();
-let frozen = false,
-  life = 0,
-  was = { song: false, piece: 0, bpm: 0, seconds: 0 };
-// She takes her breath while Play is about to be pressed: the first note comes at once.
+const performer = createPerformer();
+let life = 0;
+// She takes her breath while Play is about to be pressed, and again as it goes down: the first note comes at once.
 let breathing = 0;
-$("play").addEventListener("pointerenter", () => (breathing = performance.now() + 2500));
-$("play").addEventListener("pointerdown", () => (breathing = performance.now() + 2500));
+$("play").addEventListener("pointerenter", () => !playing && (breathing = performance.now() + 2500));
 $("play").addEventListener("pointerleave", () => (breathing = 0));
+$("play").addEventListener("pointerdown", () => !playing && performer.sniff.press());
+$("play").addEventListener("keydown", (e) => e.key === "Enter" && !playing && performer.sniff.press());
+// a press that was drawn off the button plays nothing
+for (const type of ["pointerup", "pointercancel"])
+  window.addEventListener(type, () =>
+    setTimeout(() => {
+      if (!playing && $("play").textContent !== "Loading…") performer.sniff.drop();
+    }, 60),
+  );
 trumpeter.prepare();
+/** The song second sounding at audio-context time `context`, while a piece plays. */
+function songAt(context) {
+  return (transport.timeline.timeToBeat(context) * 60) / +$("bpm").value;
+}
+const sounding = () => playing && transport?.timeline.state.value === "playing";
 function playerFrame(dt, passed) {
-  const bpm = +$("bpm").value,
-    piece = $("song").selectedIndex;
-  const song = playing && transport?.timeline.state.value === "playing";
-  const seconds = song ? (transport.timeline.timeToBeat(timeMapOf(ac).heard) * 60) / bpm : 0;
+  const piece = $("song").selectedIndex;
   life += dt;
-  const about = !playing && performance.now() < breathing;
-  const hand = handFrame(active, noteOn, force, dt, life, about);
-  const jumped = song !== was.song || (song && (piece !== was.piece || bpm !== was.bpm || abs(seconds - was.seconds - passed) > 0.15));
-  was = { song, piece, bpm, seconds };
-  return join(song ? songFrame(pieces[piece], seconds, bpm, life) : hand, jumped, dt);
+  return performer.step(
+    {
+      song: sounding() ? pieces[piece] : null,
+      seconds: sounding() ? songAt(timeMapOf(ac).heard) : 0,
+      bpm: +$("bpm").value,
+      piece,
+      active,
+      note: noteOn,
+      force,
+      about: !playing && performance.now() < breathing,
+    },
+    dt,
+    passed,
+  );
 }
 function draw(frame, dt) {
   trumpeter.pose(frame);
+  followHands();
   valves.forEach((m, i) => (m.position.y = -0.31 * frame.depth[i]));
   trace.matrix.copy(horn.group.matrix);
-  airPath(dt);
+  airPath(dt, seq(3, (i) => (frame.depth[i] > 0.5 ? i + 1 : "")).join(""));
   for (let i = 0; i < 3; i++) {
     const key = valves[i].children.at(-1);
-    key.material.emissive.setRGB(0.74, 0.24, 0.023).multiplyScalar(frame.depth[i] * 0.99);
+    key.material.emissive.setRGB(0.74, 0.24, 0.023).multiplyScalar(frame.depth[i] * 0.16); // a pressed button warms up
   }
 }
+/** The rings of sound leaving the bell, `at` their way, `loud` 0 to 1. */
+function ring(at, loud) {
+  ripples.forEach((o, i) => {
+    const u = (at + i * 0.25) % 1;
+    o.position.x = 4.03 + u * 1.25;
+    o.scale.setScalar(0.986 + u * 0.47);
+    o.material.opacity = loud * 0.64 * sin(PI * u);
+  });
+}
 function render() {
+  backdrop.place(camera);
   pass.render();
   if (trace.visible) {
     renderer.clearDepth();
@@ -811,7 +745,7 @@ function render() {
 }
 function animate(ms) {
   const dt = clamp((ms - prior) * 0.001, 0, 0.1);
-  if (prior && !frozen) pace(ms - prior);
+  if (prior && !frozen && sharpness.step((ms - prior) / 1000)) resize();
   const push = noteOn ? 0.29 + (0.71 * force) / 100 : 0;
   breath += (push - breath) * (1 - exp(-dt * (noteOn ? 32 : 12)));
   if (!frozen) {
@@ -861,12 +795,7 @@ function animate(ms) {
     }
     amplitude += (clamp(sqrtSafe(power / wave.length) * 6) - amplitude) * (1 - exp(-dt * 13));
   }
-  ripples.forEach((ring, i) => {
-    const u = (ms * 0.0011 + i * 0.25) % 1;
-    ring.position.x = 4.03 + u * 1.25;
-    ring.scale.setScalar(0.986 + u * 0.47);
-    ring.material.opacity = amplitude * 0.64 * sin(PI * u);
-  });
+  if (!frozen) ring(ms * 0.0011, amplitude);
   if (!frozen) render();
   requestAnimationFrame(animate);
 }
@@ -886,29 +815,51 @@ window.hornStatus = () => ({
   samples: samples.size,
   depth: valves.map((v) => v.position.y),
 });
-// For looking at her closely: a view by name (or a camera), and one instant of the first piece held still.
+// For looking at her closely and for film: a view by name (or a camera), and any instant of a piece held still.
 let shot = 0;
 window.people = {
   ready: true,
   views: names,
-  show(name) {
-    if (typeof name === "string" && !names.includes(name)) throw new Error(`No view "${name}". There are ${names.join(", ")}.`);
-    shot = typeof name === "string" ? names.indexOf(name) : name;
-    if (typeof shot === "number") setView(shot);
+  get pieces() {
+    const spb = 60 / +$("bpm").value;
+    return pieces.map((p, i) => ({ title: $("song").options[i].text, seconds: p.beats * spb }));
   },
-  at(seconds) {
+  show(view) {
+    if (typeof view === "string" && !names.includes(view)) throw new Error(`No view "${view}". There are ${names.join(", ")}.`);
+    shot = view;
+    if (typeof view === "string") setView(names.indexOf(view));
+    else if (typeof view === "number") setView(view);
+  },
+  /** Draws that instant of a piece and holds it; `camera` is `{ from, to, fov }` in metres of the room. */
+  at(seconds, cam = typeof shot === "object" ? shot : undefined, piece = 0) {
     frozen = true;
     resize();
-    if (typeof shot === "number") framing(0, VIEWS[shot]);
-    else framing(0, { from: shot.from, points: () => shot.points.map((p) => at(...p)), margin: 1 });
+    camera.fov = cam?.fov ?? 22;
+    camera.updateProjectionMatrix();
+    if (cam) {
+      camera.position.set(...cam.from);
+      look.set(...cam.to);
+      camera.lookAt(look);
+    } else framing(0, VIEWS[view]);
     const bpm = +$("bpm").value;
-    const frame = songFrame(pieces[0], seconds, bpm);
+    const frame = songFrame(pieces[piece], seconds, bpm);
+    // nothing carried over from the pictures before: the light in her, the pulses and the rings all come from the instant
+    const blowing = min(1, frame.puff);
+    breath = blowing * 0.7;
+    phase = (((seconds * 0.9) % 1) + 1) % 1;
     draw(frame, 0);
+    ring(seconds * 1.1 + 1000, blowing * 0.45);
     render();
-    return { contacts: trumpeter.contacts(frame.depth) };
+    return { contacts: trumpeter.contacts(frame) };
   },
   release() {
+    if (!frozen) return;
     frozen = false;
+    camera.fov = 22;
+    resize();
+  },
+  song() {
+    return sounding() ? { seconds: songAt(ac.currentTime), context: ac.currentTime } : null;
   },
 };
 $("play").disabled = false;

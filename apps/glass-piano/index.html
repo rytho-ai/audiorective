@@ -103,18 +103,16 @@
       text-shadow: 0 1px 5px #000;
       color: #ffe2bc;
     }
+    /* under the picture: words never cover him */
     #msg {
-      position: absolute;
-      bottom: 4%;
-      width: 100%;
+      padding: 12px 3.2% 0;
       text-align: center;
-      color: #e5eaf1;
-      text-shadow: 0 1px 6px #000;
-      pointer-events: none;
+      color: #c6d0dd;
+      background: #10141b;
+      border-top: 1px solid #282e39;
     }
     footer {
       background: #0e121a;
-      border-top: 1px solid #282e39;
       padding-bottom: 20px;
     }
     section {
@@ -154,13 +152,18 @@
     #only {
       position: absolute;
       right: 16px;
-      bottom: 14px;
+      top: 14px;
       padding: 8px 13px;
       background: #101827aa;
       opacity: 0.7;
     }
     .clean :is(header, footer, #msg, #info) {
       display: none;
+    }
+    /* the hammers fill the top of the picture */
+    .inside #only {
+      top: auto;
+      bottom: 14px;
     }
     .clean #only {
       opacity: 0;
@@ -198,7 +201,7 @@
       }
       #msg {
         font-size: 12px;
-        padding: 0 80px 0 8px;
+        padding-top: 6px;
       }
       figure {
         min-height: 160px;
@@ -225,11 +228,6 @@
         flex: none;
         height: 52vw;
         min-height: 200px;
-      }
-      #msg {
-        position: static;
-        background: #0e121a;
-        padding: 10px;
       }
       #only {
         display: none;
@@ -365,7 +363,7 @@
     }
     @media (max-width: 760px) and (orientation: portrait) {
       figure {
-        height: min(70vw, 36dvh);
+        height: min(92vw, 44dvh);
       }
       footer #touchKeys {
         display: flex;
@@ -431,9 +429,9 @@
     <figure>
       <canvas id="piano"></canvas>
       <div id="info"></div>
-      <div id="msg">Preparing the piano…</div>
       <button id="only" title="Esc Restore">Clean view</button>
     </figure>
+    <div id="msg">Preparing the piano…</div>
     <footer>
       <section>
         <span id="bar">01 / 16</span><input type="range" aria-label="Track position" id="pos" min="0" max="127.99" step=".01" value="0" /><span

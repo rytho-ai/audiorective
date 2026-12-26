@@ -45,9 +45,11 @@ Use `playSound` to begin a note. The app subtracts valve offsets from the breath
 
 ### Let the player follow the music
 
-A `Clock` queues each note of a piece with its breath pressure and its release. The fingers and the breath meter move through `atHeard`, when the listener hears the note. The tempo slider moves the notes still waiting.
+A `Clock` queues each note of a piece with its breath pressure and its release. The breath meter moves through `atHeard`, when the listener hears the note, and the player is drawn from the song second being heard (`timeMapOf`). The tempo slider moves the notes still waiting.
 
-[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`schedule()`](./src/main.js)
+The player is a standing woman in blue glass from the private glass kit. The rim stays on her closed lips, both hands hold the horn, each finger goes down with its valve before the note, and she breathes in before every phrase, also in the short time between pressing Play and hearing the first note: her jaw drops under the rim, her shoulders and the horn come up, and both settle as the note begins. In a rest her right hand loosens and her eyes come up.
+
+[Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`schedule()`](./src/main.js) · [`createPerformer()`](./src/motion.js)
 
 ## Run locally
 

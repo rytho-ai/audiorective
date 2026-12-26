@@ -5,7 +5,23 @@
  */
 import type { Human, Side } from "@audiorective/glass-kit/human";
 import * as THREE from "three";
-import { behind, STRING_Z, stringY, UNIT } from "./neck";
+import {
+  behind,
+  BOARD_END,
+  BOARD_Z,
+  GUARD_Z,
+  NECK_BACK,
+  NECK_HIGH,
+  NECK_LOW,
+  NECK_PICKUP,
+  neckBack,
+  PICKUP_WIDE,
+  PICKUP_Z,
+  PRESS_Z,
+  STRING_Z,
+  stringY,
+  UNIT,
+} from "./neck";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const NAMES = ["index", "middle", "ring", "pinky"] as const;
@@ -45,9 +61,40 @@ export interface HandShape {
   /** Where the fingers point and the palm looks at rest. */
   forward: Three;
   palm: Three;
+  /** Points on the skin of the palm and back of the hand, from the wrist at rest: what of the hand can go into the wood. */
+  skin: Three[];
 }
 
-export function measureHand(h: Pick<Human, "rest" | "restTail">, s: Side): HandShape {
+/** Points spread over the skin that moves with the wrist alone, from the wrist. */
+function handSkin(h: Pick<Human, "rest" | "meshes">, s: Side, count: number): Three[] {
+  const mesh = h.meshes.skin!,
+    { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+  const mine = new RegExp(`^(wrist|metacarpal\\d)\\.${s}$`),
+    wrist = h.rest[`wrist.${s}`]!;
+  const all: THREE.Vector3[] = [];
+  for (let i = 0; i < position!.count; i++) {
+    let weight = 0;
+    for (let c = 0; c < 4; c++) if (mine.test(mesh.skeleton.bones[skinIndex!.getComponent(i, c)]!.name)) weight += skinWeight!.getComponent(i, c);
+    if (weight > 0.45)
+      all.push(
+        V()
+          .fromBufferAttribute(position as THREE.BufferAttribute, i)
+          .sub(wrist),
+      );
+  }
+  // each next one is the point farthest from all that are taken
+  const far = all.map((p) => p.length()),
+    out: Three[] = [];
+  while (out.length < Math.min(count, all.length)) {
+    const best = far.indexOf(Math.max(...far)),
+      p = all[best]!;
+    out.push(p.toArray() as Three);
+    all.forEach((q, i) => (far[i] = Math.min(far[i]!, q.distanceTo(p))));
+  }
+  return out;
+}
+
+export function measureHand(h: Pick<Human, "rest" | "restTail" | "meshes">, s: Side): HandShape {
   const rest = (name: string) => h.rest[`${name}.${s}`]!,
     wrist = rest("wrist");
   const forward = rest("finger3-1").clone().sub(wrist).normalize();
@@ -108,6 +155,7 @@ export function measureHand(h: Pick<Human, "rest" | "restTail">, s: Side): HandS
     thumb: rest("finger1-1").clone().sub(wrist).toArray() as Three,
     forward: forward.toArray() as Three,
     palm: palm.toArray() as Three,
+    skin: handSkin(h, s, 90),
   };
 }
 
@@ -278,42 +326,32 @@ export interface Grip {
   pads: THREE.Vector3[];
   down: boolean[];
   curls: Curl[];
-  /** Metres the worst pressing pad is off, and the deepest any two fingers or the neck go into each other. */
+  /** Metres the worst pressing pad is off, and the deepest any two fingers go into each other or into the wood. */
   miss: number;
   deep: number;
   /** Radians between the forearm and the hand. */
   bend: number;
   /** 0 with the thumb behind the neck, 1 high up where the hand comes over the body. */
   over: number;
+  /** What the search was left with: less is better. */
+  cost: number;
   x: Float64Array;
 }
 
-/** The neck, metres. */
-const BOARD = 0.304 * UNIT,
-  BACK = -0.3 * UNIT,
-  EDGE = 2.91 * UNIT,
-  TOP = 3.93 * UNIT,
-  WIRE = STRING_Z * UNIT;
+/** The neck and the strings, metres; `HELD` is how high the pad of a pressing finger is. */
+const BOARD = BOARD_Z * UNIT,
+  BACK = NECK_BACK * UNIT,
+  EDGE = NECK_LOW * UNIT,
+  TOP = NECK_HIGH * UNIT,
+  WIRE = STRING_Z * UNIT,
+  HELD = PRESS_Z * UNIT;
+/** The faces of the body with the plate on it, and how far its rounded edge stands outside the outline (see guitar.ts). */
+const BELLY = -0.63 * UNIT,
+  FACE = GUARD_Z * UNIT,
+  BEVEL = 0.12 * UNIT;
 
-/** How far a point is from the neck, less than 0 inside it. */
-function neckGap(y: number, z: number): number {
-  const dy = Math.max(EDGE - y, y - TOP),
-    dz = Math.max(BACK - z, z - BOARD);
-  return dy > 0 && dz > 0 ? Math.hypot(dy, dz) : Math.max(dy, dz);
-}
-
-/** The same for a hand in front of the neck. */
-const neckFront = (y: number, z: number) => {
-  const dy = Math.max(EDGE - y, y - TOP),
-    dz = z - BOARD;
-  return dy > 0 && dz > 0 ? Math.hypot(dy, dz) : Math.max(dy, dz);
-};
-
-/** How far a point is from the guitar's body, less than 0 inside it. Its edge is round: it stands out a little half way through. */
-function bodyGap(edge: readonly THREE.Vector2[], x: number, y: number, z: number, ahead: boolean): number {
-  // a hand that comes over the body from the front has no way round behind it
-  const dz = ahead ? z - 0.2 * UNIT : Math.max(-0.63 * UNIT - z, z - 0.2 * UNIT);
-  if (dz > 0.06) return dz;
+/** How far (x, y) is outside a closed line, less than 0 inside it. */
+function outlineGap(edge: readonly { x: number; y: number }[], x: number, y: number): number {
   let near = Infinity,
     inside = false;
   for (let i = 0, j = edge.length - 1; i < edge.length; j = i++) {
@@ -325,8 +363,68 @@ function bodyGap(edge: readonly THREE.Vector2[], x: number, y: number, z: number
     near = Math.min(near, (x - a.x - ex * u) ** 2 + (y - a.y - ey * u) ** 2);
     if (a.y > y !== b.y > y && x < (ex * (y - a.y)) / ey + a.x) inside = !inside;
   }
-  const d = Math.sqrt(near) * (inside ? -1 : 1) - 0.1 * UNIT;
+  return Math.sqrt(near) * (inside ? -1 : 1);
+}
+
+/** `outlineGap` on a grid, made once: a grip is searched with tens of thousands of points. Outside the grid it is `FAR`. */
+const FAR = 0.06;
+function field(edge: readonly { x: number; y: number }[], x0: number, y0: number, wide: number, high: number, step: number) {
+  const columns = Math.ceil(wide / step) + 1,
+    rows = Math.ceil(high / step) + 1,
+    map = new Float32Array(columns * rows);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < columns; i++) map[j * columns + i] = outlineGap(edge, x0 + i * step, y0 + j * step);
+  return (x: number, y: number): number => {
+    const u = (x - x0) / step,
+      v = (y - y0) / step;
+    if (!(u >= 0 && v >= 0 && u < columns - 1 && v < rows - 1)) return FAR;
+    const i = Math.floor(u),
+      j = Math.floor(v),
+      at = j * columns + i,
+      a = u - i,
+      b = v - j;
+    return (map[at]! * (1 - a) + map[at + 1]! * a) * (1 - b) + (map[at + columns]! * (1 - a) + map[at + columns + 1]! * a) * b;
+  };
+}
+/** How far a point is from the neck, less than 0 inside it. */
+const neckGap = field(
+  [...neckBack, [NECK_HIGH, BOARD_Z] as const, [NECK_LOW, BOARD_Z] as const].map(([y, z]) => ({ x: y * UNIT, y: z * UNIT })),
+  EDGE - FAR,
+  BACK - FAR,
+  TOP - EDGE + 2 * FAR,
+  BOARD - BACK + 2 * FAR,
+  0.001,
+);
+const bodies = new WeakMap<readonly THREE.Vector2[], ReturnType<typeof field>>();
+/** The same for the body, on the side of the neck a hand can come to. */
+function bodyGap(edge: readonly THREE.Vector2[], x: number, y: number, z: number): number {
+  const dz = Math.max(BELLY - z, z - FACE);
+  if (dz > FAR) return FAR;
+  let found = bodies.get(edge);
+  if (!found) bodies.set(edge, (found = field(edge, -4.8 * UNIT, -0.1 * UNIT, 8 * UNIT, 6.8 * UNIT, 0.0025)));
+  const d = found(x, y) - BEVEL;
   return dz > 0 && d > 0 ? Math.hypot(dz, d) : Math.max(dz, d);
+}
+/** How far a point is from a box that is open downwards. */
+function boxGap(x: number, y: number, z: number, x0: number, x1: number, y0: number, y1: number, top: number): number {
+  const dx = Math.max(x0 - x, x - x1),
+    dy = Math.max(y0 - y, y - y1),
+    dz = z - top,
+    most = Math.max(dx, dy, dz);
+  return most <= 0 ? most : Math.hypot(Math.max(0, dx), Math.max(0, dy), Math.max(0, dz));
+}
+
+/** How far a point is from anything solid of the guitar: the neck with its board, which ends over the body, the body and the pickup. */
+export function woodGap(edge: readonly THREE.Vector2[], x: number, y: number, z: number): number {
+  const along = x - BOARD_END * UNIT,
+    across = neckGap(y, z);
+  const neck = along > 0 ? (across > 0 ? Math.hypot(along, across) : along) : across;
+  const half = PICKUP_WIDE / 2;
+  const pickup = boxGap(x, y, z, (NECK_PICKUP - half) * UNIT, (NECK_PICKUP + half) * UNIT, 2.61 * UNIT, 4.23 * UNIT, PICKUP_Z * UNIT);
+  return Math.min(neck, pickup, bodyGap(edge, x, y, z));
+}
+/** The same with the strings: what does not press one may not reach through them. */
+function stringGap(edge: readonly THREE.Vector2[], x: number, y: number, z: number): number {
+  return Math.min(woodGap(edge, x, y, z), boxGap(x, y, z, -1, 1.2 * UNIT, stringY(5.2) * UNIT, stringY(-0.2) * UNIT, WIRE + 0.0008));
 }
 
 /** How a relaxed hand reaches the neck: found by trial on this guitar (see `place`). */
@@ -334,7 +432,7 @@ export const ease = {
   forward: [-0.1, 0.62, 0.72] as Three,
   palm: [-0.15, 0.72, -0.62] as Three,
   /** Which way the upper arm hangs: to his side, down, to the front. */
-  elbow: [0.35, 0.9, 0.2] as Three,
+  elbow: [0.72, 0.68, 0.2] as Three,
   /** Middle of the knuckles below the string and in front of it, metres. */
   below: 0.05,
   front: 0.012,
@@ -342,18 +440,23 @@ export const ease = {
   over: {
     forward: [0.3, 0.9, 0] as Three,
     palm: [0, 0.05, -1] as Three,
-    elbow: [0.55, 0.6, 0.6] as Three,
+    elbow: [0.45, 0.45, 0.8] as Three,
     below: 0.062,
-    front: 0.03,
+    front: 0.046,
   },
 };
 const blend = (a: Three, b: Three, k: number) => a.map((v, i) => v + (b[i]! - v) * k) as Three;
 
 /** Places along the forearm, from the wrist, and half its thickness there. */
 const ARM = [
-  [0, 0.022],
-  [0.3, 0.029],
-  [0.6, 0.038],
+  [0, 0.025],
+  [0.1, 0.027],
+  [0.2, 0.029],
+  [0.3, 0.032],
+  [0.4, 0.035],
+  [0.5, 0.0375],
+  [0.6, 0.04],
+  [0.8, 0.046],
 ] as const;
 
 const COUNT = 7;
@@ -364,11 +467,17 @@ const rot = (v: ArrayLike<number>, i: number, base: Float64Array, out: Float64Ar
     for (let q = 0; q < 3; q++) out[r * 3 + q] = m[r * 3]! * base[q]! + m[r * 3 + 1]! * base[3 + q]! + m[r * 3 + 2]! * base[6 + q]!;
 };
 
+/** How strongly a grip over the body holds on to the one beside it. */
+const TIE = 5;
+
+/** Room for the residuals of one fit. */
+const SIZE = 420;
+
 /** Least squares with a numeric slope, damped: small problems, a few milliseconds. */
 export function fit(x: Float64Array, residuals: (x: Float64Array, out: Float64Array) => number, step: number, rounds: number): number {
   const n = x.length,
-    r = new Float64Array(160),
-    r2 = new Float64Array(160);
+    r = new Float64Array(SIZE),
+    r2 = new Float64Array(SIZE);
   const m = residuals(x, r);
   const J = new Float64Array(m * n),
     A = new Float64Array(n * n),
@@ -452,26 +561,39 @@ function frameOf(shape: HandShape, forward: Three, palm: Three): Float64Array {
 
 /**
  * How the hand holds `pressed`, the hand standing at `position` (the fret under its index finger). `from` is the grip it comes from:
- * it moves no further from it than it must.
+ * it moves no further from it than it must. Strings in `open` ring beside the fingers, which stand clear of them.
+ * `tries` false looks no further than from `from`.
  */
-export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], position: number, string: number, from?: Grip): Grip {
+export function place(
+  shape: HandShape,
+  arm: Arm,
+  pressed: readonly Press[],
+  position: number,
+  string: number,
+  from?: Grip,
+  open: readonly number[] = [],
+  tries = true,
+): Grip {
   const idle = [0, 1, 2, 3].filter((k) => !pressed.some((p) => p.finger === k));
   const free = pressed.filter((p) => p.x === undefined);
-  const over = position > 10.5 ? 1 : 0;
+  const over = position > 11.5 ? 1 : 0;
   const base = frameOf(shape, blend(ease.forward, ease.over.forward, over), blend(ease.palm, ease.over.palm, over)),
     hang = blend(ease.elbow, ease.over.elbow, over);
-  const warm = from?.over === over ? from : undefined;
+  const warm = from?.over === over && from.x.length ? from : undefined;
   const nominal: Three = [
     (0.25 * [0, 1, 2, 3].reduce((s, k) => s + behind(position + k), 0) + 0.1) * UNIT,
     (0.55 * stringY(string) + 0.45 * 3.3) * UNIT - THREE.MathUtils.lerp(ease.below, ease.over.below, over),
     WIRE + THREE.MathUtils.lerp(ease.front, ease.over.front, over),
   ];
   // the knuckles (cm from where they would be), the turn, the elbow's swing, then a place in the fret or a curl for each finger
-  const n = COUNT + free.length + idle.length * 3;
+  const n = COUNT + free.length + idle.length * 3 + (over ? 5 : 0);
+  // behind the neck the thumb is found for the hand; in front of the body, where it is easily in the way, together with it
+  const thumbAt = n - 5;
   const start = (from?: Grip) => {
     const x = new Float64Array(n);
     if (from) x.set(from.x.subarray(3, COUNT), 3);
     idle.forEach((k, i) => x.set(from?.curls[k] ?? [0.5, 0.8, 0], COUNT + free.length + 3 * i));
+    if (over) x.set(from?.thumb ?? [0, 0, 0, 0.2, 0.1], thumbAt);
     return x;
   };
   const chains = shape.fingers.map((f) => new Chain(f));
@@ -480,11 +602,25 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
   const wrist: Three = [0, 0, 0],
     elbow: Three = [0, 0, 0],
     turn = new Float64Array(9);
+  const turned = new THREE.Quaternion(),
+    hand = V(),
+    rows = new THREE.Matrix4();
+  const settle = () => {
+    hand.fromArray(wrist);
+    turned.setFromRotationMatrix(
+      rows.set(turn[0]!, turn[1]!, turn[2]!, 0, turn[3]!, turn[4]!, turn[5]!, 0, turn[6]!, turn[7]!, turn[8]!, 0, 0, 0, 0, 1),
+    );
+  };
+  const thumb = thumbLies(shape.thumb1, over ? arm.body : undefined);
   const { shoulder: S, upper, fore, down, outward, front } = arm;
   let miss = 0,
     deep = 0,
     bend = 0;
   const past = (v: number) => (v > 0 ? v : 0);
+  // the body begins past the middle of the neck: below that only the neck is near
+  const wood = position > 6.5 ? (x: number, y: number, z: number) => woodGap(arm.body, x, y, z) : (_: number, y: number, z: number) => neckGap(y, z);
+  // over the body the hand is in front of the strings, too
+  const solid = over ? (x: number, y: number, z: number) => stringGap(arm.body, x, y, z) : wood;
 
   function residuals(x: Float64Array, r: Float64Array): number {
     let i = 0;
@@ -499,7 +635,13 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
     r[i++] = 0.9 * x[3]!;
     r[i++] = 1.2 * x[4]!;
     r[i++] = 1.2 * x[5]!;
-    if (warm) for (let c = 3; c < 6; c++) r[i++] = 0.8 * (x[c]! - warm.x[c]!);
+    if (warm) for (let c = 3; c < 6; c++) r[i++] = (over ? TIE : 0.8) * (x[c]! - warm.x[c]!);
+    // over the body a slide goes from grip to grip, so all of the hand stays as it was
+    if (warm && over) {
+      for (let c = 0; c < 3; c++) r[i++] = 0.12 * TIE * (x[c]! - warm.x[c]!);
+      for (let c = 0; c < 5; c++) r[i++] = 0.6 * TIE * (x[thumbAt + c]! - warm.thumb[c]!);
+      idle.forEach((k, j) => [0, 1, 2].forEach((c) => (r[i++] = 0.3 * TIE * (x[COUNT + free.length + 3 * j + c]! - warm.curls[k]![c]!))));
+    }
     // the arm: the elbow on its circle, hanging, and the wrist in line with the forearm
     const dx = wrist[0] - S.x, dy = wrist[1] - S.y, dz = wrist[2] - S.z, d = Math.hypot(dx, dy, dz); // prettier-ignore
     const full = 0.995 * (upper + fore),
@@ -541,27 +683,32 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
     r[i++] = 1.9 * flexed;
     r[i++] = 2.4 * aside;
     bend = Math.acos(Math.min(1, Math.max(-1, straight)));
-    r[i++] = 6 * past(bend - 0.5 - 0.3 * over);
+    r[i++] = (over ? 40 : 24) * past(bend - (over ? 0.62 : 0.56));
     // the root of the thumb: behind the front of the neck and near enough for the thumb to lie across its back
     const t = shape.thumb;
     const ty = wrist[1] + turn[3]! * t[0] + turn[4]! * t[1] + turn[5]! * t[2], tz = wrist[2] + turn[6]! * t[0] + turn[7]! * t[1] + turn[8]! * t[2]; // prettier-ignore
-    const far = Math.hypot(ty - 3.4 * UNIT, tz + 0.31 * UNIT);
+    const far = Math.hypot(ty - 3.4 * UNIT, tz - BACK);
     r[i++] = 60 * past(far - 0.09) * (1 - over);
     r[i++] = 60 * past(0.06 - far) * (1 - over);
-    r[i++] = 120 * past(tz + 0.004) * (1 - over);
+    r[i++] = 120 * past(tz - BACK - 0.013) * (1 - over);
     r[i++] = 250 * past(ty - (EDGE - 0.035)) * (1 - over);
-    // the wrist and the forearm go round the body
-    if (position > 6.5)
-      for (const [w, thick] of ARM) {
-        const gap = bodyGap(
-          arm.body,
-          wrist[0] + (elbow[0] - wrist[0]) * w,
-          wrist[1] + (elbow[1] - wrist[1]) * w,
-          wrist[2] + (elbow[2] - wrist[2]) * w,
-          over > 0.5,
+    // the wrist and the forearm go round the wood
+    for (const [w, thick] of ARM) {
+      const gap = solid(wrist[0] + (elbow[0] - wrist[0]) * w, wrist[1] + (elbow[1] - wrist[1]) * w, wrist[2] + (elbow[2] - wrist[2]) * w);
+      r[i++] = 1400 * past(thick + 0.0042 - gap);
+    }
+    // and so does the skin of the hand
+    for (const [hx, hy, hz] of shape.skin)
+      r[i++] =
+        700 *
+        past(
+          0.0038 -
+            solid(
+              wrist[0] + turn[0]! * hx + turn[1]! * hy + turn[2]! * hz,
+              wrist[1] + turn[3]! * hx + turn[4]! * hy + turn[5]! * hz,
+              wrist[2] + turn[6]! * hx + turn[7]! * hy + turn[8]! * hz,
+            ),
         );
-        r[i++] = (over ? 500 : 250) * past(thick - gap);
-      }
 
     // fingers that press
     pressed.forEach((p) => {
@@ -571,13 +718,14 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
         u = q < 0 ? 0 : x[COUNT + q]!;
       const wide = (behind(p.fret) - behind(p.fret - 1)) * UNIT;
       const gx = p.x ?? behind(p.fret) * UNIT + u * 0.2 * wide,
-        gy = stringY(p.string) * UNIT;
-      goal[k] = [gx, gy, WIRE];
+        // beside a string that rings the pad sits a little off the middle of its own, away from the other
+        gy = stringY(p.string) * UNIT + 0.0024 * (Number(open.includes(p.string + 1)) - Number(open.includes(p.string - 1)));
+      goal[k] = [gx, gy, HELD];
       // in the fret, not on the wire: between 0.12 and 0.75 of a fret behind it
       r[i++] = 0.25 * u;
       r[i++] = 12 * past(u - 0.75);
       r[i++] = 12 * past(-2.2 - u);
-      const ex = gx - wrist[0], ey = gy - wrist[1], ez = WIRE - wrist[2]; // prettier-ignore
+      const ex = gx - wrist[0], ey = gy - wrist[1], ez = HELD - wrist[2]; // prettier-ignore
       const c = curls[k]!;
       const e = curlTo(
         f,
@@ -587,8 +735,8 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
         c,
       );
       miss = Math.max(miss, e);
-      r[i++] = 2500 * e;
-      r[i++] = 60 * past(0.022 - lever);
+      r[i++] = (over ? 5000 : 2500) * e;
+      r[i++] = (over ? 250 : 60) * past(0.022 - lever);
       comfort(c, r);
     });
     // fingers that wait: curled as a hand curls, over the strings
@@ -637,19 +785,6 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
           hx = f[0] * w + bx * 0.009,
           hy = f[1] * w + by * 0.009,
           hz = f[2] * w + bz * 0.009;
-        if (position > 6.5)
-          r[i++] =
-            (over ? 500 : 250) *
-            past(
-              0.02 -
-                bodyGap(
-                  arm.body,
-                  wrist[0] + turn[0]! * hx + turn[1]! * hy + turn[2]! * hz,
-                  wrist[1] + turn[3]! * hx + turn[4]! * hy + turn[5]! * hz,
-                  wrist[2] + turn[6]! * hx + turn[7]! * hy + turn[8]! * hz,
-                  over > 0.5,
-                ),
-            );
         r[i++] =
           300 *
           past(
@@ -660,48 +795,75 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
               ),
           );
       }
-    // nor through the neck: over the board, and round its lower edge
+    // no finger through the wood: over the board, and round its lower edge
     for (let k = 0; k < 4; k++) {
       const c = chains[k]!.at,
-        t = shape.fingers[k]!.thick;
+        t = shape.fingers[k]!.thick,
+        gapOf = idle.includes(k) ? solid : wood;
       for (let p = 0; p < 3; p++)
         for (const w of [0.5, 1]) {
-          if (p === 2 && w === 1) continue;
-          const into = t[p]! - neckGap(c[p]![1] + (c[p + 1]![1] - c[p]![1]) * w, c[p]![2] + (c[p + 1]![2] - c[p]![2]) * w);
-          deep = Math.max(deep, into);
-          r[i++] = 400 * past(into);
+          // the flesh of a fingertip gives a little on the board
+          const into =
+            t[p]! -
+            (p === 2 && w === 1 ? (over ? 0.0015 : 0.0022) : 0) -
+            gapOf(c[p]![0] + (c[p + 1]![0] - c[p]![0]) * w, c[p]![1] + (c[p + 1]![1] - c[p]![1]) * w, c[p]![2] + (c[p + 1]![2] - c[p]![2]) * w);
+          if (p < 2 || w < 1) deep = Math.max(deep, into);
+          r[i++] = (p === 2 && w === 1 ? (over ? 1500 : 700) : 400) * past(into);
         }
+      // and clear of the strings that ring open: seen along them, each is a point
+      for (const s of open)
+        for (const p of [1, 2]) {
+          const a = c[p]!,
+            b = c[p + 1]!,
+            y = stringY(s) * UNIT,
+            ey = b[1] - a[1],
+            ez = b[2] - a[2],
+            u = Math.min(1, Math.max(0, ((y - a[1]) * ey + (WIRE - a[2]) * ez) / (ey * ey + ez * ez || 1)));
+          r[i++] = 1600 * past(t[p]! + 0.0012 - Math.hypot(a[1] + ey * u - y, a[2] + ez * u - WIRE));
+        }
+    }
+    if (over) {
+      settle();
+      i = thumb(hand, turned, 0, x.subarray(thumbAt), r, i);
     }
     return i;
   }
 
   let x = start(warm);
-  const cost = fit(x, residuals, 1e-4, warm ? 14 : over ? 45 : 30);
-  // over the body the elbow can be on either side of it: the better of three
-  if (over > 0 && !warm) {
-    let least = cost;
-    for (const swing of [-0.7, 0.7]) {
-      const other = start();
-      other[6] = swing;
-      const c = fit(other, residuals, 1e-4, 45);
-      if (c < least) {
-        x = other;
-        least = c;
-      }
-    }
+  let cost = fit(x, residuals, 1e-4, warm ? 14 : over ? 45 : 30);
+  /** Whether the wrist is bent too far, or something presses into the wood or a neighbour. */
+  const awkward = (v: Float64Array) => {
+    const r = new Float64Array(SIZE),
+      n = residuals(v, r);
+    return bend > 0.68 || r.subarray(0, n).some((e) => Math.abs(e) > 1.5);
+  };
+  if (!tries) {
+    // as it is
+  } else if (over) {
+    // the elbow can be on either side of the body's edge, and the thumb open or closed: many are tried, once (see grips.json)
+    for (const swing of [-0.7, 0, 0.7])
+      for (const out of [0, 3])
+        for (const open of [0, 1]) {
+          const other = start();
+          other[6] = swing;
+          other[2] = out;
+          if (open) other.set([-0.1, 0.6, -0.35, 0.5, 0], thumbAt);
+          const c = fit(other, residuals, 1e-4, 45);
+          if (c < (warm ? 0.7 : 1) * cost) {
+            x = other;
+            cost = c;
+          }
+        }
+  } else if (warm && (cost > 1.2 || awkward(x))) {
+    // from an awkward grip a fresh one may be better
+    const other = start();
+    if (fit(other, residuals, 1e-4, 30) < 0.8 * cost) x = other;
   }
-  // from an awkward grip a fresh one may be better
-  if (warm && cost > 1.2) {
-    const fresh = start();
-    if (fit(fresh, residuals, 1e-4, 30) < 0.8 * cost) x = fresh;
-  }
-  residuals(x, new Float64Array(160));
-  const turned = new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().set(turn[0]!, turn[1]!, turn[2]!, 0, turn[3]!, turn[4]!, turn[5]!, 0, turn[6]!, turn[7]!, turn[8]!, 0, 0, 0, 0, 1),
-  );
+  residuals(x, new Float64Array(SIZE));
+  settle();
   const opposite = 0.5 * (chains[0]!.pad[0] + chains[1]!.pad[0]);
   return {
-    thumb: thumbOn(shape.thumb1, V(...wrist), turned, opposite, warm?.thumb, over ? arm.body : undefined),
+    thumb: over ? [...x.subarray(thumbAt)] : thumbOn(thumb, hand, turned, opposite, warm?.thumb),
     wrist: V(...wrist),
     turn: turned,
     elbow: V(...elbow),
@@ -712,71 +874,60 @@ export function place(shape: HandShape, arm: Arm, pressed: readonly Press[], pos
     deep,
     bend,
     over,
+    cost,
     x,
   };
 }
 
+type ThumbLies = (wrist: THREE.Vector3, turn: THREE.Quaternion, x: number, joints: Float64Array, r: Float64Array, i: number) => number;
+
 /**
- * Lays the thumb across the back of the neck, its pad flat on it about opposite `x`. Over the body there is no back of the neck to
- * hold: given the edge of the body, the thumb lies beside the hand in front of it.
+ * How badly a thumb lies, as residuals for `fit` from `i` on: across the back of the neck, its pad flat on it about opposite `x`. Over
+ * the body there is no back of the neck to hold: given the edge of the body, the thumb rests on the guitar beside the hand, below the
+ * strings.
  */
-function thumbOn(
-  shape: ThumbShape,
-  wrist: THREE.Vector3,
-  turn: THREE.Quaternion,
-  x: number,
-  from?: number[],
-  body?: readonly THREE.Vector2[],
-): number[] {
-  const clear = (p: THREE.Vector3) => (body ? Math.min(neckFront(p.y, p.z), bodyGap(body, p.x, p.y, p.z, true)) : neckGap(p.y, p.z));
-  const root = shape.root.clone().applyQuaternion(turn).add(wrist);
+function thumbLies(shape: ThumbShape, body?: readonly THREE.Vector2[]): ThumbLies {
+  const clear = (p: THREE.Vector3) => (body ? stringGap(body, p.x, p.y, p.z) : neckGap(p.y, p.z));
   const q = new THREE.Quaternion(),
     bend = new THREE.Quaternion(),
     euler = new THREE.Euler(),
-    joints = [root, V(), V(), V()],
+    root = V(),
+    one = V(),
+    two = V(),
+    end = V(),
     pad = V(),
     middle = V();
-  const past = (v: number) => (v > 0 ? v : 0);
-  let best: Float64Array | undefined,
-    least = Infinity;
-  for (const start of [from, [-0.3, 1, -0.25, 0.9, 0.1], [-0.1, 0.6, -0.35, 0.5, 0], [0, 0, 0, 0.2, 0.1]]) {
-    if (!start) continue;
-    const a = Float64Array.from(start),
-      cost = fit(a, lie, 1e-4, 18);
-    // a thumb that lies well already moves no further than it must
-    if (cost < least) {
-      best = a;
-      least = cost;
-    }
-    if (start === from && cost < 0.35) break;
-  }
-  return [...best!];
-
-  function lie(a: Float64Array, r: Float64Array): number {
-    let i = 0;
+  const past = (v: number) => (v > 0 ? v : 0),
+    firm = body ? 2 : 1;
+  return (wrist, turn, x, a, r, i) => {
+    root.copy(shape.root).applyQuaternion(turn).add(wrist);
     q.copy(turn)
       .multiply(bend.setFromAxisAngle(shape.flex, 0.1))
       .multiply(bend.setFromEuler(euler.set(a[0]!, a[1]!, a[2]!, "YXZ")));
-    joints[1]!.copy(shape.bones[0]).applyQuaternion(q).add(root);
+    one.copy(shape.bones[0]).applyQuaternion(q).add(root);
+    // the ball of the thumb
+    for (const w of [0.3, 0.65, 1]) r[i++] = 700 * firm * past((w < 1 ? 0.0205 : 0.0152) - clear(middle.lerpVectors(root, one, w)));
     q.multiply(bend.setFromAxisAngle(shape.flex, a[3]!));
-    joints[2]!.copy(shape.bones[1]).applyQuaternion(q).add(joints[1]!);
-    const side = pad.copy(shape.pad).applyQuaternion(q);
-    for (const w of [0.1, 0.5, 0.9]) {
-      middle.lerpVectors(joints[1]!, joints[2]!, w).addScaledVector(side, 0.005);
-      r[i++] = 400 * past(0.0115 - clear(middle));
-    }
+    two.copy(shape.bones[1]).applyQuaternion(q).add(one);
+    pad.copy(shape.pad).applyQuaternion(q);
+    for (const w of [0.1, 0.5, 0.9]) r[i++] = 800 * firm * past(0.0147 - clear(middle.lerpVectors(one, two, w).addScaledVector(pad, 0.005)));
     q.multiply(bend.setFromAxisAngle(shape.flex, a[4]!));
-    joints[3]!.copy(shape.bones[2]).applyQuaternion(q).add(joints[2]!);
+    end.copy(shape.bones[2]).applyQuaternion(q).add(two);
     pad.copy(shape.pad).applyQuaternion(q);
     if (!body) r[i++] = 2 * past(0.97 - pad.z);
     for (const w of [0.35, 0.62, 0.9]) {
-      middle.lerpVectors(joints[2]!, joints[3]!, w).addScaledVector(pad, w < 0.8 ? 0.0095 : 0.008);
-      if (w === 0.62 && !body) {
-        r[i++] = 700 * (middle.z - BACK);
+      middle.lerpVectors(two, end, w).addScaledVector(pad, w < 0.8 ? 0.0095 : 0.008);
+      if (w === 0.62 && body) {
+        r[i++] = 60 * (clear(middle) - 0.0012);
+        r[i++] = 200 * past(middle.y - (EDGE - 0.004));
+      } else if (w === 0.62) {
+        r[i++] = 700 * (clear(middle) - 0.0012);
         r[i++] = 60 * (middle.x - x);
         r[i++] = 90 * past(3.3 * UNIT - middle.y) + 60 * past(middle.y - 3.75 * UNIT);
-      } else r[i++] = 400 * past(-clear(middle));
+      } else r[i++] = 700 * firm * past(0.0012 - clear(middle));
     }
+    // the whole of the last bone, not only its pad
+    for (const w of [0.35, 0.7, 1]) r[i++] = 800 * firm * past(0.0122 - clear(middle.lerpVectors(two, end, w)));
     r[i++] = 0.3 * a[0]!;
     r[i++] = 0.3 * a[1]!;
     r[i++] = 0.3 * a[2]!;
@@ -784,38 +935,91 @@ function thumbOn(
     r[i++] = 0.5 * (a[4]! - 0.1);
     r[i++] = 8 * past(-0.1 - a[3]!) + 8 * past(-0.35 - a[4]!) + 8 * past(a[3]! - 1) + 8 * past(a[4]! - 0.8);
     return i;
-  }
+  };
 }
 
-/** A finger on its string is exact, one in the air is calm. */
-export const calm = (pad: THREE.Vector3) => 0.0022 + 0.5 * Math.min(0.012, Math.max(0, pad.z - WIRE - 0.0005));
+/** Finds the joints of a thumb that lies well for a hand that is found already. */
+function thumbOn(lies: ThumbLies, wrist: THREE.Vector3, turn: THREE.Quaternion, x: number, from?: number[]): number[] {
+  let best: Float64Array | undefined,
+    least = Infinity;
+  for (const start of [from, [-0.3, 1, -0.25, 0.9, 0.1], [-0.1, 0.6, -0.35, 0.5, 0], [0, 0, 0, 0.2, 0.1]]) {
+    if (!start) continue;
+    const a = Float64Array.from(start),
+      cost = fit(a, (joints, r) => lies(wrist, turn, x, joints, r, 0), 1e-4, 18);
+    if (cost < least) {
+      best = a;
+      least = cost;
+    }
+    // a thumb that lies well already moves no further than it must
+    if (start === from && cost < 0.35) break;
+  }
+  return [...best!];
+}
+
+/** What the fingers do at one instant: joint angles, and for those on a string the point their pad is at. See `Hands` in score.ts. */
+export interface Fingers {
+  wrist: THREE.Vector3;
+  turn: THREE.Quaternion;
+  pads: THREE.Vector3[];
+  curls: Curl[];
+  /** 0 in the air to 1 on its string. */
+  down: number[];
+}
+/** The knuckle, the middle joint and sideways, radians. */
+const LEAST: Curl = [-0.8, 0.02, -0.6],
+  MOST: Curl = [1.65, 2.05, 0.6];
 
 /**
- * Keeps travelling fingers out of each other: the pads of fingers that are not on a string move aside until there is room, along the
- * neck and a little off it. Returns the function that does it for one instant.
+ * Bends the fingers for one instant. A finger on its string is bent until its pad is there, exactly. One in the air goes from joint
+ * angles to joint angles, not from place to place: a pad that passes under its own knuckle would swing the whole finger over. It is
+ * only raised at the knuckle, to the height given for its pad, and moved aside where it would touch its neighbour.
  */
-export function untangle(shape: HandShape) {
-  const chains = shape.fingers.map((f) => new Chain(f));
-  const curl: Curl = [0, 0, 0],
+export function bendFingers(shape: HandShape) {
+  const chains = shape.fingers.map((f) => new Chain(f)),
     m = new THREE.Matrix4(),
-    turn = new Float64Array(9);
-  return (wrist: THREE.Vector3, q: THREE.Quaternion, pads: THREE.Vector3[], down: readonly number[]) => {
+    turn = new Float64Array(9),
+    held: Curl = [0, 0, 0];
+  return ({ wrist, turn: q, pads, curls, down }: Fingers): void => {
     const e = m.makeRotationFromQuaternion(q).elements;
     turn.set([e[0]!, e[4]!, e[8]!, e[1]!, e[5]!, e[9]!, e[2]!, e[6]!, e[10]!]);
     const w = wrist.toArray();
-    const bend = (k: number) => {
-      const f = shape.fingers[k]!,
-        x = pads[k]!.x - w[0],
-        y = pads[k]!.y - w[1],
-        z = pads[k]!.z - w[2];
-      const local = [0, 1, 2].map((c) => turn[c]! * x + turn[3 + c]! * y + turn[6 + c]! * z - f.root[c]!) as Three;
-      curlTo(f, ...local, curl, calm(pads[k]!));
-      chains[k]!.bend(curl, w, turn);
+    const bend = (k: number) => chains[k]!.bend(curls[k]!, w, turn);
+    /** What a small turn of joint `j` of finger `k` does to coordinate `c` of its pad, metres a radian. */
+    const slope = (k: number, j: 0 | 2, c: 0 | 2) => {
+      const curl = curls[k]!,
+        was = chains[k]!.pad[c];
+      curl[j] += 1e-3;
+      bend(k);
+      const by = (chains[k]!.pad[c] - was) * 1e3;
+      curl[j] -= 1e-3;
+      bend(k);
+      return by;
     };
-    for (let k = 0; k < 4; k++) bend(k);
-    for (let pass = 0; pass < 4; pass++)
+    for (let k = 0; k < 4; k++) {
+      const f = shape.fingers[k]!,
+        curl = curls[k]!,
+        on = down[k]!;
+      bend(k);
+      if (on < 1)
+        for (let pass = 0; pass < 3; pass++) {
+          // only up, and by no more than the finger can: which way is up must not turn over while it swings
+          const lack = Math.max(0, pads[k]!.z - chains[k]!.pad[2]);
+          curl[0] = Math.max(LEAST[0], curl[0] - Math.min(0.25, lack / Math.hypot(slope(k, 0, 2), 0.03)));
+          bend(k);
+        }
+      if (on > 0) {
+        const x = pads[k]!.x - w[0],
+          y = pads[k]!.y - w[1],
+          z = pads[k]!.z - w[2];
+        const local = [0, 1, 2].map((c) => turn[c]! * x + turn[3 + c]! * y + turn[6 + c]! * z - f.root[c]!) as Three;
+        curlTo(f, ...local, held);
+        for (const j of [0, 1, 2] as const) curl[j] += (held[j] - curl[j]) * on;
+        bend(k);
+      }
+    }
+    for (let pass = 0; pass < 5; pass++)
       for (let k = 0; k < 3; k++) {
-        if (down[k] && down[k + 1]) continue;
+        if (down[k]! >= 1 && down[k + 1]! >= 1) continue;
         const a = chains[k]!.at,
           b = chains[k + 1]!.at,
           ta = shape.fingers[k]!.thick,
@@ -825,15 +1029,20 @@ export function untangle(shape: HandShape) {
           for (let j = i ? i - 1 : 1; j < Math.min(3, i + 2); j++)
             into = Math.max(into, ta[i]! + tb[j]! - 0.0008 - apart(a[i]!, a[i + 1]!, b[j]!, b[j + 1]!));
         if (into <= 0) continue;
-        const share = down[k] ? 0 : down[k + 1] ? 1 : 0.5;
-        if (share) {
-          pads[k]!.x -= 1.5 * share * into;
-          bend(k);
-        }
-        if (share < 1) {
-          pads[k + 1]!.x += 1.5 * (1 - share) * into;
-          bend(k + 1);
+        // the one in the air gives way: aside, away from the other
+        const give = 1 - down[k]!,
+          next = 1 - down[k + 1]!,
+          all = give + next;
+        for (const [n, share, way] of [
+          [k, give / all, -1],
+          [k + 1, next / all, 1],
+        ] as const) {
+          if (!share) continue;
+          const by = slope(n, 2, 0);
+          curls[n]![2] = THREE.MathUtils.clamp(curls[n]![2] + (way * share * into * by) / (by * by + 1e-3), LEAST[2], MOST[2]);
+          bend(n);
         }
       }
+    for (let k = 0; k < 4; k++) if (down[k]! < 1) pads[k]!.fromArray(chains[k]!.pad);
   };
 }

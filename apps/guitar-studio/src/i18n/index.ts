@@ -36,6 +36,8 @@ export const t = instrumentLanguage({
     Delete: "刪除",
     Play: "播放",
     "Play demo": "播放示範",
+    "Demo riff": "示範樂句",
+    "Rhythm round": "節奏回合",
     Loop: "循環",
     Clear: "清除",
     Speed: "速度",

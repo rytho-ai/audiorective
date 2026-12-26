@@ -1,13 +1,15 @@
 import { attach as attachThree } from "@audiorective/threejs";
-import { attachRenderer, openAudio } from "./audio.js";
+import { attachRenderer, heard, openAudio } from "./audio.js";
 import { loadAudioBuffer, playSound } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
-import { createCarry, createFree, createPlan, DECK, flat, smooth, U, unflat } from "./motion.js";
+import { Quality } from "@audiorective/glass-kit/quality";
+import { DECK, U } from "./motion.js";
 import { createBackdrop } from "./glass.js";
 import { loadPianist } from "./pianist.js";
 import { createRoom } from "./room.js";
-import { compose as composeScore, isBlack } from "./score.js";
+import { createPlayer, END } from "./player.js";
+import { isBlack } from "./score.js";
 const T = await import("three");
 const $ = (id) => document.getElementById(id),
   canvas = $("piano");
@@ -33,8 +35,6 @@ function present() {
   display.drawImage(surface, 0, 0);
 }
 renderer.autoClear = false;
-const gpuInfo = gl.getExtension("WEBGL_debug_renderer_info");
-const software = gpuInfo && /swiftshader|llvmpipe/i.test(gl.getParameter(gpuInfo.UNMASKED_RENDERER_WEBGL));
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 let dirty = 10,
   losses = 0,
@@ -54,7 +54,10 @@ canvas.addEventListener("contextrestored", () => {
   dirty = 12;
 });
 const VIEWS = ["Pianist", "Angled", "Overhead", "Wide"];
-let quality = 1;
+const quality = new Quality();
+// an instant and a camera asked for through window.people, held until they are released
+let held = null,
+  film = null;
 let inside = false,
   view = 0,
   visible = true,
@@ -65,26 +68,43 @@ function resize() {
   width = canvas.clientWidth;
   height = canvas.clientHeight;
   if (!width || !height || recovering) return;
-  const scale = Math.min(devicePixelRatio, 1.5, (software ? 1440 : 2200) / width) * quality;
+  // a held picture is one for a film: always the full one
+  const scale = Math.min(devicePixelRatio, 1.5, 2200 / width) * (held === null ? quality.scale : 1);
   if (surface.width !== Math.floor(width * scale) || surface.height !== Math.floor(height * scale))
     renderer.setDrawingBufferSize(width, height, scale);
   aim();
 }
+/**
+ * The concert view: from his right side, where the lid is open, a little in front of the keys and just over the height of his eyes, so that
+ * the face, both hands, the keys and the foot on the pedal are seen. `tall` is for a phone held upright.
+ */
+const CONCERT = {
+  wide: { from: [2.75, 1.46, -0.58], to: [0, 0.8, -0.13], fov: 33, aspect: 1.78 },
+  tall: { from: [2.5, 1.45, -0.62], to: [0, 0.9, 0.12], fov: 31, aspect: 1.09 },
+};
 /** Where the camera stands. The close views keep the framing of the keyboard they always had, seen from far through a narrow lens. */
 function aim() {
   if (!width || !height) return;
   const aspect = width / height;
   cam.aspect = aspect;
   cam.clearViewOffset();
-  if (VIEWS[view] === "Pianist" && !inside) {
-    cam.position.set(0.77, 1.36, -1.25);
-    cam.lookAt(0.04, 0.965, 0.2);
-    cam.fov = (2 * Math.atan(Math.tan((34 * Math.PI) / 360) * Math.max(1, 1.55 / aspect)) * 180) / Math.PI;
+  if (film) {
+    cam.position.set(...film.from);
+    cam.lookAt(...film.to);
+    cam.fov = film.fov;
+  } else if (VIEWS[view] === "Pianist" && !inside) {
+    const shot = aspect < 1.35 ? CONCERT.tall : CONCERT.wide;
+    cam.position.set(...shot.from);
+    cam.lookAt(...shot.to);
+    // a narrower picture keeps the width of the one the shot was made for
+    cam.fov = (2 * Math.atan(Math.tan((shot.fov * Math.PI) / 360) * Math.max(1, shot.aspect / aspect)) * 180) / Math.PI;
   } else {
-    const w = inside ? Math.max(view === 3 ? 39 : 32, aspect * 14.3) : view === 3 ? 34 : Math.max(23, Math.min(28, aspect * 11.4)),
+    // from the side and from above the low end of the left hand's part needs more room than the middle of the keys gives it
+    const bass = !inside && (view === 1 || view === 2) ? 1.6 : 0;
+    const w = inside ? Math.max(view === 3 ? 39 : 32, aspect * 14.3) : view === 3 ? 34 : Math.max(23, Math.min(28, aspect * 11.4)) + 2 * bass,
       h = w / aspect;
-    const target = new T.Vector3(0, 0, 0.25),
-      way = new T.Vector3(view === 1 ? -7 : 0, view === 2 ? 34 : 24, view === 2 ? 5 : 23).sub(target).normalize();
+    const target = new T.Vector3(-bass, 0, 0.25),
+      way = new T.Vector3(view === 1 ? -7 : 0, view === 2 ? 34 : 24, view === 2 ? 5 : 23).sub(new T.Vector3(0, 0, 0.25)).normalize();
     cam.position.copy(target).addScaledVector(way, 100).multiplyScalar(U).y += DECK;
     cam.lookAt(target.multiplyScalar(U).add(piano.position));
     cam.fov = (2 * Math.atan(h / 200) * 180) / Math.PI;
@@ -277,30 +297,29 @@ for (let n = 21; n <= 108; n++) {
   keys.set(n, { group, material, x: u - 0.5, black, d: 0 });
 }
 const pianist = await loadPianist();
-const sheen = texture(256, 256, (ctx, w, h) => {
-  wash(ctx, w, h, ["#0b1420", "#101d2d", "#0a121e", "#070c15"]);
-  wash(ctx, w, h, ["#03060c00", "#5b84ad1c", "#03060c00", "#03060c90"], true);
-});
-const room = createRoom(cabinet, sheen, studio);
-scene.add(room.group);
+const player = createPlayer(pianist);
 const studioColors = ["#fff2d6", "#a4c4e0", "#ffd9b4", "#97beff"];
+const lights = studioLights(studioColors);
+const room = createRoom(lights);
+for (const { material } of pianist.shoes) material.envMap = lights;
+scene.add(room.group);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.3;
-const glass = new GlassPass(renderer, scene, cam, studioLights(studioColors));
+const glass = new GlassPass(renderer, scene, cam, lights);
 // the room keeps its own colours: only the glass is tone mapped
 glass.copy.material.toneMapped = false;
 glass.add(pianist.human);
 const shadows = [0, 1].map(() => [0, 1, 2, 3, 4].map(() => contact(1.24, 2.4, 0.5)));
+// seen from the hall, the keys are a little darker under a whole hand too
+const shades = [0, 1].map(() => contact(8.4, 3.6, 0.42));
 scene.updateMatrixWorld(true);
 const XY = (n) => keys.get(n).x;
 let score = [],
-  plan,
-  free_,
   song = 0;
 function compose() {
-  score = composeScore(song);
-  plan = createPlan(score, pianist.rest);
-  free_ = createFree(pianist.rest);
+  player.setSong(song);
+  score = player.score;
+  room.page(score, $("song").options[song].textContent, song === 1);
 }
 compose();
 let ac,
@@ -427,10 +446,12 @@ function schedule(window, timing) {
     window.own({ cancel: () => release(rec, true), onEnded: (done) => (rec.done = done) }, when);
   }
 }
+// where the piece was started from: until the listener hears the first note the picture waits there
+let startAt = 0;
 function restart(p) {
-  held = null;
+  unhold();
   hush();
-  pos = p;
+  pos = startAt = p;
   if (!playing) return;
   transport.start(ac.currentTime + 0.1, p / 2);
   transport.refresh();
@@ -441,9 +462,16 @@ function stop() {
   hush();
   $("play").textContent = "▶ Play";
 }
+/** Back from a held picture to the living one. */
+function unhold() {
+  if (held === null && !film) return;
+  held = film = null;
+  dress();
+  resize();
+}
 let request = 0;
 async function run() {
-  held = null;
+  unhold();
   if (playing) {
     request++;
     stop();
@@ -499,18 +527,22 @@ $("song").onchange = (e) => {
   ui();
 };
 function setView(i) {
+  held = film = null;
   view = i;
   $("view").textContent = VIEWS[view];
   dress();
   resize();
 }
+/** Whether the whole man and his piano are shown. */
+const whole = () => !!film || (VIEWS[view] === "Pianist" && !inside);
 /** In the close views only his arms are drawn, so that nothing stands between them and the keys. */
 function dress() {
-  const whole = VIEWS[view] === "Pianist" && !inside;
-  room.group.visible = whole;
-  backdrop.glow.value = +whole;
-  pianist.close(!whole);
-  for (const [part, mesh] of Object.entries(pianist.human.meshes)) mesh.visible = visible && (whole || part === "skin");
+  const all = whole();
+  room.group.visible = all;
+  backdrop.glow.value = +all;
+  pianist.close(!all);
+  for (const shoe of pianist.shoes) shoe.visible = visible && all;
+  for (const [part, mesh] of Object.entries(pianist.human.meshes)) mesh.visible = visible && (all || part === "skin");
 }
 $("view").onclick = () => setView((view + 1) % VIEWS.length);
 $("hands").onclick = (e) => {
@@ -537,7 +569,7 @@ function setPedal(v) {
 }
 $("pedal").onclick = () => setPedal(!pedal);
 function free() {
-  held = null;
+  unhold();
   request++;
   if (!manual) {
     stop();
@@ -645,6 +677,7 @@ $("inside").onclick = () => {
   if (inside && view < 2) setView(2);
   dress();
   $("inside").classList.toggle("on", inside);
+  document.body.classList.toggle("inside", inside);
   $("inside").setAttribute("aria-pressed", inside);
   $("info").hidden = inside;
   resize();
@@ -681,6 +714,9 @@ function mechanism(dt, down) {
   for (const [n, k] of keys) {
     const x = at(k.x),
       hit = down.has(n);
+    // a held picture has no past
+    if (!dt) k.wasDown = true;
+    if (!dt) k.rebound = k.ring = 0;
     if (hit && !k.wasDown) k.rebound = 1;
     k.wasDown = hit;
     k.rebound = (k.rebound || 0) * Math.exp(-dt * 9);
@@ -735,106 +771,67 @@ function mechanism(dt, down) {
   g.restore();
 }
 // ---------- the person, from the song or from the keys that are held ----------
-// A jump (another place in the piece, or a change between the piece and playing by hand) is carried over: the hands glide there, the body
-// follows more slowly.
-const handsCarry = createCarry(13),
-  bodyCarry = createCarry(5.5);
-let shown = null,
-  from = "",
-  lastPos = 0,
-  idle = 0,
+let idle = 0,
   clock = 0,
   touched = -9,
-  calmed = 1,
-  middle = 0,
-  foot = 0,
-  held = null,
-  report = { contacts: [] },
-  slow = 0,
-  calm = 0,
-  retries = 2;
-const bump = (x) => (Math.abs(x) >= 1 ? 0 : Math.cos((x * Math.PI) / 2) ** 2);
+  report = { contacts: [] };
+/** How far each key is down. */
+const levels = new Map();
 
 /** Poses the piano and the pianist. `dt` 0 draws an instant of the piece on its own. */
 function pose(t, dt) {
-  const perStep = (48 * 30) / bpm,
-    free = manual && held === null;
-  let hands_,
-    depths,
-    jumped = false;
-  if (free) {
-    if (from !== "free") {
-      free_.take(shown ?? plan.hands(pos, new Map()));
-      jumped = true;
-    }
-    from = "free";
-    for (const [n, k] of keys) k.d += ((pressed.has(n) ? 1 : 0) - k.d) * (1 - Math.exp(-dt * 48));
-    depths = new Map([...keys].map(([n, k]) => [n, k.d]));
-    hands_ = free_.update(dt, pressed, depths);
-  } else {
-    depths = plan.depths(t, perStep);
-    hands_ = plan.hands(t, depths);
-    jumped = from === "free" || from !== plan || Math.abs(t - lastPos) > 1;
-    from = plan;
-    lastPos = t;
-    for (const [n, k] of keys) k.d = depths.get(n) ?? 0;
-  }
-  if (!dt) {
-    handsCarry.clear();
-    bodyCarry.clear();
-  }
-  hands_ = unflat(hands_, handsCarry.next(flat(hands_), dt, jumped));
-  shown = hands_;
-
+  const free = manual && held === null,
+    sec = 30 / bpm;
+  const now = player.pose({
+    t,
+    dt,
+    bpm,
+    free,
+    pressed,
+    down: levels,
+    pedal,
+    life: held !== null || !dt ? t * sec : free ? clock : t * sec + idle,
+    clock,
+    touched,
+    visible,
+  });
   for (const [n, k] of keys) {
+    k.d = now.depths.get(n) ?? 0;
     k.group.rotation.x = 0.037 * k.d;
     k.material.emissive.setHex(n < 60 ? 0xff8736 : 0x4098fe);
     k.material.emissiveIntensity = k.d * (k.black ? 0.17 : 0.083);
   }
-  hands_.forEach((hand, h) =>
+  now.hands.forEach((hand, h) => {
+    shades[h].visible = visible && whole();
+    shades[h].position.set(hand.place / U, 0.02, 1.55);
     hand.fingers.forEach((p, f) => {
       const sh = shadows[h][f];
       sh.visible = visible;
       sh.position.set(p.x / U, 0.022, p.z / U);
-      sh.material.opacity = 0.4 + 0.38 * p.contact;
-    }),
-  );
-
-  foot = dt > 0 ? foot + ((pedal ? 1 : 0) - foot) * (1 - Math.exp(-dt * 13)) : pedal ? 1 : 0;
-  room.pedal(foot);
-  const sec = 30 / bpm,
-    life = held !== null || !dt ? t * sec : free ? clock : t * sec + idle,
-    between = (hands_[0].place + hands_[1].place) / 2 + 0.035;
-  // playing by hand he follows his hands without haste, and looks up only when they have been still for a while
-  middle = free ? middle + (between - middle) * (1 - Math.exp(-dt * 5)) : between;
-  calmed = clamp(calmed + (clock - touched > 1.5 ? dt : -dt * 2));
-  const mood = bodyCarry.next(
-    pianist.mood({
-      life,
-      beat: free ? Math.sin(life * 1.6) * 0.3 : Math.cos(Math.PI * t),
-      // he leans into the middle of each four bars
-      phrase: free ? Math.sin(life * 0.45) * 0.4 : -Math.cos((t / 32) * 2 * Math.PI),
-      // and looks up at the end of each eight
-      up: free ? bump(((clock % 9) - 7.5) / 1.2) * smooth(calmed) : Math.max(bump((((t + 35) % 64) - 32) / 5), smooth((t - 124) / 3)),
-      middle,
-    }),
-    dt,
-    jumped,
-  );
-  if (visible) report = pianist.perform({ hands: hands_, mood, pedal: foot, follow: dt > 0 });
+      sh.material.opacity = (whole() ? 0.55 : 0.4) + 0.38 * p.contact;
+    });
+  });
+  room.pedal(now.foot);
+  if (now.report) report = now.report;
 }
-function draw() {
+/** The keys that are down at this moment of the piece, or under the player's hands. */
+function sounding() {
+  return manual ? new Set(pressed.keys()) : new Set(score.filter((a) => a.start <= pos && pos < a.start + a.len).map((a) => a.n));
+}
+function draw(dt = 0) {
   glass.render();
   present();
+  if (inside && !film && !recovering && !gl.isContextLost()) mechanism(dt, sounding());
 }
 function frame(ms) {
   const dt = Math.min(0.1, (ms - frameTime) * 0.001);
   frameTime = ms;
   requestAnimationFrame(frame);
   if (playing) {
-    pos = transport.beat * 2;
-    if (pos >= 128) {
-      pos = 128;
+    // what the listener hears, not what the audio clock has already sent on its way
+    pos = Math.max(startAt, transport.timeline.timeToBeat(heard()) * 2);
+    if (pos >= END) {
+      pos = END;
       stop();
     }
   }
@@ -847,27 +844,14 @@ function frame(ms) {
   if (recovering || gl.isContextLost() || !width || !height || (dirty <= 0 && !playing && !visible)) return;
   if (held !== null && dirty <= 0) return;
   dirty--;
-  const active = manual ? [] : score.filter((a) => a.start <= pos && pos < a.start + a.len);
-  const down = manual ? new Set(pressed.keys()) : new Set(active.map((a) => a.n));
+  const down = sounding();
   for (const [n, button] of touchKeys) button.classList.toggle("down", down.has(n));
   if (held === null) {
     clock += dt;
     if (!playing) idle += dt;
     if (pressed.size) touched = clock;
     pose(pos, dt);
-    // the resolution goes down while the machine cannot keep up, and is tried again, twice, after five smooth seconds
-    slow = dt > 0.04 && dt < 0.1 ? slow + 1 : dt >= 0.1 ? slow + 0.5 : Math.max(0, slow - 0.25);
-    calm = dt < 0.025 ? calm + dt : 0;
-    if (slow > 14 && quality > 0.5) {
-      quality *= 0.75;
-      slow = 0;
-      resize();
-    } else if (quality < 1 && calm > 5 && retries > 0) {
-      quality = 1;
-      retries--;
-      calm = 0;
-      resize();
-    }
+    if (quality.step(dt)) resize();
   } else pose(held, 0);
   $("pos").value = pos;
   $("bar").textContent = String(Math.min(16, Math.floor(pos / 8) + 1)).padStart(2, "0") + " / 16";
@@ -879,60 +863,55 @@ function frame(ms) {
     meter.getFloatTimeDomainData(values);
     for (let a of values) peak = Math.max(peak, Math.abs(a));
   }
-  draw();
-  if (inside && !recovering && !gl.isContextLost()) mechanism(dt, down);
+  draw(held === null ? dt : 0);
 }
+/** For a film: any instant of a piece from any camera, and where the piece is while it plays. */
 window.people = {
   ready: true,
   views: VIEWS.slice(),
+  get pieces() {
+    return [...$("song").options].map((o) => ({ title: o.textContent, seconds: (END * 30) / bpm }));
+  },
   show(name) {
+    held = film = null;
     if (inside) $("inside").click();
     setView(Math.max(0, VIEWS.indexOf(name)));
+    pose(pos, 0);
     draw();
   },
-  /** Draws that instant of the first piece in the shown view and holds it. */
-  at(seconds) {
+  /** Draws that instant of a piece, in the shown view or from `camera` ({ from, to, fov }, metres of the room), and holds it. */
+  at(seconds, camera, piece = 0) {
     if (playing) run();
-    if (manual || song !== 0) {
+    if (manual || song !== piece) {
       manual = false;
-      song = 0;
-      $("song").selectedIndex = 0;
+      song = piece;
+      $("song").selectedIndex = piece;
       compose();
       ui();
     }
-    quality = 1;
-    held = pos = Math.max(0, Math.min(128, (seconds * bpm) / 30));
+    held = pos = Math.max(0, Math.min(END, (seconds * bpm) / 30));
+    film = camera ? { fov: 30, ...camera } : null;
     lastState = "";
+    dress();
     resize();
     pose(held, 0);
+    for (const [n, button] of touchKeys) button.classList.toggle("down", sounding().has(n));
     draw();
     return { contacts: report.contacts.slice() };
   },
   release() {
-    held = null;
+    unhold();
     lastState = "";
+  },
+  /** The second of the piece that belongs to the audio-context time `context`, while it plays. */
+  song() {
+    if (!playing || !transport) return null;
+    const context = ac.currentTime;
+    return { seconds: (transport.timeline.timeToBeat(context) * 60) / bpm, context };
   },
 };
 if (import.meta.env.DEV)
-  window.people.probe = {
-    pianist,
-    keys,
-    piano,
-    cam,
-    draw,
-    pose: (s) => (pose((s * bpm) / 30, 0), report),
-    step: (s, dt) => (pose((s * bpm) / 30, dt), report),
-    tick(dt) {
-      clock += dt;
-      if (pressed.size) touched = clock;
-      pose(pos, dt);
-      return report;
-    },
-    report: () => report,
-    score: () => score,
-    plan: () => plan,
-    hands: () => shown,
-  };
+  window.people.probe = { player, pianist, keys, piano, cam, draw, pose: (s) => pose((s * bpm) / 30, 0), report: () => report };
 window.pianoStatus = () => ({ pos, playing, manual, visible, peak, losses, attacks, samples: samples.size, notes: $("notes").textContent });
 dress();
 setView(0);
