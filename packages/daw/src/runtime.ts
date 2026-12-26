@@ -638,7 +638,7 @@ export class Workspace {
    * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
    * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
    * A transport stop or pause, `releaseNotes`, a change of the track's instrument (a device added or removed, a new saved sampler) and `dispose()` release held live notes too.
-   * The track's tuning table (`track.tuning ?? project.tuning`) sends the nearest semitone and adds the remainder to `detune`. A sampler plays `detune` and `expression` itself; a plug-in receives them as MPE on a channel of its own, so several bent notes can sound together.
+   * The track's tuning table (`track.tuning ?? project.tuning`) sends the nearest semitone and adds the remainder to `detune`. A sampler plays `detune` and `expression` itself, and so does a patch instrument; a plug-in receives them as MPE on a channel of its own, so several bent notes can sound together.
    * The track's mute and solo are not checked: they act on the strip, so a muted track plays silently and shows no level.
    * Throws for a disposed Workspace, an unknown or non-MIDI track, a track with no instrument, and a bad pitch, velocity, channel or time.
    */

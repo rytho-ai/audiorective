@@ -601,7 +601,7 @@ function writeNestedAudio(
 
 /**
  * A note's detune and curves in the standard form: `Note` holds a `Lanes` of `Points`, `transpose` in semitones (the detune added to the pitch curve, so a reader without
- * Audiorective's details still hears the note) and `gain` linear, times from the note's start in the clip's content unit.
+ * Audiorective's details still hears the note), `gain` linear and `timbre` normalized (0 to 1), times from the note's start in the clip's content unit.
  */
 function writeNoteExpression(element: Element, id: string, note: NoteInit & { id: string }, unit: "seconds" | "beats"): void {
   const lanes = append(element, "Lanes", { id: `${id}-expression`, timeUnit: unit });
@@ -619,10 +619,16 @@ function writeNoteExpression(element: Element, id: string, note: NoteInit & { id
     append(points, "Target", { expression: "gain" });
     for (const point of gain) append(points, "RealPoint", { time: point.time, value: point.value, interpolation: "linear" });
   }
+  const timbre = note.expression?.timbre;
+  if (timbre?.length) {
+    const points = append(lanes, "Points", { id: `${id}-timbre`, timeUnit: unit, unit: "normalized" });
+    append(points, "Target", { expression: "timbre" });
+    for (const point of timbre) append(points, "RealPoint", { time: point.time, value: point.value, interpolation: "linear" });
+  }
 }
 
 /**
- * The curves a `Note` holds in the standard form (`transpose` in semitones and `gain` linear, linear segments, times from the note's start), as cents and a gain multiplier.
+ * The curves a `Note` holds in the standard form (`transpose` in semitones, `gain` linear and `timbre` normalized, linear segments, times from the note's start), as cents, a gain multiplier and a timbre.
  * `undefined` when the note holds anything else (another expression, a step, a point outside the note): the clip is then kept as it is, as before.
  */
 function readNoteExpression(element: Element, unit: "seconds" | "beats", duration: number): NoteExpression | undefined | "unmodeled" {
@@ -635,13 +641,15 @@ function readNoteExpression(element: Element, unit: "seconds" | "beats", duratio
     } else return "unmodeled";
   }
   if (!found.length) return undefined;
-  const out: { pitch?: { time: number; value: number }[]; gain?: { time: number; value: number }[] } = {};
+  const out: { pitch?: { time: number; value: number }[]; gain?: { time: number; value: number }[]; timbre?: { time: number; value: number }[] } = {};
   for (const points of found) {
     const kind = one(points, "Target", false)?.getAttribute("expression");
-    const name = kind === "transpose" ? "pitch" : kind === "gain" ? "gain" : undefined;
+    const name = kind === "transpose" ? "pitch" : kind === "gain" || kind === "timbre" ? kind : undefined;
     const pointUnit = points.getAttribute("unit");
     if (!name || out[name] || (points.getAttribute("timeUnit") ?? unit) !== unit) return "unmodeled";
-    if (name === "pitch" ? pointUnit !== "semitones" : pointUnit !== null && pointUnit !== "linear") return "unmodeled";
+    // Only `normalized` says 0 to 1; what another program means by a `linear` timbre or one with no unit is not known, so it stays in the file.
+    const units = name === "pitch" ? ["semitones"] : name === "gain" ? [null, "linear"] : ["normalized"];
+    if (!units.includes(pointUnit)) return "unmodeled";
     const list: { time: number; value: number }[] = [];
     for (const child of kids(points)) {
       if (child.tagName === "Target") continue;
@@ -1714,7 +1722,7 @@ function readMidi(
         attributesOnly(element, ["time", "duration", "channel", "key", "vel", "rel"]);
         const start = numberAttr(element, "time", -Infinity),
           duration = numberAttr(element, "duration");
-        // Standard note expression (`transpose`, `gain`) is read; anything else inside a Note stays in the file as before.
+        // Standard note expression (`transpose`, `gain`, `timbre`) is read; anything else inside a Note stays in the file as before.
         const curves = readNoteExpression(element, unit, duration);
         if (curves === "unmodeled") childrenOnly(element, []);
         // The model's notes start at content beat 0 or later and the clip window (sourceOffset) cannot reach back past a note: a clip whose content

@@ -19,11 +19,12 @@ interface Ask {
 }
 /** What a strike is known by, to take it back. */
 export type Strike = Readonly<Pick<Ask, "id" | "time" | "voice">>;
-export const OUTPUTS = ["pitch", "gate", "velocity", "trig"] as const;
+/** What a voice gives. `strike` is no signal: its value is the number (`Strike.id`) of the strike whose pitch and velocity the voice gives. */
+export const OUTPUTS = ["pitch", "gate", "velocity", "trig", "strike"] as const;
 /** One output of one voice takes a value: at once, or, for the pitch, in a glide of so many seconds. Pitch in octaves from C4. */
 export interface Change {
   readonly time: number;
-  /** `voice * 4 + ` the place in `OUTPUTS`. */
+  /** `voice * OUTPUTS.length` plus the output's place in `OUTPUTS`. */
   readonly lane: number;
   readonly value: number;
   readonly glide: number;
@@ -40,6 +41,8 @@ export interface Rewrite {
 const KEEP = 1;
 /** Every so many asks the state is kept. */
 const STRIDE = 16;
+/** Numbers kept per voice to see what changed. */
+const SEEN = 6;
 
 /**
  * The key rules over a list of what was asked, for one who schedules ahead: notes may come in any order, for any time, and be taken back.
@@ -54,10 +57,12 @@ export class KeySchedule {
   private base: Float64Array;
   private readonly asks: Ask[] = [];
   private changes: Change[] = [];
+  /** Per lane: its last change among the forgotten ones. */
+  private readonly past: (Change | undefined)[] = [];
   private ids = 0;
   /** The time of the last change of the number of voices: nothing new goes before it. */
   private floor = -Infinity;
-  /** What each output of each voice was last seen at: pitch goal, its pull, gate, velocity, trigger. */
+  /** What each output of each voice was last seen at: pitch goal, its pull, gate, velocity, trigger, strike. */
   private readonly seen: Float64Array;
   /** The note each voice plays once all that is asked has happened, -1 for none. */
   notes: number[];
@@ -77,7 +82,7 @@ export class KeySchedule {
     this.k = shape;
     shape.voices = voices;
     shape.sampleRate = 1; // the rules count in seconds then
-    this.seen = new Float64Array(voices * 5);
+    this.seen = new Float64Array(voices * SEEN);
     this.base = this.keep();
     this.notes = Array.from({ length: voices }, () => -1);
   }
@@ -141,8 +146,23 @@ export class KeySchedule {
     const { after, changes } = this.asks[last]!;
     this.base = after!;
     this.asks.splice(0, last + 1);
+    for (let i = 0; i < changes; i++) this.past[this.changes[i]!.lane] = this.changes[i];
     this.changes = this.changes.slice(changes);
     for (const a of this.asks) a.changes -= changes;
+  }
+  /** The last change of one output of one voice before `time`; undefined while it is still at rest (0). */
+  before(voice: number, output: (typeof OUTPUTS)[number], time: number): Change | undefined {
+    const lane = voice * OUTPUTS.length + OUTPUTS.indexOf(output);
+    for (let i = this.changes.length - 1; i >= 0; i--) if (this.changes[i]!.lane === lane && this.changes[i]!.time < time) return this.changes[i];
+    return this.past[lane];
+  }
+  /** The numbers of the strikes that may still speak on a voice: those asked for and those a kept state remembers. */
+  strikes(): Set<number> {
+    const ids = new Set(this.asks.map((a) => a.id));
+    this.recall(this.base);
+    const { by, dueBy, stackBy } = this.k;
+    for (const list of [by, dueBy, stackBy]) for (const id of list) ids.add(id);
+    return ids;
   }
   /** How many asks are kept, for tests. */
   get size(): number {
@@ -171,18 +191,21 @@ export class KeySchedule {
   private look(time: number, quiet = false): void {
     const { k, seen } = this;
     for (let v = 0; v < this.voices; v++) {
-      const at = v * 5;
-      const say = (output: number, value: number, glide: number) => quiet || this.changes.push({ time, lane: v * 4 + output, value, glide });
+      const at = v * SEEN;
+      const say = (output: number, value: number, glide: number) =>
+        quiet || this.changes.push({ time, lane: v * OUTPUTS.length + output, value, glide });
       const trig = k.triggerEnd[v]! >= 0 ? 1 : 0;
       if (k.goal[v] !== seen[at] || k.pull[v] !== seen[at + 1]) say(0, k.goal[v]!, k.pull[v]! > 0 ? k.glide : 0);
       if (k.gate[v] !== seen[at + 2]) say(1, k.gate[v]!, 0);
       if (k.velocity[v] !== seen[at + 3]) say(2, k.velocity[v]!, 0);
       if (trig !== seen[at + 4]) say(3, trig, 0);
+      if (k.by[v] !== seen[at + 5]) say(4, k.by[v]!, 0);
       seen[at] = k.goal[v]!;
       seen[at + 1] = k.pull[v]!;
       seen[at + 2] = k.gate[v]!;
       seen[at + 3] = k.velocity[v]!;
       seen[at + 4] = trig;
+      seen[at + 5] = k.by[v]!;
     }
   }
   /** What waits for a time before `end` happens. */
@@ -214,6 +237,7 @@ export class KeySchedule {
         k.booked.fill(0);
       } else ask.voice = 0;
     }
+    k.asker = ask.id;
     strikeOn(k, ask.voice, ask.key, ask.value, ask.time);
   }
   /** Plays the asks from `first` on again and returns what that changes. */
@@ -254,7 +278,7 @@ export class KeySchedule {
       if (i === was.length && i === is.length) continue;
       const from = Math.min(was[i]?.time ?? Infinity, is[i]?.time ?? Infinity);
       while (i > 0 && is[i - 1]!.time >= from) i--; // of the same time: they are written again with the rest
-      out.push({ voice: lane >> 2, output: OUTPUTS[lane & 3]!, from, changes: is.slice(i) });
+      out.push({ voice: Math.floor(lane / OUTPUTS.length), output: OUTPUTS[lane % OUTPUTS.length]!, from, changes: is.slice(i) });
     }
     return out;
   }

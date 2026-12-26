@@ -30,7 +30,7 @@ The tools `mcpTools(workspace)` gives an agent: reading a song, editing it, reso
 
 ## Notes beyond twelve tones, and clips in seconds
 
-A note's `pitch` is a 12-TET integer 0-127. Give a note `detune` (cents) for anything between the semitones, and `expression` (`{ pitch?, gain? }` curves) for a glide or a swell. `addNotes` and `editNotes` take both (`editNotes`: `detune: 0` clears the detune and `expression: null` the curves), `read_notes` shows them, and an `expression` read from a row goes back unchanged. A rejected field names the rule. The ranges are in [Notes beyond twelve tones](./daw-arrange.md#notes-beyond-twelve-tones).
+A note's `pitch` is a 12-TET integer 0-127. Give a note `detune` (cents) for anything between the semitones, and `expression` (`{ pitch?, gain?, timbre? }` curves) for a glide, a swell or a change of tone. `addNotes` and `editNotes` take both (`editNotes`: `detune: 0` clears the detune and `expression: null` the curves), `read_notes` shows them, and an `expression` read from a row goes back unchanged. A rejected field names the rule. The ranges are in [Notes beyond twelve tones](./daw-arrange.md#notes-beyond-twelve-tones).
 
 `addMidiClip` with `timeBase: "seconds"` makes a clip positioned (`atSeconds`) and measured in project seconds, so it does not move when `setTempoChanges` changes the tempo. `read_project`, `find` and `read_notes` show `timeBase`. Moving, resizing, splitting, duplicating and the range edits work on it as on any clip; looping, linking and Session slots are rejected with an error that says why (see [MIDI clips in seconds](./daw-arrange.md#midi-clips-in-seconds)).
 

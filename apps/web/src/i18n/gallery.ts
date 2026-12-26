@@ -16,7 +16,7 @@ export const appDescriptions: Record<string, Copy> = {
     zh: "用滑鼠或鍵盤寫譜，按空白鍵試聽，寫好就能下載。也可以在自己的電腦上用 MCP 接上 AI 助手，一起改譜。",
   },
   "dj-booth": {
-    en: "Mix two starter tracks with the ARC-2 jog wheels, EQ and crossfader.",
+    en: "Mix two hip-hop tracks with the ARC-2 jog wheels, EQ and crossfader.",
     zh: "在 ARC-2 上按 Sync 對拍，再把推桿從 A 慢慢推到 B，讓兩首歌接在一起。",
   },
   "guitar-studio": {

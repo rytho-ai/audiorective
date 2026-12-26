@@ -31,7 +31,7 @@ engine/                  sound, no DOM
   models.ts              the committed model copies (catalog id -> url and sha256); the catalog itself comes from @audiorective/analysis
 state/
   deckctl.ts             DeckCtl: deck + track + analysis + grid fixes + cues + loop + tempo fader + sync flag (cells)
-  tracks.ts              TrackEntry, decodeTrack(), the demo seed
+  tracks.ts              TrackEntry, decodeTrack(), the demo seed   album.ts  the album excerpts, their analysis and the opening pair
   mix-plan.ts            a mix written down in advance: the move type and checkPlan(), which plays it on paper (pure)
   mix.ts                 MixPlayer (`app.mix`): performs a plan on time, yields to the person's hands, puts EQ and FX back
 ui/                      shared widgets: dom.ts (h, svg, setText, fmtTime), widgets.ts (cmdBtn, svgKnob, levelBar, segmented),

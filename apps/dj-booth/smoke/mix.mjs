@@ -66,7 +66,12 @@ async function session() {
     page = await context.newPage();
     page.setDefaultTimeout(8000);
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/${link === "url" ? `?mcp=${mcpPort}` : ""}`);
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/?empty${link === "url" ? `&mcp=${mcpPort}` : ""}`);
+    await until(() => window.app?.library.value.length);
+    await at(() => {
+      const song = (id) => app.library.value.find((e) => e.id === id);
+      return Promise.all([app.loadInto(app.A, song("demo:low-tide")), app.loadInto(app.B, song("demo:neon-relay"))]);
+    });
     await until(() => window.app?.decks.every((c) => c.track.value && !c.loading.value && c.grid && c.deck.cells.stretchReady.value));
     if (link === "switch") {
       await at(() => (app.route.value = "settings"));

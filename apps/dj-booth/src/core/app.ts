@@ -1,4 +1,4 @@
-import { starters } from "../state/starter";
+import { openingTracks } from "../state/album";
 // core/app.ts: the one app state. One engine (one AudioContext), two decks, mixer, FX, library, settings, commands. A layout is a view
 // over it: switching layout, skin or language mounts a different view and never touches the engine, so the audio keeps playing.
 // Views read cells and `onFrame`; every change goes through `commands`.
@@ -162,7 +162,7 @@ export class App {
     this.library.value = await this.libraryLoader();
     if (!new URLSearchParams(location.search).has("empty")) {
       for (const [index, deck] of this.decks.entries()) {
-        const track = this.library.value.find((e) => e.id === starters[index]?.id);
+        const track = this.library.value.find((e) => e.id === openingTracks[index]);
         if (track && !deck.track.value && !deck.loading.value) void this.loadInto(deck, track);
       }
     }

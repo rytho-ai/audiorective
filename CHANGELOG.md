@@ -15,10 +15,15 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **midi:** `MidiToCv` plays a note's own `detune` and `expression`: `noteOn` takes both and they move only the voice of that note (`appliesExpression` is true). It has a new per-voice jack `timbre`, 0 to 1, and `MidiToCvScale` takes `timbre`.
+- **midi, core:** `expression` takes a `timbre` curve next to `pitch` and `gain`: one free value per note from 0 to 1, such as where a stick lands on a drum head. It is in `NoteExpression` and `HitExpression`. A `MidiClip` hands it to an instrument that sets `appliesExpression`; the MPE messages for other instruments send it as controller 74, and as 0 for every other bent note of a clip or track that has such a curve. Without one, the messages are as before. A `Sampler` and the built-in tones ignore it.
+- **daw:** A note's `timbre` curve is edited, played and saved like `pitch` and `gain`, also through `workspace.playNote` and the MCP note tools. A `.dawproject` file holds it as standard `timbre` note expression with `unit="normalized"`, and a file's note with such a curve now reads into the model. A `timbre` in another unit stays in the file as before.
+- **score:** A note's `timbre` curve is kept, and cut to the note's length, when marks write their pitch and gain curves.
 - **score:** `fingerNotes(notes, tuning, { fixed, marks })` chooses a string and a fret for every note of a guitar or bass part, so that the hand stays in one position. `finger` still looks at one chord alone. `MAX_FRET` is the highest fret both write (24, was 20).
 
 ### Changed
 
+- **core:** `defineGraph` prints one `console.warn` with the reason when it refuses an edge (a delay-free loop or a wrong jack) that its last solve did not refuse. This also covers `AudioProcessor.connect` and racks. `graph.refused` and `graph.check` work as before, but the message of an edge with a `label` names the label once instead of twice.
 - **score:** `exportMusicXml` fingers a tab staff with `fingerNotes`. Notes without a chosen string used to get their lowest fret one by one, which sent a fast line up and down the neck. Positions in `ScoreDoc.frets` are written as before.
 - **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead in time order is several times faster; out of order (one track after another into the same `MidiToCv`, or every note-on before the note-offs) it is several times slower, so sort them first.
 
@@ -28,6 +33,12 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **midi:** A note with `detune` or a pitch curve played from a `MidiClip` into a `MidiToCv` left its voice's `pitch` unchanged. It moved the shared `bend` instead, by 1/24 of the amount and for every voice, and a `gain` curve was lost. Both now apply to the voice of the note, and `bend` is not moved.
+- **midi:** `MidiToCv` no longer holds on to a change that a late call takes back after it was heard. A voice could stay on the wrong key, or keep its gate high, until its next note.
+- **rack:** A cable with a `depth` between two `voices` jacks was refused by the rack's graph and stayed silent, although `rack.check` accepted it. It now scales every voice.
+- **daw:** A modulation route that starts at a `voices` jack, such as `env` of an `Env` modulator, did nothing. It now moves the parameter by the sum of the voices.
+- **daw:** A Session clip that plays only a window of its notes cuts their expression curves to it, as the Arrangement does. A curve point past the window's end made the clip throw.
+- **daw:** A patch instrument track dropped a note's `gain` curve and played its `detune` and pitch curve as a shared bend at 1/24 of the amount, a tuning table's cents included. They now move only the voice of the note.
 - **score:** `drawDrumEvent(event, true)` puts the rest of an empty bar on the fourth line (`d/5`), where a whole rest hangs. It was on the middle line.
 - **midi:** `MidiToCv` no longer goes wrong around the 4 ms in which a struck voice's gate is low. A note that took the voice of one already let go sounded at that one's pitch; with one voice, a held note fell silent after a touch of another key. Retracting a note with `cancel()` now also gives back the length of a note that was scheduled later for before it.
 - **clock:** The song clock's outputs (`createSongClock`, and the `song-clock` module of a DAW `Workspace`) are on the song position as soon as a late scheduling window is written. After a short stall at Play or during playback, the `phase` ramp ran off the position until the end of that window, so a modulated filter differed from the offline render.

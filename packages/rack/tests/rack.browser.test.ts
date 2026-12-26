@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AudioEngine, cell, type Cell } from "@audiorective/core";
 import { createRack, emptyPatch, type Patch, type Rack, type RackEdit } from "../src";
 import { Amp, catalog, Dly, Src } from "./fixtures";
@@ -105,20 +105,26 @@ describe("createRack, standalone", () => {
     expect(rack.problems.value.find((p) => p.reason === "delay-free-loop")!.cable).toEqual({ from: "a2.out", to: "a1.in" });
   });
 
-  it("removes a module with its cables, and leaves no processor, edge or gain behind after 20 add and remove cycles", async () => {
-    const { rack, engine } = await standalone(emptyPatch());
-    rack.add("src", { id: "keep" });
-    const before = engine.resources();
-    for (let i = 0; i < 20; i++) {
-      const id = rack.add("amp", { id: `t${i}` });
-      expect(id.ok).toBe(true);
-      expect(rack.connect({ from: "keep.out", to: `t${i}.in`, depth: 0.5 })).toEqual({ ok: true });
-      expect(rack.remove(`t${i}`)).toEqual({ ok: true });
-    }
-    await new Promise((r) => setTimeout(r, 400));
-    expect(engine.resources()).toEqual(before);
-    expect(rack.modules.value.size).toBe(1);
-  });
+  it.each([
+    ["mono", "src", "out", "in"],
+    ["voices", "amp", "vout", "vin"],
+  ])(
+    "removes a module with its %s cables, and leaves no processor, edge or gain behind after 20 add and remove cycles",
+    async (_kind, type, from, to) => {
+      const { rack, engine } = await standalone(emptyPatch(), { voices: 3 });
+      rack.add(type, { id: "keep" });
+      const before = engine.resources();
+      for (let i = 0; i < 20; i++) {
+        const id = rack.add("amp", { id: `t${i}` });
+        expect(id.ok).toBe(true);
+        expect(rack.connect({ from: `keep.${from}`, to: `t${i}.${to}`, depth: 0.5 })).toEqual({ ok: true });
+        expect(rack.remove(`t${i}`)).toEqual({ ok: true });
+      }
+      await new Promise((r) => setTimeout(r, 400));
+      expect(engine.resources()).toEqual(before);
+      expect(rack.modules.value.size).toBe(1);
+    },
+  );
 });
 
 describe("cable depth", () => {
@@ -136,6 +142,92 @@ describe("cable depth", () => {
     expect(settled(await hostedRender(wired(), 0.5))).toBeCloseTo(0.5, 4);
     expect(settled(await hostedRender(wired(0.5), 0.5))).toBeCloseTo(0.25, 4);
     expect(settled(await hostedRender(wired(-1), 0.5))).toBeCloseTo(-0.5, 4);
+  });
+
+  it.each([1, 4])("scales every voice of a cable between voices jacks, with %i voices", async (voices) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    open.push(() => warn.mockRestore());
+    const context = new OfflineAudioContext(voices, RATE / 2, RATE);
+    await catalog.load(context);
+    const patch = (depth: number): Patch => ({
+      version: 1,
+      modules: [
+        { id: "a1", type: "amp" },
+        { id: "a2", type: "amp" },
+      ],
+      cables: [{ from: "a1.vout", to: "a2.vin", depth }],
+    });
+    const state = cell(patch(0.5));
+    const rack = createRack({ host: { context, destination: context.destination }, catalog, patch: state, apply: () => {}, voices, fade: 0 });
+    open.push(() => rack.dispose());
+    const merger = new ChannelMergerNode(context, { numberOfInputs: voices });
+    for (let v = 0; v < voices; v++) {
+      const source = new ConstantSourceNode(context, { offset: v + 1 });
+      source.connect(merger, 0, v);
+      source.start();
+    }
+    merger.connect(rack.module("a1")!.jack("vin")!.node);
+    rack.module("a2")!.jack("vout")!.node.connect(context.destination);
+    const change = context.suspend(0.2).then(() => {
+      state.value = patch(-2);
+      return context.resume();
+    });
+    const out = await context.startRendering();
+    await change;
+    for (let v = 0; v < voices; v++) {
+      const x = out.getChannelData(v);
+      expect(x[Math.round(0.1 * RATE)], `voice ${v}`).toBeCloseTo(0.5 * (v + 1), 4);
+      expect(x[Math.round(0.4 * RATE)], `voice ${v} after the change`).toBeCloseTo(-2 * (v + 1), 4);
+    }
+    expect(rack.problems.value).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("copies a mono cable with a depth to every voice", async () => {
+    const context = new OfflineAudioContext(4, RATE / 4, RATE);
+    await catalog.load(context);
+    const patch: Patch = {
+      version: 1,
+      modules: [
+        { id: "s1", type: "src", params: { level: 0.5 } },
+        { id: "a1", type: "amp" },
+      ],
+      cables: [{ from: "s1.out", to: "a1.vin", depth: 0.5 }],
+    };
+    const rack = createRack({
+      host: { context, destination: context.destination },
+      catalog,
+      patch: cell(patch),
+      apply: () => {},
+      voices: 4,
+      fade: 0,
+    });
+    open.push(() => rack.dispose());
+    rack.module("a1")!.jack("vout")!.node.connect(context.destination);
+    const out = await context.startRendering();
+    for (let v = 0; v < 4; v++) expect(out.getChannelData(v)[Math.round(0.2 * RATE)], `voice ${v}`).toBeCloseTo(0.25, 4);
+  });
+
+  it("reports a cable that cannot be once, with or without a depth", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    open.push(() => warn.mockRestore());
+    for (const cable of [
+      { from: "a1.in", to: "a2.out" },
+      { from: "a1.vout", to: "a2.in" },
+    ])
+      for (const depth of [undefined, 0.5]) {
+        warn.mockClear();
+        const { rack } = await standalone({
+          version: 1,
+          modules: [
+            { id: "a1", type: "amp" },
+            { id: "a2", type: "amp" },
+          ],
+          cables: [{ ...cable, ...(depth === undefined ? {} : { depth }) }],
+        });
+        expect(rack.problems.value).toHaveLength(1);
+        expect(warn, `${cable.from}>${cable.to} depth ${depth}`).toHaveBeenCalledTimes(1);
+      }
   });
 });
 

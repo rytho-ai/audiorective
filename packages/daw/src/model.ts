@@ -3437,7 +3437,7 @@ export class Project {
    * `WorkspaceOptions.instruments` entry for the track, the track plays this patch. A lane on an exposed parameter that is no longer exposed goes in the same edit. An unknown or non-MIDI track or an invalid patch
    * throws and changes nothing; writing what the track already has changes nothing. Like any song edit it is part of the surrounding `project.edit`; to change the patch of a track that has one, use `editPatch`.
    * A `midi-to-cv` module takes the track's notes (clips, a generator, `workspace.playNote` and Session clips all play into it: note on and off, pitch bend, the mod wheel, two controllers, the sustain pedal and all-notes-off) and an `audio-out` module sends the sound into the track's inserts (its `voices` jack sums the voices).
-   * The track plays its first WebCLAP device, else its `WorkspaceOptions.instruments` entry, else its patch, else its saved sampler. Detune and expression curves of a note are not applied (the sampler's `appliesExpression`), and the patch's own latency is not added to the track's.
+   * The track plays its first WebCLAP device, else its `WorkspaceOptions.instruments` entry, else its patch, else its saved sampler. A note's detune and expression curves (pitch, velocity gain and timbre) move only the `midi-to-cv` voice that plays it, and the patch's own latency is not added to the track's.
    */
   setTrackPatch(trackId: string, patch: TrackPatchInput | null): void {
     assertProjectActive(this);

@@ -1518,7 +1518,7 @@ function noteFieldProblem(note: Record<string, unknown>, field: (typeof NOTE_FIE
 function expressionFieldProblem(expression: unknown, duration: number, clears: boolean): string | null {
   if (expression === null && clears) return null;
   if (typeof expression !== "object" || expression === null || Array.isArray(expression))
-    return clears ? "expression must be { pitch?, gain? } or null" : "expression must be { pitch?, gain? }";
+    return clears ? "expression must be { pitch?, gain?, timbre? } or null" : "expression must be { pitch?, gain?, timbre? }";
   const problem = validateNote({ pitch: 60, velocity: 1, start: 0, duration, expression: expression as NoteExpression });
   return problem ?? null;
 }

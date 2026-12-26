@@ -99,6 +99,7 @@ The rules are the same for every player:
 - The player applies velocity once, after the factory's output. A factory that scales gain by `hit.velocity` applies it twice.
 - `hit.duration` is the step length for a sequencer lane, the clip length for a launcher clip, and `Infinity` for `trigger` and `noteOn`.
 - A buffer follows pitch, `offset`, `duration`, `loop`, `detune` and `expression` by itself. A factory reads `hit.pitch`, `hit.detune` and `hit.expression` itself and ignores `loop`.
+- Only a factory can use the `timbre` curve of `expression`. A buffer and a built-in tone ignore it.
 
 Each option and field is described in the [Reference](#reference).
 
@@ -222,7 +223,7 @@ class Sampler extends AudioProcessor<
 
 | Member               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appliesExpression`  | `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `appliesExpression`  | `noteOn` applies `detune` and `expression` itself, so a `MidiClip` hands them over instead of sending MPE messages. The sampler has no timbre: it ignores a `timbre` curve.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `output`             | The summing gain of every voice; connect it with `sampler.connect(...)`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `sound`              | The sound new voices play; tracked by effects, and applies to the next hit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `trigger()`          | Play the sound once at its natural pitch, held until `voice.stop()` unless `duration` is set. Returns the voice, or null if there is no sound or `steal: "none"` dropped it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -307,14 +308,14 @@ type SoundHit = Readonly<{
 }>;
 ```
 
-| Member       | What it does                                                                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `when`       | Audio-context seconds the voice starts; never in the past.                                                                                                                                                                                   |
-| `velocity`   | 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre.                                                                                                                             |
-| `pitch`      | Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`.                                             |
-| `duration`   | Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`).                                                                                                                 |
-| `detune`     | Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself.                                                                                          |
-| `expression` | Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level. A buffer and a built-in tone follow both automatically; a factory reads them itself. Absent for none. |
+| Member       | What it does                                                                                                                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `when`       | Audio-context seconds the voice starts; never in the past.                                                                                                                                                                                                                                      |
+| `velocity`   | 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre.                                                                                                                                                                                |
+| `pitch`      | Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`.                                                                                                |
+| `duration`   | Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`).                                                                                                                                                                    |
+| `detune`     | Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself.                                                                                                                                             |
+| `expression` | Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level, `timbre` 0 to 1. A buffer and a built-in tone follow `pitch` and `gain` automatically and ignore `timbre`; a factory reads them itself. Absent for none. |
 
 A voice made of several nodes, returned unconnected and unstarted.
 
@@ -345,13 +346,15 @@ A note's curves as a sound hears them: linear between points, the first value he
 type HitExpression = Readonly<{
   pitch?: readonly HitPoint[];
   gain?: readonly HitPoint[];
+  timbre?: readonly HitPoint[];
 }>;
 ```
 
-| Member  | What it does                                           |
-| ------- | ------------------------------------------------------ |
-| `pitch` | Cents added to the hit's pitch and `detune` over time. |
-| `gain`  | Linear multiplier of the voice's level over time.      |
+| Member   | What it does                                                                                                                                                       |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pitch`  | Cents added to the hit's pitch and `detune` over time.                                                                                                             |
+| `gain`   | Linear multiplier of the voice's level over time.                                                                                                                  |
+| `timbre` | One free value of the hit over time, 0 to 1. What it changes is the sound's choice: a built-in tone or buffer has no timbre and ignores it, a factory may read it. |
 
 One point of a hit's curve: seconds from the hit's start and the value there.
 
@@ -362,10 +365,10 @@ type HitPoint = Readonly<{
 }>;
 ```
 
-| Member  | What it does                                                                              |
-| ------- | ----------------------------------------------------------------------------------------- |
-| `time`  | Seconds from the hit's `when`, 0 or more.                                                 |
-| `value` | Cents for the `pitch` curve, a linear multiplier of the voice level for the `gain` curve. |
+| Member  | What it does                                                                                                             |
+| ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `time`  | Seconds from the hit's `when`, 0 or more.                                                                                |
+| `value` | Cents for the `pitch` curve, a linear multiplier of the voice level for the `gain` curve, 0 to 1 for the `timbre` curve. |
 
 <!-- /api -->
 
@@ -402,7 +405,7 @@ type PlayOptions = Readonly<{
 | `loopStart`  | Seconds into the buffer where each repeat begins, with `loop`. Default 0. The part before it plays once, as an intro.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `loopEnd`    | Seconds into the buffer where each repeat ends and jumps back to `loopStart`, with `loop`. Default the end of the buffer. A region where `loopEnd` is not after `loopStart` loops the whole buffer, like `AudioBufferSourceNode`.                                                                                                                                                                                                                                                                                                                                                                  |
 | `detune`     | Cents added to the hit's pitch, -1200..1200 for a note's `detune` (any finite value here). Default 0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `expression` | Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way.                                                                                                                                                                                                                                                                                                                                                                         |
+| `expression` | Pitch (cents), gain (linear) and timbre (0 to 1) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies pitch and gain sample-accurately and has no timbre. `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way.                                                                                                                                                                                                                                                                                                                            |
 
 <!-- /api -->
 

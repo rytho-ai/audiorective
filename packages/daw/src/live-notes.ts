@@ -12,7 +12,7 @@ export type LiveNoteInput = Readonly<{
   velocity?: number;
   /** Cents added for the whole note, on top of the tuning table's. */
   detune?: number;
-  /** Curves in seconds from the note's start (pitch and gain), as a clip note's. */
+  /** Curves in seconds from the note's start (pitch, gain and timbre), as a clip note's. */
   expression?: HitExpression;
   /** Zero-based MIDI channel 0 to 15 for a note without detune or expression; default 0. */
   channel?: number;
@@ -36,6 +36,8 @@ export class LiveNotes {
   private readonly held = new Map<string, Set<Held>>();
   /** Per sink, the bent notes still held: they keep their MPE channels while a new bent note is placed. */
   private bent = new WeakMap<MidiSink, Set<Bent>>();
+  /** The devices a live note has sent a timbre to: a channel keeps the value, so from then on every note there sends its own. */
+  private readonly timbred = new WeakSet<MidiSink>();
   private next = 0;
 
   constructor(
@@ -81,7 +83,12 @@ export class LiveNotes {
       // The note-on loses its `noteId` in the conversion; the note-off keeps it and names the channel.
       const off = made.find((event) => event.noteId === id)!.data;
       const channel = off[0]! & 0x0f;
-      for (const event of made) if (event.noteId !== id && (event.data[0]! & 0x0f) === channel) sink.scheduleMidi(event.data, event.beat);
+      const messages = made.filter((event) => event.noteId !== id && (event.data[0]! & 0x0f) === channel);
+      // `mpeEvents` knows only the notes still held: after a released note with a timbre curve, a note without one is put at 0 here.
+      if (note.expression?.timbre?.length) this.timbred.add(sink);
+      else if (this.timbred.has(sink) && !messages.some(({ data }) => data[0]! >> 4 === 0xb && data[1] === 74))
+        sink.scheduleMidi([0xb0 | channel, 74, 0], when);
+      for (const event of messages) sink.scheduleMidi(event.data, event.beat);
       others.add(mine);
       release = (at) => {
         others.delete(mine);

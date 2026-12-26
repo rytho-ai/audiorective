@@ -1,0 +1,913 @@
+{
+  "variant": "small0+dbn+key1+tags-efficientat+chords-lv-chordia",
+  "songs": [
+    {
+      "file": "01.flac",
+      "title": "Sample This",
+      "artist": "SiNNER MOON, MEZZO, ØNE J",
+      "bpm": 85,
+      "firstBar": 0,
+      "key": {
+        "tonic": "D#",
+        "mode": "minor",
+        "confidence": 0.63
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.84
+        },
+        {
+          "label": "Rapping",
+          "score": 0.433
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.368
+        },
+        {
+          "label": "Singing",
+          "score": 0.048
+        },
+        {
+          "label": "Speech",
+          "score": 0.043
+        },
+        {
+          "label": "Pop music",
+          "score": 0.042
+        },
+        {
+          "label": "Funk",
+          "score": 0.038
+        },
+        {
+          "label": "Independent music",
+          "score": 0.027
+        },
+        {
+          "label": "Sampler",
+          "score": 0.027
+        },
+        {
+          "label": "Exciting music",
+          "score": 0.026
+        },
+        {
+          "label": "Song",
+          "score": 0.025
+        },
+        {
+          "label": "Reggae",
+          "score": 0.024
+        }
+      ],
+      "chords": [
+        [0, 16.951, "N"],
+        [16.951, 18.994, "Eb:min"],
+        [18.994, 20.294, "B:maj"],
+        [20.294, 24.683, "Eb:min"],
+        [24.683, 25.403, "Eb:min/5"],
+        [25.403, 27.283, "B:maj"],
+        [27.283, 30.302, "Eb:min"],
+        [30.302, 31.44, "Bb:7"],
+        [31.44, 33.158, "Ab:min7"],
+        [33.158, 33.855, "Eb:min7"],
+        [33.855, 36.014, "Bb:7"],
+        [36.014, 36.734, "F#:maj"],
+        [36.734, 38.684, "Bb:maj"],
+        [38.684, 41.401, "Eb:min"],
+        [41.401, 42.376, "B:7"],
+        [42.376, 47.276, "Eb:min7"],
+        [47.276, 49.296, "Eb:min/5"],
+        [49.296, 52.895, "Eb:min"],
+        [52.895, 54.288, "Bb:maj"],
+        [54.288, 56.424, "Ab:maj"],
+        [56.424, 57.841, "Bb:min"],
+        [57.841, 59.234, "B:maj"],
+        [59.234, 60, "Bb:maj"]
+      ]
+    },
+    {
+      "file": "02.flac",
+      "title": "99.1%",
+      "artist": "YoungLee, Macdella, Dudu King",
+      "bpm": 85,
+      "firstBar": 0,
+      "key": {
+        "tonic": "F",
+        "mode": "minor",
+        "confidence": 0.8
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.816
+        },
+        {
+          "label": "Rapping",
+          "score": 0.5
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.447
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.043
+        },
+        {
+          "label": "Singing",
+          "score": 0.042
+        },
+        {
+          "label": "Speech",
+          "score": 0.039
+        },
+        {
+          "label": "Pop music",
+          "score": 0.032
+        },
+        {
+          "label": "Song",
+          "score": 0.02
+        },
+        {
+          "label": "Funk",
+          "score": 0.02
+        },
+        {
+          "label": "Dubstep",
+          "score": 0.019
+        },
+        {
+          "label": "Sampler",
+          "score": 0.017
+        },
+        {
+          "label": "Reggae",
+          "score": 0.016
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 27.376, "F:maj"],
+        [27.376, 56.633, "N"],
+        [56.633, 60, "F:maj"]
+      ]
+    },
+    {
+      "file": "03.flac",
+      "title": "Who’s That",
+      "artist": "VEWS, 呂士軒",
+      "bpm": 85,
+      "firstBar": 2,
+      "key": {
+        "tonic": "F",
+        "mode": "minor",
+        "confidence": 0.79
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.827
+        },
+        {
+          "label": "Rapping",
+          "score": 0.394
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.358
+        },
+        {
+          "label": "Speech",
+          "score": 0.048
+        },
+        {
+          "label": "Singing",
+          "score": 0.047
+        },
+        {
+          "label": "Pop music",
+          "score": 0.03
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.027
+        },
+        {
+          "label": "Reggae",
+          "score": 0.023
+        },
+        {
+          "label": "Independent music",
+          "score": 0.021
+        },
+        {
+          "label": "Song",
+          "score": 0.02
+        },
+        {
+          "label": "Exciting music",
+          "score": 0.019
+        },
+        {
+          "label": "Dance music",
+          "score": 0.014
+        }
+      ],
+      "chords": [
+        [0, 1.44, "N"],
+        [1.44, 7.291, "Bb:min"],
+        [7.291, 12.655, "F:min7"],
+        [12.655, 15.116, "Bb:min7"],
+        [15.116, 18.437, "Bb:min"],
+        [18.437, 23.94, "F:min7"],
+        [23.94, 29.698, "Bb:min7"],
+        [29.698, 31.951, "Ab:maj"],
+        [31.951, 35.155, "F:min"],
+        [35.155, 40.937, "Bb:min7"],
+        [40.937, 43.862, "F:min7"],
+        [43.862, 46.533, "F:min/b3"],
+        [46.533, 52.175, "Bb:min"],
+        [52.175, 55.101, "F:min7"],
+        [55.101, 57.841, "Ab:maj"],
+        [57.841, 60, "C#:maj7"]
+      ]
+    },
+    {
+      "file": "04.flac",
+      "title": "Neighborhood",
+      "artist": "Macdella, SheATH, EyeballRay, REX",
+      "bpm": 132,
+      "firstBar": 0,
+      "key": {
+        "tonic": "E",
+        "mode": "minor",
+        "confidence": 0.9
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.86
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.296
+        },
+        {
+          "label": "Rapping",
+          "score": 0.273
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.069
+        },
+        {
+          "label": "Sampler",
+          "score": 0.05
+        },
+        {
+          "label": "Speech",
+          "score": 0.037
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.032
+        },
+        {
+          "label": "Pop music",
+          "score": 0.026
+        },
+        {
+          "label": "Dubstep",
+          "score": 0.026
+        },
+        {
+          "label": "Singing",
+          "score": 0.024
+        },
+        {
+          "label": "Electronica",
+          "score": 0.023
+        },
+        {
+          "label": "Funk",
+          "score": 0.023
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 12.307, "E:min"],
+        [12.307, 14.536, "A:min"],
+        [14.536, 25.867, "E:min"],
+        [25.867, 29.327, "C:maj"],
+        [29.327, 40.821, "E:min"],
+        [40.821, 42.585, "C:maj"],
+        [42.585, 43.677, "B:maj"],
+        [43.677, 54.544, "E:min"],
+        [54.544, 56.517, "C:maj"],
+        [56.517, 58.166, "B:maj"],
+        [58.166, 60, "E:min"]
+      ]
+    },
+    {
+      "file": "05.flac",
+      "title": "奉獻",
+      "artist": "Dac, Gummy B",
+      "bpm": 71,
+      "firstBar": 0,
+      "key": {
+        "tonic": "F",
+        "mode": "major",
+        "confidence": 0.82
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.844
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.345
+        },
+        {
+          "label": "Rapping",
+          "score": 0.341
+        },
+        {
+          "label": "Speech",
+          "score": 0.06
+        },
+        {
+          "label": "Singing",
+          "score": 0.057
+        },
+        {
+          "label": "Reggae",
+          "score": 0.04
+        },
+        {
+          "label": "Pop music",
+          "score": 0.036
+        },
+        {
+          "label": "Independent music",
+          "score": 0.034
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.031
+        },
+        {
+          "label": "Funk",
+          "score": 0.024
+        },
+        {
+          "label": "Song",
+          "score": 0.024
+        },
+        {
+          "label": "Musical instrument",
+          "score": 0.023
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 3.553, "F:maj"],
+        [3.553, 5.387, "A:maj"],
+        [5.387, 10.31, "Bb:maj"],
+        [10.31, 13.398, "Bb:min"],
+        [13.398, 16.974, "F:maj"],
+        [16.974, 18.576, "A:maj/5"],
+        [18.576, 20.225, "A:maj"],
+        [20.225, 23.708, "Bb:maj"],
+        [23.708, 30.465, "N"],
+        [30.465, 32.113, "A:maj/5"],
+        [32.113, 33.831, "A:maj"],
+        [33.831, 35.341, "N"],
+        [35.341, 36.432, "F:maj"],
+        [36.432, 37.245, "Bb:maj/5"],
+        [37.245, 39.636, "Bb:maj/3"],
+        [39.636, 44.048, "F:maj"],
+        [44.048, 47.299, "A:maj"],
+        [47.299, 52.245, "Bb:maj"],
+        [52.245, 53.034, "D:min"],
+        [53.034, 57.585, "F:maj"],
+        [57.585, 60, "A:min"]
+      ]
+    },
+    {
+      "file": "06.flac",
+      "title": "不簡單的歌",
+      "artist": "Lizi 栗子, 艾蜜莉 AMILI, 馬克 SAVAGE.M",
+      "bpm": 91,
+      "firstBar": 0,
+      "key": {
+        "tonic": "F",
+        "mode": "minor",
+        "confidence": 0.54
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.885
+        },
+        {
+          "label": "Rapping",
+          "score": 0.478
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.404
+        },
+        {
+          "label": "Pop music",
+          "score": 0.054
+        },
+        {
+          "label": "Singing",
+          "score": 0.053
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.05
+        },
+        {
+          "label": "Independent music",
+          "score": 0.04
+        },
+        {
+          "label": "Funk",
+          "score": 0.036
+        },
+        {
+          "label": "Exciting music",
+          "score": 0.031
+        },
+        {
+          "label": "Reggae",
+          "score": 0.025
+        },
+        {
+          "label": "Song",
+          "score": 0.023
+        },
+        {
+          "label": "Sampler",
+          "score": 0.023
+        }
+      ],
+      "chords": [
+        [0, 2.67, "N"],
+        [2.67, 4.296, "F:7"],
+        [4.296, 5.224, "N"],
+        [5.224, 9.265, "C#:maj7"],
+        [9.265, 10.495, "C:7"],
+        [10.495, 12.26, "F:min7"],
+        [12.26, 15.813, "F:7"],
+        [15.813, 21.037, "C#:7"],
+        [21.037, 27.237, "F:min7"],
+        [27.237, 29.002, "G:min7"],
+        [29.002, 31.672, "C:7"],
+        [31.672, 34.342, "F:min7"],
+        [34.342, 39.613, "Bb:min7"],
+        [39.613, 40.821, "D:min7"],
+        [40.821, 42.214, "F:min7"],
+        [42.214, 44.884, "Eb:7"],
+        [44.884, 47.508, "Ab:maj"],
+        [47.508, 52.779, "C#:maj7"],
+        [52.779, 54.637, "F:min7"],
+        [54.637, 55.403, "Eb:7"],
+        [55.403, 56.68, "F:min7"],
+        [56.68, 58.003, "Ab:maj"],
+        [58.003, 60, "C#:maj7"]
+      ]
+    },
+    {
+      "file": "07.flac",
+      "title": "我們都有毛病才做嘻哈音樂",
+      "artist": "SOWUT, ØNE J",
+      "bpm": 88,
+      "firstBar": 0,
+      "key": {
+        "tonic": "F",
+        "mode": "minor",
+        "confidence": 0.43
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.746
+        },
+        {
+          "label": "Electric piano",
+          "score": 0.378
+        },
+        {
+          "label": "Piano",
+          "score": 0.275
+        },
+        {
+          "label": "Keyboard (musical)",
+          "score": 0.248
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.119
+        },
+        {
+          "label": "Synthesizer",
+          "score": 0.063
+        },
+        {
+          "label": "Rapping",
+          "score": 0.061
+        },
+        {
+          "label": "Musical instrument",
+          "score": 0.059
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.055
+        },
+        {
+          "label": "Speech",
+          "score": 0.041
+        },
+        {
+          "label": "Singing",
+          "score": 0.036
+        },
+        {
+          "label": "Dubstep",
+          "score": 0.027
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 1.37, "C#:maj7"],
+        [1.37, 5.433, "C:min7"],
+        [5.433, 6.803, "Ab:maj7"],
+        [6.803, 10.96, "G:min7"],
+        [10.96, 12.608, "C#:maj7"],
+        [12.608, 15.302, "C:min7"],
+        [15.302, 15.975, "Ab:maj7"],
+        [15.975, 18.088, "F:min7"],
+        [18.088, 19.598, "C#:maj7"],
+        [19.598, 23.174, "C:min7"],
+        [23.174, 24.52, "Ab:maj9"],
+        [24.52, 28.584, "C:min7"],
+        [28.584, 30.047, "Ab:maj7"],
+        [30.047, 31.347, "C:min7"],
+        [31.347, 32.694, "Ab:maj9"],
+        [32.694, 33.437, "Eb:maj7"],
+        [33.437, 34.11, "Ab:maj7"],
+        [34.11, 38.266, "C:min7"],
+        [38.266, 39.544, "C#:maj7"],
+        [39.544, 43.561, "C:min9"],
+        [43.561, 47.137, "C:min7"],
+        [47.137, 54.288, "C:min"],
+        [54.288, 57.539, "Ab:maj/3"],
+        [57.539, 57.98, "C#:maj7"],
+        [57.98, 60, "N"]
+      ]
+    },
+    {
+      "file": "08.flac",
+      "title": "憨膽",
+      "artist": "李紅 REDLEE, Gambler",
+      "bpm": 88,
+      "firstBar": 0,
+      "key": {
+        "tonic": "D#",
+        "mode": "minor",
+        "confidence": 0.51
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.745
+        },
+        {
+          "label": "Throbbing",
+          "score": 0.353
+        },
+        {
+          "label": "Hum",
+          "score": 0.273
+        },
+        {
+          "label": "Speech",
+          "score": 0.095
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.051
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.04
+        },
+        {
+          "label": "Singing",
+          "score": 0.036
+        },
+        {
+          "label": "Pulse",
+          "score": 0.035
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.028
+        },
+        {
+          "label": "Pop music",
+          "score": 0.023
+        }
+      ],
+      "chords": [
+        [0, 16.417, "N"],
+        [16.417, 26.726, "G:min"],
+        [26.726, 36.78, "Eb:min"],
+        [36.78, 38.15, "Eb:maj"],
+        [38.15, 46.719, "G:min"],
+        [46.719, 48.53, "Ab:min"],
+        [48.53, 60, "Eb:min"]
+      ]
+    },
+    {
+      "file": "09.flac",
+      "title": "Why Do I Do What I Do",
+      "artist": "FRαNKIE 阿法, BRADD",
+      "bpm": 132,
+      "firstBar": 0,
+      "key": {
+        "tonic": "A#",
+        "mode": "major",
+        "confidence": 0.71
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.751
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.293
+        },
+        {
+          "label": "Speech",
+          "score": 0.225
+        },
+        {
+          "label": "Rapping",
+          "score": 0.183
+        },
+        {
+          "label": "Singing",
+          "score": 0.047
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.046
+        },
+        {
+          "label": "Pop music",
+          "score": 0.039
+        },
+        {
+          "label": "Ambient music",
+          "score": 0.031
+        },
+        {
+          "label": "New-age music",
+          "score": 0.024
+        },
+        {
+          "label": "Independent music",
+          "score": 0.023
+        },
+        {
+          "label": "Musical instrument",
+          "score": 0.02
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.019
+        }
+      ],
+      "chords": [
+        [0, 0.372, "N"],
+        [0.372, 5.039, "Bb:maj"],
+        [5.039, 10.867, "N"],
+        [10.867, 13.584, "Bb:maj"],
+        [13.584, 17.461, "Bb:maj7"],
+        [17.461, 20.875, "G:min7"],
+        [20.875, 24.543, "Bb:maj"],
+        [24.543, 27.237, "Bb:maj7"],
+        [27.237, 32.438, "G:min7"],
+        [32.438, 35.41, "Bb:maj"],
+        [35.41, 38.243, "Bb:maj7"],
+        [38.243, 42.446, "G:min7"],
+        [42.446, 43.352, "G:min/b7"],
+        [43.352, 46.37, "Bb:maj"],
+        [46.37, 49.087, "Bb:maj7"],
+        [49.087, 53.383, "G:min7"],
+        [53.383, 54.52, "F:maj"],
+        [54.52, 57.33, "Eb:maj"],
+        [57.33, 60, "F:maj"]
+      ]
+    },
+    {
+      "file": "10.flac",
+      "title": "POV",
+      "artist": "REX, 熊仔",
+      "bpm": 69,
+      "firstBar": 0,
+      "key": {
+        "tonic": "A",
+        "mode": "major",
+        "confidence": 0.55
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.823
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.25
+        },
+        {
+          "label": "Rapping",
+          "score": 0.248
+        },
+        {
+          "label": "Speech",
+          "score": 0.04
+        },
+        {
+          "label": "Singing",
+          "score": 0.039
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.038
+        },
+        {
+          "label": "Pop music",
+          "score": 0.037
+        },
+        {
+          "label": "Funk",
+          "score": 0.034
+        },
+        {
+          "label": "Independent music",
+          "score": 0.027
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.027
+        },
+        {
+          "label": "Sampler",
+          "score": 0.025
+        },
+        {
+          "label": "Musical instrument",
+          "score": 0.018
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 3.204, "A:maj"],
+        [3.204, 7.152, "D:maj"],
+        [7.152, 10.101, "A:maj"],
+        [10.101, 13.839, "D:maj"],
+        [13.839, 17.392, "A:maj"],
+        [17.392, 20.852, "D:maj"],
+        [20.852, 22.709, "A:maj"],
+        [22.709, 24.427, "C#:min"],
+        [24.427, 25.937, "D:maj"],
+        [25.937, 27.794, "C#:min"],
+        [27.794, 29.675, "A:maj"],
+        [29.675, 31.347, "C#:min"],
+        [31.347, 34.83, "D:maj"],
+        [34.83, 36.688, "A:maj"],
+        [36.688, 38.197, "C#:min"],
+        [38.197, 41.703, "D:maj"],
+        [41.703, 43.607, "A:maj"],
+        [43.607, 45.209, "C#:min"],
+        [45.209, 48.692, "D:maj"],
+        [48.692, 50.573, "A:maj"],
+        [50.573, 52.152, "C#:min"],
+        [52.152, 55.751, "D:maj"],
+        [55.751, 58.746, "F#:min"],
+        [58.746, 60, "D:maj"]
+      ]
+    },
+    {
+      "file": "11.flac",
+      "title": "我恨 Hip Hop",
+      "artist": "MC HotDog 熱狗",
+      "bpm": 85,
+      "firstBar": 0,
+      "key": {
+        "tonic": "F",
+        "mode": "minor",
+        "confidence": 0.92
+      },
+      "tags": [
+        {
+          "label": "Music",
+          "score": 0.821
+        },
+        {
+          "label": "Hip hop music",
+          "score": 0.368
+        },
+        {
+          "label": "Rapping",
+          "score": 0.335
+        },
+        {
+          "label": "Speech",
+          "score": 0.16
+        },
+        {
+          "label": "Scratching (performance technique)",
+          "score": 0.042
+        },
+        {
+          "label": "Electronic music",
+          "score": 0.038
+        },
+        {
+          "label": "Sampler",
+          "score": 0.036
+        },
+        {
+          "label": "Singing",
+          "score": 0.031
+        },
+        {
+          "label": "Musical instrument",
+          "score": 0.023
+        },
+        {
+          "label": "Rhythm and blues",
+          "score": 0.021
+        },
+        {
+          "label": "New-age music",
+          "score": 0.02
+        },
+        {
+          "label": "Song",
+          "score": 0.02
+        }
+      ],
+      "chords": [
+        [0, 0.023, "N"],
+        [0.023, 2.879, "Bb:min7"],
+        [2.879, 3.924, "C:min7"],
+        [3.924, 5.782, "C#:maj7"],
+        [5.782, 8.499, "Bb:min7"],
+        [8.499, 9.543, "C:min7"],
+        [9.543, 11.54, "C#:maj7"],
+        [11.54, 14.28, "Bb:min7"],
+        [14.28, 15.186, "C:min7"],
+        [15.186, 17.067, "C#:maj7"],
+        [17.067, 18.204, "C:min7"],
+        [18.204, 20.434, "F:min7"],
+        [20.434, 21.664, "Ab:7"],
+        [21.664, 22.523, "C:7"],
+        [22.523, 25.426, "Bb:min7"],
+        [25.426, 26.494, "C:min7"],
+        [26.494, 28.421, "C#:maj7"],
+        [28.421, 31.092, "Bb:min7"],
+        [31.092, 32.113, "C:min7"],
+        [32.113, 33.971, "C#:maj7"],
+        [33.971, 36.757, "Bb:min7"],
+        [36.757, 37.779, "C:min7"],
+        [37.779, 39.544, "C#:maj7"],
+        [39.544, 42.423, "F:min7"],
+        [42.423, 43.05, "G:min7"],
+        [43.05, 44.095, "Ab:maj"],
+        [44.095, 45.186, "C:7"],
+        [45.186, 48.019, "Bb:min7"],
+        [48.019, 49.087, "C:min7"],
+        [49.087, 50.852, "C#:maj7"],
+        [50.852, 53.685, "Bb:min7"],
+        [53.685, 54.753, "C:min7"],
+        [54.753, 56.471, "C#:maj7"],
+        [56.471, 59.327, "Bb:min7"],
+        [59.327, 60, "Eb:maj/5"]
+      ]
+    }
+  ]
+}

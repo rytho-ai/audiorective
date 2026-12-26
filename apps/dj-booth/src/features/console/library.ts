@@ -43,6 +43,7 @@ export function mountLibraryPane(scope: Scope, app: App) {
     { id: "all", label: t("lib.crate.all"), match: () => true },
     { id: "recent", label: t("lib.crate.recent"), match: (e) => Date.now() - e.added < 86_400_000 },
     { id: "history", label: t("lib.crate.history"), match: (e) => played.has(e.id) },
+    { id: "album", label: t("lib.crate.album"), match: (e) => e.crates.includes("album") },
     { id: "demo", label: t("lib.crate.demo"), match: (e) => e.crates.includes("demo") },
     { id: "test", label: t("lib.crate.test"), match: (e) => e.crates.includes("test") },
   ];

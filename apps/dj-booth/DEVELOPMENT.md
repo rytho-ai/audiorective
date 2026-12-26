@@ -17,7 +17,7 @@ pnpm --filter @audiorective/dj-booth dev     # http://127.0.0.1:5391
 Build the packages the app imports once first: `pnpm --filter @audiorective/core --filter @audiorective/player --filter @audiorective/effects --filter @audiorective/analysis --filter @audiorective/midi --filter @audiorective/recorder --filter @audiorective/mcp build`.
 Audio starts on the first click or key press (a browser rule). `?mcp` (or `?mcp=<port>`, default 7777) opens the agent bridge for that tab only. The dev server sends the cross-origin isolation headers the beat model's wasm threads need, so open it through that server, not from a file.
 
-Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay on B, then play B and move the crossfader. MT keeps pitch steady as the tempo changes. The starter grids come from the scores. Use `?empty` to leave both decks unloaded. Deleted demos stay deleted until restored from the library.
+Two songs of the album start cued and paused. Play 99.1% on A, sync Who’s That on B, then play B and move the crossfader. MT keeps pitch steady as the tempo changes. The album's grids and keys ship in `src/state/album.json`; Low Tide and Neon Relay, two original tracks in the library, take their grids from their scores. Use `?empty` to leave both decks unloaded. Deleted demos stay deleted until restored from the library.
 
 ## What it shows
 
@@ -32,7 +32,7 @@ Two original tracks start cued and paused. Play Low Tide on A, sync Neon Relay o
 
 ## Where things live
 
-[`src/README.md`](src/README.md) is the source map and the guide to adding a layout, route, Settings section, command or string through a `src/features/<name>/index.ts` file. See the [model notices](./public/models/NOTICES.md) for bundled models and downloads and the [font notices](./src/assets/fonts/NOTICES.md) for typefaces.
+[`src/README.md`](src/README.md) is the source map and the guide to adding a layout, route, Settings section, command or string through a `src/features/<name>/index.ts` file. See the [album notice](./public/album/NOTICE.md) for the songs, the [model notices](./public/models/NOTICES.md) for bundled models and downloads and the [font notices](./src/assets/fonts/NOTICES.md) for typefaces.
 
 ## Checks
 

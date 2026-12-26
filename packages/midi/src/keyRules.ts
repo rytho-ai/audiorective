@@ -47,6 +47,14 @@ export interface Keys {
   booked: Float64Array;
   /** Per key: 1 when it was let go while the pedal is down. */
   waiting: Float64Array;
+  /** The number the next strike gets: set it before `noteOn` or `strikeOn`. One who does not read `by` leaves it. */
+  asker: number;
+  /** The number of the strike whose pitch and velocity the voice gives, 0 before the first. A release leaves it, for the tail. */
+  by: Float64Array;
+  /** The same of the strike that waits for the low gate. */
+  dueBy: Float64Array;
+  /** The same of each key of `stack`. */
+  stackBy: Float64Array;
 }
 export const newKeys = (): Keys => ({
   voices: 1,
@@ -72,6 +80,10 @@ export const newKeys = (): Keys => ({
   pedal: 0,
   booked: new Float64Array(16),
   waiting: new Float64Array(128),
+  asker: 0,
+  by: new Float64Array(16),
+  dueBy: new Float64Array(16),
+  stackBy: new Float64Array(41),
 });
 
 function pitchOf(note: number): number {
@@ -95,6 +107,7 @@ export function settle(k: Keys, v: number, t: number): void {
     // the time may lie between two samples: the glide that ends goes back to it, the one that begins has come some way since
     const late = t - k.due[v]!;
     if (k.pull[v]! > 0) k.pitch[v] = k.goal[v]! + (k.pitch[v]! - k.goal[v]!) * Math.pow(1 - k.pull[v]!, -late);
+    k.by[v] = k.dueBy[v]!;
     sound(k, v, k.duePitch[v]!, k.dueVelocity[v]!, 1, k.due[v]!);
     if (k.pull[v]! > 0) k.pitch[v] = k.goal[v]! + (k.pitch[v]! - k.goal[v]!) * Math.pow(1 - k.pull[v]!, late);
   }
@@ -116,7 +129,11 @@ function strike(k: Keys, v: number, note: number, velocity: number, t: number): 
     k.due[v] = t + GATE_DIP * k.sampleRate;
     k.duePitch[v] = pitchOf(note);
     k.dueVelocity[v] = velocity;
-  } else sound(k, v, pitchOf(note), velocity, 0, t);
+    k.dueBy[v] = k.asker;
+  } else {
+    k.by[v] = k.asker;
+    sound(k, v, pitchOf(note), velocity, 0, t);
+  }
 }
 function silence(k: Keys, v: number): void {
   k.held[v] = 0;
@@ -127,6 +144,7 @@ function unstack(k: Keys, i: number): void {
   for (let j = i; j < k.stacked - 1; j++) {
     k.stack[j] = k.stack[j + 1]!;
     k.stackSince[j] = k.stackSince[j + 1]!;
+    k.stackBy[j] = k.stackBy[j + 1]!;
   }
   k.stacked -= 1;
 }
@@ -153,11 +171,15 @@ function pushKey(k: Keys, note: number, t: number): void {
     if (k.stack[i]! === note) {
       const top = i === k.stacked - 1;
       unstack(k, i);
-      if (top && k.stacked > 0 && k.due[0]! < 0) moveTo(k, 0, pitchOf(k.stack[k.stacked - 1]!), 1); // MidiToCv: the key below shows for the 4 ms the gate is low
+      if (top && k.stacked > 0 && k.due[0]! < 0) {
+        moveTo(k, 0, pitchOf(k.stack[k.stacked - 1]!), 1); // MidiToCv: the key below shows for the 4 ms the gate is low
+        k.by[0] = k.stackBy[k.stacked - 1]!;
+      }
     }
   if (k.stacked >= STACK) unstack(k, 0);
   k.stack[k.stacked] = note;
   k.stackSince[k.stacked] = t;
+  k.stackBy[k.stacked] = k.asker;
   k.stacked += 1;
 }
 /** Strikes a note on a voice already chosen. */
@@ -202,9 +224,14 @@ function release(k: Keys, note: number, since: number): void {
         const below = k.stack[k.stacked - 1]!;
         k.note[0] = below;
         k.since[0] = k.stackSince[k.stacked - 1]!;
-        if (k.due[0]! >= 0)
-          k.duePitch[0] = pitchOf(below); // still waiting to sound: it sounds as the key below
-        else moveTo(k, 0, pitchOf(below), 1);
+        if (k.due[0]! >= 0) {
+          // still waiting to sound: it sounds as the key below
+          k.duePitch[0] = pitchOf(below);
+          k.dueBy[0] = k.stackBy[k.stacked - 1]!;
+        } else {
+          moveTo(k, 0, pitchOf(below), 1);
+          k.by[0] = k.stackBy[k.stacked - 1]!;
+        }
       }
     }
 }
@@ -255,6 +282,7 @@ export function setVoices(k: Keys, voices: number): void {
   if (voices === 1 && k.held[0]! > 0) {
     k.stack[0] = k.note[0]!;
     k.stackSince[0] = k.since[0]!;
+    k.stackBy[0] = k.due[0]! >= 0 ? k.dueBy[0]! : k.by[0]!;
     k.stacked = 1;
   }
 }

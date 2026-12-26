@@ -586,7 +586,7 @@ input.pitch {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
+  grid-template-columns: 222px minmax(0, 1fr);
   gap: 8px;
 }
 .crates {
@@ -607,6 +607,7 @@ input.pitch {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 0 8px;
   border: 0;
   border-radius: 5px;

@@ -8,7 +8,7 @@ export type NoteName = `${"A" | "B" | "C" | "D" | "E" | "F" | "G"}${"#" | "b" | 
 export type HitPoint = Readonly<{
   /** Seconds from the hit's `when`, 0 or more. */
   time: number;
-  /** Cents for the `pitch` curve, a linear multiplier of the voice level for the `gain` curve. */
+  /** Cents for the `pitch` curve, a linear multiplier of the voice level for the `gain` curve, 0 to 1 for the `timbre` curve. */
   value: number;
 }>;
 /** A note's curves as a sound hears them: linear between points, the first value held before the first point and the last value after the last. */
@@ -17,6 +17,8 @@ export type HitExpression = Readonly<{
   pitch?: readonly HitPoint[];
   /** Linear multiplier of the voice's level over time. */
   gain?: readonly HitPoint[];
+  /** One free value of the hit over time, 0 to 1. What it changes is the sound's choice: a built-in tone or buffer has no timbre and ignores it, a factory may read it. */
+  timbre?: readonly HitPoint[];
 }>;
 
 /** One hit as a sound factory sees it. */
@@ -31,7 +33,7 @@ export type SoundHit = Readonly<{
   duration: number;
   /** Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself. */
   detune?: number;
-  /** Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level. A buffer and a built-in tone follow both automatically; a factory reads them itself. Absent for none. */
+  /** Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level, `timbre` 0 to 1. A buffer and a built-in tone follow `pitch` and `gain` automatically and ignore `timbre`; a factory reads them itself. Absent for none. */
   expression?: HitExpression;
 }>;
 
@@ -87,7 +89,7 @@ export type PlayOptions = Readonly<{
   loopEnd?: number;
   /** Cents added to the hit's pitch, -1200..1200 for a note's `detune` (any finite value here). Default 0. */
   detune?: number;
-  /** Pitch (cents) and gain (linear) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies them sample-accurately. `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way. */
+  /** Pitch (cents), gain (linear) and timbre (0 to 1) curves in seconds from `when`; see `HitExpression`. A built-in tone or buffer applies pitch and gain sample-accurately and has no timbre. `MidiClip` hands a note's `detune` and `expression` to a `Sampler` this way. */
   expression?: HitExpression;
 }>;
 
@@ -438,7 +440,7 @@ export function playSound(context: BaseAudioContext, sound: Sound, destination: 
   if (!Number.isFinite(hit.velocity)) throw new Error("Sound hit needs a velocity from 0 to 1.");
   if (!Number.isFinite(hit.pitch)) throw new Error("Sound hit needs finite semitones for pitch.");
   if (hit.detune !== undefined && !Number.isFinite(hit.detune)) throw new Error("Sound hit needs finite cents for detune.");
-  for (const curve of [hit.expression?.pitch, hit.expression?.gain])
+  for (const curve of [hit.expression?.pitch, hit.expression?.gain, hit.expression?.timbre])
     if (curve !== undefined && !(Array.isArray(curve) && curve.every((p) => Number.isFinite(p?.time) && p.time >= 0 && Number.isFinite(p?.value))))
       throw new Error("Sound hit needs expression curves of finite points with times from 0.");
   for (const seconds of [options.offset, options.span])

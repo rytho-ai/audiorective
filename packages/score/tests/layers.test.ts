@@ -123,3 +123,24 @@ describe("layerClip, velocity as a pure rule", () => {
     expect(r.layers.a.velocity).toBeUndefined();
   });
 });
+
+describe("a note's own timbre curve", () => {
+  const timbre = [
+    { time: 0, value: 0 },
+    { time: 2, value: 1 },
+  ];
+
+  it("is cut to the note's length like the others", () => {
+    expect(fitToDuration({ timbre }, 1)).toEqual({
+      timbre: [
+        { time: 0, value: 0 },
+        { time: 1, value: 0.5 },
+      ],
+    });
+  });
+
+  it("stays on a note that marks give a curve to", () => {
+    const gain = [{ time: 0, value: 0.5 }];
+    expect(compose({ timbre }, { gain })).toEqual({ gain, timbre });
+  });
+});

@@ -1,7 +1,7 @@
 import { Clock, Timeline, createSongClock, renderTimeline } from "@audiorective/clock";
 import { defineModule, jack, param } from "@audiorective/core";
 import { Env, Lfo } from "@audiorective/synth";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   Project,
   Workspace,
@@ -219,6 +219,29 @@ describe("modulation of a track's effects", () => {
     await played(workspace.context, 100);
     // stopped: the song clock's run gate is low, so nothing is added
     expect(read().heard).toBeCloseTo(0.5, 2);
+  });
+
+  test("a route from a jack that carries voices, an Env's, moves the parameter by their sum", async () => {
+    const { track, workspace } = await start((p, id) => {
+      p.setTrackEffects(id, [ampEffect.slot({ id: "a1" })]);
+      p.addTrackModulator(id, { type: "song-clock", id: "clock" });
+      p.addTrackModulator(id, { type: "env", id: "env", params: { attack: 0.001, decay: 0.01, sustain: 1 } });
+      p.addTrackModulationRoute(id, { from: "env.env", to: "a1.gain", depth: 0.25 });
+    }, sine(3));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    cleanups.push(() => warn.mockRestore());
+    expect(workspace.modulationRack(track.id)!.connect({ from: "clock.run", to: "env.gate" })).toEqual({ ok: true });
+    await workspace.context.resume();
+    await workspace.play();
+    await played(workspace.context, 400);
+    // the envelope holds 1 while the gate is high: 1 + 0.25 * 2
+    expect(workspace.effectModulation(track.id, "a1", "gain")!.heard).toBeCloseTo(1.5, 2);
+    workspace.stop();
+    const [left] = await render(workspace, 0.5, 1);
+    // a sine of 0.5 through a gain of 1.5 instead of 1
+    expect(left!.reduce((peak, x) => Math.max(peak, Math.abs(x)), 0)).toBeCloseTo(0.75, 2);
+    expect(workspace.modulationProblems()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   test("adding and removing a route while playing makes no click", async () => {

@@ -60,6 +60,8 @@ export class ModulationBank {
   private readonly version = cell(0);
   private readonly gains = new Map<string, GainNode>();
   private readonly probes = new Map<string, AnalyserNode>();
+  /** The sum of the voices of each voices jack a route starts at, such as an `Env`'s: a parameter takes one signal. The jack's module owns the node. */
+  private readonly sums = new WeakMap<Jack, GainNode>();
   private readonly graph: GraphHandle;
   private readonly sink: GainNode;
   private readonly stops: Array<() => void> = [];
@@ -132,6 +134,13 @@ export class ModulationBank {
     });
   }
 
+  private signalOf(jack: Jack): Jack | GainNode {
+    if (!jack.voices) return jack;
+    let sum = this.sums.get(jack);
+    if (!sum) this.sums.set(jack, (sum = jack.owner.sumVoices(jack)));
+    return sum;
+  }
+
   private gainFor(key: string, depth: number): GainNode {
     let gain = this.gains.get(key);
     if (!gain) {
@@ -164,7 +173,7 @@ export class ModulationBank {
       const gain = this.gainFor(key, route.depth * ((found.target.max - found.target.min) / 2));
       // a route carries its signal at the time it leaves: a delay would shift the modulation against the audio it moves
       const edge = { label: key, compensate: false };
-      edges.push([found.jack, gain, edge], [gain, found.target.param, edge], [gain, this.probeFor(route.to), edge]);
+      edges.push([this.signalOf(found.jack), gain, edge], [gain, found.target.param, edge], [gain, this.probeFor(route.to), edge]);
     }
     untracked(() => {
       for (const [key, gain] of this.gains)

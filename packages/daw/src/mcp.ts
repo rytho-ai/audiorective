@@ -215,8 +215,12 @@ const EXPRESSION_POINTS = (what: string) => ({
 });
 const EXPRESSION = {
   type: "object",
-  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune) and gain as a linear multiplier (0 or more).",
-  properties: { pitch: EXPRESSION_POINTS("Pitch in cents"), gain: EXPRESSION_POINTS("Level multiplier") },
+  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune), gain as a linear multiplier (0 or more) and timbre (0 to 1).",
+  properties: {
+    pitch: EXPRESSION_POINTS("Pitch in cents"),
+    gain: EXPRESSION_POINTS("Level multiplier"),
+    timbre: EXPRESSION_POINTS("Timbre, 0 to 1"),
+  },
   additionalProperties: false,
 };
 const NOTE_PROPS = {
@@ -1220,7 +1224,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_notes",
       category: "read",
       description:
-        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
+        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain?, timbre? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
       inputSchema: {
         type: "object",
         properties: {

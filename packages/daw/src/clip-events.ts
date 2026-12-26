@@ -32,7 +32,9 @@ export function clipTimedEvents(clip: MidiClip, tempo: TempoMap, tuning: Tuning 
     const own = event.expressive;
     if (!own && !cents) return base;
     const pitch = seconds(own?.expression?.pitch),
-      gain = seconds(own?.expression?.gain);
-    return { ...base, expressive: { detune: (own?.detune ?? 0) + cents, expression: { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) } } };
+      gain = seconds(own?.expression?.gain),
+      timbre = seconds(own?.expression?.timbre);
+    const expression = { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}), ...(timbre ? { timbre } : {}) };
+    return { ...base, expressive: { detune: (own?.detune ?? 0) + cents, expression } };
   });
 }

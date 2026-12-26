@@ -1,6 +1,8 @@
 # DJ Booth
 
-Mix two tracks in your browser with the ARC-2 controller. Start **Low Tide** on deck A (120 BPM). Press **Sync** on deck B, start **Neon Relay** (126 BPM), then slide the crossfader toward B to hear the transition.
+Mix two tracks in your browser with the ARC-2 controller. Start **99.1%** on deck A. Press **Sync** on deck B, start **Who’s That**, then slide the crossfader toward B to hear the transition. Both songs run at 85 BPM in F minor.
+
+The library holds the first 60 seconds of all eleven songs of 《最佳嘻哈專輯》 (THE BEST HIPHOP ALBUM). The recordings are [not covered by the MIT license](./public/album/NOTICE.md).
 
 [Open ARC-2](https://audiorective.rytho.ai/showroom/apps/dj-booth/?controller) · [Open the mixer](https://audiorective.rytho.ai/showroom/apps/dj-booth/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 

@@ -331,9 +331,9 @@ function upNext(scope: Scope, app: App, sx: SimpleController) {
         const hints = key ? hintsFor(app, e.id, key).sort((a, b) => HINT_ORDER[a.kind] - HINT_ORDER[b.kind]) : [];
         return { e, bpm, key, fit: sx.fit(bpm, ref), hints };
       });
-    // the demo songs first, then how well the tempo fits (easy, then faster or slower, then a big jump, then not analysed); inside the
+    // the songs that come with the app first, then how well the tempo fits (easy, then faster or slower, then a big jump, then not analysed); inside the
     // same fit a song whose key mixes with a deck comes first, then the smaller tempo difference
-    const group = (r: (typeof rows)[number]) => (r.e.crates.includes("demo") ? 0 : 1);
+    const group = (r: (typeof rows)[number]) => (r.e.crates.includes("album") || r.e.crates.includes("demo") ? 0 : 1);
     rows.sort(
       (a, b) =>
         group(a) - group(b) ||

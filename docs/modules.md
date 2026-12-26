@@ -307,7 +307,7 @@ console.log(keys.voices);
 
 ## Loops
 
-A feedback loop sounds only when something in it delays by a render quantum or more. `defineGraph` leaves out an edge that would close a loop in which every hop is delay-free, and lists it in `graph.refused`. A loop through a `DelayNode`, a path declared `delays: true` or a plain `AudioProcessor` is allowed.
+A feedback loop sounds only when something in it delays by a render quantum or more. `defineGraph` leaves out an edge that would close a loop in which every hop is delay-free, and lists it in `graph.refused`. A loop through a `DelayNode`, a path declared `delays: true` or a plain `AudioProcessor` is allowed. Every left-out edge, also one with a wrong jack, prints one `console.warn` with the reason.
 
 ```typescript fragment: continues the Amp and Echo definitions above, imported from the module that holds them
 import { defineGraph } from "@audiorective/core";

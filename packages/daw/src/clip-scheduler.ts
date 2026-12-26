@@ -200,7 +200,7 @@ export class ClipScheduler {
         );
       const host = runtime.midi;
       if (!host) continue;
-      // The track's clip events on the beat axis; a note with detune or expression reaches a device that is not the built-in sampler as MPE.
+      // The track's clip events on the beat axis; a note with detune or expression reaches a device that does not apply them itself (the built-in sampler and a patch instrument do) as MPE.
       const timed = this.trackEvents(runtime, host, map);
       const send = (data: Uint8Array, when: number, expressive?: TimedEvent["expressive"]) => {
         // A Session clip holds this track: its own scheduler plays the device instead.

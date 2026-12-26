@@ -156,5 +156,10 @@ describe("detune and curves reach a sampler note", () => {
     expect(() => playSound(context, "C4", context.destination, { ...hit, expression: { gain: [{ time: -1, value: 1 }] } })).toThrow(
       "expression curves of finite points",
     );
+    for (const curve of ["pitch", "gain", "timbre"])
+      expect(
+        () => playSound(context, "C4", context.destination, { ...hit, expression: { [curve]: [{ time: 0, value: Number.NaN }] } }),
+        curve,
+      ).toThrow("expression curves of finite points");
   });
 });

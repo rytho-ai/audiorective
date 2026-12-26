@@ -33,6 +33,7 @@ describe("KeySchedule", () => {
         [0, "pitch", 10],
         [0, "gate", 10],
         [0, "trig", 10],
+        [0, "strike", 10],
       ].sort(),
     );
     expect(s.off(20, 40, 0)).toEqual([]); // nothing of that key sounds
@@ -91,6 +92,6 @@ describe("KeySchedule", () => {
     const s = new KeySchedule(2);
     s.on(0, 60, 1, 0);
     const { rewrites } = s.on(1, 72, 0.5, 0);
-    for (const { voice, output, changes } of rewrites) for (const c of changes) expect(c.lane).toBe(voice * 4 + OUTPUTS.indexOf(output));
+    for (const { voice, output, changes } of rewrites) for (const c of changes) expect(c.lane).toBe(voice * OUTPUTS.length + OUTPUTS.indexOf(output));
   });
 });

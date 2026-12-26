@@ -30,7 +30,8 @@ Find the interaction you want, then open the named guide for the API and its exa
 | Task | Use | Pitfall |
 | --- | --- | --- |
 | Play MIDI notes in time (clip, file, take), edit while playing | `midi` `MidiClip` (beats, velocity 0..1; `clock.attach(clip)`, `clip.edit(...)`) into a `Sampler`, `WebClapHost` or `{ noteOn, noteOff }`; `midi.md` | a hand-rolled note scheduler; seconds or velocity 0-127 |
-| Notes between the semitones (19-EDO, just intonation, bends) | note `detune` (cents) and `expression: { pitch?, gain? }`; a scale function returning `{ pitch, detune }`; `midi.md` (Notes beyond twelve tones) | rounding to the nearest semitone |
+| Notes between the semitones (19-EDO, just intonation, bends) | note `detune` (cents) and `expression: { pitch?, gain?, timbre? }`; a scale function returning `{ pitch, detune }`; `midi.md` (Notes beyond twelve tones) | rounding to the nearest semitone |
+| A modular synth or drum patch where each note bends, swells or changes tone on its own | `midi/web` `MidiToCv`: `noteOn(note, { detune, expression })`, or a `MidiClip` whose notes have them; per-voice jacks `pitch`, `velocity` and `timbre`; `midi.md` (Shape one note at a time) | the shared `bend`, `mod` and `ccA` jacks, which move every voice |
 | MIDI track sounds that travel inside the song file (a drum kit, a sample instrument) | `project.setTrackSampler(trackId, { zones })` with `chokeGroup` per zone; `daw-workspace.md` (Sampler saved in the song) | `WorkspaceOptions.instruments`, base64 samples in an extension |
 | A whole song or track in another scale (19-EDO, pelog, Scala) | a `Tuning` table with `project.setTuning` / `setTrackTuning`, `tuningFrequency`; `daw-arrange.md` (Tuning tables) | per-note `detune` maths |
 | A MIDI clip fixed in seconds (does not move with tempo) | `project.addMidiClip(trackId, { duration, notes, timeBase: "seconds" }, startSeconds)`; `daw-arrange.md` (MIDI clips in seconds) | beats clips with compensated times |
