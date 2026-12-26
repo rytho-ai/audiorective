@@ -201,7 +201,7 @@ await run("settings", async ({ browser, newStudio }) => {
   await page.evaluate(() => window.__fakeMidi.mode("deny"));
   await page.locator('[data-role="midi-allow"]').click();
   await page.waitForFunction(() => document.querySelector('[data-role="midi-status"]').dataset.state === "denied");
-  assert.match(await page.locator('[data-role="midi-status"]').innerText(), /拒絕/);
+  assert.match(await page.locator('[data-role="midi-status"]').innerText(), /MIDI 存取權限已關閉/);
   await shot(page, "05-midi-denied");
   await page.evaluate(() => window.__fakeMidi.mode("unsupported"));
   await page.evaluate(() => window.__fakeMidi.restore()); // the browser's own requestMIDIAccess: absent in headless Chromium without a flag

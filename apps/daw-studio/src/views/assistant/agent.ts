@@ -3,6 +3,7 @@ import { selectionFor } from "@audiorective/daw/selection";
 import type { App } from "../../app";
 import { t } from "../../i18n";
 import { glowClips } from "../../motion";
+import { appTools } from "../mcp/app-tools";
 
 /** The agent's writer name: every edit, undo and selection it makes is recorded under it. */
 export const AGENT = "Assistant";
@@ -45,7 +46,7 @@ export const clearLog = () => ((agentLog.length = 0), emit());
 
 /** Tool set of the agent writer, rebuilt per call so it always binds the current Workspace. */
 export function agentTools(app: App): readonly McpTool[] {
-  return mcpTools(app.ws, { author: AGENT });
+  return [...mcpTools(app.ws, { author: AGENT }), ...appTools(app)];
 }
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));

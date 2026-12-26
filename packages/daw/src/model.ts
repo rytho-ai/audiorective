@@ -469,6 +469,7 @@ function snapshotAudioClip(clip: AudioClip, recordings: Map<readonly Float32Arra
     ...(stretch ? { stretch } : {}),
     ...(clip.gainAutomation ? { gainAutomation: clip.gainAutomation } : {}),
     ...(clip.loop ? { loop: clip.loop } : {}),
+    ...(clip.warp ? { warp: clip.warp } : {}),
   });
   copyVarispeed(clip, copy);
   return copy;
@@ -3203,7 +3204,7 @@ export class Project {
 
   /**
    * Atomically replace the dry output and post-fader sends for one track. The model rejects unknown targets and feedback cycles before changing the graph. It works with or without a live Workspace;
-   * a running Workspace rewires in the task turn that made the edit, without replacing devices or stopping the transport (a track added or removed in the same change waits for `sync()`), and `flush()` gives a deterministic routing readback.
+   * a running Workspace rewires in the task turn that made the edit, without replacing devices or stopping the transport, and `flush()` gives a deterministic routing readback.
    * Removing a destination restores incoming main outputs to master and drops sends to the removed bus. Soloing a return keeps its inputs and suppresses their parallel dry outputs.
    */
   setTrackRouting(trackId: string, routing: TrackRouting): void {

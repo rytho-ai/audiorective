@@ -240,6 +240,21 @@ describe("a warped clip", () => {
     project.dispose();
   });
 
+  test("a snapshot keeps the warp of an in-memory clip", () => {
+    const { project, clip } = warped({}, 4);
+    project.setClipWarp(clip.id, { mode: "repitch", markers: clip.warp!.markers });
+    const snapshot = project.snapshot();
+    const kept = clipOf(snapshot, clip.id);
+    expect(kept.warp?.mode).toBe("repitch");
+    expect(kept.warp?.markers).toEqual([
+      { source: 0, beat: 4 },
+      { source: 8, beat: 20 },
+    ]);
+    expect(kept.duration).toBe(16);
+    snapshot.dispose();
+    project.dispose();
+  });
+
   test("moves with its markers", () => {
     const { project, track, clip } = warped();
     project.moveClip(clip.id, track.id, 10);

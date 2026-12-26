@@ -360,16 +360,17 @@ describe("workspace.open applies what changed while it loaded", () => {
     expect(workspace.cells.needsSync.value).toBe(false);
   }, 30_000);
 
-  test("a track added during the load sets needsSync", async () => {
+  test("a track added during the load plays after the swap", async () => {
     const { workspace } = await started();
     const { project, release, resolveBundle } = slowProject();
     const opening = workspace.open(project, { resolveBundle });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    project.addTrack("Late", "audio");
+    const late = project.addTrack("Late", "audio");
     release();
     await opening;
     await workspace.flush();
-    expect(workspace.cells.needsSync.value).toBe(true);
+    expect(workspace.cells.needsSync.value).toBe(false);
+    expect(workspace.trackMixerOutput(late.id)).toBeDefined();
   }, 30_000);
 
   test("a Project handed over with ownsProject is still the caller's when the load fails", async () => {

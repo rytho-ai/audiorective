@@ -171,19 +171,38 @@ describe("mcpTools", () => {
     expect(project.cells.version.value).toBe(version);
   });
 
-  test("apply_edits says when a structural change waits for sync", async () => {
-    const { call, project } = await song();
-    project.addTrack("Bass", "midi");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const result = await call("apply_edits", {
-      expectedVersion: project.cells.version.value,
-      label: "Rename",
-      ops: [{ type: "setClipName", clip: { clipId: project.findClips({ trackName: "Drums" })[0].id }, name: "Kick" }],
+  test("apply_edits says that playback waits for another sync() after a failed one", async () => {
+    const project = new Project({ bpm: 120 });
+    const track = project.addTrack("Keys", "midi");
+    const context = new AudioContext({ sampleRate: RATE });
+    let broken = false;
+    const workspace = await Workspace.create(context, project, {
+      instruments: () => {
+        if (broken) throw new Error("no sound");
+        return undefined;
+      },
     });
-    const receipt = parse(result);
+    cleanups.push(async () => {
+      workspace.dispose();
+      project.dispose();
+      await context.close();
+    });
+    const rename = async (name: string) => {
+      const tool = mcpTools(workspace).find((candidate) => candidate.name === "apply_edits")!;
+      const result = await tool.call({
+        expectedVersion: project.cells.version.value,
+        label: "Rename",
+        ops: [{ type: "setTrackName", trackId: track.id, name }],
+      });
+      return parse(result);
+    };
+    project.addTrack("Bass", "midi");
+    expect((await rename("Lead")).playback).toMatchObject({ status: "applied", inPlayback: true, needsSync: false });
+    broken = true;
+    await expect(workspace.sync()).rejects.toThrow("no sound");
+    const receipt = await rename("Pad");
     expect(receipt.status).toBe("applied");
-    expect(receipt.playback.needsSync).toBe(true);
-    expect(receipt.playback.inPlayback).toBe(false);
+    expect(receipt.playback).toMatchObject({ status: "needs-sync", inPlayback: false, needsSync: true });
   });
 
   test("listen reports the true peak of an inter-sample peak and keeps the other fields", async () => {

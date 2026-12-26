@@ -95,7 +95,7 @@ export async function bounceMidiTrack(app: App, trackId: string, clipId?: string
       },
       { author: app.author },
     );
-    if (app.ws.cells.needsSync.value) await app.ws.sync();
+    await app.ws.flush();
     app.ui.selectedTrackId.value = newId;
     selectionFor(project).selectTrack(newId);
     toast(t(clipId ? "arrange.bounce.doneClip" : "arrange.bounce.doneTrack", { name, peak: peak.toFixed(1) }), "ok");

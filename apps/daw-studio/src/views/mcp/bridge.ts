@@ -1,12 +1,12 @@
 import { cell, effect, untracked } from "@audiorective/core";
-import { mcpTools, type McpTool } from "@audiorective/daw/mcp";
+import { mcpTools, type McpTool, type McpToolResult } from "@audiorective/daw/mcp";
 import { connectMcpBridge } from "@audiorective/mcp/page";
 import { watchLocalAccess, type LocalAccess } from "../../../../agent-connect";
 import type { App } from "../../app";
 import { download } from "../../io/export";
 import { settings } from "../../settings";
 import { AGENT, recordToolResult, snapshotClips } from "../assistant/agent";
-import { beatTools, commentTools } from "./tools";
+import { appTools } from "./app-tools";
 
 /**
  * The door for an external agent (Claude Code, Codex): while 設定 > 外部 agent is on, this page serves its project tools to the local
@@ -31,19 +31,26 @@ export const mcpReconnect = () => reconnectNow?.();
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
-/** Every tool an agent may call: the library's tools plus the comment tools and `analyze_beats`, each call written to the activity log. */
+/** Every tool an agent may call: the library's tools plus the studio's own, each call written to the activity log (status reads aside). */
 export function externalAgentTools(app: App): McpTool[] {
   const base = mcpTools(app.ws, {
     author: AGENT,
     save: (bytes, name) => download(name, new Blob([bytes], { type: "application/octet-stream" })),
   });
-  return [...base, ...commentTools(app), ...beatTools(app)].map((tool) => ({
+  return [...base, ...appTools(app)].map((tool) => ({
     ...tool,
     async call(args: unknown) {
       const before = snapshotClips(app);
-      const result = await tool.call(args);
+      const result = await tool.call(args).catch(
+        (error: unknown): McpToolResult => ({
+          content: `${tool.name} failed: ${error instanceof Error ? error.message : String(error)}.`,
+          isError: true,
+        }),
+      );
       mcpLast.value = tool.name;
-      recordToolResult(app, tool.name, isRecord(args) ? args : {}, result.content, !!result.isError, before);
+      // The log keeps the last calls. An agent that plays along asks for the status every few seconds, which would push its edits out.
+      if (tool.name !== "session_status" || result.isError)
+        recordToolResult(app, tool.name, isRecord(args) ? args : {}, result.content, !!result.isError, before);
       return result;
     },
   }));
@@ -74,6 +81,7 @@ export function installMcpBridge(app: App): () => void {
       const handle = connectMcpBridge(externalAgentTools(app), `ws://127.0.0.1:${port}`, {
         // The person has just pasted the line and is watching: look again soon, not after a long back-off.
         maxReconnectMs: 1500,
+        audio: app.ctx,
         onStatus: (connected) => {
           if (mine !== generation) return;
           if (connected) everConnected = true;

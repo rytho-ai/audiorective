@@ -15,6 +15,7 @@ import { renderPlayhead } from "./playhead";
 import { AUTO_H, openLanePicker, registerAutomationCommands, renderAutomationLane, visibleLanes } from "./automation";
 import { defaultRowH, trackHeight, trackHeightsExt } from "./track-height";
 import { mountOverview } from "./overview";
+import { toSessionButton } from "./to-session";
 import { captureArrange, playArrangeMotion } from "./arrange-motion";
 import "./arrange.css";
 import "../comments/comments.css";
@@ -133,16 +134,18 @@ export function mountArrangement(root: HTMLElement, app: App): () => void {
   // edit.delete / duplicate / split are registered once by shell.ts (they must work from any view)
   registerAutomationCommands(app, shared);
 
-  // Adding / removing / undoing a track makes the live graph stale: rebuild it once.
+  // A rebuild that failed leaves the song without its tracks: an edit may have taken out what broke it, so each one tries again. cells.error says why it fails.
   let syncing = false;
   d.add(
     effect(() => {
+      app.project.cells.version.value;
       if (!app.ws.cells.needsSync.value || syncing) return;
       syncing = true;
       untracked(() => {
-        void app.ws.sync().finally(() => {
-          syncing = false;
-        });
+        void app.ws
+          .sync()
+          .catch(() => {})
+          .finally(() => (syncing = false));
       });
     }),
   );
@@ -180,7 +183,12 @@ function build(view: ArrangeView): () => void {
   const corner = (label: string, extra?: HTMLElement) => h("div", { class: "arr-corner" }, h("span", {}, label), extra);
   const commentTools = mountCommentTools(app);
   d.add(commentTools.dispose);
-  const rulerHost = h("div", { class: "arr-ruler-row" }, corner(t("arrange.corner.bars"), follow), gutter());
+  const rulerHost = h(
+    "div",
+    { class: "arr-ruler-row" },
+    corner(t("arrange.corner.bars"), h("span", { class: "arr-corner-tools" }, toSessionButton(app), follow)),
+    gutter(),
+  );
   const sectionHost = h("div", { class: "arr-section-row" }, corner(t("arrange.corner.sections"), commentTools.el), gutter());
   rulerHost.style.display = sectionHost.style.display = "flex";
   inner.append(rulerHost, sectionHost);
@@ -378,7 +386,7 @@ function colorOf(view: ArrangeView, trackId: string): string {
   return trackColor(view.app.project, trackId);
 }
 
-/** New track in one Undo step: name, kind and the next free palette colour; then rebuild the live graph. */
+/** New track in one Undo step: name, kind and the next free palette colour. */
 function addTrack(app: App, kind: Extract<TrackKind, "audio" | "midi">): void {
   const project = app.project;
   const used = project.tracks.map((track) => track.color);

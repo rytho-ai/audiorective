@@ -270,9 +270,7 @@ const clip = track.clips[0]!;
 project.setTempoChanges([{ beat: 4, bpm: 60 }]); // light edit: applied automatically
 project.moveClip(clip.id, track.id, 2.5); // light edit
 
-const bass = project.addTrack("Bass", "midi"); // structural edit: topology differs
-workspace.cells.needsSync.value; // true once the runtime has noticed; transport keeps playing
-if (workspace.cells.needsSync.value) await workspace.sync(); // rebuild hosts and routing, clears needsSync
+const bass = project.addTrack("Bass", "midi"); // the song plays on, and the track joins at the playhead
 
 await workspace.flush(); // resolves when pending automatic application is done; rejects if it failed
 workspace.cells.error.value; // message of the latest failed application, or null
@@ -280,9 +278,9 @@ workspace.cells.warnings.value; // frozen array of non-fatal notices (sentences)
 workspace.cells.warningEntries.value; // the same notices with a code, severity and time, tracked
 ```
 
-**Light edits** keep the same tracks: tempo, clips, effects, device parameters, mixer, automation, routing, sends, and adding, removing or reordering the devices of a track that stays. They apply in place while playback continues, without clicks. Many edits in one synchronous burst cause one application, and applications never overlap.
+**Every edit applies in place** while playback continues: tempo, clips, effects, device parameters, mixer, automation, routing, sends, the devices of a track, and adding or removing tracks, also through Undo and Redo. A new track is loaded first and then joins at the playhead with a short fade, and a removed one fades out. When that changes the latency of the song, the other tracks shift once to stay in time (see [Latency compensation](./daw-mixing.md#latency-compensation)). Many edits in one synchronous burst cause one application, and applications never overlap.
 
-**Structural edits** add, remove or retype tracks (a bus without devices is a light edit). `sync()` stops transport and rebuilds every host and route, so it can fail and interrupts sound. The workspace never runs it by itself: it sets `workspace.cells.needsSync`, and you call `sync()` when the user accepts a glitch. `sync()` clears `needsSync` and applies everything in `Project`. While `needsSync` is true, only the mixer and the effects and macros of loaded tracks keep following the Project; other light edits wait for `sync()`.
+`sync()` is a full rebuild: it stops transport and reloads every host and route, so it can fail and interrupts sound. The workspace never runs it by itself. Call it after a `sync()` that failed (`workspace.cells.needsSync` is `true`, and edits wait until another one succeeds) or to load again a plug-in that was missing.
 
 Callers never need to refresh the runtime after an edit.
 

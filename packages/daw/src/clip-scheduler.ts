@@ -92,6 +92,8 @@ export class ClipScheduler {
   private seekFade = false;
   /** Audio clips another clip of the same track starts right after; refreshed every window. */
   private readonly abutting = new Set<string>();
+  /** When the arrangement set the MPE bend range of each device's channels, in audio time by channel. */
+  private readonly bendRanges = new WeakMap<MidiSink, Map<number, number>>();
   /** Audio clips that start right where another clip of the same track ends (the right half of a split); refreshed every window. */
   private readonly continued = new Set<string>();
   /** Tempo edits that take effect ahead of now: the arrangement beat and the audio time the new tempo starts at, until it is in the past. */
@@ -212,6 +214,8 @@ export class ClipScheduler {
         this.note(host, data, when);
       };
       const clipOwns = this.clipOwner(runtime);
+      const ranged = this.bendRanges.get(host) ?? new Map<number, number>();
+      this.bendRanges.set(host, ranged);
       for (const segment of segments) {
         // A note-off at the wrap goes first, so a note restarting on that exact time is not cut by it.
         if (fold.region && segment.cycle >= 0 && segment.beatStart <= fold.region.startBeat + 1e-9) {
@@ -228,6 +232,21 @@ export class ClipScheduler {
           (segment.cycle < 0
             ? Math.abs(segment.transportStart - fold.originTransport) < 1e-9
             : !!fold.region && segment.beatStart <= fold.region.startBeat + 1e-9);
+        // A device that came to the running song, or a clip that did, may bend a channel whose range was set before this point: a beginning run sends the ranges itself.
+        // One that was sent for this moment or later counts as not sent, because a refill of the look-ahead has withdrawn it.
+        if (!runtime.session?.playingAt(timeline.beatToTime(segment.transportStart))) {
+          const start = timeline.beatToTime(segment.transportStart);
+          const set = new Map<number, number>();
+          for (const { mpeSetup, beat, data } of timed) {
+            const channel = data[0] & 0xf;
+            if (!mpeSetup || beat >= segment.beatEnd - 1e-8 || (ranged.get(channel) ?? Infinity) < start - 1e-9) continue;
+            const before = beat < segment.beatStart - 1e-8;
+            if (before && !begins) send(data, start);
+            const when = before ? start : timeline.beatToTime(segment.transportStart + beat - segment.beatStart);
+            set.set(channel, Math.min(set.get(channel) ?? Infinity, when));
+          }
+          for (const [channel, when] of set) ranged.set(channel, when);
+        }
         // The chase goes before the segment's own messages at its time, in the order the song set them (a bank select before its program change).
         const chased = begins ? this.chase(host, this.neededAt(runtime, segment.beatStart), window.time.current) : [];
         // Generated notes are asked for in arrangement beats (canonical windows, whatever the loop fold or tick), then placed on the timeline like a clip's events.
@@ -711,6 +730,13 @@ export class ClipScheduler {
       this.cutAt = undefined;
       this.cutLoose = false;
     }
+  }
+
+  /** Fades out the sources of a track that leaves. The other tracks have no part in it: a clip of theirs that starts in the next moments does not fade in. */
+  retireAudio(clipIds: ReadonlySet<string>): void {
+    const { cut } = this;
+    this.cancelAudio(clipIds);
+    this.cut = cut;
   }
 
   /**

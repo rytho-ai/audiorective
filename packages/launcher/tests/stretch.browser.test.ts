@@ -6,8 +6,9 @@
  * (the grid of the tempo curve the clock plays), none may be missing or extra, and the tone must stay at 440 Hz at both tempos. A failure names the scenario and the time of the onset.
  */
 import { Clock } from "@audiorective/clock";
-import { afterEach, expect, test } from "vitest";
-import { ClipLauncher } from "../src/ClipLauncher";
+import { afterEach, describe, expect, test } from "vitest";
+import { ClipLauncher, type StretchFactory } from "../src/ClipLauncher";
+import type { ClipSpec } from "../src/types";
 import { LiveCapture, sleep } from "./live-capture";
 
 const RATE = 48_000;
@@ -141,3 +142,202 @@ test("a stretch clip at 120 BPM from a 90 BPM source stays on the grid through a
   expect(fast).toBeLessThan(440 * 1.02);
   expect(warnings).toEqual([]);
 }, 60_000);
+
+test("a stretch clip launched too near its bar line starts late and still on the grid", async () => {
+  const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+  const clock = new Clock({ context, bpm: 120 });
+  const launcher = new ClipLauncher(
+    { lead: [{ buffer: material(context), loop: true, bpm: SRC_BPM, warp: "stretch" }] },
+    { context, quantize: "1m" },
+  );
+  const master = new GainNode(context);
+  master.connect(context.destination);
+  const clip = launcher.tracks.lead!.clips[0]!;
+  launcher.tracks.lead!.connect(master);
+  cleanups.push(async () => {
+    clock.stop();
+    launcher.dispose();
+    await context.close();
+  });
+  clock.attach(launcher);
+  await context.resume();
+  const capture = await LiveCapture.on(context, master, 1);
+  const { timeline } = clock;
+  clock.start(context.currentTime + 0.1);
+  await launcher.prepare([clip]);
+
+  // 10 to 50 ms before a bar line: nearer than the node needs to have the head of the clip
+  let line = 0;
+  for (let tries = 0; !line && tries < 5000; tries++) {
+    const beat = timeline.timeToBeat(context.currentTime);
+    const next = Math.ceil(beat / 4) * 4;
+    if (next > 0 && next - beat < 0.1 && next - beat > 0.02) line = next;
+    else await sleep(4);
+  }
+  clip.launch();
+  while (timeline.timeToBeat(context.currentTime) < line + 5) await sleep(20);
+  const late = clip.startedAt.value! - timeline.beatToTime(line);
+  const grid = Array.from({ length: 4 }, (_, k) => timeline.beatToTime(line + 1 + k + CLICK));
+  clock.stop();
+  const { first, data, dropouts } = await capture.stop();
+  expect(late, "the launch was near enough to its line to come in late").toBeGreaterThan(0.03);
+  const heard = clicks(data[0]!, first);
+  const errors = grid
+    .filter((time) => !dropouts.some((gap) => time >= gap.startFrame / RATE - 0.01 && time <= gap.endFrame / RATE + 0.01))
+    .map((time) => Math.min(...heard.map((click) => Math.abs(click - time))));
+  expect(errors.length).toBeGreaterThan(0);
+  expect(Math.max(...errors), "seconds off the beat").toBeLessThan(0.005);
+}, 30_000);
+
+test("a mono clip leaves the stretcher as mono: a panner after it gives it the level of the plain clip", async () => {
+  const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+  const clock = new Clock({ context, bpm: SRC_BPM });
+  const buffer = material(context);
+  const launcher = new ClipLauncher(
+    {
+      tone: [
+        { buffer, loop: true, bpm: SRC_BPM, warp: false },
+        { buffer, loop: true, bpm: SRC_BPM, warp: "stretch" },
+      ],
+    },
+    { context, quantize: "none" },
+  );
+  const panner = new StereoPannerNode(context);
+  panner.connect(context.destination);
+  launcher.tracks.tone!.connect(panner);
+  cleanups.push(async () => {
+    clock.stop();
+    launcher.dispose();
+    await context.close();
+  });
+  clock.attach(launcher);
+  await context.resume();
+  await launcher.prepare([launcher.tracks.tone!.clips[1]!]);
+  const capture = await LiveCapture.on(context, panner, 2);
+  clock.start(context.currentTime + 0.05);
+  const levels: number[] = [];
+  const spans: Array<[number, number]> = [];
+  for (const clip of launcher.tracks.tone!.clips) {
+    clip!.launch();
+    const from = context.currentTime + 0.5;
+    while (context.currentTime < from + 0.6) await sleep(20);
+    spans.push([from, from + 0.5]);
+  }
+  const { first, data } = await capture.stop();
+  for (const [from, to] of spans) {
+    // the middle of the samples by size: the clicks do not count
+    const sizes = data[0]!
+      .slice(Math.round(from * RATE) - first, Math.round(to * RATE) - first)
+      .map(Math.abs)
+      .sort();
+    levels.push(sizes[Math.floor(sizes.length / 2)]!);
+  }
+  expect(levels[0]).toBeGreaterThan(0.02);
+  expect(levels[1]! / levels[0]!).toBeGreaterThan(0.95);
+  expect(levels[1]! / levels[0]!).toBeLessThan(1.05);
+}, 30_000);
+
+describe("a stretch clip that has to wait", () => {
+  const burst = (seconds: number, length: number) => {
+    const buffer = new AudioBuffer({ length: Math.round(length * RATE), sampleRate: RATE, numberOfChannels: 1 });
+    const x = buffer.getChannelData(0);
+    for (let i = 0; i < x.length; i++) x[i] = (i < seconds * RATE ? 0.8 : 0.05) * Math.sin((2 * Math.PI * 500 * i) / RATE);
+    return buffer;
+  };
+  /** A launcher whose first stretch node takes `delay` ms to load. */
+  async function rig(delay: number, tracks: (ClipSpec | null)[]) {
+    const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+    const clock = new Clock({ context, bpm: 120 });
+    const real = (await import("signalsmith-stretch")).default as unknown as StretchFactory;
+    let first = true;
+    const factory: StretchFactory = async (...args) => {
+      if (first) await sleep(delay);
+      first = false;
+      return real(...args);
+    };
+    const launcher = new ClipLauncher({ lead: tracks }, { context, quantize: "4n", stretch: factory });
+    const master = new GainNode(context);
+    master.connect(context.destination);
+    launcher.tracks.lead!.connect(master);
+    cleanups.push(async () => {
+      clock.stop();
+      launcher.dispose();
+      await context.close();
+    });
+    clock.attach(launcher);
+    await context.resume();
+    return { context, clock, launcher, master, lead: launcher.tracks.lead! };
+  }
+  const until = async (context: AudioContext, time: number) => {
+    while (context.currentTime < time) await sleep(10);
+  };
+
+  test("a one-shot that is shorter than the wait is heard late", async () => {
+    const { context, clock, launcher, lead } = await rig(700, [{ buffer: burst(0.2, 0.4), loop: false, bpm: 120, warp: "stretch" }]);
+    const events: string[] = [];
+    for (const type of ["started", "ended"] as const) launcher.addEventListener(type, () => events.push(type));
+    clock.start(context.currentTime + 0.05);
+    lead.clips[0]!.launch();
+    await until(context, context.currentTime + 2);
+    expect(events).toEqual(["started", "ended"]);
+  });
+
+  test("its follow action keeps the beat it had", async () => {
+    const bar = (): ClipSpec => ({ buffer: burst(0.05, 2.2), loop: false, bpm: 120, warp: "stretch" });
+    const { context, clock, launcher, lead } = await rig(500, [{ ...bar(), follow: { after: "1m", next: [{ clip: "next" }] } }, bar()]);
+    clock.start(context.currentTime + 0.05);
+    lead.clips[0]!.launch();
+    await until(context, clock.timeline.beatToTime(0) + 1);
+    await launcher.prepare([lead.clips[1]!]);
+    await until(context, clock.timeline.beatToTime(4.4));
+    expect(lead.playing.value).toBe(lead.clips[1]);
+    expect(clock.beat - lead.clips[1]!.position!, "the beat the follower counts from").toBeCloseTo(4, 2);
+  });
+
+  test("launched at once, alone or as a scene, it begins at its head", async () => {
+    const { context, clock, launcher, lead, master } = await rig(0, [{ buffer: burst(0.04, 1), loop: false, bpm: 120, warp: "stretch" }]);
+    const clip = lead.clips[0]!;
+    await launcher.prepare([clip]);
+    clock.start(context.currentTime + 0.05);
+    await until(context, context.currentTime + 0.3);
+    for (const launch of [() => clip.launch({ quantize: "none" }), () => launcher.launchScene([clip], { quantize: "none" })]) {
+      const capture = await LiveCapture.on(context, master, 1);
+      launch();
+      await until(context, context.currentTime + 0.6);
+      const { data } = await capture.stop();
+      expect(data[0]!.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0)).toBeGreaterThan(0.5);
+      launcher.stopAll({ quantize: "none" });
+      await until(context, context.currentTime + 0.2);
+    }
+  });
+
+  test("launched at once while its node still loads, it begins at its head", async () => {
+    const { context, clock, launcher, lead, master } = await rig(400, [{ buffer: burst(0.04, 1), loop: false, bpm: 120, warp: "stretch" }]);
+    clock.start(context.currentTime + 0.05);
+    await until(context, context.currentTime + 0.2);
+    const capture = await LiveCapture.on(context, master, 1);
+    launcher.launchScene([lead.clips[0]!], { quantize: "none" });
+    await until(context, context.currentTime + 1.2);
+    const { data } = await capture.stop();
+    expect(data[0]!.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0)).toBeGreaterThan(0.5);
+  });
+
+  test("a stereo buffer put into a playing mono clip is heard in stereo", async () => {
+    const { context, clock, launcher, lead, master } = await rig(0, [{ buffer: burst(4, 4), loop: true, bpm: 120, warp: "stretch" }]);
+    const clip = lead.clips[0]!;
+    await launcher.prepare([clip]);
+    clock.start(context.currentTime + 0.05);
+    clip.launch({ quantize: "none" });
+    await until(context, context.currentTime + 0.4);
+    const stereo = new AudioBuffer({ length: 4 * RATE, sampleRate: RATE, numberOfChannels: 2 });
+    stereo.copyToChannel(burst(4, 4).getChannelData(0), 0);
+    clip.configure({ buffer: stereo });
+    await until(context, context.currentTime + 0.8);
+    const capture = await LiveCapture.on(context, master, 2);
+    await until(context, context.currentTime + 0.3);
+    const { data } = await capture.stop();
+    const peak = (x: Float32Array) => x.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    expect(peak(data[0]!)).toBeGreaterThan(0.6);
+    expect(peak(data[1]!)).toBeLessThan(0.05);
+  });
+});

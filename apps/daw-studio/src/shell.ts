@@ -79,12 +79,13 @@ const MIN_MAIN_H = 160;
 const DOCK_TABS_H = 36;
 const DOCK_STEP = 24;
 
-// Fixed icons represent the four peak drawing modes. The settings panel owns the same preference.
+// One fixed icon per skin. The settings panel owns the same preference.
 const skinIcons: Record<ThemeId, string> = {
   midnight: "M1 8h2m2-3v6m3-9v12m3-10v8m3-7v6m3-9v12m3-9v6m3-3h1",
   canvas: "M1 8l3-2 2-4 3 4 4-2 3 2 3-3 3 4 2 1-4 2-2 3-4-3-4 2-4-1Z",
   slate: "M2 7v2M6 3v10M10 5v6M14 6v4M18 2v12M22 5v6",
   orchid: "M1 13l3-6 2 2 3-7 3 6 2-1 3 3 3-6 4 9Z",
+  gold: "M8 2h9v4a4.5 4.5 0 0 1-9 0ZM8 4H4.5c0 3 1.7 4 4 4M17 4h3.5c0 3-1.7 4-4 4M12.5 10.5V14M9 14h7",
 };
 
 function skinBar(d: ReturnType<typeof disposer>): HTMLElement {

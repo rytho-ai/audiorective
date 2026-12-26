@@ -1467,7 +1467,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,
-        `The receipt says whether playback already has the edit (a structural change such as adding or removing a track needs the person's sync), or status "noop" when nothing changed.`,
+        `The receipt says whether playback already has the edit (adding or removing a track reaches a playing song like any other edit), or status "noop" when nothing changed. playback.status "failed" means part of it could not be applied (see playback.error); "needs-sync" only follows a sync of the page that failed, and waits for another one.`,
       ].join("\n"),
       inputSchema: {
         type: "object",

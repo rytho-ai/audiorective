@@ -239,6 +239,22 @@ describe("looping and seeking keep the bar count", () => {
     expect(folded.ceilToBar(11.5, 2)).toBe(16); // song bar 1 (beat 4) is odd: the next even bar is song beat 8
   });
 
+  test("a loop that never plays the line it is asked for is given up after one pass", () => {
+    let asked = 0;
+    // song beats 4..8 again and again: bar 1 of 4/4, which holds no line of every eighth bar
+    const short: SongFold = {
+      segments(from, to) {
+        const out = [];
+        for (let at = from; at < to; at += 4) out.push({ transportStart: at, transportEnd: at + 4, beatStart: 4, beatEnd: 8 });
+        asked += out.length;
+        return out;
+      },
+    };
+    const line = foldBars(new BarMap([4, 4]), () => short).ceilToBar(4, 8);
+    expect(line).toBe(32); // the line the song has without the loop
+    expect(asked).toBeLessThan(1000);
+  });
+
   test("without a fold it is the plain map", () => {
     const none = foldBars(map, () => undefined);
     expect(none.barAt(9)).toEqual(map.barAt(9));

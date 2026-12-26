@@ -25,7 +25,7 @@ await run("mixer", async ({ newStudio }) => {
   await page.mouse.up();
   const changed = (await track(page, "keys")).volume;
   assert.ok(changed > 1 && changed < 1.2);
-  for (const skin of ["canvas", "slate", "midnight", "orchid"]) {
+  for (const skin of ["canvas", "slate", "midnight", "gold", "orchid"]) {
     await page.locator(`[data-skin="${skin}"]`).click();
     assert.equal((await track(page, "keys")).volume, changed);
     assert.equal(await fader.evaluate((el) => Number(el.style.getPropertyValue("--gain"))), changed / 1.5);

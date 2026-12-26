@@ -70,7 +70,7 @@ export async function exportAudioFallbackTo(
   try {
     checkAbort();
     await workspace.flush();
-    const renderProject = renderSnapshot(await workspace.checkpoint());
+    const renderProject = renderSnapshot(await workspace.renderCheckpoint());
     project = renderProject;
     const sampleRate = workspace.context.sampleRate;
     const duration = Math.max(workspace.duration, 0.1) + tail;
@@ -95,7 +95,7 @@ export async function exportAudioFallbackTo(
     const lag = Math.ceil(render.cells.latency.value);
     if (lag > allowed)
       throw new Error(
-        `Workspace audio fallback needs ${lag} frames of latency compensation but the workspace reported ${allowed}; call sync() so the workspace is current, then export again.`,
+        `Workspace audio fallback needs ${lag} frames of latency compensation but the workspace reported ${allowed}; an edit arrived meanwhile: await flush() (or sync() after a failed one), then export again.`,
       );
     const stemTracks = renderProject.tracks.length <= 15 ? renderProject.tracks : [];
     const buses = [
