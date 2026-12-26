@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
-// Equipment is modeled in meters relative to the studio's shared tabletop.
+// Equipment is modeled relative to the studio's shared tabletop, in the studio's units (see neck.ts).
+/** How far the amplifier and its microphone stand to the right of where they first were, leaving the player room. */
+export const AMP_SHIFT = 3.9;
 const metal = (color: THREE.ColorRepresentation, roughness = 0.4, metalness = 0.5) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
 const brass = metal("#bd9860", 0.3, 0.78);
 const chrome = metal("#c8ced0", 0.22, 0.9);
@@ -155,7 +157,7 @@ export function createGear() {
   shell.map = leatherTexture();
   const amp = new THREE.Group();
   group.add(amp);
-  amp.position.set(5.74, 0, -0.14);
+  amp.position.set(5.74 + AMP_SHIFT, 0, -0.14);
   amp.rotation.y = -0.1;
   amp.scale.y = 1.055;
   amp.userData.action = "amp";
@@ -412,9 +414,9 @@ export function createGear() {
     [
       [4.56, 0.91, 4.67],
       [6.5, 0.07, 3],
-      [7.5, 0.05, 1.9],
-      [7.3, 0.2, 0.5],
-      [7.8, 4.36, 0.21],
+      [7.5 + AMP_SHIFT, 0.05, 1.9],
+      [7.3 + AMP_SHIFT, 0.2, 0.5],
+      [7.8 + AMP_SHIFT, 4.36, 0.21],
     ],
     black,
     0.045,
@@ -461,7 +463,7 @@ export function createGear() {
         shell.needsUpdate = true;
         grilleMat.needsUpdate = true;
       }
-      mic.position.set(4.5 + (values.micX ?? 0.5) * 2.9, 0, 1.16 + (values.distance ?? 0.3) * 1.35);
+      mic.position.set(4.5 + AMP_SHIFT + (values.micX ?? 0.5) * 2.9, 0, 1.16 + (values.distance ?? 0.3) * 1.35);
       micHead.rotation.y = (values.angle ?? 0.5) * 1.45;
       axisMat.opacity = 0.15 + Math.min(1, levels.mic ?? 0) * 0.45;
     },

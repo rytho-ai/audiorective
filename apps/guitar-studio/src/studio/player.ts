@@ -39,9 +39,21 @@ const ROUND = [
   { chord: "G", fret: 3 },
   { chord: "D", fret: 10 },
 ];
-const EIGHTH_SECONDS = 0.295;
+export const EIGHTH_SECONDS = 0.295;
 const ROUND_BEAT_SECONDS = 0.65;
 const SHORTEST_LOOP = 0.35;
+
+/** The note of the demo riff on its eighth note `step`; `bend` is the fret it slides to, `BEND_AFTER` seconds later. */
+export function demoNote(step: number): { string: number; fret: number; velocity: number; bend?: number } {
+  // Move low frets to the same pitch one string down, in view of the studio camera.
+  let [string, fret] = riff[step % riff.length];
+  if (string > 0 && fret > 0 && fret < 5) {
+    fret += string === 4 ? 4 : 5;
+    string--;
+  }
+  return { string, fret, velocity: step % 8 === 0 ? 0.92 : step % 2 ? 0.54 : 0.72, bend: step % 16 === 12 ? fret + 1 : undefined };
+}
+export const BEND_AFTER = 0.115;
 
 export class StudioPlayer {
   readonly mode: ReadonlyCell<PlayerMode>;
@@ -62,15 +74,8 @@ export class StudioPlayer {
   demo(): void {
     this.begin("demo", 30 / EIGHTH_SECONDS, 0, (window) => {
       for (const { when, bar, pulse, pulses } of this.clock.clicks(window, { pulse: 0.5 })) {
-        const step = bar * pulses + pulse;
-        // Move low frets to the same pitch one string down, in view of the studio camera.
-        let [string, fret] = riff[step % riff.length];
-        if (string > 0 && fret > 0 && fret < 5) {
-          fret += string === 4 ? 4 : 5;
-          string--;
-        }
-        const bend = step % 16 === 12 ? { fret: fret + 1, when: when + 0.115 } : undefined;
-        this.play({ string, fret, velocity: step % 8 === 0 ? 0.92 : step % 2 ? 0.54 : 0.72, when, bend });
+        const { string, fret, velocity, bend } = demoNote(bar * pulses + pulse);
+        this.play({ string, fret, velocity, when, bend: bend === undefined ? undefined : { fret: bend, when: when + BEND_AFTER } });
       }
     });
   }

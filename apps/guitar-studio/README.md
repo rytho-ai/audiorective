@@ -34,7 +34,7 @@ Each string keeps its own phase and amplitude between audio blocks. Changing its
 
 ### Play a worklet voice on time
 
-[StudioPlayer](./src/studio/player.ts) holds one `Clock` for the demo, the loop and the rhythm round. It sends each pluck with its audio time, and the string worklet starts it on that sample. The hands move through `atHeard`, when the listener hears the note.
+[StudioPlayer](./src/studio/player.ts) holds one `Clock` for the demo, the loop and the rhythm round. It sends each pluck with its audio time, and the string worklet starts it on that sample. The player reads the demo and a loop ahead and follows the time the listener hears, so his fingers leave before each note; a note played by hand moves him through `atHeard`.
 
 [Your own code on every step](../../docs/clock.md#run-your-own-code-on-every-step) · [`StudioPlayer`](./src/studio/player.ts)
 

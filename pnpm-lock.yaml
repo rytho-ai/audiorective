@@ -396,6 +396,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@audiorective/glass-kit':
+        specifier: workspace:^
+        version: link:../glass-kit
       '@audiorective/threejs':
         specifier: workspace:^
         version: link:../../packages/threejs
@@ -458,6 +461,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/glass-kit':
+        specifier: workspace:^
+        version: link:../glass-kit
       '@audiorective/threejs':
         specifier: workspace:^
         version: link:../../packages/threejs
@@ -502,6 +508,9 @@ importers:
       '@audiorective/effects':
         specifier: workspace:^
         version: link:../../packages/effects
+      '@audiorective/glass-kit':
+        specifier: workspace:^
+        version: link:../glass-kit
       '@audiorective/mcp':
         specifier: workspace:^
         version: link:../../packages/mcp

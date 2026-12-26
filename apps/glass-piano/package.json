@@ -11,8 +11,9 @@
   "dependencies": {
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
-    "three": "^0.182.0",
-    "@audiorective/threejs": "workspace:^"
+    "@audiorective/glass-kit": "workspace:^",
+    "@audiorective/threejs": "workspace:^",
+    "three": "^0.182.0"
   },
   "devDependencies": {
     "vite": "^8.1.3"

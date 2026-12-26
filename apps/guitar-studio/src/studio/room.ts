@@ -1,4 +1,5 @@
 import * as T from "three";
+import { UNIT } from "./neck";
 
 function surface(w: number, h: number, paint: (c: CanvasRenderingContext2D) => void) {
   const canvas = document.createElement("canvas");
@@ -16,7 +17,8 @@ function glow(c: CanvasRenderingContext2D, x: number, y: number, r: number, colo
   c.fillStyle = g;
   c.fillRect(x - r, y - r, 2 * r, 2 * r);
 }
-export function room(scene: T.Scene, renderer: T.WebGLRenderer) {
+/** `studio` is the group everything is built in, in its own units (see neck.ts); `bay` is where the player sits, in the same. */
+export function room(scene: T.Scene, studio: T.Group, renderer: T.WebGLRenderer, bay: { from: number; to: number; floor: number; z: number }) {
   const pmrem = new T.PMREMGenerator(renderer);
   // Shape chrome reflections with long strip lights and window panes.
   const env = new T.Scene();
@@ -51,7 +53,6 @@ export function room(scene: T.Scene, renderer: T.WebGLRenderer) {
       obj.material.dispose();
     }
   });
-  scene.background = new T.Color(0x100e0f);
   const backdrop = surface(2048, 1024, (c) => {
     c.fillStyle = "#110e0e";
     c.fillRect(0, 0, 2048, 1024);
@@ -79,7 +80,8 @@ export function room(scene: T.Scene, renderer: T.WebGLRenderer) {
     c.fillStyle = "#06080b";
     for (let x = 205; x < 760; x += 134) c.fillRect(x, 0, 14, 834);
     for (let y = 178; y < 840; y += 215) c.fillRect(209, y, 539, 12);
-    for (const x of [932, 1660]) {
+    // the lamps hang beside the player, not behind his face
+    for (const x of [800, 1660]) {
       c.fillRect(x - 3, 0, 6, 531);
       glow(c, x, 544, 129, "#f47415");
       glow(c, x, 544, 42, "#ffb127");
@@ -98,9 +100,9 @@ export function room(scene: T.Scene, renderer: T.WebGLRenderer) {
     c.filter = "blur(2px)";
     c.drawImage(c.canvas, 0, 0);
   });
-  const wall = new T.Mesh(new T.PlaneGeometry(32, 16), new T.MeshBasicMaterial({ map: backdrop }));
-  wall.position.set(0, 6, -6);
-  scene.add(wall);
+  const wall = new T.Mesh(new T.PlaneGeometry(56, 28), new T.MeshBasicMaterial({ map: backdrop }));
+  wall.position.set(0, 5.5, -19);
+  studio.add(wall);
   const grain = surface(2048, 1024, (c) => {
     c.fillStyle = "#552914";
     c.fillRect(0, 0, 2048, 1024);
@@ -114,54 +116,90 @@ export function room(scene: T.Scene, renderer: T.WebGLRenderer) {
     }
   });
   grain.anisotropy = 8;
-  const desk = new T.Mesh(new T.PlaneGeometry(32, 11), new T.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 0.035, roughness: 0.38 }));
+  // the desk, with a bay cut out of its far edge for the person behind it (the shape's y is -z)
+  const top = new T.Shape();
+  top.moveTo(-16, -7.95);
+  top.lineTo(16, -7.95);
+  top.lineTo(16, 3.05);
+  top.lineTo(bay.to + 0.8, 3.05);
+  top.quadraticCurveTo(bay.to, 3.05, bay.to, 2.25);
+  top.lineTo(bay.to, 0.4);
+  top.quadraticCurveTo(bay.to, -0.4, bay.to - 0.8, -0.4);
+  top.lineTo(bay.from + 0.8, -0.4);
+  top.quadraticCurveTo(bay.from, -0.4, bay.from, 0.4);
+  top.lineTo(bay.from, 2.25);
+  top.quadraticCurveTo(bay.from, 3.05, bay.from - 0.8, 3.05);
+  top.lineTo(-16, 3.05);
+  const boards = new T.ExtrudeGeometry(top, { depth: 0.4, bevelEnabled: false });
+  const at = boards.attributes.position,
+    uv = boards.attributes.uv;
+  for (let i = 0; i < at.count; i++) uv.setXY(i, (at.getX(i) + 16) / 32, (at.getY(i) + 7.95) / 11);
+  const desk = new T.Mesh(boards, new T.MeshStandardMaterial({ map: grain, bumpMap: grain, bumpScale: 0.035 * UNIT, roughness: 0.38 }));
   desk.rotation.x = -Math.PI / 2;
-  desk.position.z = 2.45;
+  desk.position.y = -0.4;
   desk.receiveShadow = true;
-  scene.add(desk);
+  studio.add(desk);
+  // the front of the desk, so that nothing shows under it on a tall screen
+  const apron = new T.Mesh(new T.PlaneGeometry(32, -bay.floor), new T.MeshStandardMaterial({ color: 0x1c100b, roughness: 0.6 }));
+  apron.position.set(0, bay.floor / 2, 7.95);
+  studio.add(apron);
+  // the stool he sits on, and the floor under it
+  const wood = new T.MeshStandardMaterial({ color: 0x241511, roughness: 0.5 });
+  const seat = new T.Mesh(new T.CylinderGeometry(3.1, 3.1, 0.8, 40), wood);
+  seat.position.set((bay.from + bay.to) / 2, -4.6, bay.z - 0.4);
+  seat.receiveShadow = true;
+  studio.add(seat);
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2,
+      leg = new T.Mesh(new T.CylinderGeometry(0.22, 0.22, -5 - bay.floor, 12), wood);
+    leg.position.set(seat.position.x + Math.cos(a) * 2.3, (bay.floor - 5) / 2, seat.position.z + Math.sin(a) * 2.3);
+    studio.add(leg);
+  }
+  const floor = new T.Mesh(new T.PlaneGeometry(56, 36), new T.MeshStandardMaterial({ color: 0x140d0b, roughness: 0.8 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, bay.floor, -2);
+  floor.receiveShadow = true;
+  studio.add(floor);
   const shade = surface(128, 128, (c) => glow(c, 64, 64, 64, "black"));
   for (const [x, z, w, d] of [
-    [-1, 0.12, 10, 3],
-    [5.85, 0, 10, 5],
-    [-1, 0.13, 8, 2],
-    [-2, 0.15, 6, 1.6],
-    [6.38, 2.1, 2.6, 1.8],
+    [8.5, 0, 9, 5],
+    [7.98, 2.1, 2.6, 1.8],
     [-0.5, 4.6, 18, 6],
-    [-6, -0.2, 9, 3],
   ]) {
     const shadow = new T.Mesh(new T.PlaneGeometry(w, d), new T.MeshBasicMaterial({ map: shade, transparent: true, depthWrite: false }));
     shadow.position.set(x, 0.012, z);
     shadow.rotation.x = -Math.PI / 2;
-    scene.add(shadow);
+    studio.add(shadow);
   }
   const light = (color: number, power: number, x: number, y: number, z: number) => {
     const l = new T.DirectionalLight(color, power);
     l.position.set(x, y, z);
-    scene.add(l);
+    studio.add(l);
     return l;
   };
   const key = light(0xffdfba, 2.2, -2, 7, 5);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  Object.assign(key.shadow.camera, { left: -10, right: 10, top: 9, bottom: -9, near: 0.1, far: 30 });
-  key.shadow.normalBias = 0.015;
+  Object.assign(key.shadow.camera, { left: -13 * UNIT, right: 13 * UNIT, top: 14 * UNIT, bottom: -12 * UNIT, near: 0.1 * UNIT, far: 34 * UNIT });
+  key.shadow.normalBias = 0.015 * UNIT;
   key.shadow.bias = -0.00018;
   light(0x70baff, 2.4, -8, 4, -3);
   light(0xff9b4d, 3, 3, 6, -5);
-  const warm = new T.PointLight(0xffb578, 20, 10);
+  // a point light falls off with distance: in a studio measured in units it is made as much weaker and shorter
+  const point = (color: number, power: number, reach: number) => {
+    const l = new T.PointLight(color, power * UNIT * UNIT, reach * UNIT);
+    studio.add(l);
+    return l;
+  };
+  const warm = point(0xffb578, 20, 10);
   warm.position.set(4, 5, 3);
-  scene.add(warm);
-  const cool = new T.PointLight(0x9fdaff, 10, 10);
+  const cool = point(0x9fdaff, 10, 10);
   cool.position.set(-6, 6, 2);
-  scene.add(cool);
-  const tableGlow = new T.PointLight(0xffa050, 9, 6);
+  const tableGlow = point(0xffa050, 9, 6);
   tableGlow.position.set(7.4, 1.3, 3);
-  scene.add(tableGlow);
-  const rim = new T.PointLight(0xff9c57, 27, 8);
+  const rim = point(0xff9c57, 27, 8);
   rim.position.set(-1, 5, -2);
-  scene.add(rim);
-  const bulb = new T.PointLight(0xffac5b, 9, 6);
+  const bulb = point(0xffac5b, 9, 6);
   bulb.position.set(6, 5, 2);
-  scene.add(bulb);
-  scene.add(new T.HemisphereLight(0xffefe2, 0x4b3030, 0.18));
+  studio.add(new T.HemisphereLight(0xffefe2, 0x4b3030, 0.18));
 }

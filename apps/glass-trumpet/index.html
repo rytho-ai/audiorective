@@ -109,14 +109,11 @@
       font: 600 16px monospace;
     }
     #hint {
-      position: absolute;
+      margin: 0;
+      padding: 7px 12px;
       text-align: center;
-      bottom: 0;
-      width: 100%;
-      pointer-events: none;
       color: #e3e7ef;
-      text-shadow: 0 1px 5px black;
-      padding: 0 12px;
+      background: #060912;
     }
     footer {
       border-top: 1px solid #29303c;
@@ -235,11 +232,15 @@
     #hint {
       font-size: 13px;
       color: #d2dae3;
-      bottom: 4px;
     }
     output {
       letter-spacing: 0.07em;
       font-size: 14px;
+    }
+    /* she stands on the right in these views */
+    figure:is([data-view="Valves"], [data-view="Bell"]) output {
+      right: auto;
+      left: 3%;
     }
     footer {
       gap: 8px;
@@ -380,6 +381,20 @@
     footer #blow {
       min-height: 44px;
     }
+    /* a small picture leaves no room beside her: the note gets a line of its own above it */
+    @media (max-width: 600px) {
+      figure {
+        height: calc(70vw + 28px);
+      }
+      body:not(.clean) canvas {
+        top: 28px;
+        height: calc(100% - 28px);
+      }
+      output {
+        top: 0;
+        line-height: 28px;
+      }
+    }
     @media (max-width: 760px) {
       main :is(button, select) {
         padding: 7px 9px;
@@ -485,9 +500,9 @@
     </header>
     <figure>
       <canvas id="stage"></canvas><output id="readout"></output>
-      <p id="hint">Preparing…</p>
       <button id="exit">Restore</button>
     </figure>
+    <p id="hint">Preparing…</p>
     <footer>
       <section>
         <button id="play" disabled>▶ Play</button

@@ -21,6 +21,7 @@ export const t = instrumentLanguage({
     "Camera & hands": "鏡頭與手部顯示",
     Inside: "內部",
     Angled: "斜上方",
+    Pianist: "演奏者",
     "Glass Hands": "玻璃手",
     "Press Play for a duet or tap the keys to play.": "按播放聽雙手合奏，或直接點琴鍵彈奏。",
     "Clean view": "專注模式",

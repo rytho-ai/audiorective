@@ -1,5 +1,5 @@
-import { hands } from "./hands";
 import * as THREE from "three";
+import { BRIDGE_X, fretX, NUT_X, SCALE_LENGTH, STRING_Z, stringY } from "./neck";
 
 /** The instrument is built in studio coordinates: its polished face points toward +Z. */
 export function createGuitar() {
@@ -17,37 +17,6 @@ export function createGuitar() {
   const maple = new THREE.MeshStandardMaterial({ color: 0x91603a, roughness: 0.47 });
   const pearl = new THREE.MeshPhysicalMaterial({ color: 0xe8dfc5, roughness: 0.25, metalness: 0.2 });
   const stringMat = new THREE.MeshStandardMaterial({ color: 0xd6d0ba, metalness: 0.9, roughness: 0.25 });
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: 0x99aab9,
-    metalness: 0.09,
-    roughness: 0.1,
-    transmission: 0.89,
-    thickness: 0.34,
-    ior: 1.46,
-    transparent: true,
-    opacity: 0.86,
-    clearcoat: 1,
-    attenuationColor: new THREE.Color(0x92c9dc),
-    attenuationDistance: 2.8,
-    envMapIntensity: 4.5,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  // Long cool and warm reflections break up the contours of the glass.
-  for (const material of [glass]) {
-    material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
-      vec3 reflected = reflect(-normalize(vViewPosition), normal);
-      vec3 lightBand = mix(vec3(.065,.55,1.),vec3(1.,.38,.10),smoothstep(-.2,.2,reflected.x));
-      float rim = pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
-      float stripe=pow(abs(sin(reflected.x*6.+reflected.y*2.3)),36.);
-      outgoingLight += lightBand * (rim*.95+stripe*.23+.03);
-      #include <opaque_fragment>`,
-      );
-    };
-  }
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
   const cylinderGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
@@ -143,12 +112,12 @@ export function createGuitar() {
   neck.userData.action = "fret";
   for (let i = 0; i < 18; i++) {
     const grain = box(-6.7, 3.02 + i * 0.046, 0.307, 7.36, 0.006, 0.002, i % 2 ? maple : dark);
+    grain.userData.action = "fret";
     grain.material = new THREE.MeshStandardMaterial({ color: i % 2 ? 0x5b3420 : 0x100c09, roughness: 0.7, transparent: true, opacity: 0.26 });
   }
-  const nutX = -10.25,
-    scaleLength = 11.45,
-    bridgeX = 1.2;
-  const fretX = (n: number) => nutX + scaleLength * (1 - Math.pow(2, -n / 12));
+  const nutX = NUT_X,
+    scaleLength = SCALE_LENGTH,
+    bridgeX = BRIDGE_X;
   for (let n = 1; n <= 22; n++) {
     const x = fretX(n);
     rod(new THREE.Vector3(x, 2.945, 0.345), new THREE.Vector3(x, 3.895, 0.345), 0.018, chrome).userData.action = "fret";
@@ -157,10 +126,29 @@ export function createGuitar() {
       for (const y of n === 12 ? [3.19, 3.66] : [3.42]) {
         const dot = mesh(new THREE.CircleGeometry(0.065, 16), pearl);
         dot.position.set(px, y, 0.311);
+        dot.userData.action = "fret";
       }
     }
   }
   box(nutX, 3.42, 0.34, 0.065, 0.99, 0.1, pearl);
+  // A plain headstock with three tuners a side.
+  const head = new THREE.Shape();
+  head.moveTo(-10.38, 2.91);
+  head.bezierCurveTo(-10.8, 2.88, -11.0, 2.62, -11.55, 2.6);
+  head.bezierCurveTo(-12.15, 2.58, -12.42, 2.92, -12.42, 3.42);
+  head.bezierCurveTo(-12.42, 3.92, -12.15, 4.26, -11.55, 4.24);
+  head.bezierCurveTo(-11.0, 4.22, -10.8, 3.96, -10.38, 3.93);
+  plate(head, 0.2, 0.04, maple, -0.14);
+  for (let s = 0; s < 6; s++) {
+    // the outer strings go to the nearest tuners, so that none crosses another
+    const x = -10.85 - (s < 3 ? s : 5 - s) * 0.46,
+      side = s < 3 ? 1 : -1,
+      y = 3.42 + side * 0.66;
+    ball(x, y, 0.13, 0.075, chrome).scale.z = 0.045;
+    rod(new THREE.Vector3(x, y, 0.0), new THREE.Vector3(x, y + side * 0.34, 0.0), 0.035, chrome);
+    box(x, y + side * 0.42, 0.0, 0.17, 0.2, 0.07, pearl);
+    rod(new THREE.Vector3(x, y, 0.16), new THREE.Vector3(nutX, stringY(s), STRING_Z), 0.007, stringMat);
+  }
   // Chrome humbuckers, recessed surrounds, six adjustable pole pieces per coil.
   const pickupGroup = new THREE.Group();
   group.add(pickupGroup);
@@ -224,8 +212,8 @@ export function createGuitar() {
     stringCurves.push(geo);
     // Wound bass strings catch more light than the plain treble strings.
     const wire = rod(
-      new THREE.Vector3(nutX, 3.795 - s * 0.151, 0.49),
-      new THREE.Vector3(bridgeX + 0.25, 3.795 - s * 0.151, 0.49),
+      new THREE.Vector3(nutX, stringY(s), STRING_Z),
+      new THREE.Vector3(bridgeX + 0.25, stringY(s), STRING_Z),
       0.006 + (5 - s) * 0.0012,
       stringMat,
     );
@@ -246,14 +234,13 @@ export function createGuitar() {
   );
   pickupTarget.userData.action = "pickup";
   pickupTarget.castShadow = false;
-  const moveHands = hands(group, glass, cream, fretX);
   function hit(point: THREE.Vector3) {
     const p = group.worldToLocal(point.clone());
     const string = THREE.MathUtils.clamp(Math.round((3.795 - p.y) / 0.151), 0, 5);
     const fret = THREE.MathUtils.clamp(Math.ceil(-12 * Math.log2(Math.max(0.01, 1 - (p.x - nutX) / scaleLength))), 0, 22);
     return { string, fret, position: THREE.MathUtils.clamp((p.x - nutX) / (bridgeX - nutX), 0, 1) };
   }
-  function update(t: number, frets: number[], levels: Record<string, number>, pickup: number, pluck: number, lastString: number) {
+  function update(t: number, frets: number[], levels: Record<string, number>, pickup: number) {
     pickupGroup.position.x = THREE.MathUtils.lerp(-1.21, 0.47, THREE.MathUtils.clamp(pickup, 0, 1));
     for (let s = 0; s < 6; s++) {
       const attr = stringCurves[s].getAttribute("position") as THREE.BufferAttribute;
@@ -264,12 +251,11 @@ export function createGuitar() {
         const x = nutX + ((bridgeX + 0.21 - nutX) * i) / 64;
         const u = THREE.MathUtils.clamp((x - start) / (bridgeX + 0.21 - start), 0, 1);
         const vib = level * 0.045 * Math.sin(u * Math.PI) * Math.sin(t * (100 + s * 31) + u * 12);
-        attr.setXYZ(i, x, 3.795 - s * 0.151 + vib, 0.505 + vib * 0.4);
+        attr.setXYZ(i, x, stringY(s) + vib, STRING_Z + vib * 0.4);
       }
       attr.needsUpdate = true;
     }
-    moveHands(t, frets, levels, pluck, lastString);
   }
-  update(0, [0, 0, 0, 0, 0, 0], {}, 0.5, 0.65, 2);
-  return { group, hit, update };
+  update(0, [0, 0, 0, 0, 0, 0], {}, 0.5);
+  return { group, hit, update, ivory: cream, outline: outline.getPoints(40) };
 }

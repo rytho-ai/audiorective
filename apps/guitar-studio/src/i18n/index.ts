@@ -54,6 +54,7 @@ export const t = instrumentLanguage({
     "Classic Rig": "經典音箱",
     "Playable guitar, amplifier and pedals": "可彈奏的吉他、音箱與效果器",
     Camera: "鏡頭",
+    Player: "演奏者",
     Studio: "錄音室",
     Guitar: "吉他",
     Pedals: "效果器",
