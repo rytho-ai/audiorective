@@ -31,9 +31,9 @@ A drum kit is one object whose parts feel each other, while `MidiToCv` hands not
 
 ### Carry a second value with a note
 
-A note has one velocity. The app packs velocity and the place on the drum head into it, so both arrive on the same sample as the trigger.
+Where the stick lands is the note's `timbre`, one free value from 0 to 1 in its `expression`. `MidiToCv` gives it on a jack of its own, on the same sample as the pitch and the velocity.
 
-[Turn notes into control signals](../../midi.md#turn-notes-into-control-signals) · [`packHit()`](./src/kit-model.js)
+[Turn notes into control signals](../../midi.md#turn-notes-into-control-signals) · [`place()`](./src/audio.ts)
 
 ### Draw what the listener hears
 

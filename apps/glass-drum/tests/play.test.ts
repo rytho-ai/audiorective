@@ -1,6 +1,6 @@
 import type { PieceName } from "../src/pieces";
 import { describe, expect, it } from "vitest";
-import { Kit as Model, packHit, unpackHit } from "../src/kit-model.js";
+import { Kit as Model } from "../src/kit-model.js";
 import { createKit } from "../src/kit";
 import { createPlayer } from "../src/player";
 import { GM } from "../src/pieces";
@@ -115,19 +115,6 @@ describe("the sound", () => {
   const render = (model: Model, seconds: number) => Float32Array.from({ length: seconds * 48000 }, () => model.sample());
   const rms = (x: Float32Array, a: number, b: number) => Math.sqrt(x.slice(a * 48000, b * 48000).reduce((s, v) => s + v * v, 0) / ((b - a) * 48000));
 
-  it("packs velocity and place into one number", () => {
-    for (const [v, s] of [
-      [1 / 127, 0],
-      [0.5, 0.5],
-      [1, 1],
-      [0.8, undefined],
-    ] as const) {
-      const out = unpackHit(Math.fround(packHit(v, s)));
-      expect(out.velocity).toBeCloseTo(Math.round(v * 127) / 127, 6);
-      if (s === undefined) expect(out.spot).toBeUndefined();
-      else expect(out.spot).toBeCloseTo(s, 3);
-    }
-  });
   it("lets the hat ring by its opening and chicks when the foot closes it", () => {
     const tail = (note: number) => {
       const m = new Model(48000);
@@ -166,7 +153,7 @@ describe("the sound", () => {
       for (let i = 0; i < frames; i++) {
         while (next < hits.length && hits[next]!.at * 48000 <= i) {
           const h = hits[next++]!;
-          m.queue(i, GM[h.piece], packHit(h.velocity, h.spot));
+          m.queue(i, GM[h.piece], h.velocity, h.spot);
         }
         peak = Math.max(peak, Math.abs(m.tick(i, 0)));
       }

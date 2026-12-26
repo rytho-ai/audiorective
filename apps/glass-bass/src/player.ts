@@ -4,7 +4,7 @@
  */
 import * as THREE from "three";
 import { fretPoint, pluckPoint, stringY, stringZ, PLUCK_X, type Bass } from "./bass";
-import { departs, EARLY, SLIDE_LEAD, type Plan, type Planned } from "./score";
+import { departs, EARLY, SLIDE_TIME, travel, type Plan, type Planned } from "./score";
 import type { Bassist } from "./bassist";
 
 export interface FretState {
@@ -238,7 +238,7 @@ export function createPlayer(bass: Bass, bassist?: Bassist) {
         continue;
       }
       let fret = note.fret;
-      if (sliding) fret = THREE.MathUtils.lerp(note.fret, sliding.fret, smooth((t - sliding.on) / (SLIDE_LEAD - EARLY)));
+      if (sliding) fret = THREE.MathUtils.lerp(note.fret, sliding.fret, travel((t - sliding.on) / SLIDE_TIME));
       const age = t - struck.at;
       const amp = bass.swingOf(s, struck.velocity, age, struck.off - struck.at);
       bass.setString(s, fret, amp < 0.0002 ? 0 : amp, bass.phaseOf(s, age));

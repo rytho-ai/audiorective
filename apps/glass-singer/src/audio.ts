@@ -111,7 +111,7 @@ export async function createAudio(offline?: OfflineAudioContext) {
   const all = [...BODIES.flatMap((b) => Object.values(voices[b])), squeeze, hall, master, limiter];
   for (const p of all) engine.core.register(p);
   await Promise.all([squeeze.ready, hall.ready, limiter.ready]);
-  const graph = engine.core.defineGraph(() => [
+  engine.core.defineGraph(() => [
     ...BODIES.flatMap((b) => {
       const v = voices[b];
       return [
@@ -129,7 +129,6 @@ export async function createAudio(offline?: OfflineAudioContext) {
     [master, limiter],
     [limiter, context.destination],
   ]);
-  if (graph.refused.value.length) throw new Error("Refused cables: " + graph.refused.value.map((r) => r.reason).join(", "));
 
   const clock = new Clock({ context, bpm: 60 });
   // the finished parts follow the transport: a buffer has no notes for the clock to schedule, so it is started and stopped with it

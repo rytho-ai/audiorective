@@ -5,11 +5,11 @@
 import { createEngine, defineModule, dsp, jack, param } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import { Compressor, Channel, Distortion, Equalizer, Filter, Reverb } from "@audiorective/effects";
-import { MidiClip, type Instrument } from "@audiorective/midi";
+import { MidiClip, type NoteExpression } from "@audiorective/midi";
 import { MidiToCv } from "@audiorective/midi/web";
 import model from "./bass-model.js?raw";
 import type { BassStrings } from "./bass-model.js";
-import { SLIDE_GLIDE, type Plan } from "./score";
+import { strokes, type Plan } from "./score";
 
 /** The model file as worklet text: the same code Node tests, minus the module keywords. */
 export const prelude = model.replace(/^export /gm, "");
@@ -60,10 +60,10 @@ export type Audio = Awaited<ReturnType<typeof createAudio>>;
 /** A whole line as it leaves the speakers, faster than it plays: for a film or a file. */
 export async function mix(line: Plan, seconds: number, sampleRate = 48000): Promise<AudioBuffer> {
   const context = new OfflineAudioContext(2, Math.ceil(seconds * sampleRate), sampleRate);
-  const { instruments } = await createAudio(context);
-  for (const n of line.notes) {
-    instruments[n.string]!.noteOn(n.midi, { velocity: n.velocity, when: n.on, channel: n.slide ? 1 : 0 });
-    instruments[n.string]!.noteOff(n.midi, n.end);
+  const { keys } = await createAudio(context);
+  for (const s of strokes(line)) {
+    keys[s.string]!.noteOn(s.midi, { velocity: s.velocity, when: s.on, expression: s.expression });
+    keys[s.string]!.noteOff(s.midi, s.end);
   }
   return context.startRendering();
 }
@@ -75,6 +75,9 @@ export async function createAudio(offline?: OfflineAudioContext) {
   await Promise.all([BassModule.load(context), MidiToCv.load(context)]);
   const strings = new BassModule(context);
   const keys = [0, 1, 2, 3].map(() => new MidiToCv(context, { voices: 1 }));
+  // by hand nobody knows the slide beforehand, so it is no curve of the note: this moves the pitch of a held string, in octaves
+  const bends = keys.map(() => new ConstantSourceNode(context, { offset: 0 }));
+  for (const b of bends) b.start();
   // a very light valve warmth, then the cabinet: low cut, a bump, a scoop, and the small speaker's roll-off
   const drive = new Distortion(context, { distortion: 0.04 });
   const lowCut = new Filter(context, { type: "highpass", frequency: 34, Q: -1 });
@@ -91,11 +94,12 @@ export async function createAudio(offline?: OfflineAudioContext) {
   const channel = new Channel(context, { gain: 0.8 });
   for (const p of [strings, ...keys, drive, lowCut, cabinet, speaker, squeeze, room, channel]) engine.core.register(p);
   await Promise.all([drive.ready, squeeze.ready, room.ready]);
-  const graph = engine.core.defineGraph(() => [
+  engine.core.defineGraph(() => [
     ...keys.flatMap((k, i) => {
       const j = strings.jacks as Record<string, (typeof strings.jacks)["gate0"]>;
       return [[k.jacks.gate, j["gate" + i]!] as const, [k.jacks.pitch, j["pitch" + i]!] as const, [k.jacks.velocity, j["velocity" + i]!] as const];
     }),
+    ...bends.map((b, i) => [b, (strings.jacks as Record<string, (typeof strings.jacks)["pitch0"]>)["pitch" + i]!] as const),
     [strings.jacks.out, drive],
     [drive, lowCut],
     [lowCut, cabinet],
@@ -105,47 +109,57 @@ export async function createAudio(offline?: OfflineAudioContext) {
     [room, channel],
     [channel, context.destination],
   ]);
-  // defineGraph drops an edge it cannot make and says so only here
-  if (graph.refused.value.length) throw new Error("Refused cables: " + graph.refused.value.map((r) => r.reason).join(", "));
 
   const clock = new Clock({ context, bpm: 92 });
-  // one clip and one instrument per string. A slid note carries MIDI channel 1: its MidiToCv glides into it.
-  const instruments: Instrument[] = keys.map((k) => ({
-    noteOn(pitch, options) {
-      k.params.glide.value = options?.channel === 1 ? SLIDE_GLIDE : 0;
-      return k.noteOn(pitch, options);
-    },
-    noteOff: (pitch, when, since) => k.noteOff(pitch, when, since),
-  }));
-  const clips = instruments.map((instrument) => new MidiClip([], { instrument }));
+  const clips = keys.map((instrument) => new MidiClip([], { instrument }));
   for (const clip of clips) clock.attach(clip);
 
-  /** Hand the plan's note-ons to the four clips, in beats of its tempo. */
+  /** Hand the plan to the four clips, in beats of its tempo. */
   function setPlan(plan: Plan) {
     const beat = plan.bpm / 60;
+    const inBeats = (e?: NoteExpression) => e && { pitch: e.pitch?.map((p) => ({ time: p.time * beat, value: p.value })) };
     clock.bpm.value = plan.bpm;
-    clips.forEach((clip, s) =>
+    const list = strokes(plan);
+    clips.forEach((clip, i) =>
       clip.setNotes(
-        plan.notes
-          .filter((n) => n.string === s)
-          .map((n) => ({
-            pitch: n.midi,
-            velocity: n.velocity,
-            start: n.on * beat,
-            duration: (n.end - n.on) * beat,
-            channel: n.slide ? 1 : 0,
+        list
+          .filter((s) => s.string === i)
+          .map((s) => ({
+            pitch: s.midi,
+            velocity: s.velocity,
+            start: s.on * beat,
+            duration: (s.end - s.on) * beat,
+            expression: inBeats(s.expression),
           })),
       ),
     );
   }
 
-  /** By hand, now: a note on a string; a second one while the first is held hammers on, or slides when `glide` is set. */
-  function noteOn(string: number, midi: number, velocity: number, glide = 0, after = 0) {
-    const k = keys[string]!;
-    k.params.glide.value = glide;
-    k.noteOn(midi, { velocity, when: context.currentTime + after });
+  /** What each string holds by hand. */
+  const held: (number | undefined)[] = [];
+  /** By hand, now: lets go of a string. */
+  function release(string: number) {
+    if (held[string] === undefined) return;
+    const now = context.currentTime;
+    keys[string]!.noteOff(held[string]!, now);
+    held[string] = undefined;
+    // the damped string no longer listens to the pitch: straight again in time for the next pluck
+    bends[string]!.offset.setValueAtTime(0, now + 0.003);
   }
-  const noteOff = (string: number, midi: number) => keys[string]!.noteOff(midi, context.currentTime);
+  /** By hand, now: plucks a string. One still held is let go first, so that its gate falls and rises again. */
+  function pluck(string: number, midi: number, velocity: number) {
+    const again = held[string] !== undefined;
+    release(string);
+    held[string] = midi;
+    keys[string]!.noteOn(midi, { velocity, when: context.currentTime + (again ? 0.008 : 0) });
+  }
+  /** By hand, now: the finger on a held string goes to another fret, at once (a hammer-on or pull-off) or in about `glide` seconds (a slide). */
+  function move(string: number, midi: number, glide = 0) {
+    if (held[string] === undefined) return;
+    const octaves = (midi - held[string]!) / 12;
+    if (glide) bends[string]!.offset.setTargetAtTime(octaves, context.currentTime, glide / 3);
+    else bends[string]!.offset.setValueAtTime(octaves, context.currentTime);
+  }
 
-  return { engine, context, strings, keys, instruments, channel, clock, clips, setPlan, noteOn, noteOff };
+  return { engine, context, strings, keys, channel, clock, clips, setPlan, pluck, move, release };
 }

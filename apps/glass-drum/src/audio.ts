@@ -6,13 +6,14 @@ import { Channel, Compressor, Limiter, Reverb } from "@audiorective/effects";
 import { MidiClip } from "@audiorective/midi";
 import { MidiToCv } from "@audiorective/midi/web";
 import model from "./kit-model.js?raw";
-import { packHit } from "./kit-model.js";
 import { GM, type PieceName } from "./pieces";
 import type { Song } from "./songs";
 
 const VOICES = 8;
 /** The kernel takes one render block to gather the hits of all its voices. */
 const BLOCK = 128;
+/** The place of a hit as the note's `timbre`: 0 is the centre of the head, 1 the rim. Without one the drummer chooses, and `timbre` is 0; a hit on the very centre is a hair beside it. */
+const place = (spot?: number) => (spot === undefined ? undefined : { timbre: [{ time: 0, value: Math.min(1, Math.max(0.001, spot)) }] });
 
 export const DrumKit = defineModule({
   type: "glass-drum-kit",
@@ -22,6 +23,11 @@ export const DrumKit = defineModule({
     pitch: jack.controlIn({ kind: "pitch", voices: true }),
     velocity: jack.controlIn({ voices: true }),
     trig: jack.controlIn({ kind: "gate", voices: true }),
+    spot: jack.controlIn({
+      voices: true,
+      label: "Spot",
+      description: "Where the stick lands, from the centre (0) to the rim (1). At 0 the kit chooses.",
+    }),
     out: jack.audioOut(),
   },
   dsp: dsp({
@@ -39,7 +45,8 @@ export const DrumKit = defineModule({
         state.i = 0;
       } else state.i++;
       const frame = block + state.i;
-      if (inputs.trig! > 0.5 && state.high <= 0.5) kit.queue(frame + 128, Math.round(60 + 12 * inputs.pitch!), inputs.velocity);
+      if (inputs.trig! > 0.5 && state.high <= 0.5)
+        kit.queue(frame + 128, Math.round(60 + 12 * inputs.pitch!), inputs.velocity, inputs.spot || undefined);
       state.high = inputs.trig!;
       if (voice === 0) outputs.out = kit.tick(frame, params.pedal);
     },
@@ -63,6 +70,7 @@ export async function createSound(context?: AudioContext) {
     [keys.jacks.pitch, kit.jacks.pitch],
     [keys.jacks.velocity, kit.jacks.velocity],
     [keys.jacks.trig, kit.jacks.trig],
+    [keys.jacks.timbre, kit.jacks.spot],
     [kit.jacks.out, channel],
     [channel, compressor],
     [compressor, room],
@@ -81,7 +89,7 @@ export async function createSound(context?: AudioContext) {
     channel,
     load(next: Song) {
       clock.stop();
-      clip.setNotes(next.notes.map((n) => ({ pitch: GM[n.piece], velocity: packHit(n.velocity, n.spot), start: n.beat, duration: 0.05 })));
+      clip.setNotes(next.notes.map((n) => ({ pitch: GM[n.piece], velocity: n.velocity, expression: place(n.spot), start: n.beat, duration: 0.05 })));
       clock.bpm.value = next.bpm;
     },
     /** Starts a little ahead, so that the sticks are seen rising before the first stroke. */
@@ -95,7 +103,7 @@ export async function createSound(context?: AudioContext) {
     },
     /** A stroke by hand, at once unless `when` says otherwise. */
     play(piece: PieceName, velocity: number, spot?: number, when = ctx.currentTime) {
-      keys.noteOn(GM[piece], { velocity: packHit(velocity, spot), when });
+      keys.noteOn(GM[piece], { velocity, expression: place(spot), when });
       keys.noteOff(GM[piece], when + 0.03);
     },
     pedal(openness: number) {

@@ -29,9 +29,9 @@ All packages below use the `@audiorective/` scope.
 
 ### One voice per string
 
-Because a `MidiToCv` with one voice stacks overlapping notes, a second note on a ringing string changes the pitch under a held gate. The model hears a jump as a hammer-on and a glide as a slide, and neither plucks again.
+Each string has a `MidiToCv` with one voice, so the string a note is on is never in doubt. A slid or hammered note does not pluck again: it is a `pitch` curve in the `expression` of the note that rings, and the gate stays up. The model hears a jump as a hammer-on and a glide as a slide.
 
-[Notes as signals](../../docs/midi.md#turn-notes-into-control-signals) · [`control()`](./src/bass-model.js)
+[Notes as signals](../../docs/midi.md#turn-notes-into-control-signals) · [`strokes()`](./src/score.ts) · [`control()`](./src/bass-model.js)
 
 ### Move the hand before the note
 

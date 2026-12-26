@@ -13,6 +13,62 @@ export const VOWEL_CHOICES = ["a", "e", "i", "o", "u", "ɑ", "ɛ", "ɔ", "ə"] a
 /** Numbers one phrase's plan may take in the module's table (about 14 per gesture). */
 export const PLAN_LENGTH = 65536;
 
+/** One sample of the singer. A gate that rises starts a note, one that stays low ends it. */
+export const kernel = dsp({
+  prelude: singerSource.replace(/^export /gm, ""),
+  tables: { plan: { length: PLAN_LENGTH } },
+  state: () => ({
+    singer: new Singer(sampleRate, "man"),
+    body: 0,
+    buf: new Float32Array(1),
+    held: false,
+    low: 0,
+    midi: 0,
+    serial: 0,
+    sounding: false,
+  }),
+  sample({ inputs, outputs, params, state, tables, sampleRate, report }) {
+    if (params.body !== state.body) {
+      state.body = params.body;
+      state.singer = new Singer(sampleRate, state.body ? "woman" : "man");
+      state.serial = 0;
+      state.held = false;
+    }
+    const s = state.singer;
+    // a new serial in the table's fifth place is a new phrase: it starts now
+    const serial = tables.plan.at(4);
+    if (serial !== state.serial) {
+      state.serial = serial;
+      s.setScore(unpackPlan((i: number) => tables.plan.at(i)));
+    }
+    const high = inputs.gate > 0.5;
+    s.live.vibrato = params.vibrato;
+    const vowel = (["a", "e", "i", "o", "u", "ɑ", "ɛ", "ɔ", "ə"] as const)[params.vowel | 0]!;
+    if (vowel !== s.live.vowel) s.vowel(vowel);
+    if (high) {
+      const midi = 60 + 12 * inputs.pitch;
+      // a new note under a held one is legato: the singer goes over to it without a new onset
+      if (!state.held || Math.abs(midi - state.midi) > 0.5) {
+        state.held = true;
+        state.midi = midi;
+        s.noteOn({ midi, velocity: inputs.velocity || 0.8 });
+      }
+      state.low = 0;
+    } else if (state.held && ++state.low > 0.006 * sampleRate) {
+      // not at once: MidiToCv drops the gate for 4 ms at a new note under a held one, and that is no end of the breath
+      state.held = false;
+      s.noteOff();
+    }
+    state.buf[0] = 0;
+    s.process(state.buf, 0, 1);
+    outputs.out = state.buf[0]! * params.level;
+    if (s.idle === state.sounding) {
+      state.sounding = !s.idle;
+      report({ sounding: state.sounding });
+    }
+  },
+});
+
 export const GlassSinger = defineModule({
   type: "glass-singer",
   title: "Glass singer",
@@ -29,54 +85,7 @@ export const GlassSinger = defineModule({
     velocity: jack.controlIn({ label: "Velocity", voices: true }),
     out: jack.audioOut({ label: "Out" }),
   },
-  dsp: dsp({
-    prelude: singerSource.replace(/^export /gm, ""),
-    tables: { plan: { length: PLAN_LENGTH } },
-    state: () => ({
-      singer: new Singer(sampleRate, "man"),
-      body: 0,
-      buf: new Float32Array(1),
-      high: false,
-      midi: 0,
-      serial: 0,
-      sounding: false,
-    }),
-    sample({ inputs, outputs, params, state, tables, sampleRate, report }) {
-      if (params.body !== state.body) {
-        state.body = params.body;
-        state.singer = new Singer(sampleRate, state.body ? "woman" : "man");
-        state.serial = 0;
-        state.high = false;
-      }
-      const s = state.singer;
-      // a new serial in the table's fifth place is a new phrase: it starts now
-      const serial = tables.plan.at(4);
-      if (serial !== state.serial) {
-        state.serial = serial;
-        s.setScore(unpackPlan((i: number) => tables.plan.at(i)));
-      }
-      const high = inputs.gate > 0.5;
-      s.live.vibrato = params.vibrato;
-      const vowel = (["a", "e", "i", "o", "u", "ɑ", "ɛ", "ɔ", "ə"] as const)[params.vowel | 0]!;
-      if (vowel !== s.live.vowel) s.vowel(vowel);
-      if (high) {
-        const midi = 60 + 12 * inputs.pitch;
-        // a rising gate starts a note; a pitch that moves under a held gate is legato
-        if (!state.high || Math.abs(midi - state.midi) > 0.5) {
-          state.midi = midi;
-          s.noteOn({ midi, velocity: inputs.velocity || 0.8 });
-        }
-      } else if (state.high) s.noteOff();
-      state.high = high;
-      state.buf[0] = 0;
-      s.process(state.buf, 0, 1);
-      outputs.out = state.buf[0]! * params.level;
-      if (s.idle === state.sounding) {
-        state.sounding = !s.idle;
-        report({ sounding: state.sounding });
-      }
-    },
-  }),
+  dsp: kernel,
 });
 
 let serial = 0;

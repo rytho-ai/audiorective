@@ -1,4 +1,5 @@
 /** The two pieces, in beats, and their plan in seconds: what each finger does and when the audio hears it. */
+import { sliceExpression, type NoteExpression } from "@audiorective/midi";
 import { fingering, type Fingered, type Note } from "./fingering";
 
 export interface Piece {
@@ -131,14 +132,13 @@ export const PIECES: readonly Piece[] = [saints(), lantern()];
 
 /** How long before a slid note arrives the sounding pitch and the finger start to move, seconds. */
 export const SLIDE_LEAD = 0.135;
-export const SLIDE_GLIDE = 0.1;
 
 export interface Planned extends Note, Fingered {
   /** Seconds: when the note sounds (a slide: when it arrives). */
   at: number;
-  /** Seconds: when its note-on goes to the audio (earlier than `at` for a slide). */
+  /** Seconds: when its pitch begins to sound (earlier than `at` for a slide). */
   on: number;
-  /** Seconds: when the string is damped, or handed to the next legato note. */
+  /** Seconds: when the string is damped, or just after a slid or hammered note has taken it over. */
   end: number;
   /** Seconds: when the audible string is let go (a legato note after it keeps the same string ringing). */
   off: number;
@@ -153,6 +153,13 @@ export interface Plan {
 
 /** Seconds a fretting fingertip is on its fret before the note sounds. */
 export const EARLY = 0.022;
+/** Seconds a slid finger travels. */
+export const SLIDE_TIME = SLIDE_LEAD - EARLY;
+/** How far it has come, both 0 to 1. The picture and the pitch follow the same curve. */
+export const travel = (u: number) => {
+  const x = Math.min(1, Math.max(0, u));
+  return x * x * (3 - 2 * x);
+};
 /** When the fretting hand leaves note `k - 1` for note `k`. */
 export function departs(notes: readonly Planned[], k: number): number {
   const n = notes[k]!;
@@ -170,7 +177,7 @@ export function plan(piece: Piece, bpm = piece.bpm): Plan {
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i]!;
     const next = notes[i + 1];
-    // a slid or hammered successor takes the string over while it rings: the two note-ons overlap, the gate never falls
+    // a slid or hammered successor takes the string over while it rings
     if (next && (next.slide || next.hammer)) n.end = next.on + 0.04;
     else n.end = Math.min(n.at + n.length, next ? next.on - 0.022 : Infinity);
     n.end = Math.max(n.end, n.on + 0.015);
@@ -181,4 +188,38 @@ export function plan(piece: Piece, bpm = piece.bpm): Plan {
     n.off = next && (next.slide || next.hammer) ? next.off : n.end;
   }
   return { piece, bpm, duration: (piece.beats + 1) * s, notes };
+}
+
+/** One pluck, with all that the fretting hand does to the string while it rings: what the instrument plays. */
+export interface Stroke {
+  string: number;
+  midi: number;
+  velocity: number;
+  /** Seconds. */
+  on: number;
+  end: number;
+  /** The slides and hammer-ons after the pluck, as cents above `midi`; times are seconds from `on`. */
+  expression?: NoteExpression;
+}
+
+const STEPS = 12;
+/** A slid or hammered note is no new note: a second note-on would pluck the string again. It bends the pitch of the note that rings. */
+export function strokes(plan: Plan): Stroke[] {
+  const out: (Stroke & { bend: { time: number; value: number }[] })[] = [];
+  plan.notes.forEach((n, i) => {
+    const s = out.at(-1);
+    if (!s || !(n.slide || n.hammer)) {
+      out.push({ string: n.string, midi: n.midi, velocity: n.velocity, on: n.on, end: n.end, bend: [] });
+      return;
+    }
+    const start = n.on - s.on,
+      from = s.bend.at(-1)?.value ?? 0,
+      to = 100 * (n.midi - s.midi);
+    if (n.slide) {
+      const time = Math.min(SLIDE_TIME, (plan.notes[i + 1]?.on ?? Infinity) - n.on - 1e-4);
+      for (let k = 0; k <= STEPS; k++) s.bend.push({ time: start + (time * k) / STEPS, value: from + (to - from) * travel(k / STEPS) });
+    } else s.bend.push({ time: start - 1e-5, value: from }, { time: start, value: to });
+    s.end = n.end;
+  });
+  return out.map(({ bend, ...s }) => ({ ...s, expression: bend.length ? sliceExpression({ pitch: bend }, 0, s.end - s.on) : undefined }));
 }

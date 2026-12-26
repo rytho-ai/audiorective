@@ -156,13 +156,10 @@ const hands: Hands = {
     byHand = Infinity;
     if (fret)
       handPosition = Math.max(1, Math.min(17, fret < handPosition || fret > handPosition + 3 ? fret - (fret > handPosition ? 3 : 0) : handPosition));
-    // plucking a string still held starts a new note: let go first, so its gate falls and rises again. Anything else is
-    // legato under the held finger.
-    const restrike = plucked && down[string] !== undefined;
-    if (restrike) audio.noteOff(string, down[string]!);
     const midi = OPEN[string]! + fret;
     down[string] = midi;
-    audio.noteOn(string, midi, velocity, glide, restrike ? 0.008 : 0);
+    if (plucked) audio.pluck(string, midi, velocity);
+    else audio.move(string, midi, glide);
     if (plucked) bass.pluck(string, velocity, fret);
     else bass.fret(string, fret);
     player.live(string, fret, handPosition, plucked);
@@ -170,8 +167,8 @@ const hands: Hands = {
   },
   lift(string, fret) {
     const midi = OPEN[string]! + fret;
-    audio.noteOff(string, midi);
     if (down[string] === midi) {
+      audio.release(string);
       down[string] = undefined;
       bass.release(string);
       if (down.every((m) => m === undefined)) byHand = performance.now() + 900;

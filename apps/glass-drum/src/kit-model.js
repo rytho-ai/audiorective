@@ -32,19 +32,6 @@ export const PIECES = {
   59: "ride",
 };
 
-// A note carries one number besides its pitch: velocity (7 bits) and the place on the piece share it, so both reach the kernel on the same sample.
-export function packHit(velocity, spot) {
-  const v = Math.max(1, Math.min(127, Math.round(velocity * 127)));
-  const s = spot === undefined || spot === null ? 0 : 0.05 + 0.9 * Math.max(0, Math.min(1, spot));
-  return (v + s) / 128;
-}
-export function unpackHit(x) {
-  const y = x * 128;
-  const v = Math.floor(y + 1e-4);
-  const s = y - v;
-  return { velocity: v / 127, spot: s < 0.02 ? undefined : Math.max(0, Math.min(1, (s - 0.05) / 0.9)) };
-}
-
 /** Bessel function of the first kind, by its integral; used once per mode at a stroke. */
 function besselJ(m, x) {
   let sum = 0;
@@ -324,8 +311,8 @@ export class Kit {
     }
   }
   /** Holds a note until `frame`, then strikes it: every voice of the module hands its hit in here. */
-  queue(frame, note, packed) {
-    this.pending.push({ frame, note, packed });
+  queue(frame, note, velocity, spot) {
+    this.pending.push({ frame, note, velocity, spot });
     this.idle = false;
   }
   /** One sample of the whole kit at `frame`; `foot` is the hi-hat pedal. */
@@ -334,10 +321,9 @@ export class Kit {
     const q = this.pending;
     for (let k = 0; k < q.length; k++)
       if (q[k].frame <= frame) {
-        const e = q[k],
-          h = unpackHit(e.packed);
+        const e = q[k];
         q.splice(k--, 1);
-        this.hit(e.note, h.velocity, h.spot);
+        this.hit(e.note, e.velocity, e.spot);
       }
     return this.sample();
   }
