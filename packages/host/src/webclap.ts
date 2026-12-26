@@ -55,6 +55,11 @@ export type WebClapBundle = Readonly<{
    * Under a bundler such as Vite that default location no longer exists, so copy `node_modules/@audiorective/host/dist/webclap-worklet.js` into the app's static files and pass its root-relative URL (prefix `import.meta.env.BASE_URL` under a Vite `base`). The worklet has no imports, so it is a plain static file. Keep the copy in step with the installed package version.
    */
   workletUrl?: string;
+  /**
+   * The most memory the plug-in may use, in MB; 256 when omitted. It applies to a module that imports shared memory, as most ported plug-ins do. The browser sets the whole amount aside when the plug-in loads, so it decides how many fit in one page: Safari's engine holds about 13 at 2048 and more than 100 at 256.
+   * Raise it for a plug-in that keeps large samples in memory: one that needs more than its limit fails with the error its own code raises. The module's own maximum still applies.
+   */
+  maxMemoryMB?: number;
 }>;
 export type WebClapEvent = CancellableEvent;
 /** A run of timed parameter values (`scheduleParams`): `cancel()` withdraws all of them. `onEnded` fires once the last one has been given to the plug-in. */
@@ -228,6 +233,8 @@ export class WebClapHost extends AudioProcessor<
 
   /** Fetches the bundle, starts the plug-in in an AudioWorklet and resolves when it is ready. Rejects with the loader's error when the bundle or worklet cannot load. */
   static async load(context: AudioContext, bundle: WebClapBundle): Promise<WebClapHost> {
+    const { maxMemoryMB = 256 } = bundle;
+    if (!(maxMemoryMB >= 1 && maxMemoryMB <= 4096)) throw new RangeError("WebCLAP maxMemoryMB must be from 1 to 4096.");
     const workletUrl = bundle.workletUrl ?? new URL("./webclap-worklet.js", import.meta.url).href;
     let contextModules = modules.get(context);
     if (!contextModules) {
@@ -259,7 +266,10 @@ export class WebClapHost extends AudioProcessor<
           else early.push(message);
         };
       });
-      node.port.postMessage({ type: "load", bytes, pluginId: bundle.pluginId, pluginIndex: bundle.pluginIndex ?? 0 }, [bytes]);
+      node.port.postMessage(
+        { type: "load", bytes, pluginId: bundle.pluginId, pluginIndex: bundle.pluginIndex ?? 0, maxMemoryMB: Math.floor(maxMemoryMB) },
+        [bytes],
+      );
       const message = await loaded;
       return new WebClapHost(context, node, bundleUrl, message, early);
     } catch (error) {
