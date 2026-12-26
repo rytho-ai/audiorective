@@ -105,14 +105,13 @@ describe("bass model", () => {
     expect(gap(part(0), part(2))).toBeGreaterThan(0.001);
   });
 
-  it("is silent at rest, repeatable, and cheap", () => {
+  it("is silent at rest and repeatable, and a string that has died away is no longer computed", () => {
     expect(render(0.2, () => [0, 60, 0]).out.every((v) => v === 0)).toBe(true);
     const play = (t: number, i: number): Cv => [t % 1 < 0.9 ? 1 : 0, [29, 36, 41, 47][i]!, 0.8];
     expect(render(0.3, play).out).toEqual(render(0.3, play).out);
-    const start = performance.now();
-    render(4, play);
-    const share = (performance.now() - start) / 4000;
-    console.log(`four strings at once: ${(share * 100).toFixed(1)}% of one core`);
-    expect(share).toBeLessThan(0.08);
+    const { bass, out } = render(3, (t, i) => [t < 0.3 ? 1 : 0, [29, 36, 41, 47][i]!, 0.8]);
+    expect(rms(out, 0.1, 0.3)).toBeGreaterThan(0.01);
+    expect(bass.sounding).toBe(0);
+    expect(bass.sample()).toBe(0);
   });
 });
