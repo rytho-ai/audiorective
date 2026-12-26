@@ -163,12 +163,16 @@ export function createStage(canvas: HTMLCanvasElement) {
     }
   }
   let size = "";
+  // a machine that cannot keep up gets a coarser picture, so that the drummer stays in time
+  let quality = 1,
+    slow = 0;
+  const sharpness = () => renderer.setPixelRatio(Math.min(1.6, 1920 / canvas.clientWidth, devicePixelRatio) * quality);
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h || size === `${w}x${h}`) return;
     size = `${w}x${h}`;
-    renderer.setPixelRatio(Math.min(1.6, 1920 / w, devicePixelRatio));
+    sharpness();
     renderer.setSize(w, h, false);
     aspect = w / h;
     camera.aspect = aspect;
@@ -191,6 +195,12 @@ export function createStage(canvas: HTMLCanvasElement) {
     },
     add: (human: Human) => void pass.add(human),
     render(dt: number) {
+      slow = dt > 0.045 ? slow + 1 : Math.max(0, slow - 0.25);
+      if (slow > 14 && quality > 0.55) {
+        quality *= 0.75;
+        slow = 0;
+        sharpness();
+      }
       const k = 1 - Math.exp(-dt * 6);
       eye.lerp(goalEye, k);
       look.lerp(goalLook, k);
