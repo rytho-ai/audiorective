@@ -99,18 +99,18 @@ describe("apply_edits through mcpTools", () => {
     expect(view.masterVolume).toBe(1);
   });
 
-  test("adding or removing a track waits for sync until the topology matches the running one again", async () => {
+  test("adding and removing a track reaches playback without a sync", async () => {
     const { project, workspace, edit, keys } = await song();
+    const live = { status: "applied", playback: { status: "applied", inPlayback: true, needsSync: false, error: null } };
     const added = await edit("Add track", [{ type: "addTrack", name: "Pad", kind: "midi", as: "pad" }]);
-    expect(added).toMatchObject({ status: "applied", playback: { status: "needs-sync", inPlayback: false, needsSync: true } });
-    // Taking the new track away again restores the running topology, so playback has it.
-    const undone = await edit("Remove track", [{ type: "removeTrack", trackId: added.createdTracks[0].id }]);
-    expect(undone).toMatchObject({ status: "applied", playback: { status: "applied", inPlayback: true, needsSync: false } });
-    const removed = await edit("Remove Keys", [{ type: "removeTrack", trackId: keys.id }]);
-    expect(removed).toMatchObject({ status: "applied", playback: { status: "needs-sync", needsSync: true } });
+    expect(added).toMatchObject(live);
+    const pad = added.createdTracks[0].id;
+    expect(workspace.trackMixerOutput(pad)).toBeDefined();
+    expect(await edit("Remove track", [{ type: "removeTrack", trackId: pad }])).toMatchObject(live);
+    expect(workspace.trackMixerOutput(pad)).toBeUndefined();
+    expect(await edit("Remove Keys", [{ type: "removeTrack", trackId: keys.id }])).toMatchObject(live);
+    expect(workspace.trackMixerOutput(keys.id)).toBeUndefined();
     expect(project.tracks).toHaveLength(1);
-    await workspace.sync();
-    expect(workspace.cells.needsSync.value).toBe(false);
   });
 });
 

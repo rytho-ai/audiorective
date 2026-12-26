@@ -105,7 +105,7 @@ export async function renderMixRange(workspace: Workspace, options: MixRangeOpti
   let snapshot: Project | undefined;
   try {
     checkAbort();
-    const live = await workspace.checkpoint();
+    const live = await workspace.renderCheckpoint();
     checkAbort();
     const version = live.cells.version.value;
     if (version !== expectedVersion) return { status: "conflict", version, reason: "The project changed since this version was read." };

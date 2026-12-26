@@ -62,15 +62,20 @@ describe("importAudioFiles", () => {
     }
     expect(bestLag).toBe(0);
     expect(audio.map((clip) => clip.time)).toEqual([0, 0, 0]);
-    // One undo step; the Workspace asks for a sync as for any track change.
+    // One undo step; the imported tracks join the running Workspace.
     expect(project.cells.history.value.undo).toBe("Import audio files");
-    expect(workspace.cells.needsSync.value).toBe(true);
-    await workspace.sync();
+    const running = () => result.tracks.map((track) => workspace.trackMixerOutput(track.id) !== undefined);
+    await workspace.flush();
     expect(workspace.cells.needsSync.value).toBe(false);
+    expect(running()).toEqual([true, true, true]);
     expect(project.undo().status).toBe("applied");
+    await workspace.flush();
     expect(project.tracks).toHaveLength(0);
+    expect(running()).toEqual([false, false, false]);
     expect(project.redo().status).toBe("applied");
+    await workspace.flush();
     expect(project.tracks).toHaveLength(3);
+    expect(running()).toEqual([true, true, true]);
   });
 
   test("atBeat places every clip at that beat through the tempo map; 16-bit WAVs decode; bad files fail clearly", async () => {

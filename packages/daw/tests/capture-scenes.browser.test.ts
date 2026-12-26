@@ -18,10 +18,12 @@ const click: SoundFactory = (context) => {
   return { output: gain, sources: [osc], duration: 0.02 };
 };
 
-// The recipe of docs/daw.md "Capture a clip-grid performance into the arrangement", verbatim.
+// The recipe of docs/daw-session.md "Capture a clip-grid performance into the arrangement", verbatim.
 function captureScenes(project: RecipeProject, sceneIds: readonly string[], startBeat = 0): number {
   const session = sessionFor(project);
   const tempo = project.tempoMap;
+  // Beats or seconds: a recording ends on a whole frame, so its passes can miss the end of a scene by parts of one. That is not another pass.
+  const sliver = 1e-3;
   let cursor = startBeat;
   project.edit("Capture scenes", () => {
     for (const sceneId of sceneIds) {
@@ -35,7 +37,7 @@ function captureScenes(project: RecipeProject, sceneIds: readonly string[], star
         if (clip.kind === "midi") {
           const loop = clip.loop;
           const pass = loop ? Math.min(loop.endBeat - loop.startBeat, clip.duration) : clip.duration;
-          for (let at = cursor; at < end - 1e-9; at += pass) {
+          for (let at = cursor; at < end - sliver; at += pass) {
             let copy = session.copyToArrangement(slot, { atBeat: at });
             if (loop) {
               project.setClipLoop(copy.id, null);
@@ -43,8 +45,15 @@ function captureScenes(project: RecipeProject, sceneIds: readonly string[], star
             }
             if (at + pass > end + 1e-9) project.resizeClip(copy.id, { end });
           }
+        } else if (clip.warp) {
+          // A warped clip is measured in beats.
+          for (let at = cursor; at < end - sliver; at += clip.duration) {
+            const copy = session.copyToArrangement(slot, { atBeat: at });
+            if (at + clip.duration > end + 1e-9) project.resizeClip(copy.id, { end });
+          }
         } else {
-          for (let at = startSeconds; at < endSeconds - 1e-9; at += clip.duration) {
+          // Other audio is measured in seconds.
+          for (let at = startSeconds; at < endSeconds - sliver; at += clip.duration) {
             const copy = session.copyToArrangement(slot, { atSeconds: at });
             if (at + clip.duration > endSeconds + 1e-9) project.resizeClip(copy.id, { end: endSeconds });
           }
@@ -62,6 +71,7 @@ describe("capture scenes into the arrangement", () => {
     const drums = project.addTrack("Drums", "midi");
     const hats = project.addTrack("Hats", "midi");
     const tone = project.addTrack("Tone", "audio");
+    const loop = project.addTrack("Loop", "audio");
     const hit = (start: number) => ({ pitch: 60, velocity: 1, start, duration: 0.25 });
     // Scene 0: six beats (1.5 bars). Scene 1: one bar, with a looped clip. Scene 2: two bars where Hats' one-bar clip repeats and the audio clip (1 s) repeats.
     fillSession(project, drums.id, [
@@ -75,7 +85,21 @@ describe("capture scenes into the arrangement", () => {
       null,
       { sampleRate: RATE, channels: [Float32Array.from({ length: RATE }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 220 * i) / RATE))] },
     ]);
+    // A warped clip of four beats: in the six-beat scene it repeats once and is cut, in the eight-beat scene it plays twice.
+    const ramp = { sampleRate: RATE, channels: [Float32Array.from({ length: RATE }, (_, i) => 0.3 * Math.sin((2 * Math.PI * 330 * i) / RATE))] };
     const session = sessionFor(project);
+    while (session.scenes.length < 3) session.addScene();
+    const source = project.addAudioClip(loop.id, ramp, 0, {
+      warp: {
+        mode: "repitch",
+        markers: [
+          { source: 0, beat: 0 },
+          { source: 1, beat: 4 },
+        ],
+      },
+    });
+    for (const scene of [session.scenes[0]!, session.scenes[2]!]) session.copyToSlot(source.id, { trackId: loop.id, sceneId: scene.id });
+    project.removeClip(source.id);
     const [odd, looped, long] = session.scenes.map((scene) => scene.id) as [string, string, string];
     project.setClipLoop(session.clipAt({ trackId: drums.id, sceneId: looped })!.id, { startBeat: 2, endBeat: 4 });
     expect(session.sceneBeats(odd)).toBe(6);

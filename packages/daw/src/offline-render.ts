@@ -106,7 +106,7 @@ export async function renderSnapshotFrames(
     lag = Math.ceil(render.cells.latency.value);
     if (lag > allowed)
       throw new Error(
-        `${name} needs ${lag} frames of latency compensation but the workspace reported ${allowed}; call sync() so the workspace is current, then render again.`,
+        `${name} needs ${lag} frames of latency compensation but the workspace reported ${allowed}; an edit arrived meanwhile: await flush() (or sync() after a failed one), then render again.`,
       );
     // Before the first window is scheduled, so a stretch node holds a change before rendering starts.
     await hold(render.prepareRender());

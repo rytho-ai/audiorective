@@ -2,7 +2,7 @@ import { AutomationCurve } from "@audiorective/core/automation";
 import type { StretchFactory, StretchNode } from "@audiorective/player";
 import { warpBeatToSource, warpChangePoints, warpContentBeat, warpSourcePerBeat, type WarpLoop } from "./clip-warp";
 import { fadeSeconds, VoiceGain } from "./internal/playback-gain";
-import { audioFrameCount, audioRecording } from "./model";
+import { audioChannelCount, audioFrameCount, audioRecording } from "./model";
 import type { AudioClip, AudioClipGainAutomation } from "./model";
 import type { TempoMap } from "./tempo-map";
 import type { AudioClipWindow, AudioHandle } from "./track-runtime";
@@ -686,6 +686,11 @@ export class Engine {
     }
     if (!sameKey(slot.key, key)) this.load(slot, clip, key);
     const gain = this.host.context.createGain();
+    if (audioChannelCount(clip) === 1) {
+      // The node answers in stereo. A mono clip leaves it as mono, so the track's pan treats it as it would the clip without a warp.
+      gain.channelCount = 1;
+      gain.channelCountMode = "explicit";
+    }
     gain.connect(destination);
     const voice = new WarpVoice(clip, this, "stretch", slot, gain, undefined);
     slot.owner = voice;

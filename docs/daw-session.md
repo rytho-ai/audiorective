@@ -45,6 +45,8 @@ import { sessionFor, type Project } from "@audiorective/daw/project";
 function captureScenes(project: Project, sceneIds: readonly string[], startBeat = 0): number {
   const session = sessionFor(project);
   const tempo = project.tempoMap;
+  // Beats or seconds: a recording ends on a whole frame, so its passes can miss the end of a scene by parts of one. That is not another pass.
+  const sliver = 1e-3;
   let cursor = startBeat;
   project.edit("Capture scenes", () => {
     for (const sceneId of sceneIds) {
@@ -58,7 +60,7 @@ function captureScenes(project: Project, sceneIds: readonly string[], startBeat 
         if (clip.kind === "midi") {
           const loop = clip.loop;
           const pass = loop ? Math.min(loop.endBeat - loop.startBeat, clip.duration) : clip.duration;
-          for (let at = cursor; at < end - 1e-9; at += pass) {
+          for (let at = cursor; at < end - sliver; at += pass) {
             let copy = session.copyToArrangement(slot, { atBeat: at });
             if (loop) {
               project.setClipLoop(copy.id, null);
@@ -66,8 +68,15 @@ function captureScenes(project: Project, sceneIds: readonly string[], startBeat 
             }
             if (at + pass > end + 1e-9) project.resizeClip(copy.id, { end });
           }
+        } else if (clip.warp) {
+          // A warped clip is measured in beats.
+          for (let at = cursor; at < end - sliver; at += clip.duration) {
+            const copy = session.copyToArrangement(slot, { atBeat: at });
+            if (at + clip.duration > end + 1e-9) project.resizeClip(copy.id, { end });
+          }
         } else {
-          for (let at = startSeconds; at < endSeconds - 1e-9; at += clip.duration) {
+          // Other audio is measured in seconds.
+          for (let at = startSeconds; at < endSeconds - sliver; at += clip.duration) {
             const copy = session.copyToArrangement(slot, { atSeconds: at });
             if (at + clip.duration > endSeconds + 1e-9) project.resizeClip(copy.id, { end: endSeconds });
           }
@@ -87,7 +96,7 @@ Pass `linked: true` to `copyToArrangement` to make every repeat of a MIDI patter
 
 ## Clip Launcher
 
-`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands, such as `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` and `session.value.tracks[t].stop()` (back to Arrangement). Launch timing is the launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers).
+`workspace.cells.session` is a [`ClipLauncher`](./launcher.md) over the Project's audio and MIDI tracks. `session.value.tracks[trackId].clips[i]` is the Session clip of scene `i` on that track, and `workspace.sessionClip(trackId, clipId)` finds the launcher clip of a slot clip by its ID. Launch with the launcher's own commands, such as `workspace.sessionClip(t, c).launch({ quantize: "4n" })`, `session.value.launchScene([clipA, clipB])` and `session.value.tracks[t].stop()` (back to Arrangement). Launch timing is the launcher's [`quantize` cell](./launcher.md#layer-1-tracks-of-buffers). A track added to or removed from the song is [added to or removed from](./launcher.md#add-and-remove-tracks) the same launcher, so clips on the other tracks play on.
 
 `session.value.playChain([0, 0, 1, 2])` plays scenes back to back and then stops (see [Song chains](./launcher.md#song-chains)).
 
