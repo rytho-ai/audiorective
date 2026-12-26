@@ -1,9 +1,23 @@
 import type { Body, Gesture, VoicePlan } from "./singer.js";
 
+/** A sound in IPA, with what its front end says about it (lyrics/). */
+export type Sound = string | { ipa: string; dur?: number; aspirated?: boolean; vot?: number; palatalized?: boolean; stress?: number };
+
 export interface Syllable {
-  onset?: string[];
-  nucleus: string;
-  coda?: string[];
+  onset?: Sound[];
+  nucleus: Sound;
+  coda?: Sound[];
+  /** the vowel before, held on: no onset of its own */
+  melisma?: boolean;
+  wordEnd?: boolean;
+  /** a breath follows */
+  phraseEnd?: boolean;
+  nasalLead?: number;
+  closing?: number;
+  voiceLag?: number;
+  onsetShare?: number;
+  offglideShare?: number;
+  text?: string;
 }
 
 export interface Note {
@@ -58,7 +72,11 @@ export interface PhrasePlan extends VoicePlan {
   seconds: number;
 }
 
-export const CONSONANTS: Record<string, unknown>;
+export const CONSONANTS: Record<string, { manner: string; dur: number }>;
 export function isVowel(ipa: string): boolean;
+export function isRising(ipa: string): boolean;
+export function onglide(ipa: string): string | null;
+export function offglide(ipa: string): string | null;
+export function heldVowel(ipa: string): string;
 export function planSong(notes: Note[], options: { bpm: number; body?: Body; t0?: number; vibrato?: number }): SongPlan;
 export function phrasePlan(plan: SongPlan, i: number): PhrasePlan;

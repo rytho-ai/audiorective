@@ -40,7 +40,7 @@ interface Pose {
   eyes: number;
   mouth: MouthNow;
 }
-const CLOSED: MouthNow = { jaw: 0.25, lipOpening: 0, lipWidth: 3.6, lipProtrusion: 0, tongueBodyX: 2.4, tongueBodyY: 6.8, tongueTipY: 6.8, pitch: 0, voiced: 0, loudness: 0 }; // prettier-ignore
+const CLOSED: MouthNow = { jaw: 0.25, lipOpening: 0, lipWidth: 3.6, lipProtrusion: 0, tongueBodyX: 2.4, tongueBodyY: 6.8, tongueTipY: 6.8, tongueCurl: 0, pitch: 0, voiced: 0, loudness: 0 }; // prettier-ignore
 
 export class Performer {
   readonly air: Air;
@@ -92,8 +92,11 @@ export class Performer {
   perform(t: number): void {
     const { plan, face, song, level } = this.part!;
     const x = clamp(t * face.rate, 0, face.frames - 1.001), i = Math.floor(x), u = x - i; // prettier-ignore
-    const read = (k: "jaw" | "lipOpening" | "lipWidth" | "lipProtrusion" | "tongueBodyX" | "tongueBodyY" | "tongueTipY" | "pitch" | "voiced" | "loudness") => mix(face[k][i]!, face[k][i + 1]!, u); // prettier-ignore
+    const read = (k: "jaw" | "lipOpening" | "lipWidth" | "lipProtrusion" | "tongueBodyX" | "tongueBodyY" | "tongueTipY" | "tongueCurl" | "pitch" | "voiced" | "loudness") => mix(face[k][i]!, face[k][i + 1]!, u); // prettier-ignore
     const mouth = Object.fromEntries((Object.keys(CLOSED) as (keyof MouthNow)[]).map((k) => [k, read(k)])) as unknown as MouthNow;
+    // the figure's lower lip hangs on its jaw, so where the lips shut (m, b, p, and an ん hummed for a whole note) the jaw comes up with them
+    const shut = [-0.06, -0.03, 0, 0.03, 0.06].reduce((sum, d) => sum + clamp(1 - face.lipOpening[Math.round(clamp((t + d) * face.rate, 0, face.frames - 1))]! / 0.12, 0, 1) / 5, 0); // prettier-ignore
+    mouth.jaw = mix(mouth.jaw, Math.min(mouth.jaw, 0), shut);
     const loud = level ? level[Math.min(level.length - 1, Math.max(0, Math.round(t * 100)))]! : mouth.loudness * mouth.voiced;
     // how high the voice lies, smoothed over the neighbouring notes
     let height = 0, w = 0; // prettier-ignore
@@ -208,7 +211,8 @@ export class Performer {
       (m.jaw / 9.2) * 1.3 + (singing > 0.02 ? 0 : -0.02),
       partner.lerp(audience, 1 - to),
     );
-    h.tongue(clamp((m.tongueBodyY - 6.4) * 0.16, -0.2, 0.3), clamp((m.tongueTipY - m.tongueBodyY + 0.3) * 0.18, -0.2, 0.35));
+    // a curled tip stands up behind the teeth and turns back
+    h.tongue(clamp((m.tongueBodyY - 6.4) * 0.16, -0.2, 0.3), clamp((m.tongueTipY - m.tongueBodyY + 0.3) * 0.18, -0.2, 0.35) + m.tongueCurl * 0.55);
     h.breath(p.volume);
     h.finish();
   }

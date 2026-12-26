@@ -16,14 +16,19 @@ export class Words {
   load(song: Song, parts: Record<Body, Part>): void {
     for (const body of ["man", "woman"] as const) {
       const { plan } = parts[body], sung = song.parts[body].filter((n) => n[0]); // prettier-ignore
-      this.lines[body] = plan.phrases.map((p, k) => ({
-        from: p.start - 0.5,
-        to: Math.min(p.end + 0.7, (plan.phrases[k + 1]?.start ?? 1e9) - 0.5),
-        words: plan.notes.flatMap((n, i) => {
-          const text = sung[i]?.[2];
-          return i >= p.from && i < p.to && text ? [{ text, at: n.t - 0.06, end: n.t + n.dur }] : [];
-        }),
-      }));
+      this.lines[body] = plan.phrases.flatMap((p, k) => {
+        const to = Math.min(p.end + 0.7, (plan.phrases[k + 1]?.start ?? 1e9) - 0.5);
+        // a line ends at a rest, and in typed lyrics at punctuation too
+        const lines: Line["words"][] = [[]];
+        for (let i = p.from; i < p.to; i++) {
+          const n = plan.notes[i]!,
+            text = sung[i]?.[2];
+          if (text) lines.at(-1)!.push({ text, at: n.t - 0.06, end: n.t + n.dur });
+          if (n.syllable?.phraseEnd && i < p.to - 1) lines.push([]);
+        }
+        const starts = lines.map((words, j) => (j ? (words[0]?.at ?? to) - 0.3 : p.start - 0.5));
+        return lines.map((words, j) => ({ from: starts[j]!, to: starts[j + 1] ?? to, words }));
+      });
     }
     this.show(-1);
   }

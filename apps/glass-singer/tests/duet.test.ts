@@ -15,7 +15,7 @@ describe.each(SONGS.map((s) => [s.title, s] as const))("%s", (_, song: Song) => 
     const beats = BODIES.map((b) => song.parts[b].reduce((sum, n) => sum + n[1], 0));
     expect(beats[0]).toBeCloseTo(beats[1]!, 6);
     for (const b of BODIES)
-      for (const n of song.parts[b].map(toNote)) {
+      for (const n of song.parts[b].map(toNote) as { syllable?: { onset: string[]; nucleus: string; coda: string[] } }[]) {
         if (!n.syllable) continue;
         expect(isVowel(n.syllable.nucleus), n.syllable.nucleus).toBe(true);
         for (const c of [...n.syllable.onset!, ...n.syllable.coda!]) expect(CONSONANTS, c).toHaveProperty([c]);
@@ -65,6 +65,17 @@ describe("the two on stage", () => {
     const n = him.part!.plan.notes, jaw = (t: number) => (him.perform(t), him.state().jaw); // prettier-ignore
     const marching = n.find((x) => x.syllable?.nucleus === "ɑ")!, oo = n.find((x) => x.syllable?.nucleus === "u")!; // prettier-ignore
     expect(jaw(marching.t + 0.5)).toBeGreaterThan(jaw(oo.t + 1) + 0.1);
+  });
+  it("shuts the mouth for a hum and opens it again", () => {
+    const syllable = (onset: string[], nucleus: string) => ({ onset, nucleus, coda: [] });
+    const plan = planSong([{ midi: 66, beats: 2, syllable: syllable(["m"], "a") }, { midi: 66, beats: 2, syllable: syllable([], "m") }, { midi: 66, beats: 2, syllable: syllable(["m"], "a") }], { bpm: 120, body: "woman" }); // prettier-ignore
+    const before = her.part;
+    her.part = { song, plan, face: faceCurves(plan, { rate: 60 }) };
+    const jaw = plan.notes.map((n) => (her.perform(n.t + 0.5), her.state().jaw));
+    her.part = before;
+    expect(jaw[0]).toBeGreaterThan(0.15);
+    expect(jaw[1]).toBeLessThan(0.03);
+    expect(jaw[2]).toBeCloseTo(jaw[0]!, 2);
   });
   it("never jumps, and keeps the feet on the floor", () => {
     const step = 1 / 60, last = new Map<Performer, THREE.Vector3[]>(); // prettier-ignore
