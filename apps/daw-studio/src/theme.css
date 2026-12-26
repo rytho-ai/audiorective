@@ -26,7 +26,8 @@
    Every colour of the studio is a token. The base tokens are set per theme on the root element (html[data-theme]); the shared
    block below derives the neutral ramp, soft tints and hover states from them with color-mix, so a view never writes a literal.
    Role tokens keep their meaning in every theme: --accent action / selection, --sounding what plays now, --agent a collaborator's
-   edit, --danger record / danger, --playhead the playhead. Track colours are identity and stay the same in every theme (colors.ts). */
+   edit, --danger record / danger, --playhead the playhead,
+   --guide-cue the first-play guide (light in every theme: its card is always dark). Track colours are identity and stay the same in every theme (colors.ts). */
 :root,
 [data-theme="midnight"] {
   --bg: #09090b;
@@ -55,6 +56,7 @@
   --drop: #7dd3fc;
   --playhead: #ffffff;
   --playhead-halo: #0000008c;
+  --guide-cue: #ffad83;
   --clip-ink: #0b0b12;
   --on-clip: #ffffff;
   --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
@@ -93,6 +95,7 @@
   --drop: #8fd8f5;
   --playhead: #ffffff;
   --playhead-halo: #0000008c;
+  --guide-cue: #ffad83;
   --clip-ink: #10161a;
   --on-clip: #ffffff;
   --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
@@ -131,6 +134,7 @@
   --drop: #0a74a8;
   --playhead: #2b2925;
   --playhead-halo: #ffffffb3;
+  --guide-cue: #ffad83;
   --clip-ink: #1b1a17;
   --on-clip: #ffffff;
   --key: #0e8f85; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
@@ -169,6 +173,7 @@
   --drop: #fde68a;
   --playhead: #ffffff;
   --playhead-halo: #0000008c;
+  --guide-cue: #ffad83;
   --clip-ink: #120d18;
   --on-clip: #ffffff;
   --key: #4fd1c5; /* the relation of a sidechain: key source, its badge and the gain reduction it causes */
@@ -178,6 +183,47 @@
   --row-scale: #ffffff09;
   --shadow-c: #000000;
   --scrim: #0d081499;
+  color-scheme: dark;
+}
+
+/* gold: pure black with a gold-and-crystal trophy (warm gold accents, cream text); a cool blue marks a collaborator's edit */
+[data-theme="gold"] {
+  --bg: #050403;
+  --panel: #0e0b07;
+  --panel-2: #0a0805;
+  --control: #1b150c;
+  --border: #3b2e18;
+  --grid: #ffcf8012;
+  --text: #f8ecd2;
+  --muted: #ab9873;
+  --accent: #ffb64e;
+  --accent-ink: #1a0f02;
+  --accent-text: #ffc36b;
+  --accent-hover: #ffc774;
+  --sounding: #ffdc8c;
+  --sounding-ink: #1c1202;
+  --agent: #8ecbff;
+  --agent-ink: #06182a;
+  --sig-mod: #e9d3a0;
+  --heard: #ffc76a;
+  --sel: #ffe4a8;
+  --danger: #e8604c;
+  --danger-ink: #240703;
+  --warn: #ffc76a;
+  --ok: #bfa353;
+  --drop: #ffeab8;
+  --playhead: #ffedb8;
+  --playhead-halo: #000000a6;
+  --guide-cue: #ffc36b;
+  --clip-ink: #140e03;
+  --on-clip: #fff6e0;
+  --key: #dcc47e;
+  --meter-ok: #cfa436;
+  --meter-warn: #ffdd85;
+  --row-black: #00000066;
+  --row-scale: #ffcf800d;
+  --shadow-c: #000000;
+  --scrim: #000000b3;
   color-scheme: dark;
 }
 

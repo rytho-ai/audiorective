@@ -98,6 +98,16 @@ await run(`dock (${lang})`, async ({ newStudio }) => {
     toast("it broke", "error", 4000);
   });
   assert.equal(await page.locator(".toast-host .toast").count(), 4, "toasts still appear");
+  assert.deepEqual(
+    await page.evaluate(() =>
+      [...document.querySelectorAll(".toast-host .toast")].map((el) => {
+        for (const a of el.getAnimations()) a.finish();
+        return getComputedStyle(el).opacity;
+      }),
+    ),
+    ["1", "1", "1", "1"],
+    "and can be seen",
+  );
   assert.equal(await line.innerText(), "it broke");
   assert.equal(await line.getAttribute("data-kind"), "error");
   assert.equal(await page.locator('[data-role="activity-badge"]').innerText(), "2", "a warning and an error are unread");

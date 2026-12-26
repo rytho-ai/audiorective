@@ -12,11 +12,10 @@ import { barStartBeat } from "../../layout";
 import { toast } from "../record/toast";
 import { attachSlider, spawn } from "../../motion";
 import { captureScenes } from "./capture";
+import { isRest } from "./from-timeline";
 import { getLiveKeyboard } from "./keyboard";
+import { chosenQuantize, clipLoop, ensurePlaying, launchSlots, launchScene, slotRec, type Quantize, type SlotRec } from "./play";
 import "./session.css";
-
-type Launcher = App["ws"]["cells"]["session"]["value"];
-type Quantize = Launcher["quantize"]["value"];
 
 const QUANTIZE_CHOICES: Array<{ value: Quantize; label: MsgId | string }> = [
   { value: "1m", label: "session.quantize.1m" },
@@ -31,21 +30,9 @@ const LENGTH_CHOICES: Array<{ bars: number; label: MsgId }> = [
   { bars: 0, label: "session.length.0" },
 ];
 
-/** Page state that outlives the grid's DOM (a view switch re-mounts the grid). */
 /** A tap on a mouse key lasts a few ms; keep every recorded note long enough to be heard and edited. */
 const MIN_NOTE_BEATS = 0.25;
-const chosenQuantize = cell<Quantize>("1m");
 const takeBars = cell(2);
-/** 片段播放: true loops a launched clip, false plays it once and the track returns to Arrangement when it ends. */
-const clipLoop = cell(true);
-interface SlotRec {
-  trackId: string;
-  sceneId: string;
-  phase: "waiting" | "recording";
-  stop(): void;
-  cancel(): void;
-}
-const slotRec = cell<SlotRec | null>(null);
 
 export function mountSession(root: HTMLElement, app: App): () => void {
   const d = disposer();
@@ -61,31 +48,11 @@ export function mountSession(root: HTMLElement, app: App): () => void {
   root.append(view);
 
   // ---------------------------------------------------------------- launching
-  async function ensurePlaying() {
-    if (ws.transport.state.value !== "playing") {
-      await app.ctx.resume();
-      await ws.play(); // a launch made while stopped waits for play
-    }
-  }
   const launcher = () => ws.cells.session.value;
-  /** Apply the chosen play mode to every session clip before a launch (a playing clip keeps its loop until its next wrap). */
-  function applyPlayMode() {
-    for (const track of Object.values(launcher().tracks))
-      for (const clip of track.clips) if (clip && clip.options.value.loop !== clipLoop.value) clip.configure({ loop: clipLoop.value });
-  }
 
-  async function launchClip(trackId: string, sceneIndex: number) {
+  async function launchClip(trackId: string, clipId: string) {
     app.ui.selectedTrackId.value = trackId;
-    const lc = launcher().tracks[trackId]?.clips[sceneIndex];
-    if (!lc) return;
-    await ensurePlaying();
-    applyPlayMode();
-    lc.launch();
-  }
-  async function launchScene(index: number) {
-    await ensurePlaying();
-    applyPlayMode();
-    launcher().launchScene(index);
+    if (ws.sessionClip(trackId, clipId)) await launchSlots(app, [{ trackId, clipId }]);
   }
 
   // ---------------------------------------------------------------- scene management (each one Undo step)
@@ -119,7 +86,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
     app.ui.selectedTrackId.value = trackId;
     const live = await getLiveKeyboard(app);
     live.show(trackId);
-    await ensurePlaying();
+    await ensurePlaying(app);
     const recorder = new MidiRecorder(app.ctx, live.keyboard);
     const detach = ws.transport.attach(recorder);
     const bars = takeBars.value;
@@ -434,7 +401,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
             class: "scene-play",
             title: tr("session.grid.launchScene", { name: sc.name }),
             "data-role": "scene-launch",
-            onclick: () => void launchScene(si),
+            onclick: () => void launchScene(app, sc.id),
           }),
           nameEl,
           h(
@@ -492,7 +459,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
           const slot = h(
             "div",
             {
-              class: "slot",
+              class: isRest(names[si]![ti]) ? "slot rest" : "slot",
               "data-track": t.id,
               "data-scene": sc.id,
               "data-clip": clip.id,
@@ -519,7 +486,7 @@ export function mountSession(root: HTMLElement, app: App): () => void {
               bar,
             );
           }
-          slot.addEventListener("click", () => void launchClip(t.id, si));
+          slot.addEventListener("click", () => void launchClip(t.id, clip.id));
           // state and progress are read per frame from the live launcher clip (audio and MIDI alike), so a rebuilt launcher clip never leaves a stale cell
           const beats = clip.kind === "midi" || clip.warp ? clip.duration : project.tempoMap.secondsToBeat(clip.duration);
           // Group long loops in powers of two so beat divisions stay legible in narrow cells.

@@ -7,7 +7,7 @@ import { cell, effect, untracked } from "@audiorective/core";
 import { settings } from "./settings";
 import { reduced } from "./motion";
 
-export const THEME_IDS = ["midnight", "slate", "canvas", "orchid"] as const;
+export const THEME_IDS = ["midnight", "slate", "canvas", "orchid", "gold"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 /** Bumps after the root's theme attribute changed: read it inside an effect to redraw canvas art. */

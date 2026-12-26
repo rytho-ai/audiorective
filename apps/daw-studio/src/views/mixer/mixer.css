@@ -861,3 +861,24 @@
 [data-theme="orchid"] .mx-meter .lvl-cover {
   background: var(--border-2);
 }
+
+/* Gold: metal-rimmed strips with a lit top edge, and gold fader caps. */
+[data-theme="gold"] .mx-strip {
+  border-radius: 14px;
+  background-image: linear-gradient(color-mix(in srgb, var(--tc) 22%, var(--panel)), transparent 90px);
+}
+[data-theme="gold"] .mx-strip:not(.selected) {
+  border-color: var(--border);
+  box-shadow: inset 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+[data-theme="gold"] .mx-db {
+  color: var(--sounding);
+}
+[data-theme="gold"] .mx-fader input[type="range"]::-webkit-slider-thumb {
+  background: linear-gradient(var(--on-clip), var(--accent) 45%, var(--border));
+  box-shadow: 0 2px 5px var(--shadow-c);
+}
+[data-theme="gold"] .mx-knob [role="slider"] {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
