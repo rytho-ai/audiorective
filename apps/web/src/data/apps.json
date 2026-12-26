@@ -52,21 +52,21 @@
     "title": "Glass Piano",
     "packages": ["core", "clock", "threejs"],
     "category": "Instruments",
-    "featured": 4
+    "featured": 7
   },
   {
     "slug": "music-pinball",
     "title": "Music Pinball",
     "packages": ["core", "clock"],
     "category": "Games & Worlds",
-    "featured": 5
+    "featured": 8
   },
   {
     "slug": "sound-loom",
     "title": "Sound Loom",
     "packages": ["core", "clock", "effects"],
     "category": "Sound Art",
-    "featured": 6
+    "featured": 9
   },
   {
     "slug": "singing-garden",
@@ -138,19 +138,22 @@
     "slug": "glass-singer",
     "title": "Glass Singer",
     "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
-    "category": "Instruments"
+    "category": "Instruments",
+    "featured": 4
   },
   {
     "slug": "glass-drum",
     "title": "Glass Drum",
     "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
-    "category": "Instruments"
+    "category": "Instruments",
+    "featured": 5
   },
   {
     "slug": "glass-bass",
     "title": "Glass Bass",
     "packages": ["core", "clock", "midi", "effects", "threejs", "mcp"],
-    "category": "Instruments"
+    "category": "Instruments",
+    "featured": 6
   },
   {
     "slug": "glassblower",
