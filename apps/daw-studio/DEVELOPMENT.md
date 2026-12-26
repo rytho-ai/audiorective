@@ -15,7 +15,7 @@ The dev server listens on `127.0.0.1:5380` (`--strictPort`). To use another port
 
 ## Skins
 
-Use the four buttons above the transport to change the palette and arrangement waveform together. Midnight shows filled waveforms, Canvas traces both edges, Slate groups peaks into bars, and Orchid draws a single peak envelope. Switching keeps the same song, scroll position, track heights and zoom. Settings > General also offers Follow system, which selects Canvas in light mode and Midnight in dark mode. The browser remembers the choice.
+Use the five buttons above the transport to change the palette and arrangement waveform together. Midnight shows filled waveforms, Canvas traces both edges, Slate groups peaks into bars, Orchid draws a single peak envelope, and Gold traces both edges over a solid fill. An agent changes the skin with `set_skin`; the person gets a message with an Undo button, because a skin is a browser preference and not part of the song. Switching keeps the same song, scroll position, track heights and zoom. Settings > General also offers Follow system, which selects Canvas in light mode and Midnight in dark mode. The browser remembers the choice.
 
 ## Smoke checks
 
@@ -31,7 +31,8 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `start`: the start grid, filter chips, recipes, covers, previews and the phone layout.
 - `reference`: a song built from an empty project with a virtual MIDI input and fake microphone, the bundled Oxo Synth2, edits, undo/redo, save/reopen in a fresh context, mix and stem export with audible output.
 - `recovery`: a recording checkpoint reopened after a renderer crash.
-- `session`: quantized scene launch, one-shot clips, return to the arrangement, capture to the arrangement.
+- `session`: quantized scene launch, one-shot clips, return to the arrangement, capture to the arrangement; the agent's `session_*`, `transport` and `set_skin` tools next to a person's clicks.
+- `timeline-scenes` (one part: `node smoke/timeline-scenes.mjs demo|sound|midi|tempo|frames|agent`): sections, blocks of bars, the loop region and the whole song become scenes. The scene of a small song is compared sample by sample with a render of its section, and its notes with the ones the Arrangement plays.
 - `mixer`: sends and bus routing changed with the mouse, checked with offline renders and Undo.
 - `settings`: the settings panel, MIDI hot-plug, channel filter, routing and MIDI Learn, export defaults, autosave.
 - `themes`, `i18n`: theme and language switching, label overflow and clipping in both languages.
@@ -58,7 +59,7 @@ Inter (variable) and JetBrains Mono (Regular, Bold) ship in `src/assets/fonts/` 
 - Piano roll and step grid, MIDI input and microphone recording, recording recovery checkpoints.
 - Pads tab: a MIDI track's saved sampler as pads. Each pad is one zone (one key, a sample, a choke group such as the hats' shared `hat`), saved in the project; the pattern is notes in a clip of that track (the step grid over the clip). Hit by click, the letter on the pad or the pad's MIDI note; the studio no longer uses the library's `PadBank`.
 - A dock whose height you drag (or set with the keys) and an activity log with a status line: every toast is also listed with its time.
-- Session view (clip launcher) with scene capture into the arrangement.
+- Session view (clip launcher) with scene capture into the arrangement, and scenes made from the arrangement (the button next to Follow).
 - Mixer with groups, effect returns, sends and track effects; WebCLAP devices.
 - Audio clip editor: gain, fades, automation, Warp (the clip follows the song's tempo in real time, with a Stretch or Repitch mode and draggable markers on the song's beats), and offline time stretch with anchor markers for a clip that stays in seconds. The pitch-preserving stretcher is the library's Signalsmith engine (`signalsmith-stretch`, installed with the app, nothing to load); a Rubber Band `.wasm` of your own can replace it from the Waveform tab. Stretching renders offline (about 0.6 s per 30 s of audio) and does not limit its output: a stretched clip can peak up to about +2.5 dB, so the tab shows a warning when it does.
 - Sample library, project storage in IndexedDB, `.dawproject` save/open, mix and stem export.
@@ -73,6 +74,12 @@ Time-anchored comments (`src/views/comments/`). **C** (or the 評語 tool in the
 - **Assistant.** The assistant panel's 留一則評語 is a scripted step (like its other tasks) that reads the song and leaves a range comment under the writer id 助理, shown in the agent colour. Nothing replies on its own.
 
 **`analyze_beats` for an external agent.** The MCP bridge also serves `analyze_beats { clipId, save? }` (`src/views/mcp/tools.ts`, shared detection in `src/views/wave/clip-beats.ts`, the same code the tab runs, including the worker and the cache). It returns `bpm`, `tempoCandidates`, `beatCount`, `downbeatCount`, `beatsPerBar`, `confidence` (`confident`, or `weak` with `weakness` `few`, `short` or `irregular`: the studio's own rule, so a weak tempo is a guess), `firstBeats` (first 8, in recording seconds), `cached`, `existingGrid` and `saved`. Saving is one Undo step under the writer id 助理 and only the beat grid: the song's tempo and the clip are untouched. `save` omitted saves only when the clip has no grid yet (a person's edited grid is not overwritten), `true` replaces it, `false` only reports. Errors name the cause: unknown clip, a clip that is not audio, a missing or unreachable model, or a large non-default model the person has not yet approved in the tab. The `mcp` smoke renders a 100 BPM drum loop, calls it and checks the tempo within 1% (it skips that check, with a note, when the model file is missing).
+
+## Session tools for an agent
+
+`src/views/mcp/session-tools.ts` lets an agent play the Session next to a person. `session_launch` and `session_stop` act on a boundary (`quantize`; `none` is at once), because an agent answers in seconds and cannot hit a moment. They go through `src/views/session/play.ts`, the code behind the grid. `session_status` says what plays, what waits and how far the next boundaries are, and can wait for a bar line or for anything to differ from what the agent saw last. A launch onto a track that already has a waiting change answers `conflict` with that queue. `transport` plays, pauses and stops at once. When the browser still blocks sound, the tools ask for a click on the page. Playing is not in the Undo history and leaves the person's view, selection and launch settings alone.
+
+`timeline_to_scenes` is the button next to Follow (`src/views/session/from-timeline.ts`). Every slot lasts exactly its section. A track that rests gets a silent clip, because an empty slot hands the track back to the arrangement. Audio stays a window of its recording when one plain clip fills the section; anything else (several clips, a late start, a loop, a cut fade, uneven warp markers) is rendered without the track's effects, volume and pan, which the slot plays through again. Track automation stays on the timeline. One known difference: on a track without inserts that mixes mono and stereo clips and is panned to a side, the mono clips are up to 3 dB louder in the scene.
 
 ## Bundled WebCLAP plug-in
 

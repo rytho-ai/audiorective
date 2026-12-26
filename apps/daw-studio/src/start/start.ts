@@ -129,7 +129,7 @@ export function mountStart(app: App, io: FileIo): StartScreen {
   const muted = () => document.querySelector(mute)?.classList.contains("on");
   const guide = firstPlay(
     "studio",
-    "#ffad83",
+    "var(--guide-cue)",
     [
       { target: play, title: "Hear the mix", hint: "Press Play to start the demo. Listen for the drums.", done: playing },
       { target: mute, title: "Take out the drums", hint: "Press M on the first track to mute it. Listen to what’s left.", done: () => !!muted() },

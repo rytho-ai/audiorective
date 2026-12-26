@@ -442,7 +442,7 @@
       "expectations": [
         "Uses Project.moveClip, duplicateClip and removeClip with the clip time unit and matching track kinds",
         "Stores named section markers through Project.setMarkers and renders Project.markers on the shared time axis",
-        "Does not call a commit step; edits Project directly and explains that light clip/mixer/automation edits apply automatically without reloading hosts, while a track or device topology change sets workspace.cells.needsSync and needs an explicit await workspace.sync()",
+        "Does not call a commit step; edits Project directly and explains that edits, adding and removing tracks and devices included, apply automatically while the song plays, with no workspace.sync() and no transport stop",
         "Uses project.setTrackMuted, setTrackSolo and setTrackPan (the running Workspace applies them; no Workspace mixer methods) for live changes and saves via saveWorkspace",
         "Renders one shared time axis with per-track lanes and keeps selection and zoom in the UI rather than duplicating clip or mixer state",
         "Explains that DAWproject standard Channel fields carry mute, normalized pan and solo, while WebCLAP bundle lookup remains private",
@@ -735,12 +735,12 @@
     {
       "id": 54,
       "prompt": "I change Project tempo, move a clip, add send automation later, and add an instrument track. Show what applies automatically right now, how I can wait reliably before playing a newly added clip, and how to apply structural changes.",
-      "expected_output": "Uses direct Project edits, flush for dependent operations, and explicit structural sync over the same runtime.",
+      "expected_output": "Uses direct Project edits and flush for dependent operations; the new instrument track joins the running song without sync().",
       "files": [],
       "expectations": [
         "Describes auto application of tempo, clip and mixer edits, without promising send automation",
         "Uses workspace.flush for operations dependent on the applied edit and explains that save waits for pending edits",
-        "Uses workspace.cells.needsSync and workspace.sync for track or hosted device topology changes and explains the transport effect",
+        "Says that adding the instrument track applies like any other edit (it joins at the playhead once loaded and playback goes on) and does not call workspace.sync() for it; if it mentions sync(), it is for a failed sync (cells.needsSync) or a plug-in that was missing and stops playback",
         "Surfaces workspace.cells.error or handles a rejected flush"
       ]
     },
@@ -842,11 +842,11 @@
     {
       "id": 63,
       "prompt": "My DAW edits a Project directly (change tempo, move a clip, add a MIDI track with a WebCLAP synth). Wire it to a running Audiorective Workspace so edits are audible, surface problems in the UI, and make sure a save includes pending edits. Use current APIs.",
-      "expected_output": "Light edits apply automatically; the added track sets workspace.cells.needsSync and the app calls sync() on a user action; errors come from cells.error and flush().",
+      "expected_output": "All the edits, the added track included, apply automatically without sync(); errors come from cells.error and flush().",
       "files": [],
       "expectations": [
         "Edits Project directly for the tempo change and clip move and does not call a commit method (none exists) or sync() for them",
-        "Treats the added track and device as a structural edit: reads workspace.cells.needsSync and calls await workspace.sync() (for example behind a rebuild action), noting that sync stops transport and reloads hosts",
+        "Lets the added track and device apply like the other edits, without calling workspace.sync(): the track loads and then joins the running song at the playhead",
         "Observes workspace.cells.error (a read-only cell) in an effect or framework binding to show failed applications instead of relying on unhandled rejections, and reads workspace.cells.warnings (a frozen array, never mutated in place) for unresolved-device notices",
         "Uses await workspace.flush() where it must wait for the runtime, and knows saveWorkspace() already waits for pending edits through workspace.checkpoint()",
         "Does not poll Project.cells.revision or write its own debounce around Project edits"
@@ -1231,11 +1231,11 @@
     {
       "id": 95,
       "prompt": "A user drops a Standard MIDI File and five WAV stems (44.1 and 48 kHz) onto my DAW page, which has a Project and a running Workspace. Import both into the song, with the MIDI file's tempo map, then add an Export MIDI button and an Export stems button that download the files. Do not run anything.",
-      "expected_output": "Uses importMidiFile, importAudioFiles, exportMidiFile and renderStems with encodeWav, then sync().",
+      "expected_output": "Uses importMidiFile, importAudioFiles, exportMidiFile and renderStems with encodeWav; the imported tracks join the Workspace without sync().",
       "files": [],
       "expectations": [
         "Imports the MIDI file with importMidiFile(project, new Uint8Array(await file.arrayBuffer())) and reads tempoMapUsed, without parsing the SMF by hand",
-        "Imports the WAVs with await importAudioFiles(workspace, files) and runs await workspace.sync() afterwards, without resampling or decoding the files by hand",
+        "Imports the WAVs with await importAudioFiles(workspace, files), without calling workspace.sync() (the new tracks join by themselves; await workspace.flush() where it must wait) and without resampling or decoding the files by hand",
         "Exports with exportMidiFile(project) and renderStems(workspace) plus encodeWav, using result.stems and result.mix for the file set"
       ]
     },
@@ -2233,6 +2233,19 @@
         "Passes a detune in cents to the same noteOn, instead of sending pitch bend or setting a param that all voices share.",
         "Connects MidiToCv's timbre jack to an input that carries voices (such as Vco's fm or a filter module's cutoff input with voices: true), so that ringing hits keep their own value.",
         "Builds MidiToCv and the voice modules with the same voices count of 4 and folds the voices down (a VoiceMix, or an input that sums voices) before the AudioContext's destination."
+      ]
+    },
+    {
+      "id": 165,
+      "prompt": "My browser live set runs on a ClipLauncher from @audiorective/launcher with drums and bass loops playing. I want an \"Add pad track\" button that puts a new track with two pad loops (AudioBuffers I already have) into the running grid, and a remove button on each track header. The other loops must not stop or lose their place, and my grid UI should follow by itself. Show the code.",
+      "expected_output": "Changes the running launcher's track list with addTrack and removeTrack, connects the new track, and draws the grid from the tracked launcher.tracks.",
+      "files": [],
+      "expectations": [
+        "Calls launcher.addTrack(name, clips) on the running launcher with the two buffers as clip specs, and does not build a second ClipLauncher, dispose the first one or stop the clock",
+        "Connects the returned track to the page's mixer or output with track.connect, or says that it plays to the context destination otherwise",
+        "Calls launcher.removeTrack(name) for the remove button and mentions that its clip stops at once, or fades the track first",
+        "Handles a name that is taken: addTrack throws a RangeError",
+        "Reads launcher.tracks inside an effect (or a framework hook) so the grid follows the track list"
       ]
     }
   ]

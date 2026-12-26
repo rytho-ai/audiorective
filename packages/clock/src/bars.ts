@@ -167,9 +167,14 @@ export function foldBars(lines: BarLines, fold: () => SongFold | undefined): Bar
       const folded = fold();
       if (!folded) return lines.ceilToBar(beat, every);
       for (let size = SEARCH_WINDOW; size <= SEARCH_WINDOW * 4 ** 6; size *= 4) {
+        let last: { beatStart: number; beatEnd: number } | undefined;
         for (const segment of folded.segments(beat, beat + size)) {
           const line = lines.ceilToBar(segment.beatStart, every);
           if (line < segment.beatEnd) return segment.transportStart + (line - segment.beatStart);
+          // The same stretch of the song again: a loop that holds no such line, however often it plays.
+          if (last && Math.abs(segment.beatStart - last.beatStart) < EPS && Math.abs(segment.beatEnd - last.beatEnd) < EPS)
+            return lines.ceilToBar(beat, every);
+          last = segment;
         }
       }
       return lines.ceilToBar(beat, every);

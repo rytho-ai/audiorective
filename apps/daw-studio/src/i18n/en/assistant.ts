@@ -3,6 +3,7 @@ import type { assistant as zh } from "../zh/assistant";
 
 /** English messages: assistant. */
 export const assistant: Messages<typeof zh> = {
+  "assistant.skinChanged": "Assistant changed the skin to {skin}",
   "assistant.noOps": "no operations",
   "assistant.exampleLabel": "Rename Keys clip",
   "assistant.status.applied": "Applied",

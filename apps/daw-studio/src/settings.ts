@@ -8,7 +8,7 @@ import { catalog, defaultAnalyzerId } from "@audiorective/analysis";
 import { cell, effect, untracked, type Cell } from "@audiorective/core";
 
 export type Language = "zh-Hant" | "en";
-export type ThemeChoice = "midnight" | "slate" | "canvas" | "orchid" | "system";
+export type ThemeChoice = "midnight" | "slate" | "canvas" | "orchid" | "gold" | "system";
 export type ReduceMotion = "system" | "on" | "off";
 export type VelocityCurve = "linear" | "soft" | "hard";
 export type InputSource = "mic" | "test";
@@ -51,7 +51,7 @@ const bindings = (v: unknown): MidiBinding[] | undefined => {
 const SCHEMA = {
   // 一般
   language: ["en" as Language, oneOf<Language>("zh-Hant", "en")],
-  theme: ["midnight" as ThemeChoice, oneOf<ThemeChoice>("midnight", "slate", "canvas", "orchid", "system")],
+  theme: ["midnight" as ThemeChoice, oneOf<ThemeChoice>("midnight", "slate", "canvas", "orchid", "gold", "system")],
   reduceMotion: ["system" as ReduceMotion, oneOf<ReduceMotion>("system", "on", "off")],
   // 音訊
   audioOutputId: ["", str],

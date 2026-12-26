@@ -155,7 +155,7 @@ await run(`sidechain (${lang})`, async ({ newStudio }) => {
   // ---- delete the source: the key pauses with a warning, the strip's insert shows an amber dot; Undo restores it
   await page.evaluate(async () => {
     window.app.project.edit("delete", () => window.app.project.removeTrack("drums"));
-    await window.app.ws.sync();
+    await window.app.ws.flush();
   });
   await page.waitForFunction(() => window.app.ws.sidechainProblems().length === 1);
   const problem = await page.evaluate(() => window.app.ws.sidechainProblems()[0].reason);
@@ -176,7 +176,7 @@ await run(`sidechain (${lang})`, async ({ newStudio }) => {
   await shot("09-source-deleted-card");
   if (shots && lang !== "en") await page.screenshot({ path: `${shots}/v2-sc-deleted.png` });
   await card.locator('[data-role="key-undo"]').click();
-  await page.evaluate(() => window.app.ws.sync());
+  await page.evaluate(() => window.app.ws.flush());
   await page.waitForFunction(() => window.app.project.tracks.some((x) => x.id === "drums") && window.app.ws.sidechainProblems().length === 0);
   await page.locator('[data-view="mixer"]').click();
   await strip("drums").locator(".sct").waitFor();
