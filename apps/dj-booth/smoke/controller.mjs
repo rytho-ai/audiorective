@@ -18,6 +18,15 @@ try {
   const route = (id) => page.locator('[data-route="' + id + '"][role=tab]');
   await page.waitForFunction(() => window.app.decks.every((c) => c.track.value && !c.loading.value && c.deck.cells.stretchReady.value));
   await page.waitForFunction(() => window.app.decks.every((c) => c.bands !== null));
+  // the album ships whole: eleven songs of 60 s, each with a steady grid before anything is analysed
+  const album = await page.evaluate(async () => {
+    const songs = window.app.library.value.filter((e) => e.crates.includes("album"));
+    const cached = (e) => window.app.beats.cache.get(e.id, window.app.beats.variant);
+    const seconds = async (e) => (await window.app.ctx.decodeAudioData(await (await fetch(e.url)).arrayBuffer())).duration;
+    return Promise.all(songs.map(async (e) => ({ title: e.title, seconds: await seconds(e), bpm: cached(e)?.raw.bpm })));
+  });
+  assert.equal(album.length, 11);
+  for (const song of album) assert.ok(song.seconds === 60 && song.bpm > 0, JSON.stringify(song));
   const checkView = async (name) => {
     await page.waitForFunction((name) => {
       const image = document.querySelector(".arc img");
@@ -34,7 +43,9 @@ try {
   await key("A play").click();
   await key("B sync").click();
   await key("B play").click();
-  await page.waitForFunction(() => window.app.decks.every((c) => c.deck.cells.playing.value && c.deck.positionAt() > 0 && c.effectiveBpm === 120));
+  await page.waitForFunction(() =>
+    window.app.decks.every((c) => c.deck.cells.playing.value && c.deck.positionAt() > 0 && Math.abs(c.effectiveBpm - 85) < 0.01),
+  );
   const bar = await key("Crossfader").boundingBox();
   await page.mouse.move(bar.x + bar.width / 2, bar.y + bar.height / 2);
   await page.mouse.down();

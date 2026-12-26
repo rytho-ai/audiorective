@@ -73,6 +73,7 @@ export function mountLibraryRoute(root: HTMLElement, app: App): Dispose {
     { id: "all", label: t("lib.crate.all"), match: () => true, user: false },
     { id: "recent", label: t("lib.crate.recent"), match: (e) => Date.now() - e.added < 86_400_000, user: false },
     { id: "history", label: t("lib.crate.history"), match: (e) => played.has(e.id), user: false },
+    { id: "album", label: t("lib.crate.album"), match: (e) => e.crates.includes("album"), user: false },
     { id: "demo", label: t("lib.crate.demo"), match: (e) => e.crates.includes("demo"), user: false },
     { id: "test", label: t("lib.crate.test"), match: (e) => e.crates.includes("test"), user: false },
     ...L.crates.value.map((c) => ({ id: c.id, label: c.name, match: (e: TrackEntry) => e.crates.includes(c.id), user: true })),

@@ -1,3 +1,4 @@
+import { albumEntries } from "./album";
 import { renderStarter, starterEntries } from "./starter";
 // state/tracks.ts: what a library row is, how its audio is fetched, and the demo seed. The library feature (features/library, P1c) owns
 // persistence and import. External audio lives in `url` (a served
@@ -14,7 +15,7 @@ export interface TrackEntry {
   file?: File;
   /** shown with the demo credits */
   credit?: { source: string; license: string };
-  /** crate ids this track belongs to; "demo" and "test" are built in */
+  /** crate ids this track belongs to; "album", "demo" and "test" are built in */
   crates: string[];
   /** saved per-track state the library restores on load (grid fix, hot cues); filled by P1c */
   fix?: { scale?: 1 | 2 | 0.5; nudge?: number; barOffset?: number | null };
@@ -47,7 +48,7 @@ interface DemoIndexRow {
 }
 
 /**
- * The demo library: two built-in scores, the site demo mix, optional Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
+ * The demo library: the album excerpts, two built-in scores, the site demo mix, optional Creative Commons tracks (public/tracks/index.json rows whose title reads "Artist - Title") and the
  * GiantSteps previews, which are test data and sit in their own "test" crate. Nothing is stored: the list is rebuilt on every start.
  */
 export async function loadDemoTracks(): Promise<TrackEntry[]> {
@@ -60,7 +61,8 @@ export async function loadDemoTracks(): Promise<TrackEntry[]> {
   }
   const day = 86_400_000;
   const now = Date.now();
-  return starterEntries(now).concat(
+  return albumEntries(now).concat(
+    starterEntries(now),
     {
       id: "builtin:stems-groove",
       title: "Stems Groove",
