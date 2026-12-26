@@ -36,11 +36,11 @@ Each string keeps its own phase and amplitude between audio blocks. Changing its
 
 ### Move a player from the notes
 
-The guitarist is a [glass person](../glass-kit/README.md). For the demo, the rhythm round and a recorded loop his hands are worked out from the notes before they sound: a finger for each, the grip on the neck, and the pick across each string. A note you play reaches him through `atHeard`, so he moves when you hear it. High on the neck his arm comes forward, his hand goes over the body of the guitar and his thumb rests beside the strings.
+The guitarist is a glass person who shares his body with the players of the other glass apps. For the demo, the rhythm round and a recorded loop his hands are worked out from the notes before they sound: a finger for each, the grip on the neck, and the pick across each string. A note you play reaches him through `atHeard`, so he moves when you hear it. High on the neck his arm comes forward, his hand goes over the body of the guitar and his thumb rests beside the strings.
 
 He always follows a plan that gives his hands at any second. When the plan changes, at Play, Stop or a click, he goes on from where he is at the speed he has, and the difference fades like a damped spring.
 
-[`score.ts`](./src/studio/score.ts) · [`hand.ts`](./src/studio/hand.ts) · [`guitarist.ts`](./src/studio/guitarist.ts) · [`glide.ts`](./src/studio/glide.ts)
+[Page and audio time](../../core-time.md) · [`score.ts`](./src/studio/score.ts) · [`hand.ts`](./src/studio/hand.ts) · [`guitarist.ts`](./src/studio/guitarist.ts) · [`glide.ts`](./src/studio/glide.ts)
 
 ### Move a microphone across a speaker
 
