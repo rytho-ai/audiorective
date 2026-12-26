@@ -8,7 +8,7 @@ The glass people of [Glass Singer](../glass-singer/README.md), [Glass Drum](../g
 | `src/glass.ts`   | The glass: it bends the picture behind it, mirrors the studio lights, frosts for cloth. `LOOKS` are the colours.                           |
 | `src/pass.ts`    | `GlassPass`: draws a scene in two steps, solid things first, glass over them. Use it with your own camera and lights.                      |
 | `src/stage.ts`   | `Stage`: a ready room with lights, floor and gliding camera views, on top of `GlassPass`.                                                  |
-| `src/quality.ts` | `Quality`: a coarser picture when the machine cannot keep up, and the way back.                                                            |
+| `src/picture.ts` | `pictureButton`: high or low picture quality by a button, remembered for all glass apps. Nothing changes the quality by itself.            |
 | `src/agent.ts`   | Helpers for tools an agent can play with, served when the address has `?mcp`.                                                              |
 | `assets/*.bin`   | Two bodies in two outfits each.                                                                                                            |
 | `tools/`         | `build_human.py` builds the bodies; `viewer.ts` with `index.html` is a bench to look at them: `pnpm --filter @audiorective/glass-kit dev`. |

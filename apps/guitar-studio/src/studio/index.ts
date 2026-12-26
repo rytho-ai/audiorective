@@ -10,7 +10,7 @@ import { LOOKS } from "@audiorective/glass-kit/glass";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
 import man from "@audiorective/glass-kit/assets/man.bin?url";
 import { createGuitarist, SEAT } from "./guitarist";
-import { Quality } from "@audiorective/glass-kit/quality";
+import { pictureButton, RESOLUTION } from "@audiorective/glass-kit/picture";
 import { createStagehand, PIECES } from "./stagehand";
 import { t as say } from "../i18n";
 import { BOARD_END, pickupX, UNIT } from "./neck";
@@ -24,7 +24,7 @@ $("root").innerHTML = `
 <canvas aria-label="Playable guitar, amplifier and pedals"></canvas>
 <header><strong>Guitar Studio</strong>
 <nav><select aria-label="Camera" id="camera">${views.map((name) => "<option>" + name + "</option>").join("")}</select></nav>
-<div class="tools"><button id="how" aria-haspopup="dialog" aria-controls="instructions" title="How to play" aria-label="How to play">How to play</button><button id="controls" aria-expanded="false" title="Playing controls">Controls</button><button id="demo">Play demo</button></div></header>
+<div class="tools"><button type="button" id="hd" aria-pressed="true" title="High picture quality" aria-label="High picture quality">HD</button><button id="how" aria-haspopup="dialog" aria-controls="instructions" title="How to play" aria-label="How to play">How to play</button><button id="controls" aria-expanded="false" title="Playing controls">Controls</button><button id="demo">Play demo</button></div></header>
 <footer hidden><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
   chords,
 )
@@ -482,11 +482,11 @@ let width = 0,
   wide = false;
 /** Set by `window.people`: the instant of a piece that is held, and the camera it is seen from. */
 let held: { seconds: number; piece: number; camera?: Camera } | undefined;
-// the picture gets coarser while the machine cannot keep up, and is tried again after smooth seconds
-const quality = new Quality();
+/** The share of the full resolution, as the HD button says; a held picture is always full. */
+let sharpness = 1;
 let fov = 26;
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, 2300 / innerWidth) * quality.scale);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, 2300 / innerWidth) * (held ? 1 : sharpness));
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = fov = T.MathUtils.radToDeg(2 * Math.atan(0.41 / camera.aspect));
@@ -498,6 +498,11 @@ function resize() {
 }
 resize();
 window.addEventListener("resize", resize);
+pictureButton($("hd") as HTMLButtonElement, (picture) => {
+  sharpness = RESOLUTION[picture];
+  pass.picture(picture);
+  resize();
+});
 /** Seconds into what the clock plays at an AudioContext time, and which of the pieces that is (none for a recorded loop). */
 function songAt(time: number): { seconds: number; piece?: number } | undefined {
   if (!ready) return;
@@ -591,7 +596,6 @@ function frame(ms: number) {
   // the player needs the real time, also on a machine that draws a few pictures a second: his hands belong to the music
   const dt = prev ? Math.min(1, (ms - prev) / 1000) : 0;
   prev = ms;
-  if (held === undefined && quality.step(Math.min(0.1, dt))) resize();
   if (held === undefined) draw(ms, dt);
   people.ready = true;
   requestAnimationFrame(frame);
@@ -609,12 +613,9 @@ const people = {
   },
   /** Draws that instant of a piece and holds it; `camera` in metres of the room, else the shown view. */
   at(seconds: number, camera?: Camera, piece = 0) {
+    const fresh = !held;
     held = { seconds, piece, camera };
-    // a held picture is never coarse
-    if (quality.scale < 1) {
-      quality.scale = 1;
-      resize();
-    }
+    if (fresh && sharpness < 1) resize();
     return { contacts: draw(performance.now(), 0, camera) };
   },
   release() {

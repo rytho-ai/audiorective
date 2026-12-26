@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { LOOKS } from "../src/glass";
 import { FINGERS, Human, type FaceShape, type Side } from "../src/human";
-import { Quality } from "../src/quality";
 
 const load = (name: string) =>
   new Human(new Uint8Array(readFileSync(new URL(`../assets/${name}.bin`, import.meta.url))).buffer, { url: "", look: LOOKS.ice });
@@ -327,29 +326,5 @@ describe("elbow", () => {
       return h.elbow("R", wrist, 0.4).sub(h.at("upperarm01.R")).applyQuaternion(q.invert());
     };
     expect(at(1.3).distanceTo(at(0))).toBeLessThan(1e-6);
-  });
-});
-
-describe("Quality", () => {
-  const run = (q: Quality, dt: number, frames: number) => {
-    let changes = 0;
-    for (let i = 0; i < frames; i++) changes += +q.step(dt);
-    return changes;
-  };
-  it("gets coarser while slow, stops at its floor, and finds the way back twice", () => {
-    const q = new Quality();
-    expect(run(q, 0.06, 200)).toBe(3);
-    expect(q.scale).toBeCloseTo(0.75 ** 3);
-    for (let again = 0; again < 2; again++) {
-      expect(run(q, 0.016, 400)).toBe(1);
-      expect(q.scale).toBe(1);
-      expect(run(q, 0.06, 20)).toBe(1);
-    }
-    expect(run(q, 0.016, 2000)).toBe(0);
-  });
-  it("does not mind a held picture or a page that was away, but does help a very slow machine", () => {
-    const q = new Quality();
-    expect(run(q, 0, 100) + run(q, 30, 1) + run(q, 0.016, 100)).toBe(0);
-    expect(run(q, 0.7, 20)).toBe(1);
   });
 });

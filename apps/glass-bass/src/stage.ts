@@ -4,8 +4,8 @@
  */
 import * as THREE from "three";
 import { GlassPass, studioLights } from "../../glass-kit/src/pass";
-import { Quality } from "../../glass-kit/src/quality";
 import type { Human } from "../../glass-kit/src/human";
+import { RESOLUTION, type Picture } from "../../glass-kit/src/picture";
 import { createAmp, createBass, fretX, SCALE } from "./bass";
 import { bassMount } from "./bassist";
 
@@ -191,13 +191,12 @@ export function createStage(canvas: HTMLCanvasElement) {
   }
 
   let fresh = true;
-  // a machine that cannot keep up gets a coarser picture, so that the page stays in time
-  const quality = new Quality({ slow: 0.045, floor: 0.55 });
+  let quality = 1;
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const ratio = Math.min(1.6, 1920 / w, devicePixelRatio) * quality.scale;
+    const ratio = Math.min(1.6, 1920 / w, devicePixelRatio) * quality;
     renderer.setDrawingBufferSize(w, h, ratio);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -218,7 +217,6 @@ export function createStage(canvas: HTMLCanvasElement) {
   }
 
   function draw(view: View, hand: number, dt: number) {
-    if (quality.step(dt)) resize();
     aim(view, hand);
     const k = fresh ? 1 : 1 - Math.exp(-dt / 0.22);
     fresh = false;
@@ -229,6 +227,12 @@ export function createStage(canvas: HTMLCanvasElement) {
   }
 
   return {
+    /** High or low picture quality, see `pictureButton`. */
+    picture(picture: Picture) {
+      quality = RESOLUTION[picture];
+      resize();
+      pass.picture(picture);
+    },
     /** Puts the player on stage, with what is worn or carried. */
     add(human: Human, carried: THREE.Object3D) {
       carried.traverse((o) => (o.castShadow = true));

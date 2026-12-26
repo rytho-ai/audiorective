@@ -2,8 +2,8 @@
  * A room for the glass people: camera views that glide, a floor with a pool of light, a dark backdrop, a key light with soft shadows.
  */
 import * as THREE from "three";
+import { RESOLUTION, type Picture } from "./picture";
 import { GlassPass, studioLights, type StudioColors } from "./pass";
-import { Quality } from "./quality";
 import type { Human } from "./human";
 
 export interface View {
@@ -40,7 +40,7 @@ export class Stage {
   private readonly orbitTo = new THREE.Vector2();
   private view?: View;
   private lastRatio = 0;
-  private readonly quality = new Quality();
+  private quality = 1;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -138,7 +138,7 @@ export class Stage {
   }
 
   private resize(): void {
-    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = Math.min(this.maxRatio, devicePixelRatio, 2300 / w) * this.quality.scale; // prettier-ignore
+    const w = Math.max(1, this.canvas.clientWidth), h = Math.max(1, this.canvas.clientHeight), ratio = Math.min(this.maxRatio, devicePixelRatio, 2300 / w) * this.quality; // prettier-ignore
     const size = this.renderer.getSize(new THREE.Vector2());
     if (size.x === w && size.y === h && this.lastRatio === ratio) return;
     this.lastRatio = ratio;
@@ -166,16 +166,19 @@ export class Stage {
     this.pass.render();
   }
 
-  /**
-   * Calls `draw(seconds since the last picture)` for every picture. The resolution follows a `Quality`. Returns a stop function.
-   */
+  /** High or low picture quality, see `pictureButton`. */
+  picture(picture: Picture): void {
+    this.quality = RESOLUTION[picture];
+    this.pass.picture(picture);
+  }
+
+  /** Calls `draw(seconds since the last picture)` for every picture. Returns a stop function. */
   run(draw: (dt: number) => void): () => void {
     let last = performance.now(), id = 0; // prettier-ignore
     const tick = (now: number) => {
       id = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      this.quality.step(dt); // `render` sizes the canvas
       draw(dt);
       this.render(dt);
     };

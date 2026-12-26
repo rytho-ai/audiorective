@@ -3,7 +3,7 @@ import { attachRenderer, heard, openAudio } from "./audio.js";
 import { loadAudioBuffer, playSound } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
-import { Quality } from "@audiorective/glass-kit/quality";
+import { pictureButton, RESOLUTION } from "@audiorective/glass-kit/picture";
 import { DECK, U } from "./motion.js";
 import { createBackdrop } from "./glass.js";
 import { loadPianist } from "./pianist.js";
@@ -54,7 +54,8 @@ canvas.addEventListener("contextrestored", () => {
   dirty = 12;
 });
 const VIEWS = ["Pianist", "Angled", "Overhead", "Wide"];
-const quality = new Quality();
+/** The share of the full resolution, as the HD button says. */
+let sharpness = 1;
 // an instant and a camera asked for through window.people, held until they are released
 let held = null,
   film = null;
@@ -69,7 +70,7 @@ function resize() {
   height = canvas.clientHeight;
   if (!width || !height || recovering) return;
   // a held picture is one for a film: always the full one
-  const scale = Math.min(devicePixelRatio, 1.5, 2200 / width) * (held === null ? quality.scale : 1);
+  const scale = Math.min(devicePixelRatio, 1.5, 2200 / width) * (held === null ? sharpness : 1);
   if (surface.width !== Math.floor(width * scale) || surface.height !== Math.floor(height * scale))
     renderer.setDrawingBufferSize(width, height, scale);
   aim();
@@ -306,6 +307,11 @@ scene.add(room.group);
 renderer.toneMapping = T.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.3;
 const glass = new GlassPass(renderer, scene, cam, lights);
+pictureButton($("hd"), (picture) => {
+  sharpness = RESOLUTION[picture];
+  glass.picture(picture);
+  resize();
+});
 // the room keeps its own colours: only the glass is tone mapped
 glass.copy.material.toneMapped = false;
 glass.add(pianist.human);
@@ -851,7 +857,6 @@ function frame(ms) {
     if (!playing) idle += dt;
     if (pressed.size) touched = clock;
     pose(pos, dt);
-    if (quality.step(dt)) resize();
   } else pose(held, 0);
   $("pos").value = pos;
   $("bar").textContent = String(Math.min(16, Math.floor(pos / 8) + 1)).padStart(2, "0") + " / 16";

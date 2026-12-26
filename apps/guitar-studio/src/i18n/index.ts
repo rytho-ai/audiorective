@@ -71,6 +71,7 @@ export const t = instrumentLanguage({
     Chord: "和弦",
     Strum: "刷弦",
     "Choose a tone and chord, then Strum. Press 1–6 to pick.": "選好音色和和弦，按「刷弦」。按 1–6 可以單獨撥弦。",
+    "High picture quality": "高畫質",
     "Clean view": "全螢幕演奏",
     Rhythm: "節奏",
     "● Loop": "● 循環",

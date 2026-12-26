@@ -6,7 +6,7 @@ import { attachRenderer, openAudio, channel } from "./audio.js";
 import { Human } from "@audiorective/glass-kit/human";
 import { LOOKS } from "@audiorective/glass-kit/glass";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
-import { Quality } from "@audiorective/glass-kit/quality";
+import { pictureButton, RESOLUTION } from "@audiorective/glass-kit/picture";
 import woman from "@audiorective/glass-kit/assets/woman.bin?url";
 import { buildHorn } from "./horn.js";
 import { createBackdrop, lightPlayer } from "./light.js";
@@ -25,14 +25,14 @@ const scene = new B.Scene(),
 const renderer = new B.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
 renderer.toneMapping = B.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
-// The picture gets coarser while the machine cannot keep up; a picture held for a film is always drawn in full.
-const sharpness = new Quality();
+/** The share of the full resolution, as the HD button says; a picture held for a film is always drawn in full. */
+let sharpness = 1;
 let frozen = false;
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   if (!w || !h) return;
-  const ratio = frozen ? min(2, devicePixelRatio) : min(1.6, 2300 / w, devicePixelRatio) * sharpness.scale;
+  const ratio = frozen ? min(2, devicePixelRatio) : min(1.6, 2300 / w, devicePixelRatio) * sharpness;
   renderer.setDrawingBufferSize(w, h, ratio);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -86,6 +86,11 @@ const trumpeter = createTrumpeter(human, horn);
 const followHands = lightPlayer(human, horn);
 const pass = new GlassPass(renderer, scene, camera, studioLights(["#fff1da", "#96d5ff", "#ffdcad", "#bfe2ff"]));
 pass.add(human);
+pictureButton($("hd"), (picture) => {
+  sharpness = RESOLUTION[picture];
+  pass.picture(picture);
+  resize();
+});
 function seq(n, fn) {
   return Array.from({ length: n }, (_, i) => fn(i));
 }
@@ -745,7 +750,6 @@ function render() {
 }
 function animate(ms) {
   const dt = clamp((ms - prior) * 0.001, 0, 0.1);
-  if (prior && !frozen && sharpness.step((ms - prior) / 1000)) resize();
   const push = noteOn ? 0.29 + (0.71 * force) / 100 : 0;
   breath += (push - breath) * (1 - exp(-dt * (noteOn ? 32 : 12)));
   if (!frozen) {

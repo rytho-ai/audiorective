@@ -2,8 +2,8 @@
 // a floor and a rug, and the four views.
 import * as THREE from "three";
 import type { Human } from "../../glass-kit/src/human";
+import { RESOLUTION, type Picture } from "../../glass-kit/src/picture";
 import { GlassPass } from "../../glass-kit/src/pass";
-import { Quality } from "../../glass-kit/src/quality";
 
 export type View = "Wide" | "Hands" | "Feet" | "Overhead";
 /** Where each view stands, what it looks at, its lens, and the width and height in metres it must keep in frame. */
@@ -163,21 +163,19 @@ export function createStage(canvas: HTMLCanvasElement) {
       fov = goalFov;
     }
   }
-  // a machine that cannot keep up gets a coarser picture, so that the page stays in time
-  const quality = new Quality();
   let size = "";
+  let quality = 1;
+  const sharpness = () => renderer.setPixelRatio(Math.min(1.6, 1920 / canvas.clientWidth, devicePixelRatio) * quality);
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
-    if (!w || !h || size === `${w}x${h}x${quality.scale}`) return;
-    const turned = !size.startsWith(`${w}x${h}x`);
-    size = `${w}x${h}x${quality.scale}`;
-    renderer.setPixelRatio(Math.min(1.6, 1920 / w, devicePixelRatio) * quality.scale);
+    if (!w || !h || size === `${w}x${h}`) return;
+    size = `${w}x${h}`;
+    sharpness();
     renderer.setSize(w, h, false);
     aspect = w / h;
     camera.aspect = aspect;
-    // a new shape frames the view again at once; a coarser picture leaves a glide alone
-    if (turned) aim(view, true);
+    aim(view, true);
   }
   const pass = new GlassPass(renderer, scene, camera);
   resize();
@@ -195,8 +193,13 @@ export function createStage(canvas: HTMLCanvasElement) {
       fov = goalFov = v.fov ?? 30;
     },
     add: (human: Human) => void pass.add(human),
+    /** High or low picture quality, see `pictureButton`. */
+    picture(picture: Picture) {
+      quality = RESOLUTION[picture];
+      sharpness();
+      pass.picture(picture);
+    },
     render(dt: number) {
-      if (quality.step(dt)) resize();
       const k = 1 - Math.exp(-dt * 6);
       eye.lerp(goalEye, k);
       look.lerp(goalLook, k);

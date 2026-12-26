@@ -24,6 +24,7 @@ export const t = instrumentLanguage({
     Pianist: "演奏者",
     "Glass Hands": "玻璃手",
     "Press Play for a duet or tap the keys to play.": "按播放聽雙手合奏，或直接點琴鍵彈奏。",
+    "High picture quality": "高畫質",
     "Clean view": "專注模式",
     "Esc Restore": "按 Esc 還原",
     "Track position": "播放位置",

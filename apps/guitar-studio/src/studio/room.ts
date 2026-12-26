@@ -206,9 +206,9 @@ export function room(scene: T.Scene, studio: T.Group, renderer: T.WebGLRenderer,
   desk.position.y = -0.4;
   desk.receiveShadow = true;
   studio.add(desk);
-  // the front of the desk, so that nothing shows under it on a tall screen
+  // the front under the boards, so that nothing shows there on a tall screen: a little behind their edge, for two faces in one place flicker
   const apron = new T.Mesh(new T.PlaneGeometry(32, -bay.floor), new T.MeshStandardMaterial({ color: 0x1c100b, roughness: 0.6 }));
-  apron.position.set(0, bay.floor / 2, 7.95);
+  apron.position.set(0, bay.floor / 2, 7.85);
   studio.add(apron);
   // the stool he sits on, and the floor under it
   const wood = new T.MeshStandardMaterial({ color: 0x241511, roughness: 0.5 });

@@ -30,9 +30,17 @@ Each string keeps its own phase and amplitude between audio blocks. Changing its
 
 ### Play a worklet voice on time
 
-[StudioPlayer](./src/studio/player.ts) holds one `Clock` for the demo, the loop and the rhythm round. It sends each pluck with its audio time, and the string worklet starts it on that sample. The hands move through `atHeard`, when the listener hears the note.
+[StudioPlayer](./src/studio/player.ts) holds one `Clock` for the demo, the loop and the rhythm round. It sends each pluck with its audio time, and the string worklet starts it on that sample. The player reads the demo and a loop ahead and follows the time the listener hears.
 
 [Your own code on every step](../../clock.md#run-your-own-code-on-every-step) · [`StudioPlayer`](./src/studio/player.ts)
+
+### Move a player from the notes
+
+The guitarist is a [glass person](../glass-kit/README.md). For the demo, the rhythm round and a recorded loop his hands are worked out from the notes before they sound: a finger for each, the grip on the neck, and the pick across each string. A note you play reaches him through `atHeard`, so he moves when you hear it. High on the neck his arm comes forward, his hand goes over the body of the guitar and his thumb rests beside the strings.
+
+He always follows a plan that gives his hands at any second. When the plan changes, at Play, Stop or a click, he goes on from where he is at the speed he has, and the difference fades like a damped spring.
+
+[`score.ts`](./src/studio/score.ts) · [`hand.ts`](./src/studio/hand.ts) · [`guitarist.ts`](./src/studio/guitarist.ts) · [`glide.ts`](./src/studio/glide.ts)
 
 ### Move a microphone across a speaker
 
