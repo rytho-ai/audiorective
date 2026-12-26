@@ -1,4 +1,6 @@
-/** The two duets. Both tunes and texts are traditional; the harmony is ours. */
+/** The duets. All tunes and texts are traditional; the harmony is ours. Two are written in sounds here, those in songs-typed.json in words. */
+import typed from "./songs-typed.json";
+import type { TypedSong } from "./typed";
 import type { Note, Syllable } from "./voice/plan.js";
 import type { Body } from "./voice/singer.js";
 
@@ -72,4 +74,6 @@ const grace: Song = {
     ], // prettier-ignore
   },
 };
-export const SONGS: readonly Song[] = [saints, grace];
+/** Written in their sounds: they need no dictionary. */
+export const SOUNDED: readonly Song[] = [saints, grace];
+export const SONGS: readonly (Song | TypedSong)[] = [...SOUNDED, ...(typed as unknown as TypedSong[])];

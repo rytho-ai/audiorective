@@ -3,22 +3,40 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { LOOKS } from "../../glass-kit/src/glass";
 import { Performer, type Part } from "../src/performer";
-import { SONGS, toNote, type Song } from "../src/songs";
+import { gunzipSync } from "node:zlib";
+import { RANGE } from "../src/input";
+import { SONGS, SOUNDED, toNote, type Song } from "../src/songs";
+import { isTyped, readTyped } from "../src/typed";
 import { faceCurves } from "../src/voice/face.js";
 import { CONSONANTS, isVowel, planSong } from "../src/voice/plan.js";
 
 const BODIES = ["man", "woman"] as const;
 const file = (name: string) => readFileSync(new URL(`../../glass-kit/assets/${name}-stage.bin`, import.meta.url));
 
-describe.each(SONGS.map((s) => [s.title, s] as const))("%s", (_, song: Song) => {
+/** A sound is written as its sign, or by a lyric front end as an object with more about it. */
+const ipa = (sound: string | { ipa: string }) => (typeof sound === "string" ? sound : sound.ipa);
+/** The dictionaries come from the files the page would fetch. */
+const dictionary = async (url: string) => gunzipSync(readFileSync(new URL(`../public/data/${url.split("/").pop()}`, import.meta.url))).toString();
+
+describe.each(SONGS.map((s) => [s.title, s] as const))("%s", (_, written) => {
+  let song: Song;
+  beforeAll(async () => {
+    song = isTyped(written) ? await readTyped(written, dictionary) : written;
+  });
+  it("stays in the range of both singers", () => {
+    for (const b of BODIES)
+      for (const [midi] of song.parts[b]) if (midi) expect(midi >= RANGE[b][0] && midi <= RANGE[b][1], `${b} ${midi}`).toBe(true);
+  });
   it("ends together, and every sound is one the voice knows", () => {
     const beats = BODIES.map((b) => song.parts[b].reduce((sum, n) => sum + n[1], 0));
     expect(beats[0]).toBeCloseTo(beats[1]!, 6);
     for (const b of BODIES)
-      for (const n of song.parts[b].map(toNote) as { syllable?: { onset: string[]; nucleus: string; coda: string[] } }[]) {
-        if (!n.syllable) continue;
-        expect(isVowel(n.syllable.nucleus), n.syllable.nucleus).toBe(true);
-        for (const c of [...n.syllable.onset!, ...n.syllable.coda!]) expect(CONSONANTS, c).toHaveProperty([c]);
+      for (const { syllable } of song.parts[b].map(toNote)) {
+        if (!syllable) continue;
+        // a Japanese ん is a note of its own, on a nasal
+        const held = ipa(syllable.nucleus);
+        expect(isVowel(held) || held in CONSONANTS, held).toBe(true);
+        for (const c of [...(syllable.onset ?? []), ...(syllable.coda ?? [])]) expect(CONSONANTS, ipa(c)).toHaveProperty([ipa(c)]);
       }
   });
   it("lets them breathe: no breath lasts longer than ten seconds", () => {
@@ -28,7 +46,7 @@ describe.each(SONGS.map((s) => [s.title, s] as const))("%s", (_, song: Song) => 
 });
 
 describe("the two on stage", () => {
-  const song = SONGS[0]!;
+  const song = SOUNDED[0]!;
   let him: Performer, her: Performer; // prettier-ignore
   beforeAll(async () => {
     vi.stubGlobal("fetch", async (url: string) => ({ arrayBuffer: async () => new Uint8Array(file(url)).buffer }));

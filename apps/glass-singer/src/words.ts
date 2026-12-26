@@ -41,7 +41,8 @@ export class Words {
           ...(line?.words ?? []).flatMap((w) => {
             const s = document.createElement("span");
             s.textContent = w.text.replace(/-$/, "");
-            return w.text.endsWith("-") ? [s] : [s, " "];
+            // Chinese and Japanese are written without spaces
+            return /(-|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana})$/u.test(w.text) ? [s] : [s, " "];
           }),
         );
       }

@@ -1,6 +1,6 @@
 # Glass Singer
 
-A glass man and a glass woman stand at one microphone and sing. There are no recordings inside: lungs, vocal folds, throat and lips are computed. Choose **Play the duet** for "When the Saints Go Marching In" or "Amazing Grace" and follow the light, which is their breath. To sing yourself, press a singer and move: up is a higher note, sideways changes the vowel. The keys **A** to **L** sing too, **1** to **5** choose the vowel.
+A glass man and a glass woman stand at one microphone and sing. There are no recordings inside: lungs, vocal folds, throat and lips are computed. Choose **Play the duet** for "When the Saints Go Marching In", "Amazing Grace", the Chinese "Jasmine Flower" or the Japanese "Sakura Sakura" and follow the light, which is their breath. To sing yourself, press a singer and move: up is a higher note, sideways changes the vowel. The keys **A** to **L** sing too, **1** to **5** choose the vowel.
 
 [Open Glass Singer](https://audiorective.rytho.ai/showroom/apps/glass-singer/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 

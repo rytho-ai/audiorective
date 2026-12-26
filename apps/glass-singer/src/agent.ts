@@ -4,6 +4,7 @@ import { fail, ok, readNotes, sounding } from "../../glass-kit/src/agent";
 import type { Audio } from "./audio";
 import { RANGE } from "./input";
 import type { Song, Sung } from "./songs";
+import { onNotes } from "./typed";
 import type { LyricSyllable } from "./voice/lyrics/index.js";
 import { CONSONANTS, isVowel } from "./voice/plan.js";
 import type { Body } from "./voice/singer.js";
@@ -173,17 +174,7 @@ async function readSong(body: Body, value: { lyrics?: unknown; notes?: unknown }
   if (report.unread?.length) return bad(...unreadable(text, report.unread));
   const count = mismatch(syllables, melody);
   if (count.length) return bad(...count);
-  const shown: string[] = [];
-  for (const s of syllables) {
-    // a hold shows nothing; a word's last syllable may be one, and then the word ends before it
-    if (s.text === "~") {
-      const last = shown.findLastIndex(Boolean);
-      if (s.wordEnd && last >= 0) shown[last] = shown[last]!.replace(/-$/, "");
-      shown.push("");
-    } else shown.push(s.wordEnd ? s.text : `${s.text}-`);
-  }
-  let k = 0;
-  const sung = melody.map(([midi, beats]): Sung => (midi ? [midi, beats, shown[k], syllables[k++]] : [0, beats]));
+  const sung = onNotes(syllables, melody);
   const reach = outOfRange(
     body,
     sung.map((n) => [n[0], (n[2] ?? "").replace(/-$/, "")]),
