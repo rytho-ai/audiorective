@@ -394,6 +394,20 @@
   font-size: 10.5px;
   line-height: 1;
 }
+.arr-corner-tools {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.pill.sm.to-session {
+  height: 16px;
+  padding: 0 6px;
+  line-height: 1;
+}
+.to-session svg {
+  width: 13px;
+  height: 10px;
+}
 /* ---- clip editing ---- */
 .arr-clip .handle {
   position: absolute;
@@ -808,4 +822,15 @@ body.alt-down .arr-clip.audio .handle.r {
   padding: 1px 6px;
   line-height: 14px;
   background: color-mix(in srgb, var(--clip-tone) 39%, var(--control));
+}
+
+/* gold: a lit top edge and a thin metal rim on every clip; bounds are the same as in the other skins */
+:root[data-theme="gold"] .arr-clip {
+  --clip-signal: color-mix(in srgb, var(--clip-tone) 86%, var(--text));
+  background: linear-gradient(color-mix(in srgb, var(--clip-tone) 26%, var(--panel)), color-mix(in srgb, var(--clip-tone) 12%, var(--panel)));
+}
+:root[data-theme="gold"] .arr-clip:not(.selected) {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--clip-tone) 48%, transparent),
+    inset 0 1px color-mix(in srgb, var(--on-clip) 30%, transparent);
 }

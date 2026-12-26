@@ -177,16 +177,11 @@ export function startApp() {
       state.workspace = await Workspace.create(context, state.playback.project, { destination: context.destination });
       syncLoop();
       state.workspace.loop.setEnabled(true);
-      // A new set of tracks (an import, or its undo) needs the playing graph rebuilt, which also stops playback.
+      // A new set of tracks (an import, or its undo) joins the playing graph by itself; only a failure needs saying.
       const playing = state.workspace;
       effect(() => {
-        if (playing.cells.needsSync.value)
-          untracked(() => {
-            void playing
-              .sync()
-              .then(syncLoop)
-              .catch((error: Error) => toast(t("app.playbackFailed", { why: error.message })));
-          });
+        const why = playing.cells.error.value;
+        if (why) untracked(() => toast(t("app.playbackFailed", { why })));
       });
       status.textContent = "";
       status.hidden = true;

@@ -109,6 +109,8 @@ vi.mock("@audiorective/launcher", () => ({
   ClipLauncher: class {
     tracks: Record<string, unknown>;
     dispose = vi.fn();
+    addTrack = vi.fn((id: string) => (this.tracks[id] = { clips: [], stop: vi.fn(), connect: vi.fn(), setClip: vi.fn() }));
+    removeTrack = vi.fn((id: string) => delete this.tracks[id]);
     constructor(specs: Record<string, unknown[]>) {
       this.tracks = Object.fromEntries(
         Object.entries(specs).map(([id, clips]) => [
@@ -152,6 +154,10 @@ const context = () =>
   }) as unknown as AudioContext;
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** What the first load of `addWebClapDevice` reads a plug-in's identity from. */
+const described = () =>
+  ({ descriptor: { id: "fake.synth", name: "Synth", vendor: "t", version: "1" }, latency: { value: 0 }, dispose: vi.fn() }) as never;
 
 async function setup(options: { withDevice?: boolean } = {}) {
   const project = new Project({ bpm: 120 });
@@ -250,27 +256,45 @@ describe("workspace automatic application", () => {
     project.dispose();
   });
 
-  test("topology change sets needsSync, leaves transport alone and sync clears it", async () => {
+  test("a track joins and leaves the running song: no sync, no stop, and its own edits apply", async () => {
     const { project, workspace, clock } = await setup();
-    expect(workspace.cells.needsSync.value).toBe(false);
     const stops = clock.stop.mock.calls.length;
+    const chains = fakes.chains.length;
     const added = project.addTrack("Drums", "audio");
     await workspace.flush();
-    expect(workspace.cells.needsSync.value).toBe(true);
-    expect(clock.stop.mock.calls.length).toBe(stops);
-    // Light edits wait for sync while topology differs.
-    const chains = fakes.chains.length;
+    expect(workspace.cells.needsSync.value).toBe(false);
+    expect(fakes.chains.length).toBe(chains + 1);
+    expect(workspace.trackMixerOutput(added.id)).toBeDefined();
+    const strip = fakes.channels.at(-1) as unknown as { params: { gain: { value: number } } };
     project.setTrackVolume(added.id, 0.3);
     await workspace.flush();
-    expect(workspace.cells.needsSync.value).toBe(true);
-    await workspace.sync();
-    expect(workspace.cells.needsSync.value).toBe(false);
-    expect(fakes.chains.length).toBeGreaterThan(chains);
+    expect(strip.params.gain.value).toBe(0.3);
     project.removeTrack(added.id);
     await workspace.flush();
+    expect(workspace.cells.needsSync.value).toBe(false);
+    expect(workspace.trackMixerOutput(added.id)).toBeUndefined();
+    expect(clock.stop.mock.calls.length).toBe(stops);
+    workspace.dispose();
+    project.dispose();
+  });
+
+  test("after a failed sync() edits wait until another one succeeds", async () => {
+    const { project, track, workspace } = await setup();
+    fakes.chainError = new Error("no effects");
+    await expect(workspace.sync()).rejects.toThrow("no effects");
     expect(workspace.cells.needsSync.value).toBe(true);
+    fakes.chainError = undefined;
+    const chains = fakes.chains.length;
+    project.setTrackVolume(track.id, 0.3);
+    await expect(workspace.flush()).rejects.toThrow("no effects");
+    expect(workspace.cells.error.value, "the reason stays until a sync() succeeds").toBe("no effects");
+    expect(workspace.cells.needsSync.value).toBe(true);
+    await expect(workspace.editStatus(project.cells.version.value)).resolves.toBe("needs-sync");
+    expect(fakes.chains.length).toBe(chains);
     await workspace.sync();
     expect(workspace.cells.needsSync.value).toBe(false);
+    expect(workspace.cells.error.value).toBeNull();
+    expect(workspace.trackMixerOutput(track.id)).toBeDefined();
     workspace.dispose();
     project.dispose();
   });
@@ -349,17 +373,202 @@ describe("workspace automatic application", () => {
     project.dispose();
   });
 
-  test("a fader and an effects edit still reach a live track while a track-list change waits for sync()", async () => {
+  test("a new track that cannot be built is reported and stands in nobody's way until it changes", async () => {
     const { project, track, workspace } = await setup();
     const strip = fakes.channels.at(-1) as unknown as { params: { gain: { value: number } } };
-    project.addTrack("New", "audio");
-    await workspace.flush();
-    expect(workspace.cells.needsSync.value).toBe(true);
-    project.setTrackVolume(track.id, 0.3);
-    await workspace.flush();
+    fakes.chainError = new Error("no effects");
+    const added = project.edit("Add", () => {
+      project.setTrackVolume(track.id, 0.3);
+      return project.addTrack("New", "audio");
+    });
+    await expect(workspace.flush()).rejects.toThrow("no effects");
+    await expect(workspace.editStatus(project.cells.version.value)).resolves.toBe("failed");
+    expect(workspace.cells.error.value).toBe("no effects");
+    expect(workspace.cells.needsSync.value).toBe(false);
     expect(strip.params.gain.value).toBe(0.3);
-    expect(workspace.cells.needsSync.value).toBe(true);
+    expect(workspace.trackMixerOutput(added.id)).toBeUndefined();
+    await expect(workspace.play()).resolves.toBeUndefined(); // the song starts without it
+    await expect(saveWorkspace(workspace)).resolves.toBeInstanceOf(Uint8Array); // and is saved with it
+
+    // another edit applies, does not try it again, and does not hide that it is missing
+    const built = fakes.channels.length;
+    fakes.chainError = undefined;
+    project.edit("Fader", () => project.setTrackVolume(track.id, 0.4));
+    await workspace.flush();
+    await expect(workspace.editStatus(project.cells.version.value)).resolves.toBe("applied");
+    expect(strip.params.gain.value).toBe(0.4);
+    expect(fakes.channels.length).toBe(built);
+    expect(workspace.cells.error.value).toBe("no effects");
+
+    project.setTrackVolume(added.id, 0.5);
+    await workspace.flush();
+    expect(workspace.cells.error.value).toBeNull();
+    expect(workspace.trackMixerOutput(added.id)).toBeDefined();
     workspace.dispose();
+    project.dispose();
+  });
+
+  test("while the plug-in of a new track loads, the other tracks follow every edit and the song starts", async () => {
+    const { project, track, workspace } = await setup();
+    const strip = fakes.channels.at(-1) as unknown as { params: { gain: { value: number } } };
+    let loaded!: () => void;
+    const load = vi.mocked(WebClapHost.load).getMockImplementation()!;
+    vi.mocked(WebClapHost.load).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (loaded = resolve));
+      return load(...args);
+    });
+    const slow = project.edit("Add synth", () => {
+      const { id } = project.addTrack("Slow", "midi");
+      project.addDevice(id, { kind: "webclap", pluginId: "fake.synth", name: "Synth", vendor: "t", version: "1", bundleUrl: "/slow.wasm" });
+      return id;
+    });
+    await tick();
+    project.setTrackVolume(track.id, 0.2);
+    await tick();
+    expect(strip.params.gain.value).toBe(0.2);
+    await expect(workspace.play()).resolves.toBeUndefined();
+    await expect(workspace.flush({ loading: false })).resolves.toBeUndefined();
+    let flushed = false;
+    const flush = workspace.flush().then(() => (flushed = true));
+    await tick();
+    expect([flushed, workspace.trackMixerOutput(slow)]).toEqual([false, undefined]);
+    loaded();
+    await flush;
+    expect(workspace.trackMixerOutput(slow)).toBeDefined();
+    workspace.dispose();
+    project.dispose();
+  });
+
+  describe("a plug-in that does not finish loading", () => {
+    type Load = Parameters<typeof WebClapHost.load>;
+    const setupHeld = async () => {
+      const base = await setup();
+      const load = vi.mocked(WebClapHost.load).getMockImplementation()!;
+      let release!: (error?: Error) => void;
+      vi.mocked(WebClapHost.load).mockImplementationOnce(async (...args: Load) => {
+        await new Promise<void>((resolve, reject) => (release = (error) => (error ? reject(error) : resolve())));
+        return load(...args);
+      });
+      const { project } = base;
+      const id = project.edit("Add synth", () => {
+        const track = project.addTrack("Slow", "midi");
+        project.addDevice(track.id, { kind: "webclap", pluginId: "fake.synth", name: "Synth", vendor: "t", version: "1", bundleUrl: "/slow.wasm" });
+        return track.id;
+      });
+      await tick();
+      return { ...base, id, release: (error?: Error) => release(error) };
+    };
+
+    test("the song is saved and other tracks take plug-ins without it", async () => {
+      const { project, track, workspace } = await setupHeld();
+      await expect(saveWorkspace(workspace)).resolves.toBeInstanceOf(Uint8Array);
+      vi.mocked(WebClapHost.load).mockImplementationOnce(async () => described());
+      const device = await workspace.addWebClapDevice(track.id, "/fake.wasm");
+      expect(workspace.host(device.id)).toBeDefined();
+      workspace.dispose();
+      project.dispose();
+    });
+
+    test.each<[string, (held: Awaited<ReturnType<typeof setupHeld>>) => unknown]>([
+      ["the track is removed", ({ project, id }) => project.removeTrack(id)],
+      ["the plug-in is taken off", ({ project, id }) => project.removeDevice(project.tracks.find((track) => track.id === id)!.devices[0]!.id)],
+      ["the song is rebuilt", ({ workspace }) => workspace.sync()],
+      ["the workspace is disposed", ({ workspace }) => workspace.dispose()],
+    ])("flush() ends when %s", async (_, act) => {
+      const held = await setupHeld();
+      const { project, workspace, id } = held;
+      const flushed = workspace.flush();
+      await act(held);
+      await expect(flushed).resolves.toBeUndefined();
+      const there = project.tracks.some((track) => track.id === id);
+      if (there && _ !== "the workspace is disposed") expect(workspace.trackMixerOutput(id)).toBeDefined();
+      // the late one disposes itself
+      held.release();
+      await tick();
+      expect(workspace.cells.error.value).toBeNull();
+      workspace.dispose();
+      project.dispose();
+    });
+
+    test("a failure belongs to the edit that added the track, not to one made meanwhile", async () => {
+      const { project, track, workspace, release } = await setupHeld();
+      project.edit("Fader", () => project.setTrackVolume(track.id, 0.2));
+      const flushed = workspace.flush();
+      release(new Error("resolver failed"));
+      await expect(flushed).resolves.toBeUndefined();
+      await expect(workspace.editStatus(project.cells.version.value)).resolves.toBe("applied");
+      workspace.dispose();
+      project.dispose();
+    });
+
+    test("its warnings stay out of a song that was opened meanwhile", async () => {
+      const { project, workspace, release } = await setupHeld();
+      const other = new Project({ bpm: 90 });
+      await workspace.open(other);
+      release(new Error("network"));
+      await tick();
+      expect(workspace.cells.warnings.value).toEqual([]);
+      workspace.dispose();
+      project.dispose();
+      other.dispose();
+    });
+  });
+
+  test("two new tracks, one that fails at once and one that still loads: flush() and the edit's status report the failure", async () => {
+    const { project, workspace } = await setup();
+    let loaded!: () => void;
+    const load = vi.mocked(WebClapHost.load).getMockImplementation()!;
+    vi.mocked(WebClapHost.load).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (loaded = resolve));
+      return load(...args);
+    });
+    project.edit("Add two", () => {
+      const { id } = project.addTrack("Slow", "midi");
+      project.addDevice(id, { kind: "webclap", pluginId: "fake.synth", name: "Synth", vendor: "t", version: "1", bundleUrl: "/slow.wasm" });
+      project.addTrack("Broken", "audio");
+    });
+    // The slow one has its strip and waits for its plug-in when the other one fails.
+    const chain = Object.getOwnPropertyDescriptor(fakes, "chainError")!;
+    let builds = 0;
+    Object.defineProperty(fakes, "chainError", { configurable: true, get: () => (builds++ ? new Error("no effects") : undefined) });
+    const flushed = expect(workspace.flush()).rejects.toThrow("no effects");
+    await tick();
+    Object.defineProperty(fakes, "chainError", chain);
+    loaded();
+    await flushed;
+    await expect(workspace.editStatus(project.cells.version.value)).resolves.toBe("failed");
+    workspace.dispose();
+    project.dispose();
+  });
+
+  test("a new track that is removed, or whose song is disposed, while its plug-in loads leaves nothing behind", async () => {
+    const { project, workspace } = await setup();
+    const waiting: Array<() => void> = [];
+    const load = vi.mocked(WebClapHost.load).getMockImplementation()!;
+    const slowly = async (...args: Parameters<typeof load>) => {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+      return load(...args);
+    };
+    const add = () =>
+      project.edit("Add synth", () => {
+        vi.mocked(WebClapHost.load).mockImplementationOnce(slowly);
+        const { id } = project.addTrack("Slow", "midi");
+        project.addDevice(id, { kind: "webclap", pluginId: "fake.synth", name: "Synth", vendor: "t", version: "1", bundleUrl: "/slow.wasm" });
+        return id;
+      });
+    const removed = add();
+    await tick();
+    project.removeTrack(removed);
+    await tick();
+    waiting.shift()!();
+    await workspace.flush();
+    expect(fakes.hosts.at(-1)!.dispose).toHaveBeenCalled();
+    add();
+    await tick();
+    workspace.dispose();
+    waiting.shift()!();
+    await tick();
+    expect(fakes.hosts.at(-1)!.dispose).toHaveBeenCalled();
     project.dispose();
   });
 
@@ -450,8 +659,6 @@ describe("workspace automatic application", () => {
 
 /** Public stateful readers are tracked: an effect over each re-runs, seeing the new value, when the owner changes it. */
 describe("workspace addWebClapDevice", () => {
-  const described = () =>
-    ({ descriptor: { id: "fake.synth", name: "Synth", vendor: "t", version: "1" }, latency: { value: 0 }, dispose: vi.fn() }) as never;
   const gatedLoad = () => {
     let settle!: (outcome: { error?: Error }) => void;
     vi.mocked(WebClapHost.load).mockImplementationOnce(async () => described());
@@ -495,8 +702,11 @@ describe("workspace addWebClapDevice", () => {
 
   test("a failed rebuild removes only its own device and keeps an edit made meanwhile", async () => {
     const { project, track, workspace } = await setup();
-    // A new track makes the structural rebuild run, and the effects of every rebuilt track fails.
+    // After a failed `sync()` the add runs another one, and the effects of every rebuilt track fail again.
     const extra = project.addTrack("Extra", "midi");
+    fakes.chainError = new Error("effects failed");
+    await expect(workspace.sync()).rejects.toThrow("effects failed");
+    fakes.chainError = undefined;
     const settle = gatedLoad();
     const added = workspace.addWebClapDevice(track.id, "/fake.wasm");
     const rejected = expect(added).rejects.toThrow("effects failed");
@@ -626,7 +836,9 @@ describe("workspace readers are tracked", () => {
       read: (workspace) => workspace.cells.needsSync.value,
       mutate: async ({ project, workspace }) => {
         project.addTrack("Drums", "audio");
-        await workspace.flush();
+        fakes.chainError = new Error("no effects");
+        await workspace.sync().catch(() => undefined);
+        fakes.chainError = undefined;
       },
     },
     {
@@ -660,7 +872,7 @@ describe("workspace readers are tracked", () => {
     expect(Object.isFrozen(before)).toBe(true);
     const track = project.addTrack("Orphan", "midi");
     project.addDevice(track.id, { kind: "webclap", pluginId: "x", name: "NoBundle", vendor: "t", version: "1", bundleUrl: "" });
-    await workspace.sync();
+    await workspace.flush();
     expect(workspace.cells.warnings.value).not.toBe(before);
     expect(workspace.cells.warnings.value).toEqual(["Device NoBundle has no WebCLAP bundle."]);
     expect(before).toEqual([]);
@@ -857,7 +1069,7 @@ describe("structured warnings: cells.warningEntries", () => {
     expect(workspace.cells.warningEntries.value).toEqual([]);
     const before = Date.now();
     orphan(project);
-    await workspace.sync();
+    await workspace.flush();
     const entries = workspace.cells.warningEntries.value;
     expect(entries).toEqual([
       { code: "device.no-bundle", severity: "error", message: "Device NoBundle has no WebCLAP bundle.", time: expect.any(Number) },
@@ -873,12 +1085,12 @@ describe("structured warnings: cells.warningEntries", () => {
     const { project, workspace } = await setup();
     vi.mocked(WebClapHost.load).mockRejectedValueOnce(new Error("WebCLAP bundle has no plug-in with ID x."));
     orphan(project, "/a.wasm");
-    await workspace.sync();
+    await workspace.flush();
     expect(workspace.cells.warningEntries.value.map(({ code, severity, message }) => [code, severity, message])).toEqual([
       ["device.load-failed", "error", "Device NoBundle could not load: Error: WebCLAP bundle has no plug-in with ID x."],
     ]);
     orphan(project, "/b.wasm");
-    await workspace.sync();
+    await workspace.flush();
     expect(workspace.cells.warningEntries.value.at(-1)).toMatchObject({ code: "device.clap-id-mismatch", severity: "error" });
     workspace.dispose();
     project.dispose();

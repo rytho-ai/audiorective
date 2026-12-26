@@ -1,5 +1,6 @@
 /** Traditional Chinese messages: assistant. The source of truth for the ids (en/assistant.ts must cover every key). */
 export const assistant = {
+  "assistant.skinChanged": "助理把外觀換成「{skin}」",
   "assistant.noOps": "沒有操作",
   "assistant.exampleLabel": "重新命名 Keys 片段",
   "assistant.status.applied": "已套用",

@@ -1,4 +1,4 @@
-// (g) Themes: Settings > 一般 > 主題 switches the whole interface live (午夜 / 青石 / 畫布 / 蘭紫, plus 跟隨系統), the choice persists
+// (g) Themes: Settings > 一般 > 主題 switches the whole interface live (午夜 / 青石 / 畫布 / 蘭紫 / 金, plus 跟隨系統), the choice persists
 // across a reload and shows on the start screen, role tokens change per theme, and canvas-drawn art (the arrangement waveform thumbnail)
 // is recoloured without a reload.
 import { mkdirSync } from "node:fs";
@@ -22,6 +22,7 @@ const EXPECT = {
   slate: { "--bg": "#25323a", "--accent": "#a6c35c", "--sounding": "#f2c14e", "--agent": "#c4a7ff", "--playhead": "#ffffff" },
   canvas: { "--bg": "#f1eee8", "--accent": "#2b2925", "--sounding": "#13865b", "--agent": "#6d42e8", "--playhead": "#2b2925" },
   orchid: { "--bg": "#17121f", "--accent": "#c084fc", "--sounding": "#3ddc97", "--agent": "#5cc8ff", "--playhead": "#ffffff" },
+  gold: { "--bg": "#050403", "--accent": "#ffb64e", "--sounding": "#ffdc8c", "--agent": "#8ecbff", "--playhead": "#ffedb8" },
 };
 
 const openSettings = async (page) => {
@@ -61,7 +62,7 @@ await run("themes", async ({ newStudio, errors }) => {
   assert.equal(await page.evaluate(() => window.app.settings.theme.value), "midnight");
   // The quick picker must repaint in place. A new canvas has a default backing width
   // for one frame, even when a screenshot taken after the switch looks correct.
-  assert.equal(await page.locator("[data-skin]").count(), 4);
+  assert.equal(await page.locator("[data-skin]").count(), 5);
   await page.locator('[data-role="play"]').click();
   await page.waitForFunction(() => document.querySelector('[data-role="play"]').dataset.playing === "true");
   const report = await page.evaluate(async () => {
@@ -83,8 +84,9 @@ await run("themes", async ({ newStudio, errors }) => {
       ].join(",");
     const before = geometry();
     const images = new Set();
+    const painted = {};
     const startTime = document.querySelector('[data-counter="time"]').textContent;
-    for (const id of ["canvas", "slate", "orchid", "midnight"]) {
+    for (const id of ["canvas", "slate", "orchid", "gold", "midnight"]) {
       const button = document.querySelector(`[data-skin="${id}"]`);
       button.click();
       for (let i = 0; i < 18; i++) {
@@ -95,18 +97,26 @@ await run("themes", async ({ newStudio, errors }) => {
       // Compare coverage, independent of palette changes.
       const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
       let count = 0;
-      for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 0) count++;
+      let alpha = 0;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] > 0) count++;
+        alpha += pixels[i];
+      }
       if (!count) throw Error(`${id} blank waveform`);
       images.add(count);
+      painted[id] = { count, alpha };
     }
-    return { shapes: images.size, advanced: startTime !== document.querySelector('[data-counter="time"]').textContent };
+    // Gold traces the same outline as canvas and fills it more strongly.
+    const goldFill = painted.gold.count === painted.canvas.count && painted.gold.alpha > painted.canvas.alpha;
+    return { shapes: images.size, goldFill, advanced: startTime !== document.querySelector('[data-counter="time"]').textContent };
   });
-  assert.deepEqual(report, { shapes: 4, advanced: true });
+  assert.deepEqual(report, { shapes: 4, goldFill: true, advanced: true });
 
   // Skins change the face of each control without moving launch or fader targets during playback.
-  for (const [view, selector] of [
-    ["session", ".track-head, .scene-play, .slot[data-clip], .slot-play"],
-    ["mixer", ".mx-strip, .mx-fader input, .mx-ms, .mx-meter"],
+  // Gold keeps midnight's corners in Session and has its own mixer strip.
+  for (const [view, selector, distinct] of [
+    ["session", ".track-head, .scene-play, .slot[data-clip], .slot-play", 4],
+    ["mixer", ".mx-strip, .mx-fader input, .mx-ms, .mx-meter", 5],
   ]) {
     await page.locator(`[data-view="${view}"]`).click();
     await page.locator(selector).first().waitFor();
@@ -123,7 +133,7 @@ await run("themes", async ({ newStudio, errors }) => {
           .join(";");
       const before = geometry();
       const radii = new Set();
-      for (const id of ["canvas", "slate", "orchid", "midnight"]) {
+      for (const id of ["canvas", "slate", "orchid", "gold", "midnight"]) {
         document.querySelector(`[data-skin="${id}"]`).click();
         for (let i = 0; i < 16; i++) {
           await new Promise(requestAnimationFrame);
@@ -133,16 +143,47 @@ await run("themes", async ({ newStudio, errors }) => {
       }
       return radii.size;
     }, selector);
-    assert.equal(shapes, 4, view);
+    assert.equal(shapes, distinct, view);
+    // what a state looks like must not depend on the skin having thought of it
+    const states = await page.evaluate(
+      async ([view, ids]) => {
+        const out = {};
+        for (const id of ids) {
+          document.querySelector(`[data-skin="${id}"]`).click();
+          // while the skins cross-fade, a colour stays near the old one whatever the state is
+          do await new Promise((done) => setTimeout(done, 100));
+          while (document.documentElement.classList.contains("theme-fading") || document.getAnimations().some((a) => a instanceof CSSTransition));
+          if (view === "session") {
+            const slot = document.querySelector(".slot[data-clip]");
+            const look = () => {
+              const { borderTopColor, boxShadow, outline, backgroundColor, backgroundImage } = getComputedStyle(slot);
+              return [borderTopColor, boxShadow, outline, backgroundColor, backgroundImage].join();
+            };
+            const idle = look();
+            slot.dataset.state = "queued"; // the view puts it back on its next frame
+            out[id] = look() !== idle;
+          } else {
+            const strip = document.querySelector(".mx-strip[data-track]") ?? document.querySelector(".mx-strip");
+            const was = strip.classList.contains("selected");
+            strip.classList.add("selected");
+            out[id] = / 0px 0px 0px 1px/.test(getComputedStyle(strip).boxShadow);
+            strip.classList.toggle("selected", was);
+          }
+        }
+        return out;
+      },
+      [view, ["canvas", "slate", "orchid", "gold", "midnight"]],
+    );
+    assert.ok(Object.values(states).every(Boolean), `${view}: a queued slot or a selected strip is not marked in ${JSON.stringify(states)}`);
   }
   await page.locator('[data-view="arrange"]').click();
   await page.locator('[data-role="stop"]').click();
   await openSettings(page);
-  assert.equal(await page.locator(".th-card").count(), 5, "four themes plus 跟隨系統");
+  assert.equal(await page.locator(".th-card").count(), 6, "five themes plus 跟隨系統");
   assert.equal(await page.locator('.th-card[data-value="midnight"]').getAttribute("aria-checked"), "true");
 
   const pixels = {};
-  for (const id of ["midnight", "slate", "canvas", "orchid"]) {
+  for (const id of ["midnight", "slate", "canvas", "orchid", "gold"]) {
     await page.locator(`.th-card[data-value="${id}"]`).click();
     await page.waitForFunction((id) => document.documentElement.dataset.theme === id, id);
     assert.equal(await page.evaluate(() => window.app.settings.theme.value), id);
@@ -150,7 +191,10 @@ await run("themes", async ({ newStudio, errors }) => {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("studio-settings-v1")).theme), id, "saved in this browser");
     const got = await tokens(page, Object.keys(EXPECT[id]));
     assert.deepEqual(got, EXPECT[id], `${id} tokens`);
-    await page.waitForTimeout(350); // the cross-fade ends
+    // the cross-fade ends
+    await page.waitForFunction(
+      () => !document.documentElement.classList.contains("theme-fading") && !document.getAnimations().some((a) => a instanceof CSSTransition),
+    );
     const bg = await bodyBg(page);
     const hex = EXPECT[id]["--bg"];
     assert.equal(
@@ -171,7 +215,7 @@ await run("themes", async ({ newStudio, errors }) => {
     const sw = await page.evaluate(() =>
       [...document.querySelectorAll(".th-card[data-value]:not([data-value=system]) .th-sw")].map((s) => getComputedStyle(s).backgroundColor),
     );
-    assert.equal(new Set(sw).size, 4, "four distinct swatches");
+    assert.equal(new Set(sw).size, 5, "five distinct swatches");
     // canvas art recolours live: the waveform thumbnail was redrawn with this theme's tokens (no reload happened)
     pixels[id] = await waveformPixel(page);
     assert.ok(pixels[id], `${id}: the waveform canvas holds a drawing`);

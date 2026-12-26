@@ -54,7 +54,7 @@ async function decode(workspace: Workspace, bytes: Uint8Array, label: string): P
  * Adds one audio track and one clip per file to the Workspace's project, named after the file without its extension, all starting at `atBeat`, as one undoable edit.
  * WAV files (8/16/24/32-bit integer, 32/64-bit float) are read directly and resampled to the Workspace's sample rate with core's `resamplePCM` (a Kaiser-windowed sinc), frame 0 to frame 0, so files that start together stay together and their leading silence is kept.
  * Other formats go through the browser's decoder, which already resamples to the Workspace's rate.
- * Adding tracks sets `workspace.cells.needsSync`; the caller runs `await workspace.sync()` before playing. The edit is labelled `Import audio files`. Entries are `Blob`, `File` or `{ name, bytes }`, and the result is `{ tracks, sampleRate }`.
+ * The new tracks join the running Workspace by themselves, without stopping playback; `await workspace.flush()` waits until they are in it. The edit is labelled `Import audio files`. Entries are `Blob`, `File` or `{ name, bytes }`, and the result is `{ tracks, sampleRate }`.
  * A 44.1 kHz and a 48 kHz file of the same length end up with the same number of frames, so nothing drifts over a long song. `resamplePCM` is a deterministic Kaiser-windowed sinc (about -90 dB aliasing), so a 4-minute stereo file takes a couple of seconds on the main thread; open the Workspace at the file's rate to skip resampling.
  */
 export async function importAudioFiles(
@@ -172,7 +172,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
   const snapshots: Project[] = [];
   try {
     checkAbort();
-    const live = await workspace.checkpoint();
+    const live = await workspace.renderCheckpoint();
     checkAbort();
     const version = live.cells.version.value;
     if (expectedVersion !== undefined && version !== expectedVersion)

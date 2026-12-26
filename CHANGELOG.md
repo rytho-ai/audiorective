@@ -15,6 +15,11 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **daw-studio:** An agent plays the Session with a person: `session_status`, `session_launch`, `session_stop` and `transport` launch and stop clips on the beat through the same code as the grid, and report a conflict instead of dropping a launch that is waiting. `set_skin` changes the skin, with an Undo button for the person.
+- **daw-studio:** Clips on the timeline become Session scenes: a button next to Follow, or the agent's `timeline_to_scenes`, makes one scene per section, per 8 bars, from the loop region or from the whole song, in one Undo step.
+- **daw-studio:** A fifth skin, Gold.
+- **launcher:** `launcher.addTrack(name, clips)` and `launcher.removeTrack(name)` change the track list while the launcher plays, and the other tracks play on. `launcher.tracks` is now a tracked read that follows them.
+- **daw:** `workspace.flush({ loading: false })` waits for edits to apply, but not for the plug-ins of a new track or a pitch render that is under way.
 - **midi:** `MidiToCv` plays a note's own `detune` and `expression`: `noteOn` takes both and they move only the voice of that note (`appliesExpression` is true). It has a new per-voice jack `timbre`, 0 to 1, and `MidiToCvScale` takes `timbre`.
 - **midi, core:** `expression` takes a `timbre` curve next to `pitch` and `gain`: one free value per note from 0 to 1, such as where a stick lands on a drum head. It is in `NoteExpression` and `HitExpression`. A `MidiClip` hands it to an instrument that sets `appliesExpression`; the MPE messages for other instruments send it as controller 74, and as 0 for every other bent note of a clip or track that has such a curve. Without one, the messages are as before. A `Sampler` and the built-in tones ignore it.
 - **daw:** A note's `timbre` curve is edited, played and saved like `pitch` and `gain`, also through `workspace.playNote` and the MCP note tools. A `.dawproject` file holds it as standard `timbre` note expression with `unit="normalized"`, and a file's note with such a curve now reads into the model. A `timbre` in another unit stays in the file as before.
@@ -23,6 +28,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
+- **daw:** Adding, removing, undoing or redoing a track no longer needs `sync()` and no longer stops the song. A running `Workspace` loads a new track and lets it join at the playhead with a short fade, fades a removed one out, and keeps `cells.session` the same launcher. `await workspace.flush()` waits for it. Other edits and `play()` do not wait for a plug-in that still loads. A new track that cannot be built is reported in `cells.error`, does not keep the song from playing or being saved, and is tried again when it changes. A page that calls `sync()` after adding a track still works, but stops playback for nothing: remove the call.
+- **daw:** `cells.needsSync` and the `"needs-sync"` edit status now only mean that a `sync()` failed and another one is needed. A page that waited for `needsSync` to act on a new set of tracks has to follow `project.tracks` instead.
 - **core:** `defineGraph` prints one `console.warn` with the reason when it refuses an edge (a delay-free loop or a wrong jack) that its last solve did not refuse. This also covers `AudioProcessor.connect` and racks. `graph.refused` and `graph.check` work as before, but the message of an edge with a `label` names the label once instead of twice.
 - **score:** `exportMusicXml` fingers a tab staff with `fingerNotes`. Notes without a chosen string used to get their lowest fret one by one, which sent a fast line up and down the neck. Positions in `ScoreDoc.frets` are written as before.
 - **midi:** In `MidiToCv`, the sustain pedal holds by the time of the events, not the order of the calls. When notes are scheduled out of order, the voice struck longest ago is stolen, whichever was asked for first, and a note that runs into one already on its voice makes way with the 4 ms gate drop, so its envelope retriggers. Notes scheduled in order sound as before. Scheduling thousands of notes ahead in time order is several times faster; out of order (one track after another into the same `MidiToCv`, or every note-on before the note-offs) it is several times slower, so sort them first.
@@ -33,6 +40,16 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **daw:** `Project.snapshot()` dropped the warp of an audio clip held in memory, so the copy played it unwarped.
+- **launcher, daw:** A mono clip with a `"stretch"` warp left the time-stretcher as stereo, so the track's pan played it louder than the same clip without a warp: 3 dB in the centre, 6 dB at a side. It now keeps its level. **Behaviour change:** songs that were balanced with such clips play them quieter.
+- **daw:** A MIDI clip in the Session looped at the wrong length when it was launched after a time signature change.
+- **daw:** `renderSession` could throw or add a sliver of audio at the end of a scene, at tempos where a bar is not a whole number of samples.
+- **daw:** A clip with detuned notes that was added to a playing plug-in track bent them by the plug-in's own range, because the bend range was only sent at the start of playback.
+- **daw:** The "Capture a clip-grid performance" recipe in the Session guide measured a warped audio clip in seconds, although its length is in beats, and laid its copies in the wrong places. Update a page that copied the recipe.
+- **launcher:** A clip with `warp: "stretch"` that was launched too near its boundary, or whose node was still loading, started late from its head and stayed behind the other tracks. It now comes in where its boundary puts it, and its follow action keeps its beat. A clip launched with `quantize: "none"` still begins at the head, and a scene launched that way starts all its clips together, 0.1 s later when one of them is a stretch clip.
+- **daw-studio:** A scene launched from a stop starts together with the transport. Time-stretched clips came in up to 0.2 s after the others.
+- **daw-studio:** Messages at the bottom of the page, and the buttons in them, were invisible: a style of the patch editor hid them.
+- **daw-studio:** The first launch of a looped audio clip in the Session replaced its loop with the whole recording.
 - **midi:** A note with `detune` or a pitch curve played from a `MidiClip` into a `MidiToCv` left its voice's `pitch` unchanged. It moved the shared `bend` instead, by 1/24 of the amount and for every voice, and a `gain` curve was lost. Both now apply to the voice of the note, and `bend` is not moved.
 - **midi:** `MidiToCv` no longer holds on to a change that a late call takes back after it was heard. A voice could stay on the wrong key, or keep its gate high, until its next note.
 - **rack:** A cable with a `depth` between two `voices` jacks was refused by the rack's graph and stayed silent, although `rack.check` accepted it. It now scales every voice.
