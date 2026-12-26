@@ -7,7 +7,7 @@ import { activeTheme, token } from "../../theme";
  * Zoom-aware arrangement waveform of one audio clip: paints only the part of the clip that is on screen, one peak pair per
  * pixel. File-backed clips draw from their overview peaks until the zoom outgrows it; then the visible source window is
  * read in tiles and summarised finer. In-memory (PCM) clips are summarised straight from their samples.
- * All four skins draw from those same peaks into the same canvas without changing its bounds.
+ * All five skins draw from those same peaks into the same canvas without changing its bounds.
  */
 
 type Bins = Pick<PeakSummary, "min" | "max" | "framesPerPeak">;
@@ -240,6 +240,7 @@ export function attachZoomThumb(opts: {
           g.lineTo(col, bottom);
           break;
         case "canvas":
+        case "gold":
           g.lineTo(col, top);
           lower.push(col, bottom);
           break;
@@ -261,11 +262,11 @@ export function attachZoomThumb(opts: {
           break;
       }
     }
-    if (theme === "canvas") {
+    if (theme === "canvas" || theme === "gold") {
       for (let i = lower.length - 2; i >= 0; i -= 2) g.lineTo(lower[i]!, lower[i + 1]!);
       g.closePath();
       g.fillStyle = g.strokeStyle;
-      g.globalAlpha = 0.24;
+      g.globalAlpha = theme === "gold" ? 0.62 : 0.24;
       g.fill();
       g.globalAlpha = 1;
     }

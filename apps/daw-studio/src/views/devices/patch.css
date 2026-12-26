@@ -751,7 +751,7 @@
   right: 12px;
   bottom: 8px;
 }
-.toast {
+.editor .toast {
   position: absolute;
   left: 50%;
   bottom: 44px;
@@ -768,10 +768,10 @@
   opacity: 0;
   transition: opacity 0.15s;
 }
-.toast.show {
+.editor .toast.show {
   opacity: 1;
 }
-.toast.bad {
+.editor .toast.bad {
   border-color: var(--danger);
   color: var(--danger);
 }

@@ -209,6 +209,7 @@ export class StretchEngine {
           await target.node.dropBuffers();
           await target.node.addBuffers(channels);
           target.ready = true;
+          for (const voice of target.voices) voice.fit();
         } catch (error) {
           target.failed = true;
           this.warn(
@@ -301,6 +302,7 @@ export class StretchVoice {
   ) {
     this.startTime = inst.startTime;
     this.lane = new GainNode(env.context);
+    this.fit();
     this.lane.connect(destination);
     slot.node!.connect(this.lane);
     this.gate();
@@ -308,6 +310,13 @@ export class StretchVoice {
 
   get finished(): boolean {
     return this.done;
+  }
+
+  /** The node answers in stereo. A mono clip leaves it as mono, so a panner after it treats it as it would the plain clip. */
+  fit(): void {
+    const mono = this.slot.buffer?.numberOfChannels === 1;
+    this.lane.channelCount = mono ? 1 : 2;
+    this.lane.channelCountMode = mono ? "explicit" : "max";
   }
 
   /** Opens the gate at the start and closes it at the end; a gate is exact to the sample where the node's own tail is not. */

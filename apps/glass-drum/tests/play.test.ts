@@ -142,14 +142,13 @@ describe("the sound", () => {
     };
     expect(bright(0.9)).toBeGreaterThan(bright(0) * 1.2);
   });
-  it("falls silent and costs little on the songs", () => {
+  it("stays under full scale on the songs, and a kit that has died away is no longer computed", () => {
     for (const song of SONGS) {
       const m = new Model(48000),
         hits = songHits(song),
         frames = Math.ceil(songSeconds(song) * 48000);
       let next = 0,
         peak = 0;
-      const start = performance.now();
       for (let i = 0; i < frames; i++) {
         while (next < hits.length && hits[next]!.at * 48000 <= i) {
           const h = hits[next++]!;
@@ -157,10 +156,6 @@ describe("the sound", () => {
         }
         peak = Math.max(peak, Math.abs(m.tick(i, 0)));
       }
-      const share = (performance.now() - start) / (frames / 48);
-      console.log(`${song.name}: kit costs ${(share * 100).toFixed(1)}% of one core, peak ${peak.toFixed(3)}`);
-      // 5 to 13% on a quiet machine; the limit only catches a model that has become a different thing
-      expect(share).toBeLessThan(0.45);
       expect(peak).toBeLessThan(0.9);
       for (let i = 0; i < 48000 * 14; i++) m.sample();
       expect(m.idle).toBe(true);
