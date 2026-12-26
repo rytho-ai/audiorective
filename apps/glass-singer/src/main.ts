@@ -3,6 +3,7 @@ import "./guide";
 import { attach } from "@audiorective/threejs";
 import { toggleMenu, menusSupported } from "../../instrument-menu";
 import { LOOKS } from "../../glass-kit/src/glass";
+import { pictureButton } from "../../glass-kit/src/picture";
 import man from "../../glass-kit/assets/man-stage.bin?url";
 import woman from "../../glass-kit/assets/woman-stage.bin?url";
 import { BODIES, createAudio, mix, singSong, type Sung as Finished, type Vowel } from "./audio";
@@ -196,6 +197,7 @@ $("breath").onclick = () => {
   $("breath").setAttribute("aria-pressed", String(breath));
   for (const s of [him, her]) s.air.strength = breath ? 1 : 0;
 };
+pictureButton($<HTMLButtonElement>("hd"), (p) => stage.picture(p));
 $("film").onclick = () => document.body.classList.add("clean");
 $("exit").onclick = () => document.body.classList.remove("clean");
 

@@ -4,6 +4,7 @@
  * The scene needs a backdrop of its own: glass can only bend what was drawn, not the page behind the canvas.
  */
 import * as THREE from "three";
+import type { Picture } from "./picture";
 import { glassUniforms } from "./glass";
 import type { Human } from "./human";
 
@@ -88,6 +89,18 @@ export class GlassPass {
     this.scene.add(human.group);
     this.scene.traverse((o) => o instanceof THREE.Light && o.layers.enable(GLASS));
     return this;
+  }
+
+  /** Low quality leaves out the smoothing of the first picture and draws the shadows coarser. The resolution is the caller's. */
+  picture(picture: Picture): void {
+    this.plate.samples = picture === "high" ? 4 : 0;
+    this.plate.dispose();
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.DirectionalLight) || !o.castShadow) return;
+      o.shadow.mapSize.setScalar(picture === "high" ? 2048 : 1024);
+      o.shadow.map?.dispose();
+      o.shadow.map = null;
+    });
   }
 
   render(): void {
