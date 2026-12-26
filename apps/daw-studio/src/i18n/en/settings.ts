@@ -27,6 +27,7 @@ export const settings: Messages<typeof zh> = {
   "settings.theme.slate": "Slate",
   "settings.theme.canvas": "Canvas",
   "settings.theme.orchid": "Orchid",
+  "settings.theme.gold": "Gold",
   "settings.theme.system": "Follow system",
   "settings.theme.note":
     "Each skin pairs a palette with a waveform style. This browser remembers your choice. Follow system uses Canvas in light mode and Midnight in dark mode.",
@@ -232,7 +233,7 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.start.prompt": "Use the daw-studio tools to read the song that is open in my browser, then tell me briefly what is in it.",
   "settings.mcp.enable": "Allow an external agent to connect",
   "settings.mcp.enable.note":
-    "When on, this page connects to a relay on your own machine (127.0.0.1) so an agent such as Claude Code or Codex can read and edit the open song. Its edits are shown in violet, recorded as the assistant, undoable one by one and listed in the activity log. Off by default; turning it off or leaving the page disconnects.",
+    "When on, this page connects to a relay on your own machine (127.0.0.1) so an agent such as Claude Code or Codex can read and edit the open song, play and stop it, and change the skin. Its edits are shown in the agent color, recorded as the assistant, undoable one by one and listed in the activity log. Off by default; turning it off or leaving the page disconnects.",
   "settings.mcp.port": "Port",
   "settings.mcp.port.note": "The local port the relay listens on; the same number as --port in the commands here.",
   "settings.mcp.status.off": "Not connected",
@@ -257,5 +258,6 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.copied": "Copied",
   "settings.mcp.copyFailed": "Could not copy; select the text by hand",
   "mcp.chip": "External agent",
-  "mcp.chip.tip": "An external agent is connected; its edits are recorded as the assistant. Click to open settings",
+  "mcp.chip.tip":
+    "An external agent is connected. It can edit, play and change the skin; its edits are recorded as the assistant. Click to open settings",
 };

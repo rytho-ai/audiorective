@@ -291,6 +291,18 @@
 .slot:hover {
   filter: brightness(1.25);
 }
+/* a silent clip that keeps its track quiet in the scene: there, but not something to listen for */
+.session .slot.rest[data-clip] {
+  background: none;
+  border-style: dashed;
+}
+.session .slot.rest[data-state="idle"] {
+  border-color: color-mix(in srgb, var(--c) 60%, var(--border));
+}
+.slot.rest > .slot-play,
+.slot.rest > .slot-name {
+  opacity: 0.55;
+}
 .slot-name {
   min-width: 0;
   overflow: hidden;
@@ -632,4 +644,38 @@
 }
 [data-theme="orchid"] .slot[data-state="playing"] .slot-play::before {
   background: conic-gradient(var(--sounding) var(--played, 0%), var(--well) 0);
+}
+
+/* gold: idle slots are dark with a metal rim; a playing slot lights up so the launched row reads at a glance */
+[data-theme="gold"] .slot[data-clip] {
+  background: linear-gradient(color-mix(in srgb, var(--c) 20%, var(--panel)), color-mix(in srgb, var(--c) 9%, var(--panel)));
+}
+[data-theme="gold"] .slot[data-state="idle"] {
+  border-color: color-mix(in srgb, var(--c) 46%, var(--border));
+}
+[data-theme="gold"] .slot[data-state="playing"] {
+  background: linear-gradient(color-mix(in srgb, var(--c) 46%, var(--panel)), color-mix(in srgb, var(--c) 24%, var(--panel)));
+  border-color: var(--sounding);
+  box-shadow:
+    0 0 0 1px var(--sounding),
+    inset 0 0 18px color-mix(in srgb, var(--sounding) 30%, transparent);
+}
+[data-theme="gold"] .slot-progress {
+  height: 5px;
+}
+
+/* ---- clips on their way from the timeline into new scenes (clip-flight.ts) ---- */
+.clip-flight {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  pointer-events: none;
+}
+.clip-flight .slot {
+  position: absolute;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--c) 38%, var(--bg));
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--shadow-c) 45%, transparent);
+  transform-origin: 0 0;
 }

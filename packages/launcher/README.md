@@ -31,7 +31,7 @@ launcher.stopAll();
 
 ## What's inside
 
-- `ClipLauncher`: tracks of clips (audio buffers, source factories or step-sequencer patterns) attached to a `Clock`.
+- `ClipLauncher`: tracks of clips (audio buffers, source factories or step-sequencer patterns) attached to a `Clock`. Tracks and scenes can be added and removed while it plays.
 - `Track`, `Clip` and `Scene`: launch, stop and configure (`quantize`, `loop`, `gainDb`, `pitch`) per clip, track or scene.
 - `ClipEvent`: what a clip reports as it starts and stops, for driving your UI.
 

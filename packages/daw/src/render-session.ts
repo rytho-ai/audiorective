@@ -53,6 +53,8 @@ export type RenderSessionResult = Readonly<
 >;
 
 const EPS = 1e-9;
+/** Seconds or beats: a recording is cut to whole frames, so its passes can miss the end of a scene by parts of one. What is left then is not another pass. */
+const SLIVER = 1e-3;
 
 /**
  * Render scenes of the Session grid, back to back, offline through the full mix (volume, pan, mute, solo, sends, effects, devices, instruments, master)
@@ -73,7 +75,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
   let snapshot: Project | undefined;
   try {
     checkAbort();
-    const live = await workspace.checkpoint();
+    const live = await workspace.renderCheckpoint();
     checkAbort();
     const version = live.cells.version.value;
     if (expectedVersion !== undefined && version !== expectedVersion)
@@ -107,7 +109,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
       for (const { slot, clip } of slots) {
         if (clip.kind === "midi") {
           const pass = passBeats(clip);
-          for (let at = cursor; at < end - EPS; at += pass) {
+          for (let at = cursor; at < end - SLIVER; at += pass) {
             let copy = grid.copyToArrangement(slot, { atBeat: at });
             if (clip.loop) {
               // The Session plays the loop alone, so the copy is the loop's stretch of content without the lead-in.
@@ -120,7 +122,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
           }
         } else if (clip.warp) {
           // A warped clip plays one pass of its duration in beats, at the steady speed the Session plays (`sessionWarp`), whatever its markers and loop say.
-          for (let at = cursor; at < end - EPS; at += clip.duration) {
+          for (let at = cursor; at < end - SLIVER; at += clip.duration) {
             const copy = grid.copyToArrangement(slot, { atBeat: at }) as AudioClip & { warp: AudioClipWarp };
             const { mode, from, to } = sessionWarp(copy);
             if (copy.loop) snapshot.setClipLoop(copy.id, null);
@@ -134,7 +136,7 @@ export async function renderSession(workspace: Workspace, options: RenderSession
             if (at + clip.duration > end + EPS) snapshot.resizeClip(copy.id, { end });
           }
         } else {
-          for (let at = startSeconds; at < endSeconds - EPS; at += clip.duration) {
+          for (let at = startSeconds; at < endSeconds - SLIVER; at += clip.duration) {
             const copy = grid.copyToArrangement(slot, { atSeconds: at });
             const stop = Math.min(at + clip.duration, endSeconds);
             if (copy.time + copy.duration > stop + EPS) snapshot.resizeClip(copy.id, { end: stop });

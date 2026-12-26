@@ -17,7 +17,7 @@ All packages below use the `@audiorective/` scope.
 | `midi`, `recorder`, `samples`      | Capture performances and browse samples.                      |
 | `synth`, `rack`, `effects`, `host` | Patch instruments, process tracks, and load WebCLAP plug-ins. |
 | `analysis`, `widgets`              | Show detected beats and chords on editable waveforms.         |
-| `mcp`                              | Let an agent inspect and edit the open song.                  |
+| `mcp`                              | Let an agent inspect, edit and play the open song.            |
 
 ## How it works
 
@@ -41,6 +41,12 @@ A two-bar drum loop needs four repeats to fill an eight-bar scene. DAW Studio la
 
 [Scene capture](../../docs/daw-session.md#capture-a-clip-grid-performance-into-the-arrangement) · [`captureScenes()`](./src/views/session/capture.ts)
 
+### Turn an arrangement into scenes to play live
+
+A scene plays the empty slots of its row from the arrangement, so copying clips one by one lets other sections through. DAW Studio gives every track a slot as long as the section, silent where the track rests.
+
+[Session scenes](../../docs/daw-session.md) · [`timelineToScenes()`](./src/views/session/from-timeline.ts)
+
 ### Preview timing edits as you drag
 
 In a sample editor, dragging a beat marker can generate hundreds of pointer events. DAW Studio redraws the waveform from temporary marker positions and commits one edit on release. Stretch mode keeps the pitch steady.
@@ -55,7 +61,7 @@ After each take, DAW Studio writes a project checkpoint to browser storage. It k
 
 ### Make agent actions visible to the musician
 
-DAW Studio combines built-in editing tools with app-specific tools for comments and beat analysis. One wrapper logs the result of each tool call, so musicians can review what the agent did.
+DAW Studio combines built-in editing tools with app-specific tools for comments, beat analysis, skins and launching Session clips on the beat. One wrapper logs what each tool call did, so musicians can review it.
 
 [MCP tools](../../docs/mcp-daw.md#tools) · [`externalAgentTools()`](./src/views/mcp/bridge.ts)
 

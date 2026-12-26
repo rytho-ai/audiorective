@@ -214,7 +214,7 @@ const blob = new Blob([exportMidiFile(project)], { type: "audio/midi" });
 
 ### Audio files in
 
-`importAudioFiles` adds one track and one clip per file, as one undoable edit, resampled to the Workspace's sample rate. New tracks need `await workspace.sync()` before they play.
+`importAudioFiles` adds one track and one clip per file, as one undoable edit, resampled to the Workspace's sample rate. The new tracks join a running Workspace by themselves; `await workspace.flush()` waits until they are in it.
 
 ### Stems out
 

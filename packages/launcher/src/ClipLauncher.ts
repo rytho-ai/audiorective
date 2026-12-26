@@ -162,7 +162,7 @@ export interface LauncherOptions {
   signal?: AbortSignal;
   /**
    * The stretch engine of the clips with `warp: "stretch"`: the default export of the optional peer `signalsmith-stretch`, or `false` to play them by repitch. Default: the peer is imported when the first
-   * stretch clip is launched. A clip whose node is not loaded yet waits for it, so its first launch can start a moment after its boundary.
+   * stretch clip is launched. A clip whose node is not loaded yet waits for it, so its first launch can start a moment after its boundary: it comes in at the place that boundary gives it, in time with the other tracks.
    */
   stretch?: StretchFactory | false;
   /** Called with a sentence and a stable code when stretch clips play by repitch because `signalsmith-stretch` is missing, `stretch` is `false` or a node could not be loaded; once per launcher. Default `console.warn`. */
@@ -197,6 +197,7 @@ type Inst = {
   state: "scheduled" | "live" | "ended";
   startTime: number;
   startBeat: number;
+  due: number; // the beat the launch was meant for: before startBeat when a stretch clip had to wait for its node
   mat0: number; // material beat at anchor
   anchorTime: number;
   anchorBeat: number;
@@ -233,6 +234,8 @@ type Pending = {
   chain?: number;
   /** Set when `beat` came from quantizing the request made at transport beat `from`: a meter edit then resolves it again from `from`. Absent for an exact beat (`at`, scenes in a chain). */
   from?: number;
+  /** A single clip launched with "none": it has no line to be in time with, so a start that has to wait for its stretch node begins at its head. */
+  atOnce?: boolean;
 };
 /** A `playChain` in progress: `entry` is the next entry to begin, at transport beat `start` (null until the transport gives the first one a beat). */
 type ChainRun = { scenes: readonly number[]; entry: number; start: number | null };
@@ -528,8 +531,11 @@ export class Track {
 export class ClipLauncher extends EventTarget implements Scheduler {
   /** The context the clips play into. */
   readonly context: BaseAudioContext;
-  /** One per key: `launcher.tracks.bass.clips[0]`. */
-  readonly tracks: Readonly<Record<string, Track>>;
+  /** One per key: `launcher.tracks.bass.clips[0]`. Grows and shrinks with `addTrack` and `removeTrack`, which put a new object here; a tracked read. */
+  get tracks(): Readonly<Record<string, Track>> {
+    return this.trackCell.value;
+  }
+  private readonly trackCell: Cell<Readonly<Record<string, Track>>>;
   /** One per slot: `launcher.scenes[0]` is the first scene. Grows and shrinks with `insertScene` and `removeScene`; a tracked read. */
   get scenes(): readonly Scene[] {
     this.sceneRevision.$();
@@ -591,11 +597,14 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       specs.forEach((spec, i) => t._clips.push(spec ? new Clip(t, i, spec, this) : null));
       while (t._clips.length < slots) t._clips.push(null);
     }
-    this.tracks = made;
-    const all = Object.values(made);
-    this.playing = readonlyCell(() => all.map((t) => t._playing.value).filter((c): c is Clip => !!c));
+    this.trackCell = cell<Readonly<Record<string, Track>>>(Object.freeze(made));
+    this.playing = readonlyCell(() =>
+      Object.values(this.tracks)
+        .map((t) => t._playing.value)
+        .filter((c): c is Clip => !!c),
+    );
     this.queued = readonlyCell(() =>
-      all
+      Object.values(this.tracks)
         .map((t) => t._queued.value)
         .filter((q): q is QueuedChange => !!q)
         .sort((a, b) => (a.when ?? Infinity) - (b.when ?? Infinity)),
@@ -852,7 +861,12 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       this.endChain();
       const chain = Object.freeze([...scenes]);
       const q = options?.quantize ?? this.quantize.value;
-      const start = this.isPlaying() ? this.boundary(q, this.nowBeat()) : null;
+      const start = this.isPlaying()
+        ? this.sceneStart(
+            q,
+            Object.values(this.tracks).map((track) => track._clips[chain[0]!] ?? null),
+          )
+        : null;
       this.chainRun = { scenes: chain, entry: 0, start };
       this.chainCell.value = Object.freeze({ scenes: chain, index: -1 });
       this.sceneLaunch(chain[0], q, start, options?.legato, 0);
@@ -867,10 +881,11 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     legato: boolean | undefined,
     chain?: number,
   ): void {
-    const base = fixed !== undefined ? fixed : this.isPlaying() ? this.boundary(q, this.nowBeat()) : null;
-    this.clearSceneTempos(true);
     const tracks = Object.values(this.tracks);
     const clips = typeof scene === "number" ? tracks.map((t) => t._clips[scene] ?? null) : scene;
+    const base = fixed !== undefined ? fixed : this.isPlaying() ? this.sceneStart(q, clips) : null;
+    this.clearSceneTempos(true);
+    const alone = fixed === undefined && base !== null && clips.filter(Boolean).length === 1;
     for (const clip of clips)
       if (clip)
         this.request({
@@ -881,6 +896,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
           legato: legato ?? clip._opts.value.legato,
           fixedBeat: base,
           chain,
+          alone,
         });
     if (typeof scene === "number" && this.emptySlots === "stop")
       tracks.forEach((t, i) => {
@@ -888,6 +904,11 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       });
     const tempo = typeof scene === "number" ? this.scenes[scene]?.tempo.value : null;
     if (tempo != null) this.addSceneTempo(base, tempo);
+  }
+  /** The beat a scene starts on. One launched at once waits for the lead a stretch clip needs, so that all its clips begin together and at their heads. */
+  private sceneStart(q: Quantize, clips: readonly (Clip | null)[]): number {
+    const at = q === "none" && clips.some((clip) => clip && this.stretches(clip)) ? this.beatAt(this.now() + stretchLead) : this.nowBeat();
+    return this.boundary(q, at);
   }
   // A chain scene lasts as long as its longest clip.
   private sceneBeats(scene: number, at?: number): number {
@@ -951,6 +972,44 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     const mine = t.pending?.clip === clip || (t.commit?.kind === "start" && t.commit.inst.clip === clip);
     return mine ? this._cancelTrackQueued(t) : false;
   }
+  /**
+   * Adds a track named `name` while the launcher runs: the clips of the other tracks play and wait on. `clips` fills its scene slots from the first; missing ones are empty, and more clips than
+   * scenes add scenes at the end. Its sound goes to the context destination until `track.connect`. Throws a RangeError for a name that is taken.
+   */
+  addTrack(name: string, clips: readonly (ClipSpec | null)[] = []): Track {
+    return untracked(() => {
+      if (Object.hasOwn(this.tracks, name)) throw new RangeError(`addTrack: the launcher already has a track "${name}".`);
+      const track = new Track(name, this);
+      try {
+        clips.forEach((spec, i) => track._clips.push(spec ? new Clip(track, i, spec, this) : null));
+      } catch (error) {
+        track.output.disconnect();
+        throw error;
+      }
+      while (this.sceneList.length < track._clips.length) this.insertScene(this.sceneList.length);
+      while (track._clips.length < this.sceneList.length) track._clips.push(null);
+      this.trackCell.value = Object.freeze({ ...this.tracks, [name]: track });
+      if (this.handle) for (const clip of track._clips) if (clip?._bpmPending) this.fixBpm(clip);
+      this.syncCells(track);
+      return track;
+    });
+  }
+
+  /** Removes the track named `name` with its clips: one that plays or waits there is stopped or withdrawn at once, and the other tracks play on. Returns false when there is no such track. */
+  removeTrack(name: string): boolean {
+    return untracked(() => {
+      const track = Object.hasOwn(this.tracks, name) ? this.tracks[name] : undefined;
+      if (!track) return false;
+      batch(() => {
+        this._cancelTrackQueued(track);
+        track._clips.forEach((clip, i) => clip && this._setClip(track, i, null));
+        this.trackCell.value = Object.freeze(Object.fromEntries(Object.entries(this.tracks).filter(([key]) => key !== name)));
+      });
+      track.output.disconnect();
+      return true;
+    });
+  }
+
   /**
    * Adds an empty scene slot at `index` (0 to `scenes.length`) on every track. Later scenes and their clips move one slot later and keep playing, queued or not; `scene.index`
    * and `clip.index` follow. A `playChain` in progress keeps naming the same scenes.
@@ -1071,6 +1130,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     keepWaiting?: boolean;
     asIf?: boolean;
     chain?: number;
+    /** The one clip of its scene launch. */
+    alone?: boolean;
   }): void {
     const { track, clip, source } = o;
     let quantize = o.quantize;
@@ -1100,7 +1161,17 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       if (p < 1 && rnd("chance") >= p) return void this.emit("skipped", track, clip, beat == null ? null : this.whenOf(beat));
     }
     if (!o.keepWaiting) this.withdraw(track, "cancelled");
-    track.pending = { clip, source, quantize, beat, legato, asIf: o.asIf, chain: o.chain, ...(quantized ? { from: base } : {}) };
+    track.pending = {
+      clip,
+      source,
+      quantize,
+      beat,
+      legato,
+      asIf: o.asIf,
+      chain: o.chain,
+      ...(quantized ? { from: base } : {}),
+      ...(quantize === "none" && (o.alone || (quantized && source === "launch")) ? { atOnce: true } : {}),
+    };
     this.emit("queued", track, clip, beat == null ? null : this.beatTime(beat));
     this.syncCells(track);
     // A stretch clip's audio goes into its node while the launch waits for its boundary.
@@ -1157,13 +1228,20 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     }
     const prev = track.cur && track.cur.state !== "ended" ? track.cur : null;
     let mat0 = p.clip._opts.value.offsetBeats;
-    if (p.asIf && when > timeB + 1e-9 && p.clip._src.kind === "buffer") {
-      // as if started at p.beat: advance the material by what has elapsed since, at the clip's own rate
+    // The beat the launch was meant for: follow actions and repeats count from it.
+    let due = startBeat;
+    if (when > timeB + 1e-9 && p.clip._src.kind === "buffer" && (p.asIf || (this.stretches(p.clip) && !p.atOnce))) {
+      // as if started at p.beat: advance the material by what has elapsed since, at the clip's own rate. A stretch clip that waited for its node past its line stays in time with the other tracks.
       const cfg = p.clip._opts.value;
-      mat0 += (cfg.warp ? startBeat - p.beat : ((when - timeB) * cfg.bpm) / 60) * (this.stretches(p.clip) ? 1 : semis(p.clip.pitch.value));
+      const at = mat0 + (cfg.warp ? startBeat - p.beat : ((when - timeB) * cfg.bpm) / 60) * (this.stretches(p.clip) ? 1 : semis(p.clip.pitch.value));
+      // A one-shot that would be over by now is heard late instead of not at all.
+      if (p.asIf || cfg.loop || at < (this._materialBeats(p.clip, cfg, startBeat) ?? Infinity) - EPS) {
+        mat0 = at;
+        due = p.beat;
+      }
     }
     if (p.legato && prev) mat0 = this.posOf(prev, when);
-    const inst = this.startInst(p.clip, when, startBeat, mat0, p.legato && !!prev);
+    const inst = this.startInst(p.clip, when, startBeat, mat0, p.legato && !!prev, due);
     if (prev) {
       this.stopAt(prev, when, startBeat, "replaced");
       inst.replaced = prev;
@@ -1177,7 +1255,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     if (clip) inst.handle = h;
     else inst.stopHandle = h;
   }
-  private startInst(clip: Clip, when: number, startBeat: number, mat0In: number, legato: boolean): Inst {
+  private startInst(clip: Clip, when: number, startBeat: number, mat0In: number, legato: boolean, due: number): Inst {
     const track = clip.track;
     const cfg = clip._opts.value;
     const src = clip._src;
@@ -1205,6 +1283,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       state: "scheduled",
       startTime: when,
       startBeat,
+      due,
       mat0,
       anchorTime: when,
       anchorBeat: startBeat,
@@ -1233,8 +1312,8 @@ export class ClipLauncher extends EventTarget implements Scheduler {
     this.buildSource(inst, when);
     this.addItem(when, 1, inst, () => this.onStarted(inst));
     this.armEnd(inst);
-    if (cfg.follow) inst.follow = { beat: startBeat + this._beats(cfg.follow.after, undefined, startBeat) };
-    if (cfg.mode === "repeat") inst.repeatBeat = startBeat + cfg.repeatBeats;
+    if (cfg.follow) inst.follow = { beat: due + this._beats(cfg.follow.after, undefined, due) };
+    if (cfg.mode === "repeat") inst.repeatBeat = due + cfg.repeatBeats;
     return inst;
   }
   /** Whether the clip's next start follows the tempo through a stretch node (not by repitch because the engine is missing). */
@@ -1526,7 +1605,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         const f = clip._opts.value.follow;
         inst.follow = null;
         if (f) {
-          const due = inst.startBeat + this._beats(f.after, undefined, inst.startBeat);
+          const due = inst.due + this._beats(f.after, undefined, inst.due);
           inst.follow = { beat: Math.max(due, this.isPlaying() ? this.nowBeat() : due) };
         }
       }
@@ -1936,7 +2015,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
               inst.handle?.cancel?.();
               this.disposeInst(inst);
               t.commit = null;
-              if (!t.pending) t.pending = { clip, source: "launch", quantize: this.clipQuantize(clip), beat: inst.startBeat, legato: false };
+              if (!t.pending) t.pending = { clip, source: "launch", quantize: this.clipQuantize(clip), beat: inst.due, legato: false };
               continue;
             }
             inst.frozen = this.posOf(inst, now);
@@ -2017,7 +2096,7 @@ export class ClipLauncher extends EventTarget implements Scheduler {
       for (const t of Object.values(this.tracks)) {
         const c = t.commit;
         if (!c || c.when <= this.now()) continue;
-        const beat = c.kind === "start" ? c.inst.startBeat : c.beat;
+        const beat = c.kind === "start" ? c.inst.due : c.beat;
         const clip = c.kind === "start" ? c.inst.clip : null;
         const legato = false;
         this.undoCommit(t);
