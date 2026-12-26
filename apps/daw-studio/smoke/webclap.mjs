@@ -46,6 +46,7 @@ await run("webclap", async ({ newStudio }) => {
   }, uiTrack);
   const card = page.locator(".dv-plugin").filter({ hasText: /Frequency Shifter/i });
   await card.waitFor();
+  await page.locator('[data-role="plugin-window-close"]').click(); // adding a plug-in opens its window over the dock
   // the parameters tab shows the mix knob; End puts a slider at its maximum
   const mix = card.getByRole("slider", { name: "mix", exact: true });
   await mix.focus();

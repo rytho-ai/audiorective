@@ -67,6 +67,19 @@ slider.oninput = () => {
 
 `saveState()` returns opaque bytes, and `loadState(bytes)` restores them and updates the Params. Show `host.cells.error` to the user when a plug-in reports an error.
 
+## Show the plug-in's editor
+
+`mountEditor` puts the plug-in's own page in your iframe. Give the frame the size in `host.cells.editorSize`, which the plug-in names when it opens and can change later. An editor in a smaller frame is cut off.
+
+```ts
+const unmount = await host.mountEditor(iframe);
+const stopSizing = effect(() => {
+  const size = host.cells.editorSize.value;
+  if (size) Object.assign(iframe.style, { width: `${size.width}px`, height: `${size.height}px` });
+});
+// On teardown: stopSizing(); unmount();
+```
+
 ## Select a device in a bundle
 
 Pass `pluginId` (or `pluginIndex`) to `WebClapHost.load` to pick one plug-in from a bundle's `module.wasm`. Workspace uses the saved CLAP ID when it opens a project.
@@ -86,6 +99,7 @@ class WebClapHost extends AudioProcessor<
   {
     parameterInfo: ReadonlyCell<readonly WebClapParameter[]>;
     error: ReadonlyCell<Error | null>;
+    editorSize: ReadonlyCell<WebClapEditorSize | null>;
   }
 > {
   readonly params: WebClapParamAccess;
@@ -146,10 +160,11 @@ class WebClapHost extends AudioProcessor<
 | `messagesHandled()`   | Resolves once the worklet has handled every message posted before this call, without calling into the plug-in.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `saveState()`         | The plug-in's state as bytes; pass them to `loadState` later to restore it. It also refreshes `parameterInfo` and `params` from the plug-in, so a parameter the plug-in changed inside (loading a preset in its own editor) is in them by the time the bytes arrive; a reported value that differs from one this host wrote and the plug-in has not confirmed yet is ignored (a plug-in that has processed no audio still reports the old value). Rejects on timeout or `dispose()`.                                                   |
 | `loadState()`         | Restores bytes made by `saveState`, resolves once the plug-in has applied them and matching readback is confirmed; the reported parameter values then update the existing Params so controls reflect the loaded patch. Rejects on timeout or `dispose()`.                                                                                                                                                                                                                                                                              |
-| `mountEditor()`       | Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `mountEditor()`       | Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false. `cells.editorSize` then holds the size to give the frame.                                                                                                                                                                                                                                                                                                                                                                   |
 | `dispose()`           | Unmounts the editor, stops the worklet and rejects pending state requests; safe to call twice.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `cells.parameterInfo` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `cells.error`         | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `cells.editorSize`    | The size the plug-in's editor asks for while it is mounted, and again whenever the plug-in resizes it; null before that and when it names none. Give the iframe this size, or the editor is cut off.                                                                                                                                                                                                                                                                                                                                   |
 
 ```typescript fragment: generated from the declarations
 type WebClapBundle = Readonly<{
@@ -260,8 +275,8 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: WebClapHost
-types: WebClapBundle, WebClapDescriptor, WebClapEvent, WebClapParamAccess, WebClapParamRun, WebClapParameter,
-  WebClapParams
+types: WebClapBundle, WebClapDescriptor, WebClapEditorSize, WebClapEvent, WebClapParamAccess, WebClapParamRun,
+  WebClapParameter, WebClapParams
 ```
 
 ## Common errors

@@ -8,7 +8,9 @@ import {
   type Param,
   type ReadonlyCell,
   type ValueRange,
+  untracked,
 } from "@audiorective/core";
+import { editorUrl } from "./editor-url";
 import { workletError } from "./worklet-error";
 
 export type WebClapDescriptor = Readonly<{
@@ -80,6 +82,8 @@ export type WebClapParamAccess = WebClapParams & {
   readonly [id: string]: Param<number> | undefined;
   readonly [id: number]: Param<number> | undefined;
 };
+/** Width and height in CSS pixels. */
+export type WebClapEditorSize = Readonly<{ width: number; height: number }>;
 type HostMessage = LoadedMessage | { type: string; [key: string]: unknown };
 type Waiter<T> = { resolve(value: T): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> };
 
@@ -110,7 +114,12 @@ const modules = new WeakMap<AudioContext, Map<string, Promise<void>>>();
  */
 export class WebClapHost extends AudioProcessor<
   WebClapParams,
-  { parameterInfo: ReadonlyCell<readonly WebClapParameter[]>; error: ReadonlyCell<Error | null> }
+  {
+    parameterInfo: ReadonlyCell<readonly WebClapParameter[]>;
+    error: ReadonlyCell<Error | null>;
+    /** The size the plug-in's editor asks for while it is mounted, and again whenever the plug-in resizes it; null before that and when it names none. Give the iframe this size, or the editor is cut off. */
+    editorSize: ReadonlyCell<WebClapEditorSize | null>;
+  }
 > {
   /** CLAP parameters as `Param<number>`s keyed by CLAP id (string or number); an unknown id is `undefined`. */
   declare readonly params: WebClapParamAccess;
@@ -142,6 +151,7 @@ export class WebClapHost extends AudioProcessor<
   private readonly unconfirmed: Map<number, number>;
   private readonly infoStore: Cell<readonly WebClapParameter[]>;
   private readonly errorStore: Cell<Error | null>;
+  private readonly editorSizeStore: Cell<WebClapEditorSize | null>;
   /** Channels each sounding note was started on, so `noteOff(note)` releases it where it plays. */
   private readonly noteChannels = new Map<number, Map<number, object>>();
   private disposed = false;
@@ -162,6 +172,7 @@ export class WebClapHost extends AudioProcessor<
     const loadedParams = loaded.params.map(withStep);
     const infoStore = cell<readonly WebClapParameter[]>(Object.freeze(loadedParams));
     const errorStore = cell<Error | null>(null);
+    const editorSizeStore = cell<WebClapEditorSize | null>(null);
     super(context, ({ param }) => {
       const params: Record<string, Param<number>> = {};
       for (const info of loadedParams) {
@@ -190,7 +201,11 @@ export class WebClapHost extends AudioProcessor<
           },
         });
       }
-      return { params: params as WebClapParams, cells: { parameterInfo: readonlyCell(infoStore), error: readonlyCell(errorStore) }, latency: 0 };
+      return {
+        params: params as WebClapParams,
+        cells: { parameterInfo: readonlyCell(infoStore), error: readonlyCell(errorStore), editorSize: readonlyCell(editorSizeStore) },
+        latency: 0,
+      };
     });
     this.synced = synced;
     this.unconfirmed = unconfirmed;
@@ -199,6 +214,7 @@ export class WebClapHost extends AudioProcessor<
     this.descriptor = loaded.descriptor;
     this.infoStore = infoStore;
     this.errorStore = errorStore;
+    this.editorSizeStore = editorSizeStore;
     this.hasEditor = loaded.hasGui;
     this.latency.value = loaded.latencySamples ?? 0;
     node.port.onmessage = (event: MessageEvent<HostMessage>) => this.receive(event.data);
@@ -428,7 +444,7 @@ export class WebClapHost extends AudioProcessor<
     throw new DOMException("WebCLAP state did not settle after load.", "TimeoutError");
   }
 
-  /** Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false. */
+  /** Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false. `cells.editorSize` then holds the size to give the frame. */
   async mountEditor(frame: HTMLIFrameElement): Promise<() => void> {
     if (!this.hasEditor) throw new Error("WebCLAP plug-in has no editor.");
     if (this.editor) throw new DOMException("WebCLAP editor is already mounted.", "InvalidStateError");
@@ -446,7 +462,7 @@ export class WebClapHost extends AudioProcessor<
       const gui = this.wait<string>((waiter) => (this.guiWaiter = waiter));
       this.node.port.postMessage({ type: "openGui" });
       const uri = await gui;
-      frame.src = new URL(uri.replace(/^\//, ""), `${this.bundleUrl}/`).href;
+      frame.src = editorUrl(this.bundleUrl, uri);
     } catch (error) {
       this.unmountEditor();
       throw error;
@@ -459,6 +475,7 @@ export class WebClapHost extends AudioProcessor<
     this.editorListener = undefined;
     if (this.editor) this.editor.removeAttribute("src");
     this.editor = undefined;
+    this.editorSizeStore.value = null;
     this.node.port.postMessage({ type: "closeGui" });
   }
 
@@ -517,6 +534,12 @@ export class WebClapHost extends AudioProcessor<
     param.value = value;
   }
 
+  private applyEditorSize({ width, height }: HostMessage & { width?: unknown; height?: unknown }): void {
+    if (!this.editor || typeof width !== "number" || typeof height !== "number" || !(width > 0 && height > 0)) return;
+    const now = untracked(() => this.editorSizeStore.value);
+    if (now?.width !== width || now.height !== height) this.editorSizeStore.value = Object.freeze({ width, height });
+  }
+
   private receive(message: HostMessage): void {
     switch (message.type) {
       case "paramOut":
@@ -556,10 +579,14 @@ export class WebClapHost extends AudioProcessor<
         this.settle(this.syncWaiters.shift(), undefined);
         break;
       case "gui":
+        this.applyEditorSize(message);
         if (typeof message.uri === "string") {
           this.settle(this.guiWaiter, message.uri);
           this.guiWaiter = undefined;
         }
+        break;
+      case "resize":
+        this.applyEditorSize(message);
         break;
       case "send": {
         const bytes = message.bytes as ArrayBuffer;

@@ -1,0 +1,74 @@
+/* A plug-in's own editor in a window of its own */
+.pw {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow-c) 60%, transparent);
+  overflow: hidden;
+  outline: none;
+}
+.pw-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.pw.moving .pw-bar {
+  cursor: grabbing;
+}
+.pw-bar strong,
+.pw-track {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pw-bar strong {
+  flex: 0 1 auto;
+}
+.pw-track {
+  flex: 0 100 auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pw-bar .spacer {
+  flex: 1;
+}
+.pw-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.pw-zoom {
+  color: var(--muted);
+  font: 11px var(--mono);
+}
+.pw-body {
+  position: relative;
+  overflow: hidden;
+  background: var(--well);
+}
+.pw-frame {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+}
+.pw.moving .pw-frame {
+  pointer-events: none;
+}
+.pw-note:not(:empty) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  color: var(--muted);
+  text-align: center;
+}

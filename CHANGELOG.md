@@ -18,6 +18,8 @@ predates that API. See the "Version mismatches" note in the skill.
 - **daw-studio:** An agent plays the Session with a person: `session_status`, `session_launch`, `session_stop` and `transport` launch and stop clips on the beat through the same code as the grid, and report a conflict instead of dropping a launch that is waiting. `set_skin` changes the skin, with an Undo button for the person.
 - **daw-studio:** Clips on the timeline become Session scenes: a button next to Follow, or the agent's `timeline_to_scenes`, makes one scene per section, per 8 bars, from the loop region or from the whole song, in one Undo step.
 - **daw-studio:** A fifth skin, Gold.
+- **daw-studio:** A plug-in's editor opens in a window of its own, at the size the plug-in asks for, where the device card showed one corner of it. Several windows can be open, and one that is too big for the page is made smaller. Adding a plug-in opens its window.
+- **host:** `host.cells.editorSize` is the size a WebCLAP plug-in wants for its editor, once `mountEditor` has resolved and again when the plug-in resizes it. `mountEditor` also takes an editor address written as a `file:` URI.
 - **launcher:** `launcher.addTrack(name, clips)` and `launcher.removeTrack(name)` change the track list while the launcher plays, and the other tracks play on. `launcher.tracks` is now a tracked read that follows them.
 - **daw:** `workspace.flush({ loading: false })` waits for edits to apply, but not for the plug-ins of a new track or a pitch render that is under way.
 - **midi:** `MidiToCv` plays a note's own `detune` and `expression`: `noteOn` takes both and they move only the voice of that note (`appliesExpression` is true). It has a new per-voice jack `timbre`, 0 to 1, and `MidiToCvScale` takes `timbre`.
