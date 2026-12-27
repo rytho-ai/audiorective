@@ -46,6 +46,9 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **daw:** Removing, inserting or undoing a plug-in in front of another one no longer makes a playing track up to 6 dB louder for 0.1 s, with a click. The plug-in behind it got its sound from the old and the new place at once. It now crosses from one to the other.
+- **daw:** Changing the order of plug-ins on a playing track fades the track out and in, about 0.1 s together, instead of a burst. Several changes within 0.1 s, such as a quick Undo and Redo, could leave the track silent; the next change now waits until the one before it has ended, 0.2 s at most.
+- **daw:** Removing the only plug-in of a mono track no longer clicks. The plug-in was taken away before its fade was over.
 - **daw:** `Project.snapshot()` dropped the warp of an audio clip held in memory, so the copy played it unwarped.
 - **launcher, daw:** A mono clip with a `"stretch"` warp left the time-stretcher as stereo, so the track's pan played it louder than the same clip without a warp: 3 dB in the centre, 6 dB at a side. It now keeps its level. **Behaviour change:** songs that were balanced with such clips play them quieter.
 - **daw:** A MIDI clip in the Session looped at the wrong length when it was launched after a time signature change.

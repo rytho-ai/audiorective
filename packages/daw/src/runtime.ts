@@ -244,7 +244,7 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
- * A device change on a playing track crossfades from the old chain to the new over 25 ms, and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
+ * A device change on a playing track crossfades from the old chain to the new over 25 ms (a change of order fades out and in again, as the two orders would feed each other), and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
  * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
  * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
  * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
@@ -1400,28 +1400,48 @@ export class Workspace {
     }
   }
 
-  /** Connect the track's input through its hosts, in order, to its effects. Reconnects a chain that is already wired. */
   /**
    * Connect the track input through its devices into the effects, behind a gate of its own. With `fade` (a live change) the previous chain stays connected
-   * while the new gate fades in and the old one out over `chainFadeSeconds`; the old edges are removed afterwards, and `later` tells the caller when.
+   * while the new gate fades in and the old one out over `chainFadeSeconds`; the old edges are removed afterwards. A device in both chains crosses from its old
+   * source to its new one in the same time, so it never gets the sound twice. Devices that change places would feed each other while both chains are connected,
+   * so then the old chain fades out before the new one is connected. The `leaving` devices are disposed when the old chain is gone.
    */
-  private wireDevices(runtime: TrackRuntime, fade = false, widths?: { before: 1 | 2 | undefined; after: 1 | 2 | undefined }): void {
+  private wireDevices(
+    runtime: TrackRuntime,
+    fade = false,
+    widths?: { before: 1 | 2 | undefined; after: 1 | 2 | undefined },
+    leaving: readonly WebClapHost[] = [],
+  ): void {
+    runtime.chain?.settle?.();
     const old = runtime.chain;
+    const live = fade && !!old;
+    const hosts = [...runtime.hosts.values()];
+    const stay = hosts.map((host) => host.input).filter((input) => old?.feeds.has(input));
+    const placed = [...(old?.feeds.keys() ?? [])].filter((input) => stay.includes(input));
+    const moved = live && stay.some((input, index) => input !== placed[index]);
     const gate = this.context.createGain();
     const edges: Array<readonly [AudioNode, AudioNode]> = [];
-    const link = (from: AudioNode, to: AudioNode) => {
-      from.connect(to);
-      edges.push([from, to]);
-    };
+    const feeds = new Map<AudioNode, { from: AudioNode; gain: GainNode }>();
+    const crossing: Array<readonly [GainNode, GainNode]> = [];
     let previous: AudioNode = runtime.input;
-    for (const host of runtime.hosts.values()) {
-      link(previous, host.input);
+    for (const host of hosts) {
+      const before = old?.feeds.get(host.input);
+      const gain = before?.from === previous ? before.gain : this.context.createGain();
+      if (live && before && gain !== before.gain) {
+        gain.gain.value = 0;
+        crossing.push([before.gain, gain]);
+      }
+      feeds.set(host.input, { from: previous, gain });
+      edges.push([previous, gain], [gain, host.input]);
       previous = host.output;
     }
-    link(previous, gate);
-    runtime.chain = { gate, edges };
+    edges.push([previous, gate]);
+    const connect = () => edges.forEach(([from, to]) => from.connect(to));
+    if (!moved) connect();
+    const chain: NonNullable<TrackRuntime["chain"]> = { gate, edges, feeds, ...(live ? { changing: moved ? "order" : "cross" } : {}) };
+    runtime.chain = chain;
     // A live change connects the new chain silent; the gate fades in when the crossfade begins.
-    if (fade && old) gate.gain.value = 0;
+    if (live) gate.gain.value = 0;
     // The channel pans a mono input with the mono law and a stereo one with the stereo law, and follows the widest connection, so connecting a stereo chain
     // to a mono track would step its level in whatever render quantum the edit lands in. A track that changes width crosses between two ways into the strip
     // (`WidthPath`) with scheduled gains instead, so no graph edit is ever heard.
@@ -1443,23 +1463,51 @@ export class Workspace {
           }
         }
       old.gate.disconnect();
+      for (const host of leaving) host.dispose();
     };
+    const done = () => (chain.changing = undefined);
     if (!fade) return release();
+    const ramp = ({ gain }: GainNode, from: number, to: number, at: number) => {
+      gain.cancelScheduledValues(at);
+      gain.setValueAtTime(from, at);
+      gain.linearRampToValueAtTime(to, at + chainFadeSeconds);
+    };
     const crossfade = () => {
       // Re-read the clock right before scheduling, so a slow main thread moves the start forward instead of putting events in the past.
       const at = this.context.currentTime + chainLead;
-      gate.gain.cancelScheduledValues(at);
-      gate.gain.setValueAtTime(0, at);
-      gate.gain.linearRampToValueAtTime(1, at + chainFadeSeconds);
-      old.gate.gain.cancelScheduledValues(at);
-      old.gate.gain.setValueAtTime(old.gate.gain.value, at);
-      old.gate.gain.linearRampToValueAtTime(0, at + chainFadeSeconds);
+      for (const [out, into] of [[old.gate, gate] as const, ...crossing]) {
+        ramp(into, 0, 1, at);
+        ramp(out, out.gain.value, 0, at);
+      }
       return at;
     };
     const settle = (work: () => void) => this.afterAudio(chainLead + chainFadeSeconds + 0.04, work);
+    if (moved) {
+      chain.settle = () => {
+        if (!chain.settle) return;
+        chain.settle = undefined;
+        release();
+        if (this.disposed || this.tracks.get(runtime.id) !== runtime) return;
+        connect();
+        const at = this.context.currentTime + chainLead;
+        for (const into of [gate, ...crossing.map(([, gain]) => gain)])
+          if (this.context.state === "running") ramp(into, 0, 1, at);
+          else into.gain.value = 1;
+        settle(done);
+      };
+      // Nothing sounds while the audio clock stands still, and a fade would wait for it and take the start of the song.
+      if (this.context.state !== "running") return chain.settle();
+      const at = this.context.currentTime + chainLead;
+      for (const out of [old.gate, ...crossing.map(([gain]) => gain)]) ramp(out, out.gain.value, 0, at);
+      settle(() => chain.settle?.());
+      return;
+    }
     if (!handled) {
       crossfade();
-      settle(release);
+      settle(() => {
+        release();
+        done();
+      });
     } else if (widths?.after === 2) {
       // Mono to stereo: the sound moves to the stereo path while the chains cross; the strip's own input is let go once it is silent.
       path.busy = true;
@@ -1468,6 +1516,7 @@ export class Workspace {
         release();
         path.pinInput(false);
         path.busy = false;
+        done();
       });
     } else {
       // Stereo to mono: first the sound moves to the stereo path (the same law, so nothing changes), then the strip's own input is made mono while silent,
@@ -1479,6 +1528,7 @@ export class Workspace {
         settle(() => {
           release();
           path.busy = false;
+          done();
           // The old stereo chain's edges may leave a render quantum after `release`; the strip's input stays mono, which is what it carries, until they are gone.
           this.afterAudio(0.06, () => {
             if (!path.busy && path.mode === "natural") path.pinInput(false);
@@ -1490,6 +1540,16 @@ export class Workspace {
         settle(back);
       } else back();
     }
+  }
+
+  /**
+   * Resolves when the change of the track's chain that is under way has ended, so the next one starts from a chain at rest: half-faded gains would
+   * jump. It takes about 0.2 s at most. A clock that stands still ends no fade, so that is not waited for.
+   */
+  private async chainAtRest(runtime: TrackRuntime): Promise<void> {
+    const until = performance.now() + 1000;
+    while (runtime.chain?.changing && this.context.state === "running" && !this.disposed && performance.now() < until)
+      await new Promise<void>((resolve) => this.later(10, resolve));
   }
 
   /**
@@ -1769,6 +1829,7 @@ export class Workspace {
       for (const host of loaded.values()) host.dispose();
       return;
     }
+    await this.chainAtRest(runtime);
     // A track whose sources the project does not describe (an instrument sound, a bus) is asked what it carries before the swap, while the old chain still plays.
     // The input of a built-in instrument's track holds that sound alone, also in front of effect plug-ins.
     if (track.kind !== "audio" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
@@ -1787,9 +1848,6 @@ export class Workspace {
       host.allNotesOff();
       runtime.links.get(id)?.dispose();
       runtime.links.delete(id);
-      // The old chain keeps running while the new one fades in; the device is disposed once the old chain is gone.
-      if (fade) this.afterAudio(chainLead + chainFadeSeconds + 0.06, () => host.dispose());
-      else host.dispose();
       runtime.hosts.delete(id);
       runtime.deviceStates.delete(id);
     }
@@ -1805,7 +1863,12 @@ export class Workspace {
     }
     runtime.hosts = hosts;
     runtime.deviceKeys = keys;
-    this.wireDevices(runtime, fade, { before: widthBefore, after: this.channelWidth(runtime, track) });
+    this.wireDevices(
+      runtime,
+      fade,
+      { before: widthBefore, after: this.channelWidth(runtime, track) },
+      leaving.map(([, host]) => host),
+    );
     this.pointMidi(runtime, track, this.options.instruments, fade);
     this.watchLatency(track.id, runtime);
     if (runtime.midi !== midi) {
@@ -2586,6 +2649,8 @@ export class Workspace {
     if (request !== this.playRequest) return;
     // An offline render is started by its owner; its context cannot be resumed before then.
     if (!isOfflineContext(this.context)) await this.context.resume();
+    // A track that makes way for a new order of its plug-ins would miss the start.
+    for (const runtime of this.tracks.values()) if (runtime.chain?.changing === "order") await this.chainAtRest(runtime);
     const position = this.position;
     this.scheduler.retryFailures();
     await this.prefetchMediaAt(position);
