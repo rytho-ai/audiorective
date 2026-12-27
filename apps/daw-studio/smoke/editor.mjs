@@ -4,7 +4,7 @@
 //  - a preset changed in the editor is saved in the .dawproject and restored on reopen (state bytes equal)
 //  - pause: an audio clip is silent 80 ms after Workspace.pause(), a muted track is silent, play resumes promptly
 //  - an audio clip saved and reopened is file-backed and plays
-import { assert, newEmptySong, run, waitToast } from "./lib.mjs";
+import { assert, newEmptySong, openPluginPicker, run, waitToast } from "./lib.mjs";
 
 await run("editor", async ({ newStudio }) => {
   const page = await newStudio();
@@ -12,7 +12,7 @@ await run("editor", async ({ newStudio }) => {
   await page.locator('[data-role="add-midi"]').click();
   await page.waitForFunction(() => window.app.project.tracks.length === 1);
   await page.locator('[data-dock-tab="devices"]').click();
-  await page.locator('[data-role="plugin-open-picker"]').click();
+  await openPluginPicker(page);
   // a wrong CLAP ID is refused with one readable line (no worklet stack in the message) and adds nothing
   await page.getByLabel("Bundle URL", { exact: true }).fill("plugin/oxo-synth2.wclap");
   await page.getByLabel("CLAP ID", { exact: true }).fill("bad.id.nothing");

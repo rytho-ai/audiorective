@@ -1,12 +1,15 @@
 // WebCLAP plug-in wiring: the host worklet, the bundles the page trusts, and the bundled Oxo Synth2.
 import { cell } from "@audiorective/core";
 import type { WorkspaceOptions } from "@audiorective/daw/runtime";
+import catalog from "../../../plugins/catalog.json";
 
 export const OXO_SYNTH = { bundleUrl: "plugin/oxo-synth2.wclap", pluginId: "com.oxo.music.oxosynth2", name: "Oxo Synth2" } as const;
 
 const STORE_KEY = "audiorective-studio-webclap-bundles";
 const abs = (url: string) => URL.parse(url, location.href)?.href;
 const trusted = new Set<string>([abs(OXO_SYNTH.bundleUrl)!]);
+/** The studio's own catalogue needs no approval and is not listed among the approved addresses. */
+const catalogue = new Set(Object.keys(catalog.bundles).map((name) => abs(`plugin-catalogue/${name}.wclap`)));
 try {
   for (const url of JSON.parse(localStorage.getItem(STORE_KEY) ?? "[]") as string[]) if (typeof url === "string" && abs(url)) trusted.add(abs(url)!);
 } catch {
@@ -47,6 +50,6 @@ export const webclapOptions: Pick<WorkspaceOptions, "workletUrl" | "resolveBundl
   workletUrl: new URL("../../../../../packages/host/dist/webclap-worklet.js", import.meta.url).href,
   resolveBundle(device) {
     const url = abs(device.bundleUrl);
-    return url && trusted.has(url) ? url : undefined;
+    return url && (trusted.has(url) || catalogue.has(url)) ? url : undefined;
   },
 };

@@ -152,6 +152,12 @@ export async function newEmptySong(page) {
   );
 }
 
+/** Opens the form that adds a plug-in by its address to the selected track: the device panel's button, then the foot of the browser's plug-ins. */
+export async function openPluginPicker(page) {
+  await page.locator('[data-role="plugin-browse"]').click();
+  await page.locator('[data-role="plugin-open-picker"]').click();
+}
+
 /** Waits for a reloaded studio page to finish booting (same condition as newStudio). */
 export const waitBooted = (page) =>
   page.waitForFunction(

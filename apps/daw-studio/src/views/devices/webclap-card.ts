@@ -160,7 +160,20 @@ export function pluginPicker(app: App, trackId: string, onDone: () => void): HTM
   return h(
     "section",
     { class: "dv-card dv-picker", "data-role": "plugin-picker" },
-    h("header", {}, h("strong", { text: t("devices.plugin.pickerTitle") })),
+    h(
+      "header",
+      {},
+      h("strong", { text: t("devices.plugin.pickerTitle") }),
+      h("span", { class: "spacer" }),
+      h("button", {
+        class: "icon-btn sm",
+        text: "×",
+        title: t("common.close"),
+        "aria-label": t("common.close"),
+        "data-role": "plugin-picker-close",
+        onclick: onDone,
+      }),
+    ),
     h("label", { class: "dv-field" }, h("span", { text: "Bundle URL" }), bundle),
     h("label", { class: "dv-field" }, h("span", { text: t("devices.plugin.clapIdLabel") }), clap),
     h("div", { class: "dv-row" }, go, oxo),

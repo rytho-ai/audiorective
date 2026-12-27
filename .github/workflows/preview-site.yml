@@ -30,6 +30,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: apps/daw-studio/node_modules/.cache/daw-plugins
+          key: daw-plugins-preview-${{ hashFiles('apps/daw-studio/plugins/catalog.json') }}
+          restore-keys: daw-plugins-preview-
+      # A few small ones: every push of a pull request uploads its own copy of the site.
+      - run: pnpm --filter @audiorective/daw-studio plugins mno tapa dexed signalsmith-basics mverb
       - run: pnpm build:site
       - uses: actions/upload-artifact@v4
         with:

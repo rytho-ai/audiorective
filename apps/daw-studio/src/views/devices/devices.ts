@@ -7,6 +7,7 @@ import { trackColor } from "../../colors";
 import { toast } from "../../io/toast";
 import { auditionNote } from "../editors/audition";
 import { t } from "../../i18n";
+import { browsePlugins } from "./browser";
 import { mountControl } from "./controls";
 import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
@@ -158,10 +159,8 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     text: t("devices.panel.addPlugin"),
     title: t("devices.panel.addPluginTitle"),
     "aria-label": t("devices.panel.addPluginAria"),
-    "data-role": "plugin-open-picker",
-    onclick: () => {
-      pickerOpen.value = !pickerOpen.value;
-    },
+    "data-role": "plugin-browse",
+    onclick: () => browsePlugins(app, trackId),
   });
   host.append(
     h(
@@ -197,7 +196,6 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
   d.add(
     effect(() => {
       const open = pickerOpen.value;
-      pluginBtn.setAttribute("aria-pressed", String(open));
       picker?.remove();
       picker = null;
       if (open) {
