@@ -2405,7 +2405,8 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             validProjectId(id) &&
             !project.tracks.some((item) => item.devices.some((device) => device.id === id)) &&
             plugin.hasAttribute("deviceID") &&
-            (role === "audioFX" || (role === "instrument" && modelKind === "midi")) &&
+            // An effect that another application has on an instrument track stays in the file only, as nothing here could load it.
+            (role === "instrument" ? modelKind === "midi" : role === "audioFX" && (modelKind !== "midi" || !!hostManifest?.devices[id])) &&
             !effects.length &&
             !skippedEffect &&
             (!enabled || boolText(enabled.getAttribute("value")) !== false) &&
@@ -2453,7 +2454,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             vendor: plugin.getAttribute("deviceVendor") ?? "",
             version: plugin.getAttribute("pluginVersion") ?? "",
             bundleUrl: location?.kind === "webclap" && typeof location.bundleUrl === "string" ? location.bundleUrl : "",
-            ...(modelKind === "midi" ? { role: role === "instrument" ? ("instrument" as const) : ("effect" as const) } : {}),
+            role: role === "instrument" ? "instrument" : "effect",
             state,
             parameters,
           });

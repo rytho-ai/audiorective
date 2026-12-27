@@ -125,7 +125,7 @@ The cell holds the instantaneous peak. `mountLevelMeter` draws its `source` as g
 
 ## Page-made instruments
 
-A MIDI track without a WebCLAP device can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
+A MIDI track without an instrument plug-in can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
 
 ```ts
 import type { SoundFactory } from "@audiorective/core";

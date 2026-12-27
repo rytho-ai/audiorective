@@ -120,7 +120,7 @@ export type StemsResult = Readonly<
       version: ProjectVersion;
       /** Sample rate in hertz shared by every returned stem and the optional mix. */
       sampleRate: number;
-      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no device, no `instruments` entry and no saved sampler, has a silent stem. */
+      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no instrument plug-in, `instruments` entry, patch or saved sampler, has a silent stem. */
       stems: readonly Readonly<{
         /** Opaque ID of the source audio or MIDI track. */
         trackId: string;
@@ -157,7 +157,7 @@ export type StemsResult = Readonly<
  * so a submix bus's processing and the master volume are in it. Its sends are not: send returns (effect buses) are only in `mix`. Mute applies (a muted track has a silent stem), solo is ignored.
  * Because buses and sends are shared, the stems add up to the mix only when no send, effect bus or non-linear master or bus processing is involved.
  * The result's `audio` is stereo PCM; save it with `encodeWav`. Every stem carries `loudness` and the result carries `mixLoudness` (absent without the mix): `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }` of that PCM (`null` where a level does not exist: a silent stem, or under 0.4 seconds for loudness).
- * All stems and the mix start at the same frame and have the same length. Bus tracks have no stem. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each (`warningEntries` the same list with codes `stem.muted` and `stem.no-instrument`), followed by one for each custom insert that passed dry in the render.
+ * All stems and the mix start at the same frame and have the same length. Bus tracks have no stem. A muted track, or a MIDI track with nothing to play its notes, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each (`warningEntries` the same list with codes `stem.muted` and `stem.no-instrument`), followed by one for each custom insert that passed dry in the render.
  * A muted track is not rendered, so it adds no time. A 3-minute song with several tracks takes minutes, so pass `onProgress` and `signal` to a progress bar with a Cancel button.
  */
 export async function renderStems(workspace: Workspace, options: RenderStemsOptions = {}): Promise<StemsResult> {

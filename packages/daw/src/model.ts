@@ -2727,8 +2727,9 @@ export class Project {
         const parameters = entry.deviceStates.has(device.id)
           ? device.parameters
           : mergeParameterValues(now.parameters, device.parameters, entry.deviceParameters.get(device.id) ?? []);
-        if (state === device.state && parameters === device.parameters) return device;
-        return Object.freeze({ ...device, state, parameters });
+        const role = now.role ?? device.role; // learned from the plug-in, not part of the step
+        if (state === device.state && parameters === device.parameters && role === device.role) return device;
+        return Object.freeze({ ...device, ...(role ? { role } : {}), state, parameters });
       });
       if (devices) {
         for (const device of track.devices) this.ids.delete(device.id);

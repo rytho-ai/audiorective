@@ -123,8 +123,8 @@ export type WorkspaceOptions = {
   resolveBundle?: (device: WebClapDevice) => string | Promise<string | undefined> | undefined;
   /**
    * Sound for MIDI tracks without an instrument plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
-   * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with a WebCLAP device ignores its entry.
-   * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without a device,
+   * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with an instrument plug-in ignores its entry; effect plug-ins work on its sound.
+   * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without an instrument plug-in,
    * including tracks added later.
    * A sampler plays notes (velocity from the note-on) and the sustain pedal (CC64, one pedal for every channel); all-notes-off (CC120, CC123) releases at once. It ignores pitch bend, mod wheel and
    * every other controller, channel and polyphonic pressure, and program change: a track's controller lanes and clip events of those kinds only reach a WebCLAP device.
@@ -684,7 +684,7 @@ export class Workspace {
     const sink = runtime.midi;
     if (!sink)
       throw new Error(
-        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry, a patch instrument or a saved sampler); "${trackId}" has none.`,
+        `Workspace playNote needs the track to have an instrument (an instrument plug-in, an instruments entry, a patch instrument or a saved sampler); "${trackId}" has none.`,
       );
     const tuned = tuneNote(runtime.tuning, { ...note, pitch: note.pitch });
     if (!this.pitchAudible(trackId, tuned.pitch)) return { pitch: note.pitch, noteOff() {} };
@@ -1724,9 +1724,9 @@ export class Workspace {
           this.linkDevice(runtime, stage.project, device.id, host);
         }
       }
-      this.watchLatency(track.id, runtime);
       this.wireDevices(runtime);
       this.pointMidi(runtime, track, stage.options.instruments);
+      this.watchLatency(track.id, runtime);
       this.mixer.connectReceive(strip, runtime.input);
       if (track.kind !== "bus") runtime.session = new AudioTrackSession(this.context, runtime.input);
       this.updateAutomation(runtime, track);
@@ -1770,7 +1770,8 @@ export class Workspace {
       return;
     }
     // A track whose sources the project does not describe (an instrument sound, a bus) is asked what it carries before the swap, while the old chain still plays.
-    if (track.kind !== "audio" && runtime.hosts.size === 0) {
+    // The input of a built-in instrument's track holds that sound alone, also in front of effect plug-ins.
+    if (track.kind !== "audio" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
       const measured = await probeWidth(this.context, runtime.sampler?.output ?? runtime.input);
       if (measured) runtime.sourceWidth = measured;
     }
@@ -1803,10 +1804,10 @@ export class Workspace {
       }
     }
     runtime.hosts = hosts;
-    this.watchLatency(track.id, runtime);
     runtime.deviceKeys = keys;
     this.wireDevices(runtime, fade, { before: widthBefore, after: this.channelWidth(runtime, track) });
     this.pointMidi(runtime, track, this.options.instruments, fade);
+    this.watchLatency(track.id, runtime);
     if (runtime.midi !== midi) {
       // The track plays into another device now: sounding notes end, and its Session clips are rebuilt for the new one.
       midi?.allNotesOff();

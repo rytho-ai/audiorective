@@ -134,7 +134,7 @@ export async function addFromCatalogue(app: App, plugin: CataloguePlugin, trackI
       t("plugins.undo", { name: plugin.name }),
       () => {
         const track = into ?? project.addTrack(plugin.name, "midi");
-        const before = plugin.kind === "instrument" ? track.devices.filter(isInstrument).map((device) => device.id) : [];
+        const before = plugin.kind === "instrument" ? track.devices.find(isInstrument) : undefined;
         const device = project.addDevice(track.id, {
           kind: "webclap",
           pluginId,
@@ -145,7 +145,7 @@ export async function addFromCatalogue(app: App, plugin: CataloguePlugin, trackI
           role: roleOf(plugin),
         });
         if (plugin.kind === "instrument") project.moveDevice(device.id, 0);
-        for (const id of before) project.removeDevice(id);
+        if (before) project.removeDevice(before.id);
         return { deviceId: device.id, track };
       },
       { author: app.author },

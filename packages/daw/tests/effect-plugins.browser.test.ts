@@ -16,6 +16,7 @@ import {
   type DeviceRole,
   type WorkspaceOptions,
 } from "../src";
+import { played } from "./helpers/live-capture";
 import { fillSession } from "./session-slots";
 
 // An effect plug-in on a MIDI track works on the sound of the track's built-in instrument; the notes go to the first instrument plug-in.
@@ -28,7 +29,9 @@ const shifter = {
   bundleUrl: path("../../../apps/daw-studio/public/plugin/signalsmith-basics.wclap"),
   pluginId: "uk.co.signalsmith.basics.freq-shifter",
 };
-const bundles = [synth, shifter];
+/** Looks ahead, so it reports latency. */
+const limiter = { bundleUrl: shifter.bundleUrl, pluginId: "uk.co.signalsmith.basics.limiter" };
+const bundles = [synth, shifter, limiter];
 const resolveBundle: WorkspaceOptions["resolveBundle"] = (device) => bundles.find(({ pluginId }) => pluginId === device.pluginId)?.bundleUrl;
 
 const cleanups: Array<() => unknown> = [];
@@ -148,7 +151,7 @@ describe("an effect plug-in on a MIDI track without an instrument plug-in", () =
     const analyser = new AnalyserNode(context, { fftSize: 16384 });
     workspace.output.connect(analyser);
     const note = workspace.playNote(trackId, { pitch: 69, velocity: 1 });
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await played(context, 700);
     const wave = new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(wave);
     note.noteOff();
@@ -180,6 +183,27 @@ describe("an instrument plug-in on a MIDI track", () => {
       expect(rms(bare)).toBeGreaterThan(0.005);
       expect(Math.abs(rms(sampled) / rms(bare) - 1)).toBeLessThan(0.05); // the sampler adds nothing
     }
+  });
+
+  test("is not early when a plug-in with latency stands in front of it", async () => {
+    const project = new Project({ bpm: 120 });
+    const add = (name: string, pan: number, plugins: ReadonlyArray<typeof synth>) => {
+      const track = project.addTrack(name, "midi");
+      project.setTrackPan(track.id, pan);
+      project.addMidiClip(track.id, { duration: 4, notes: [{ pitch: 60, velocity: 1, start: 1, duration: 1 }] }, 0);
+      for (const { bundleUrl, pluginId } of plugins)
+        project.addDevice(track.id, { kind: "webclap", pluginId, name: pluginId, vendor: "", version: "", bundleUrl });
+    };
+    add("Behind", -1, [limiter, synth]);
+    add("Alone", 1, [synth]);
+    cleanups.push(() => project.dispose());
+    const { workspace } = await open(project, { workletUrl });
+    expect(workspace.host(project.tracks[0].devices[0].id)!.latency.value).toBeGreaterThan(100);
+    const result = await renderMixRange(workspace, { expectedVersion: project.cells.version.value, range: { startBeat: 0, endBeat: 4 } });
+    if (result.status !== "rendered") throw new Error(result.status);
+    const [left, right] = result.audio.channels.map((channel) => channel.findIndex((v) => Math.abs(v) > 1e-3));
+    expect(left).toBeGreaterThan(0);
+    expect(Math.abs(left - right)).toBeLessThan(5);
   });
 
   test("takes the notes from the sampler when it is added, and gives them back when it goes, with the effect in place", async () => {
@@ -226,5 +250,23 @@ describe("what a plug-in says it is", () => {
     expect(reopened.cells.warnings.value).toEqual([]);
     const after = await rendered(reopened);
     expect(after.shifted / before.shifted).toBeCloseTo(1, 1);
+  });
+
+  test.each(["midi", "audio", "bus"] as const)("a saved song loads each plug-in of a track of kind %s once", async (kind) => {
+    const project = new Project();
+    const track = project.addTrack("T", kind);
+    for (const { bundleUrl, pluginId } of [limiter, shifter])
+      project.addDevice(track.id, { kind: "webclap", pluginId, name: pluginId, vendor: "", version: "", bundleUrl });
+    cleanups.push(() => project.dispose());
+    const { workspace } = await open(project, { workletUrl });
+    const bytes = await saveWorkspace(workspace);
+    const context = new AudioContext({ sampleRate: RATE });
+    let loads = 0;
+    const reopened = await openWorkspace(context, bytes, { workletUrl, resolveBundle: (device) => (loads++, resolveBundle!(device)) });
+    cleanups.push(async () => {
+      reopened.dispose();
+      await context.close();
+    });
+    expect(loads).toBe(2);
   });
 });
