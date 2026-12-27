@@ -8,7 +8,7 @@ export function installGuide(app: string, target: string, action: string) {
   const form = panel.querySelector("form")!;
   const close = form.querySelector("button")!;
   const key = "audiorective." + app + ".guide";
-  const useH = app !== "glass-piano" && app !== "guitar-studio";
+  const useH = !["glass-piano", "guitar-studio", "glass-singer"].includes(app);
   let first = true;
   try {
     first = new URLSearchParams(location.search).has("guide") || !localStorage.getItem(key);

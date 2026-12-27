@@ -64,7 +64,7 @@ try {
   await guide.waitFor();
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "hidden" });
-  await page.keyboard.press(["glass-piano", "guitar-studio"].includes(app) ? "?" : "h");
+  await page.keyboard.press(["glass-piano", "guitar-studio", "glass-singer"].includes(app) ? "?" : "h");
   await guide.waitFor();
   await page.keyboard.press("Escape");
   await guide.waitFor({ state: "hidden" });
@@ -82,6 +82,10 @@ try {
     await f.getByRole("combobox", { name: label, exact: true }).click();
     await f.locator(".instrument-menu").getByRole("option", { name: option, exact: true }).click();
     assert.equal(await f.locator(".instrument-menu").isVisible(), false);
+  };
+  const pick = async (button, option) => {
+    await click(button);
+    await f.locator(".instrument-menu").getByRole("option", { name: option }).click();
   };
   switch (app) {
     case "guitar-studio":
@@ -165,6 +169,26 @@ try {
       assert.notEqual(after.noteOn, before.noteOn);
       assert.equal(after.attacks, before.attacks);
       await page.keyboard.up("1");
+      break;
+    }
+    case "glass-singer": {
+      await pick("#camera", "Her");
+      await click("#restart");
+      await page.keyboard.press("z");
+      await page.keyboard.down("d");
+      await f.waitForFunction(() => document.querySelector("#readout").textContent === "Him · E3 · ah");
+      await page.keyboard.up("d");
+      assert.equal(await f.evaluate(() => window.glass.status().mode), "hand");
+      break;
+    }
+    case "glass-drum":
+    case "glass-bass": {
+      await pick("#song", app === "glass-drum" ? /Bossa/i : /Lantern/i);
+      await click("#restart");
+      await page.keyboard.press("f");
+      const { mode, phase } = await f.evaluate(() => window.glass.status());
+      assert.equal(mode ?? phase, app === "glass-drum" ? "stopped" : "hand");
+      assert.match(await f.locator("#readout").textContent(), app === "glass-drum" ? /^Snare/ : /^G · open/);
       break;
     }
   }
