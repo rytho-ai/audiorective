@@ -36,7 +36,7 @@ export const plugins: Messages<typeof zh> = {
   "plugins.group.tools": "Tools",
   "plugins.about.surge-xt": "Large hybrid synth with many oscillator types",
   "plugins.about.ob-xf": "Warm analog-style polysynth",
-  "plugins.about.dexed": "Six-operator FM synth. Starts from an empty voice",
+  "plugins.about.dexed": "Six-operator FM synth. Starts empty",
   "plugins.about.helm": "Subtractive synth with a clear layout",
   "plugins.about.wt-synth": "Wavetable synth. Comes without presets",
   "plugins.about.six-sines": "Six sine waves that modulate each other",
