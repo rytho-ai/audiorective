@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,8 +36,11 @@ jobs:
           path: apps/daw-studio/node_modules/.cache/daw-plugins
           key: daw-plugins-preview-${{ hashFiles('apps/daw-studio/plugins/catalog.json') }}
           restore-keys: daw-plugins-preview-
-      # A few small ones: every push of a pull request uploads its own copy of the site.
-      - run: pnpm --filter @audiorective/daw-studio plugins mno tapa dexed signalsmith-basics mverb
+      # As many plug-ins as production when their delivery changes. Otherwise a few small ones: every push uploads its own copy of the site.
+      - run: |
+          names="mno tapa dexed signalsmith-basics mverb"
+          git diff --quiet HEAD^1 HEAD -- apps/daw-studio/plugins scripts/bundle-showroom-apps.mjs wrangler.jsonc .github/workflows || names=""
+          pnpm --filter @audiorective/daw-studio plugins $names
       - run: pnpm build:site
       - uses: actions/upload-artifact@v4
         with:

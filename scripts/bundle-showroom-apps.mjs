@@ -1,6 +1,6 @@
 // Copy each example app's build into the site's build, so the showroom can open it at /showroom/apps/<name>/.
 // Run after `pnpm -r build`: every app builds with a relative base, so it runs from that subpath.
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import catalog from "../apps/web/src/data/apps.json" with { type: "json" };
@@ -16,4 +16,10 @@ for (const name of SHOWROOM_APPS) {
   rmSync(to, { recursive: true, force: true });
   cpSync(from, to, { recursive: true });
 }
+
+// Cloudflare reads a file's name as part of an address and refuses the whole site for a bare "%" (Surge XT has "Pulse Synced 25%.wt").
+// Written as %25 the file is served at the address a browser asks for.
+const encoded = readdirSync(site, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.includes("%"));
+for (const { parentPath, name } of encoded) renameSync(join(parentPath, name), join(parentPath, name.replaceAll("%", "%25")));
+console.log(`bundle-showroom-apps: ${encoded.length} file names encoded`);
 console.log(`bundle-showroom-apps: ${SHOWROOM_APPS.length} apps copied into apps/web/dist/showroom/apps`);
