@@ -18,6 +18,7 @@ import { mountSession } from "./views/session/session";
 import { mountMixer } from "./views/mixer/mixer";
 import { mountDevices } from "./views/devices/devices";
 import { mountPatchEditor } from "./views/devices/patch-editor";
+import { mountPluginWindows } from "./views/devices/plugin-window";
 import { openPatch } from "./views/devices/patch-state";
 import { mountBrowser } from "./views/devices/browser";
 import { mountAssistant } from "./views/assistant/assistant";
@@ -142,6 +143,7 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   d.add(() => stopTransport());
   // session-wide: the other writers' pointers (any view, any side panel) and the arrangement's edit commands
   d.add(mountWriterPointers(app));
+  d.add(mountPluginWindows(app));
   registerEditCommands(app);
 
   d.add(

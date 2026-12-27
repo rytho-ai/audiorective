@@ -53,6 +53,7 @@ await run("reference", async ({ newStudio }) => {
     null,
     { timeout: 30_000 },
   );
+  await page.locator('[data-role="plugin-window-close"]').click(); // adding a plug-in opens its window over the page
   assert.equal(await page.locator('[data-role="sampler-replaced"]').count(), 0, "no sampler card note on a sampler-less track");
   await page.locator('[data-dock-tab="devices"]').click(); // close the dock again
 
