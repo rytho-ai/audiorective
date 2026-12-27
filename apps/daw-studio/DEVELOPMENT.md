@@ -100,7 +100,7 @@ pnpm --filter @audiorective/daw-studio plugins            # all, about 200 MB to
 pnpm --filter @audiorective/daw-studio plugins mno dexed  # only these, next to the ones already there
 ```
 
-Without the files the tab says how to get them, and the rest of the studio works as before. The deploy workflow downloads all of them, and a pull request's preview gets five small bundles.
+Without the files the tab says how to get them, and the rest of the studio works as before. The deploy workflow downloads all of them. A pull request's preview gets all of them when it changes the catalogue or the way it is delivered, and five small bundles otherwise.
 
 - `plugins/catalog.json` pins each bundle by address and sha256 and names its author, licence and source. `plugins/fetch.mjs` checks the hash, refuses a file over 25 MiB (Cloudflare serves no larger static file) and writes `licences.html` with every licence, notice and source.
 - `plugins/shots/` holds a picture of each plug-in's own window. The texts are in `src/i18n/*/plugins.ts`.
