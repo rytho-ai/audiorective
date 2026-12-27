@@ -9,6 +9,7 @@
 "use strict";
 
 const QUANTUM = 128;
+const PAGES_PER_MB = 16; // WebAssembly memory pages of 64 KiB
 const EVENT_SLOT = 48; // bytes per input event slot (the largest event we send, clap_event_param_value)
 const MAX_EVENTS = 512;
 const SCRATCH_BYTES = 1 << 20; // for page messages and state blobs
@@ -185,7 +186,7 @@ function wasiImports(entries, memory, log) {
 
 // WebAssembly.compile validates the module before this reads the import section. Module.imports()
 // supplies the name and kind, but the binary still supplies the memory limits.
-function importedMemory(entries, bytes, imports) {
+function importedMemory(entries, bytes, imports, maxPages) {
   const memory = entries.find((entry) => entry.kind === "memory");
   if (!memory) return null;
   if (entries.filter((entry) => entry.kind !== "function").length !== 1)
@@ -224,7 +225,11 @@ function importedMemory(entries, bytes, imports) {
       if (kind !== 2 || flags > 3) throw new Error("WebCLAP imported memory must use WASM32 limits.");
       const descriptor = { initial: uint() };
       if (flags & 1) descriptor.maximum = uint();
-      if (flags & 2) descriptor.shared = true;
+      if (flags & 2) {
+        descriptor.shared = true;
+        // A browser sets the whole maximum of a shared memory aside at once, and most modules allow 2 GB. A lower maximum is a valid import.
+        descriptor.maximum = Math.max(descriptor.initial, Math.min(descriptor.maximum, maxPages));
+      }
       const supplied = new WebAssembly.Memory(descriptor);
       imports[memory.module] ??= Object.create(null);
       imports[memory.module][memory.name] = supplied;
@@ -399,7 +404,7 @@ class ClapHost extends AudioWorkletProcessor {
     this.afterMainThreadCall();
   }
 
-  async load({ bytes, pluginIndex = 0, pluginId }) {
+  async load({ bytes, pluginIndex = 0, pluginId, maxMemoryMB = 256 }) {
     const module = await WebAssembly.compile(bytes);
     const entries = WebAssembly.Module.imports(module);
     let memory = null;
@@ -408,7 +413,7 @@ class ClapHost extends AudioWorkletProcessor {
       () => memory,
       (line) => this.log(line),
     );
-    memory = importedMemory(entries, bytes, imports);
+    memory = importedMemory(entries, bytes, imports, maxMemoryMB * PAGES_PER_MB);
     const instance = await WebAssembly.instantiate(module, imports);
     const exports = instance.exports;
     memory = exports.memory ?? memory;
