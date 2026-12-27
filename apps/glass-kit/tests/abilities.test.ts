@@ -131,10 +131,17 @@ describe.each(["man", "woman"])("%s: face", (name) => {
         for (let x = -0.8; x <= 0.81; x += 0.1) {
           const line = center.y + (h.mouth.L.y - center.y) * x * x, z = center.z + (h.mouth.L.z - center.z) * x * x; // prettier-ignore
           if (from * x < -0.2) continue; // hidden by the lips themselves
+          // the rays of this place differ only in height: leave out the triangles that are to one side of all of them
+          const side = (p: THREE.Vector3) => (p.x - x * h.mouth.L.x) * Math.cos(from) - (p.z - z) * Math.sin(from);
+          const ahead: number[] = [];
+          for (let t = 0; t < points.length; t += 3) {
+            const a = side(points[t]!), b = side(points[t + 1]!), c = side(points[t + 2]!); // prettier-ignore
+            if (Math.min(a, b, c) <= 1e-9 && Math.max(a, b, c) >= -1e-9) ahead.push(t);
+          }
           for (let dy = -0.0015; dy <= 0.0015; dy += 0.00015) {
             ray.origin.set(x * h.mouth.L.x, line + dy, z).addScaledVector(ray.direction, -0.3);
             let near = Infinity;
-            for (let t = 0; t < points.length; t += 3)
+            for (const t of ahead)
               if (ray.intersectTriangle(points[t]!, points[t + 1]!, points[t + 2]!, false, hit)) near = Math.min(near, hit.distanceTo(ray.origin));
             if (near > 0.3 + z - teeth.max.z + 0.012) holes++;
           }
