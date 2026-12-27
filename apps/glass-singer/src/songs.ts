@@ -1,9 +1,11 @@
-/** The two duets. Both tunes and texts are traditional; the harmony is ours. */
-import type { Note } from "./voice/plan.js";
+/** The duets. All tunes and texts are traditional; the harmony is ours. Two are written in sounds here, those in songs-typed.json in words. */
+import typed from "./songs-typed.json";
+import type { TypedSong } from "./typed";
+import type { Note, Syllable } from "./voice/plan.js";
 import type { Body } from "./voice/singer.js";
 
-/** One sung note: MIDI pitch (0 rests), beats, the word or part of a word shown on screen, and its sounds "onset|nucleus|coda" in IPA. */
-export type Sung = readonly [midi: number, beats: number, text?: string, sounds?: string];
+/** One sung note: MIDI pitch (0 rests), beats, the word or part of a word shown on screen, and its sounds "onset|nucleus|coda" in IPA or the syllable a lyric front end wrote. */
+export type Sung = readonly [midi: number, beats: number, text?: string, sounds?: string | Syllable];
 export interface Song {
   id: string;
   title: string;
@@ -17,6 +19,7 @@ export interface Song {
 /** A note written as text, for the voice: "g ɹ|eɪ|s" is [g, ɹ] + eɪ + [s]. An empty text carries the vowel before. */
 export function toNote([midi, beats, , sounds]: Sung): Note {
   if (!midi || !sounds) return { midi, beats };
+  if (typeof sounds !== "string") return { midi, beats, syllable: sounds };
   const [onset, nucleus, coda] = sounds.split("|");
   const list = (s = "") => s.split(" ").filter(Boolean);
   return { midi, beats, syllable: { onset: list(onset), nucleus: nucleus!, coda: list(coda) } };
@@ -71,4 +74,6 @@ const grace: Song = {
     ], // prettier-ignore
   },
 };
-export const SONGS: readonly Song[] = [saints, grace];
+/** Written in their sounds: they need no dictionary. */
+export const SOUNDED: readonly Song[] = [saints, grace];
+export const SONGS: readonly (Song | TypedSong)[] = [...SOUNDED, ...(typed as unknown as TypedSong[])];

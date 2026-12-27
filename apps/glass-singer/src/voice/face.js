@@ -76,6 +76,7 @@ export class Mouth {
     this.now.tongueBodyX = tract.px(x[K.tbX]);
     this.now.tongueBodyY = tract.py(x[K.tbY]);
     this.now.tongueTipY = tract.py(x[K.ttY]);
+    this.now.tongueCurl = x[K.ttCurl];
     this.now.pitch = singer.f0;
     this.now.voiced = singer.gate > 0.25 && !open ? 1 : 0;
     this.now.loudness = singer.gate * (this.now.voiced ? 0.3 + 0.7 * Math.sqrt(Math.min(1, lip)) : 0.15);
@@ -107,6 +108,7 @@ export function faceCurves(plan, { rate = 120 } = {}) {
     "tongueBodyY",
     "tongueTipX",
     "tongueTipY",
+    "tongueCurl",
     "velum",
     "larynx",
     "foldsOpen",
@@ -143,6 +145,7 @@ export function faceCurves(plan, { rate = 120 } = {}) {
     curves.tongueBodyY[f] = tract.py(x[K.tbY]);
     curves.tongueTipX[f] = tract.px(x[K.ttX]);
     curves.tongueTipY[f] = tract.py(x[K.ttY]);
+    curves.tongueCurl[f] = x[K.ttCurl];
     curves.velum[f] = Math.max(0, Math.min(1, x[K.velum] / 0.45));
     curves.larynx[f] = x[K.larynx] * tract.k;
     curves.foldsOpen[f] = open || singer.gate < 0.05 ? 1 : 0;

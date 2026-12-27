@@ -19,6 +19,8 @@ All packages below use the `@audiorective/` scope.
 
 **Keys → MidiToCv → simulated voice → tone → hall → speakers**
 
+An agent can hand them ordinary lyrics in English, Mandarin or Japanese kana with a melody: [the front ends](./src/voice/lyrics/index.js) turn the words into sounds.
+
 [The voice](./src/voice/singer.js) is one plain file: air pressure drives two vocal folds, and the sound travels through a tube whose shape is set by jaw, lips, tongue and soft palate. [The module](./src/voice/module.ts) hands that file to a worklet for live singing. A song is [planned](./src/voice/plan.js) as gestures, computed ahead a breath at a time in [workers](./src/voice.worker.ts), and [played with the clock](./src/audio.ts).
 
 ## Patterns to Explore
