@@ -140,11 +140,11 @@ export type TrackRuntime = {
   sourceWidth?: 1 | 2;
   /** The stereo way into the strip, built the first time a device change switches the track between mono and stereo. */
   widthPath?: WidthPath;
-  /** Where the track's MIDI plays: its first WebCLAP device, or its `instruments` sampler. */
+  /** Where the track's MIDI plays: its first instrument plug-in, or its built-in instrument. */
   midi?: MidiSink;
-  /** The sampler the track plays when it has no device: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
+  /** The sampler the track plays when it has no instrument plug-in: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
   sampler?: Sampler | StoredSampler;
-  /** The patch instrument the track plays when it has no device and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */
+  /** The patch instrument the track plays when it has no instrument plug-in and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */
   patch?: PatchInstrument;
   /** The voices of the track's patch instrument (`ProjectTrack.patch`) as last applied, 0 for none, to notice a change. */
   patchVoices: number;

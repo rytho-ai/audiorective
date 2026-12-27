@@ -12,7 +12,6 @@ export const plugins = {
   "plugins.starting": "啟動中…",
   "plugins.stop": "停止下載 {name}",
   "plugins.downloadFailed": "{name} 下載失敗。請檢查網路後再試一次。",
-  "plugins.needInstrument": "這條音軌還沒有外掛樂器，先放一個才能加效果外掛。",
   "plugins.trackGone": "音軌已經被移除。",
   "plugins.unreachable": "讀不到外掛清單。請檢查網路，再打開一次「外掛」。",
   "plugins.none": "找不到符合的外掛。",

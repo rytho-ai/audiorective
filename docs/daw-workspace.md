@@ -125,7 +125,7 @@ The cell holds the instantaneous peak. `mountLevelMeter` draws its `source` as g
 
 ## Page-made instruments
 
-A MIDI track without a WebCLAP device can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
+A MIDI track without an instrument plug-in can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
 
 ```ts
 import type { SoundFactory } from "@audiorective/core";
@@ -172,11 +172,14 @@ A MIDI track can carry its own samples in the song file. `project.setTrackSample
 
 | Order | Source                               | Set by                         | In the file |
 | ----- | ------------------------------------ | ------------------------------ | ----------- |
-| 1     | The track's first WebCLAP device     | `project.addDevice`            | yes         |
+| 1     | The track's first instrument plug-in | `project.addDevice`            | yes         |
 | 2     | An `instruments` entry for the track | `WorkspaceOptions.instruments` | no          |
-| 3     | The track's saved sampler            | `project.setTrackSampler`      | yes         |
+| 3     | The track's patch                    | `project.setTrackPatch`        | yes         |
+| 4     | The track's saved sampler            | `project.setTrackSampler`      | yes         |
 
 A source lower in the table is ignored when a higher one exists. An ignored sampler stays in the song, silent in that Workspace.
+
+**Effect plug-ins.** A WebCLAP device whose `role` is `"effect"` plays no notes. It works on the sound of the source above it, in the order of `track.devices` and before the track's built-in effects. The Workspace learns the role from the plug-in itself when it loads and writes it into the song. `instrumentDevice(track)` returns the device that plays the notes, or `undefined` when a built-in source does.
 
 ### Sampler zones
 

@@ -3,7 +3,7 @@
 // keys shown on them and the MIDI note of their key. See views/editors/rhythm.ts for the model.
 import { effect, untracked } from "@audiorective/core";
 import { selectionFor } from "@audiorective/daw/selection";
-import type { MidiClip, ProjectTrack } from "@audiorective/daw/project";
+import { instrumentDevice, type MidiClip, type ProjectTrack } from "@audiorective/daw/project";
 import { mountPadGrid } from "@audiorective/widgets";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
@@ -87,7 +87,7 @@ export function mountPads(root: HTMLElement, app: App): () => void {
         project.tracks.filter((tr) => tr.kind === "midi").map((tr) => [tr.id, tr.name]),
         track?.id,
         zones.map((z) => [z.id, z.name, z.lowNote, z.highNote, z.chokeGroup ?? "", z.audio.channels[0]?.length ?? 0]),
-        track?.devices[0]?.id ?? "",
+        (track && instrumentDevice(track)?.id) ?? "",
         untracked(() => patternClip(track)?.id ?? ""),
         track ? midiClips(track).map((c) => [c.id, c.time, c.duration, c.sourceOffset]) : [],
       ]);
@@ -143,7 +143,7 @@ export function mountPads(root: HTMLElement, app: App): () => void {
     const gridHost = h("div", { class: "sg pads-grid" });
     body.append(bank, hint, gridHost);
     bd.add(() => [bank, hint, gridHost].forEach((el) => el.remove()));
-    hint.textContent = track.devices[0] ? t("pads.plugin") : t("pads.hint");
+    hint.textContent = instrumentDevice(track) ? t("pads.plugin") : t("pads.hint");
 
     const keyOf = (i: number) => PAD_KEYS[i];
     const ids = new Map(zones.map((z) => [z.id, z]));
@@ -226,7 +226,7 @@ export function mountPads(root: HTMLElement, app: App): () => void {
             select.title = ready.length ? t("pads.sample.tip") : t("pads.noSamples");
           });
           hint.dataset.empty = String(ready.length === 0);
-          hint.textContent = `${track.devices[0] ? t("pads.plugin") : t("pads.hint")}${ready.length ? "" : ` ${t("pads.noSamples")}`}`;
+          hint.textContent = `${instrumentDevice(track) ? t("pads.plugin") : t("pads.hint")}${ready.length ? "" : ` ${t("pads.noSamples")}`}`;
         });
       }),
     );

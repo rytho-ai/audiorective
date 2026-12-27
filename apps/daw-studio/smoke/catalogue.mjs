@@ -2,14 +2,14 @@
 //  - always: every plug-in of the catalogue has its picture, group and text in both languages; without the files the panel says how to get them
 //  - an instrument makes a track of its own on an empty song, takes the place of a MIDI track's plug-in, and leaves its effects alone
 //  - an effect goes to the end of the chain, by button and by drag; an instrument dropped on an audio track does nothing
-//  - a MIDI track that plays its built-in instrument refuses an effect, which would make it silent; it takes one once a plug-in plays it
+//  - an effect on a MIDI track with a built-in instrument works on its sound, which an instrument plug-in replaces
 //  - a slow download counts in the button without drawing the rows again; a song opened meanwhile stays as it is
 //  - search, groups, the about popover, the licence page; a saved song loads its plug-ins again without asking
 //   node smoke/catalogue.mjs            needs the bundles mno, tapa and signalsmith-basics: node plugins/fetch.mjs [names]
 //   node smoke/catalogue.mjs all 1/4    adds every installed plug-in once, here the first quarter of them, on a large and a small page
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { assert, loadCatalogue, newEmptySong, reloadStudio, run, studioRoot, waitToast } from "./lib.mjs";
+import { assert, loadCatalogue, newEmptySong, reloadStudio, renderRange, run, studioRoot, waitToast } from "./lib.mjs";
 
 const read = (file) => JSON.parse(readFileSync(resolve(studioRoot, file), "utf8"));
 const { plugins, bundles } = read("plugins/catalog.json");
@@ -153,33 +153,6 @@ async function catalogue({ newStudio, server, url }) {
   assert.equal((await devices(page)).length, 3, "one Undo step brings the old instrument back");
   await closeWindows(page);
 
-  // ---- a track that plays its built-in instrument: an effect would silence it, so it is refused until a plug-in plays the track
-  await page.locator('[data-role="add-midi"]').click();
-  await page.waitForFunction(() => window.app.project.tracks.length === 2);
-  await page.locator('[data-tab="inst"]').click();
-  await page.locator('[data-role="swap"]').first().click();
-  await page.waitForFunction(() => window.app.project.tracks[1].sampler);
-  await page.locator('[data-tab="plug"]').click();
-  assert.equal(await row(page, "basics-crunch").locator('[data-role="add-plugin"]').isDisabled(), true, "no effect over a built-in instrument");
-  assert.equal(await page.locator('[data-role="plugin-why"]').innerText(), zh["plugins.needInstrument"], "and the panel says why");
-  const midi = page.locator(`.arr-lane[data-track-id="${await page.evaluate(() => window.app.project.tracks[1].id)}"]`);
-  await row(page, "basics-crunch").dragTo(midi);
-  assert.equal((await devices(page, 1)).length, 0, "nor by drag");
-  await row(page, "tapa").dragTo(midi);
-  await page.waitForFunction(() => window.app.project.tracks[1].devices.length === 1, null, { timeout: 30_000 });
-  await ready(page);
-  assert.equal(await row(page, "basics-crunch").locator('[data-role="add-plugin"]').isDisabled(), false, "a plug-in instrument takes effects");
-  await closeWindows(page);
-  for (const left of [1, 0]) {
-    await page.locator('[data-role="undo"]').click(); // the plug-in, then the built-in instrument
-    await page.waitForFunction(
-      (n) => !window.app.project.tracks[1].devices.length && (n ? 1 : 0) === (window.app.project.tracks[1].sampler ? 1 : 0),
-      left,
-    );
-  }
-  await page.locator('[data-role="undo"]').click();
-  await page.waitForFunction(() => window.app.project.tracks.length === 1);
-
   // ---- drag: an effect onto an audio track; an instrument there does nothing
   await page.locator('[data-role="add-audio"]').click();
   await page.waitForFunction(() => window.app.project.tracks.length === 2);
@@ -191,6 +164,30 @@ async function catalogue({ newStudio, server, url }) {
   await row(page, "tapa").dragTo(audio);
   assert.equal(await page.evaluate(() => document.querySelectorAll(".br-drop-ok, .br-drop-bad").length), 0, "the marks go away");
   assert.deepEqual([(await devices(page, 1)).length, await page.evaluate(() => window.app.project.tracks.length)], [1, 2]);
+
+  // ---- the demo's drums play a built-in sampler: an effect works on that sound, an instrument plug-in replaces it
+  const demo = await newStudio();
+  const drums = await demo.evaluate(() => {
+    const track = window.app.project.tracks.find(({ kind, sampler }) => kind === "midi" && sampler);
+    window.app.ui.selectedTrackId.value = track.id;
+    window.app.ui.dock.value = "devices";
+    return track.id;
+  });
+  await openPanel(demo);
+  const heard = async () => (await renderRange(demo, { startBeat: 0, endBeat: 8 }, [drums])).rms;
+  const dry = await heard();
+  assert.ok(dry > 0.001, `the drums sound: ${dry}`);
+  await row(demo, "basics-reverb").dragTo(demo.locator(`.arr-lane[data-track-id="${drums}"]`));
+  await demo.waitForFunction((id) => window.app.project.tracks.find((track) => track.id === id).devices.length === 1, drums, { timeout: 30_000 });
+  await ready(demo);
+  await closeWindows(demo);
+  const wet = await heard();
+  assert.ok(wet > dry / 4 && Math.abs(wet - dry) > dry / 50, `the effect is heard on the drums: ${dry} -> ${wet}`);
+  assert.equal(await demo.locator('[data-role="sampler-replaced"]').count(), 0, "the sampler still plays");
+  await add(demo, "tapa");
+  await demo.locator('[data-role="sampler-replaced"]').waitFor();
+  assert.match(await demo.locator('[data-role="sampler-replaced"]').innerText(), /Tapa/);
+  await demo.context().close();
 
   // ---- search, groups, and nothing found
   const rows = () => page.locator("[data-plugin]").evaluateAll((all) => all.map((el) => el.dataset.plugin));

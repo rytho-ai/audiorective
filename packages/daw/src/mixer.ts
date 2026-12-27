@@ -56,11 +56,11 @@ const MAX_COMPENSATION_SECONDS = 1;
 /** What the mixer reports to its Workspace: a warning message, and the master output's total lag in samples. */
 export type MixerReport = Readonly<{ warn: WarnFn; latency(samples: number, own: ReadonlyMap<string, number>): void }>;
 
-/** A track's own processing latency in samples: its WebCLAP hosts plus its effects. Tracked. */
-export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "effects">): number {
-  let total = runtime.effects.latency;
-  for (const host of runtime.hosts.values()) total += host.latency.value;
-  return total;
+/** A track's own processing latency in samples: its WebCLAP hosts plus its effects. The sound of an instrument plug-in does not pass the hosts in front of it. Tracked. */
+export function ownLatency(runtime: Pick<TrackRuntime, "hosts" | "effects" | "midi">): number {
+  const hosts = [...runtime.hosts.values()];
+  const player = hosts.findIndex((host) => host === runtime.midi);
+  return hosts.slice(Math.max(0, player)).reduce((total, host) => total + host.latency.value, runtime.effects.latency);
 }
 
 /**

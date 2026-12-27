@@ -948,7 +948,7 @@ function prepareDawProject(
           deviceName: device.name,
           deviceVendor: device.vendor,
           pluginVersion: device.version,
-          deviceRole: track.kind === "midi" ? "instrument" : "audioFX",
+          deviceRole: track.kind === "midi" && device.role !== "effect" ? "instrument" : "audioFX",
           loaded: true,
         });
         // The parameter table is the song's own values for the plug-in's parameters (other applications can read them); `parameterID` is the CLAP parameter ID.
@@ -2405,7 +2405,8 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             validProjectId(id) &&
             !project.tracks.some((item) => item.devices.some((device) => device.id === id)) &&
             plugin.hasAttribute("deviceID") &&
-            role === (modelKind === "midi" ? "instrument" : "audioFX") &&
+            // An effect that another application has on an instrument track stays in the file only, as nothing here could load it.
+            (role === "instrument" ? modelKind === "midi" : role === "audioFX" && (modelKind !== "midi" || !!hostManifest?.devices[id])) &&
             !effects.length &&
             !skippedEffect &&
             (!enabled || boolText(enabled.getAttribute("value")) !== false) &&
@@ -2453,6 +2454,7 @@ function parseProjectEntries(entries: ArchiveEntries, kept: string[], browserAud
             vendor: plugin.getAttribute("deviceVendor") ?? "",
             version: plugin.getAttribute("pluginVersion") ?? "",
             bundleUrl: location?.kind === "webclap" && typeof location.bundleUrl === "string" ? location.bundleUrl : "",
+            role: role === "instrument" ? "instrument" : "effect",
             state,
             parameters,
           });

@@ -17,6 +17,16 @@ const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
 const oxo = "/@fs" + new URL("../../../apps/daw-studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+/** An effect with its `mix` at 0, which hands the sound on unchanged. */
+const dry = {
+  kind: "webclap",
+  pluginId: "uk.co.signalsmith.basics.freq-shifter",
+  name: "Shifter",
+  vendor: "",
+  version: "",
+  bundleUrl: "/@fs" + new URL("../../../apps/daw-studio/public/plugin/signalsmith-basics.wclap", import.meta.url).pathname.replace(/^\/@fs/, ""),
+  parameters: [{ id: "1223226259", name: "mix", min: 0, max: 1, default: 1, value: 0 }],
+} as const;
 
 /** First difference may be this many times the steady signal's own largest slope; second difference likewise. */
 const JUMP1_LIMIT = 3;
@@ -412,6 +422,13 @@ const heldStereo: SoundFactory = (context, hit) => {
   const panner = new StereoPannerNode(context);
   voice.output.connect(panner);
   return { output: panner, sources: voice.sources };
+};
+
+/** The held sound on the left side only, so a moment in mono is heard on the right. */
+const heldLeft: SoundFactory = (context, hit) => {
+  const voice = heldStereo(context, hit) as { output: StereoPannerNode; sources: AudioScheduledSourceNode[] };
+  voice.output.pan.value = -1;
+  return voice;
 };
 
 /** A held 250 Hz note (380 beats in a 400-beat clip placed at `beat`) through a sine sound, and a short 67 later in the clip. */
@@ -875,6 +892,49 @@ register([
         limit2: 10,
         quiet: true,
         act: async (rig) => void (await rig.workspace.addWebClapDevice(rig.ids.stereo, oxo)),
+      },
+    ],
+  },
+  {
+    name: "WebCLAP effect on the sound of a built-in instrument",
+    setup: () => midiSong(),
+    edits: [
+      {
+        // Without a mix the plug-in hands the sound on as it is, so the note must go on as if nothing had happened.
+        name: "add then remove an effect under a held note",
+        expect: "clean",
+        judge: ["master"],
+        reps: 2,
+        steps: 2,
+        interval: 300,
+        act: async (rig, _rep, step) => {
+          if (step === 1) return removeDevice(rig);
+          rig.memory.device = rig.project.edit("Add effect", () => rig.project.addDevice(rig.ids.m, dry));
+          await rig.workspace.flush();
+        },
+      },
+    ],
+  },
+  {
+    name: "WebCLAP effect that a stereo built-in instrument had from the start",
+    setup: () => {
+      const song = midiSong();
+      const device = song.project.addDevice(song.ids.m, dry);
+      return { ...song, options: { instruments: { [song.ids.m]: { sound: heldLeft } } }, prepare: async (rig) => void (rig.memory.device = device) };
+    },
+    edits: [
+      {
+        // Nothing measured the sound's width while the song was opened, so the removal has to.
+        name: "remove it, then add it again, under a held note",
+        expect: "clean",
+        judge: ["master"],
+        steps: 2,
+        interval: 300,
+        act: async (rig, _rep, step) => {
+          if (step === 0) return removeDevice(rig);
+          rig.project.edit("Add effect", () => rig.project.addDevice(rig.ids.m, dry));
+          await rig.workspace.flush();
+        },
       },
     ],
   },

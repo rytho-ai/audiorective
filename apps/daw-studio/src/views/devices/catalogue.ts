@@ -1,7 +1,7 @@
 // The studio's own plug-ins: what plugins/catalog.json lists and plugins/fetch.mjs has put beside the app.
 import { WebClapHost, type WebClapDescriptor } from "@audiorective/host/webclap";
 import { cell, effect, untracked } from "@audiorective/core";
-import type { ProjectTrack } from "@audiorective/daw";
+import type { DeviceRole, ProjectDevice, ProjectTrack } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { t, type MsgId } from "../../i18n";
 import { toast } from "../../io/toast";
@@ -93,25 +93,15 @@ async function identify(app: App, plugin: CataloguePlugin): Promise<WebClapDescr
   return probe.descriptor;
 }
 
-const kinds = new Map(catalog.plugins.map((plugin) => [plugin.clapId, plugin.kind]));
-/** Whether a plug-in makes its MIDI track's sound. One that is not loaded and not in the catalogue does when it is first, where the engine sends the notes. */
-const isInstrument = (app: App, track: ProjectTrack, device: ProjectTrack["devices"][number]): boolean => {
-  const features = app.ws.host(device.id)?.descriptor.features;
-  if (features) return features.includes("instrument");
-  const kind = kinds.get(device.pluginId);
-  return kind ? kind === "instrument" : track.devices[0] === device;
-};
+const roleOf = (plugin: CataloguePlugin) => plugin.kind as DeviceRole;
+const known = new Map(catalog.plugins.map((plugin) => [plugin.clapId, roleOf(plugin)]));
+/** Whether a plug-in makes its track's sound. A song saved before roles existed calls every plug-in an instrument until it is loaded, so the catalogue is asked first. */
+const isInstrument = (device: ProjectDevice): boolean => (known.get(device.pluginId) ?? device.role) !== "effect";
 
-/**
- * Where a plug-in goes: onto the track, onto a new one, or nowhere, with the text that says why.
- * An instrument takes the place of a MIDI track's sound. An effect needs a sound that a plug-in makes: as soon as a MIDI track has any
- * plug-in, the engine plays its notes into the first one and leaves the built-in instrument out, so an effect alone would make it silent.
- */
-export function placeFor(app: App, plugin: CataloguePlugin, track: ProjectTrack | null | undefined): "track" | "new" | { refused: MsgId } {
+/** Where a plug-in goes: onto the track, onto a new one, or nowhere, with the text that says why. An instrument takes the place of a MIDI track's sound. */
+export function placeFor(plugin: CataloguePlugin, track: ProjectTrack | null | undefined): "track" | "new" | { refused: MsgId } {
   if (plugin.kind === "instrument") return track?.kind === "midi" ? "track" : "new";
-  if (!track) return { refused: "browser.needTrack" };
-  if (track.kind === "midi" && !track.devices.some((device) => isInstrument(app, track, device))) return { refused: "plugins.needInstrument" };
-  return "track";
+  return track ? "track" : { refused: "browser.needTrack" };
 }
 
 /**
@@ -122,7 +112,7 @@ export async function addFromCatalogue(app: App, plugin: CataloguePlugin, trackI
   if (untracked(() => adding.value)) return;
   const { project } = app;
   const target = () => project.tracks.find((track) => track.id === trackId);
-  const place = placeFor(app, plugin, target());
+  const place = placeFor(plugin, target());
   adding.value = { slug: plugin.slug, percent: 0 };
   const control = (running = new AbortController());
   const leave = effect(() => void (app.project !== project && control.abort(STOPPED))); // another song was opened
@@ -144,11 +134,18 @@ export async function addFromCatalogue(app: App, plugin: CataloguePlugin, trackI
       t("plugins.undo", { name: plugin.name }),
       () => {
         const track = into ?? project.addTrack(plugin.name, "midi");
-        const before =
-          plugin.kind === "instrument" ? track.devices.filter((device) => isInstrument(app, track, device)).map((device) => device.id) : [];
-        const device = project.addDevice(track.id, { kind: "webclap", pluginId, name, vendor, version, bundleUrl: bundleUrl(plugin) });
+        const before = plugin.kind === "instrument" ? track.devices.find(isInstrument) : undefined;
+        const device = project.addDevice(track.id, {
+          kind: "webclap",
+          pluginId,
+          name,
+          vendor,
+          version,
+          bundleUrl: bundleUrl(plugin),
+          role: roleOf(plugin),
+        });
         if (plugin.kind === "instrument") project.moveDevice(device.id, 0);
-        for (const id of before) project.removeDevice(id);
+        if (before) project.removeDevice(before.id);
         return { deviceId: device.id, track };
       },
       { author: app.author },

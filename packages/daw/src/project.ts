@@ -1,5 +1,5 @@
 /** The Project model and its pure helpers. Loads without a DOM or AudioContext. */
-export { Project, MidiClip, audioClipTimeMap } from "./model";
+export { Project, MidiClip, audioClipTimeMap, instrumentDevice } from "./model";
 export {
   normalizeClipWarp,
   placeClipWarp,
@@ -56,6 +56,7 @@ export type {
   TrackRouting,
   ProjectSend,
   NewDevice,
+  DeviceRole,
   ProjectDevice,
   WebClapDevice,
 } from "./model";
