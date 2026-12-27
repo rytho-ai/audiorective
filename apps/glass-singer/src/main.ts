@@ -12,6 +12,7 @@ import { serveAgent } from "../../glass-kit/src/agent";
 import { installInput, openMidi } from "./input";
 import { Performer, type Part } from "./performer";
 import { SONGS, toNote, type Song } from "./songs";
+import { isTyped, readTyped, type TypedSong } from "./typed";
 import { createTheatre, VIEWS, type ViewName } from "./theatre";
 import { planSong } from "./voice/plan.js";
 import type { FaceCurves } from "./voice/face.js";
@@ -44,7 +45,7 @@ interface Ready {
   sound: Record<Body, Finished>;
   duration: number;
 }
-let song = SONGS[0]!;
+let song: Song | TypedSong = SONGS[0]!;
 let ready: Ready | undefined;
 let job = 0;
 /** `held` shows one instant chosen through window.glass. */
@@ -64,7 +65,7 @@ function faces(plan: Part["plan"]): Promise<FaceCurves> {
 /** Start as soon as the piece is learned: set when a change interrupts the song, taken back by Stop and by singing oneself. */
 let eager = false;
 /** Learns a piece. Resolves to false when another piece was asked for meanwhile or it could not be learned. */
-async function learn(next: Song): Promise<boolean> {
+async function learn(next: Song | TypedSong): Promise<boolean> {
   const mine = job + 1;
   try {
     return await rehearse(next);
@@ -78,13 +79,15 @@ async function learn(next: Song): Promise<boolean> {
     return false;
   }
 }
-async function rehearse(next: Song): Promise<boolean> {
-  const mine = ++job, key = `${next.id} ${next.bpm}`; // prettier-ignore
+async function rehearse(asked: Song | TypedSong): Promise<boolean> {
+  const mine = ++job, key = `${asked.id} ${asked.bpm}`; // prettier-ignore
   stop();
-  song = next;
+  song = asked;
   play.disabled = true;
   let done = kept.get(key);
   if (!done) {
+    const next = isTyped(asked) ? await readTyped(asked) : asked;
+    if (mine !== job) return false;
     const plans = Object.fromEntries(BODIES.map((b) => [b, planSong(next.parts[b].map(toNote), { bpm: next.bpm, body: b })])) as Record<
       Body,
       Part["plan"]
@@ -112,10 +115,10 @@ async function rehearse(next: Song): Promise<boolean> {
   }
   if (mine !== job) return false;
   ready = done;
-  audio.clock.bpm.value = next.bpm;
+  audio.clock.bpm.value = asked.bpm;
   audio.parts = done.sound;
   for (const b of BODIES) singers[b].part = done.parts[b];
-  words.load(next, done.parts);
+  words.load(done.song, done.parts);
   play.disabled = false;
   hint.textContent = "Press a singer and move: up is higher, sideways changes the vowel.";
   return true;
@@ -181,7 +184,7 @@ const showView = menu($("camera"), "Camera", Object.keys(VIEWS) as ViewName[], (
 const tempo = $<HTMLInputElement>("bpm"), speed = () => ($("speed").textContent = `${tempo.value} BPM`); // prettier-ignore
 let base = song;
 /** Takes up a piece and plays on when one was playing. */
-async function change(next: Song) {
+async function change(next: Song | TypedSong) {
   if (mode === "song") eager = true;
   tempo.value = String(next.bpm);
   speed();

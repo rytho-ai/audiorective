@@ -16,6 +16,8 @@ export interface FaceCurves {
   tongueBodyY: Float32Array;
   tongueTipX: Float32Array;
   tongueTipY: Float32Array;
+  /** 0 flat, 1 the tip curled back (retroflex consonants, r) */
+  tongueCurl: Float32Array;
   /** 0 shut, 1 fully lowered (nasal) */
   velum: Float32Array;
   /** larynx height offset, cm */
@@ -50,6 +52,7 @@ export interface MouthNow {
   tongueBodyX: number;
   tongueBodyY: number;
   tongueTipY: number;
+  tongueCurl: number;
   pitch: number;
   voiced: number;
   loudness: number;
