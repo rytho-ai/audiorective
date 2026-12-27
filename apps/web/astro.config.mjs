@@ -48,7 +48,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: "Audiorective",
-      favicon: "/favicon.png",
+      favicon: "/favicon.svg",
       // The white logo is for the dark theme, the black one for the light theme.
       logo: { dark: "./src/assets/rytho-logo-white.png", light: "./src/assets/rytho-logo-black.png", alt: "Rytho.ai" },
       head: [

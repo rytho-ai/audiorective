@@ -53,6 +53,8 @@ describe("commands called inside an effect do not subscribe it", () => {
       launcher.playChain([0]);
       launcher.insertScene(1);
       launcher.removeScene(1);
+      launcher.addTrack("extra");
+      launcher.removeTrack("extra");
       launcher.stopAll();
       launcher.cancelQueued();
       const onStarted = () => {};
@@ -173,6 +175,10 @@ describe("public readers are tracked", () => {
     await expectTracked(
       () => launcher.scenes.length,
       () => launcher.insertScene(1),
+    );
+    await expectTracked(
+      () => Object.keys(launcher.tracks).join(),
+      () => launcher.addTrack("added"),
     );
     await expectTracked(
       () => launcher.scenes.map((s) => s.name).join(),

@@ -1,12 +1,13 @@
 // Device panel (dock tab 裝置): the selected track's instrument (saved sampler zones) and its effect chain.
 import { cell, effect, untracked } from "@audiorective/core";
-import { effectDeviceId, type ProjectTrack } from "@audiorective/daw/project";
+import { effectDeviceId, instrumentDevice, type ProjectTrack } from "@audiorective/daw/project";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { trackColor } from "../../colors";
 import { toast } from "../../io/toast";
 import { auditionNote } from "../editors/audition";
 import { t } from "../../i18n";
+import { browsePlugins } from "./browser";
 import { mountControl } from "./controls";
 import { openMenu } from "./menu";
 import { macroCard, macroOwner, outputMonitor, responsePlot, eqFields } from "./fx-panels";
@@ -105,7 +106,7 @@ export function mountDevices(root: HTMLElement, app: App): () => void {
               ? `patch:${track.patch.voices}:${track.patch.patch.modules.length}:${track.patch.parameters.map((row) => row.id).join(",")}`
               : "-",
             track.sampler?.zones.map((z) => z.id).join(",") ?? "-",
-            track.devices.map((x) => x.id).join(","),
+            track.devices.map((x) => `${x.id}:${x.role}`).join(","),
             JSON.stringify(track.effectMacros.map((m) => [m.id, m.label, m.targets.map((t) => `${t.slotId}.${t.parameter}`)])),
             // the structure of the modulation (depths and params move in place): modulators, cables and which knob each route moves
             JSON.stringify([
@@ -158,10 +159,8 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     text: t("devices.panel.addPlugin"),
     title: t("devices.panel.addPluginTitle"),
     "aria-label": t("devices.panel.addPluginAria"),
-    "data-role": "plugin-open-picker",
-    onclick: () => {
-      pickerOpen.value = !pickerOpen.value;
-    },
+    "data-role": "plugin-browse",
+    onclick: () => browsePlugins(app, trackId),
   });
   host.append(
     h(
@@ -197,7 +196,6 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
   d.add(
     effect(() => {
       const open = pickerOpen.value;
-      pluginBtn.setAttribute("aria-pressed", String(open));
       picker?.remove();
       picker = null;
       if (open) {
@@ -206,18 +204,16 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
       }
     }),
   );
-  const hasPlugins = track.devices.length > 0;
-  if (!(hasPlugins && track.kind === "midi" && !track.sampler)) body.append(inst);
+  const player = instrumentDevice(track); // effect plug-ins work on the built-in sound and replace nothing
+  if (!(player && !track.sampler)) body.append(inst);
   if (track.kind === "midi" && track.patch) {
-    // the track plays its patch (a WebCLAP device in front of it takes the notes instead, as for a sampler)
+    // the track plays its patch (an instrument plug-in takes the notes instead, as for a sampler)
     inst.remove();
     const card = patchInstrumentCard(app, track, color, d);
     body.prepend(card);
-    if (hasPlugins) {
+    if (player) {
       card.classList.add("replaced");
-      card.append(
-        h("div", { class: "dv-replaced", "data-role": "patch-replaced", text: t("devices.inst.replaced", { name: track.devices[0]!.name }) }),
-      );
+      card.append(h("div", { class: "dv-replaced", "data-role": "patch-replaced", text: t("devices.inst.replaced", { name: player.name }) }));
     }
   } else if (track.kind === "midi" && track.sampler) {
     inst.append(
@@ -228,12 +224,10 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
         h("span", { class: "dv-sub", text: t("devices.inst.zones", { n: track.sampler.zones.length }) }),
       ),
     );
-    // the track plays its first WebCLAP device in place of the sampler (docs/mcp.md, setTrackSampler)
-    if (hasPlugins) {
+    // the track plays its first instrument plug-in in place of the sampler (docs/mcp.md, setTrackSampler)
+    if (player) {
       inst.classList.add("replaced");
-      inst.append(
-        h("div", { class: "dv-replaced", "data-role": "sampler-replaced", text: t("devices.inst.replaced", { name: track.devices[0]!.name }) }),
-      );
+      inst.append(h("div", { class: "dv-replaced", "data-role": "sampler-replaced", text: t("devices.inst.replaced", { name: player.name }) }));
     }
     const list = h("div", { class: "dv-zones" });
     inst.append(

@@ -3,6 +3,7 @@
 //      buttons (an enum of their ids) and `list_commands`; every command is reachable, none is hand-listed here
 //   2. read state: `describe_booth`, `get_levels`, `search_library`
 //   3. things a button press cannot express: `load_track` (waits for the grid), `set_playing`, `set_sync`, `blend` (a timed crossfade)
+//      and a whole mix planned in advance (`match_tempo`, `beat_times`, `schedule_mix`, `cancel_mix`: mix-tools.ts)
 // plus `describe_params` / `set_params` for the mixer params (`paramTools`). No tool rejects: a bad call is an `isError` result whose
 // text says what is wrong and what is allowed.
 import { audioBlockedResult, paramTools, type McpTool, type McpToolResult, type ParamLikeRegistry } from "@audiorective/mcp/page";
@@ -11,6 +12,9 @@ import type { ArgSpec, CommandDef } from "../../core/commands";
 import { keyState } from "../../engine/key";
 import type { DeckCtl } from "../../state/deckctl";
 import type { TrackEntry } from "../../state/tracks";
+import { trackInfo } from "../library/api";
+import { levelSettled } from "../settings-pages/autogain";
+import { mixState, mixTools } from "./mix-tools";
 
 type Json = Record<string, unknown>;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -173,6 +177,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
       track: t ? { id: t.id, title: t.title, artist: t.artist, duration: t.duration ?? null } : null,
       playing: ctl.deck.cells.playing.value,
       position: r3(ctl.deck.positionAt()),
+      secondsLeft: t ? r3(Math.max(0, ctl.deck.duration - ctl.deck.positionAt()) / ctl.deck.effectiveRate) : null,
       bpm: ctl.bpm === null ? null : r3(ctl.bpm),
       effectiveBpm: ctl.effectiveBpm === null ? null : r3(ctl.effectiveBpm),
       key: keyState(ctl.key.value),
@@ -194,13 +199,16 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
       error: ctl.error.value,
       ...heard(ctl),
       fader: r3(ctl.strip.channel.params.gain.value),
+      trimDb: r3(ctl.strip.params.trimDb.value),
+      eqDb: { low: r3(ctl.strip.params.low.value), mid: r3(ctl.strip.params.mid.value), high: r3(ctl.strip.params.high.value) },
+      filter: r3(ctl.strip.params.color.value),
     };
   };
 
   const describeBooth: McpTool = {
     name: "describe_booth",
     description:
-      "The whole booth now: both decks (track, play state, BPM, musical key, tempo, sync, loop, cues, analysis, levels), crossfader and curve, FX, master level, the running blend, the last notice. Read this before acting.",
+      "The whole booth now: both decks (track, play state, BPM, musical key, tempo, sync, loop, cues, analysis, levels, TRIM, EQ and filter), crossfader and curve, FX, master level, the running blend, the scheduled mix, the last notice. Read this before acting.",
     inputSchema: objectSchema({}),
     call: async () =>
       ok({
@@ -211,6 +219,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
         fx: { ...app.engine.fx.state, target: [...app.engine.fx.state.target] },
         masterLevelDb: level(app.engine.master.cells.level.value),
         blend: blendInfo(),
+        mix: mixState(app),
         notice: app.notice.value ? { text: app.notice.value.text, kind: app.notice.value.kind } : null,
         libraryTracks: app.library.value.length,
       }),
@@ -243,14 +252,19 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
     },
   };
 
-  const rowOf = (e: TrackEntry) => ({
-    id: e.id,
-    title: e.title,
-    artist: e.artist,
-    duration: e.duration ?? null,
-    crates: e.crates,
-    onDeck: [app.A, app.B].filter((c) => c.track.value?.id === e.id).map((c) => c.id),
-  });
+  const rowOf = (e: TrackEntry) => {
+    const { bpm, key } = trackInfo(app, e);
+    return {
+      id: e.id,
+      title: e.title,
+      artist: e.artist,
+      bpm: bpm === null ? null : r3(bpm),
+      key: keyState(key),
+      duration: e.duration ?? null,
+      crates: e.crates,
+      onDeck: [app.A, app.B].filter((c) => c.track.value?.id === e.id).map((c) => c.id),
+    };
+  };
   const find = (query: string, crate?: string) => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return app.library.value.filter((e) => {
@@ -262,7 +276,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
   const searchLibrary: McpTool = {
     name: "search_library",
     description:
-      "Search the library by words in title or artist (all words must match; empty lists everything), optionally within a crate. Returns ids for load_track.",
+      "Search the library by words in title or artist (all words must match; empty lists everything), optionally within a crate. Returns ids for load_track, with BPM and key once a track is analysed (null before).",
     inputSchema: objectSchema({ query: { type: "string" }, crate: { type: "string" }, limit: { type: "integer", minimum: 1, maximum: 100 } }),
     call: async (a) => {
       const q = isRecord(a) ? a : {};
@@ -281,7 +295,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
   const loadTrack: McpTool = {
     name: "load_track",
     description:
-      "Load a library track onto a deck and (by default) wait until its beat grid is ready, so SYNC works right after. Give trackId (from search_library) or query (must match exactly one track). A deck that is playing refuses: pause it first.",
+      "Load a library track onto a deck and (by default) wait until its beat grid is ready, so SYNC works right after. Auto gain has levelled it by then (trimDb), so tracks match in loudness without touching TRIM. Give trackId (from search_library) or query (must match exactly one track). A deck that is playing refuses: pause it first.",
     inputSchema: objectSchema(
       {
         deck: { type: "string", enum: ["A", "B"] },
@@ -319,6 +333,9 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
         const until = performance.now() + (typeof a.timeoutSec === "number" ? a.timeoutSec : 60) * 1000;
         while (performance.now() < until && ctl.bpm === null && !["failed", "cancelled"].includes(ctl.analysis.value.kind)) await wait(200);
       }
+      // until auto gain has measured it, TRIM still shows the level of the track before
+      const settled = performance.now() + 10_000;
+      while (performance.now() < settled && !levelSettled(app, ctl)) await wait(50);
       const s = deckState(ctl);
       const note =
         ctl.bpm === null
@@ -389,6 +406,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
       const bars = a.bars === undefined ? 16 : a.bars;
       if (typeof bars !== "number" || !Number.isInteger(bars) || bars < 1 || bars > 64) return fail('"bars" must be an integer from 1 to 64.');
       if (!target.track.value) return fail(`Deck ${target.id} has no track loaded. Use load_track first.`);
+      if (app.mix.running.value) return fail("A scheduled mix is running and may move the crossfader. Use cancel_mix first.");
       if (!target.deck.cells.playing.value) {
         if (a.startTarget !== true)
           return fail(
@@ -486,6 +504,7 @@ export function buildTools(app: App, onCall: (tool: string) => void): BoothTools
     blendStop,
     listCommands,
     press,
+    ...mixTools(app, { ok, fail, deckOf }, stopBlend),
     ...generated,
     ...mixer,
   ];

@@ -7,7 +7,8 @@
     "dev": "vite --host 127.0.0.1 --port 5391 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "smoke:variants": "node smoke/variants.mjs"
+    "smoke:variants": "node smoke/variants.mjs",
+    "smoke:mix": "node smoke/mix.mjs"
   },
   "dependencies": {
     "@audiorective/analysis": "workspace:^",

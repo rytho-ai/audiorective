@@ -2,16 +2,18 @@ import type { McpTool, McpToolResult } from "@audiorective/daw/mcp";
 import type { App } from "../../app";
 import { AGENT } from "../assistant/agent";
 import { t } from "../../i18n";
+import { toast } from "../../io/toast";
+import { activeTheme, THEME_IDS } from "../../theme";
 import { beatGridsExtension, bpmOf } from "../wave/beat-grid";
 import { detectClipBeats } from "../wave/clip-beats";
 import { planAutoWarp, putWarp } from "../wave/warp-edit";
 import { addComment, allComments, barLabel, replyTo, setResolved, type Comment } from "../comments/model";
 
-/** The comment tools an external agent gets next to the library's tools: they edit `studio.comments` as the assistant, one Undo step each. */
+/** The studio's own tools next to the library's: the comment tools (one Undo step each, as the assistant), `analyze_beats` and `set_skin`. */
 
-const ok = (value: unknown): McpToolResult => ({ content: JSON.stringify(value, null, 2), data: value });
-const fail = (message: string): McpToolResult => ({ content: message, isError: true });
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const ok = (value: unknown): McpToolResult => ({ content: JSON.stringify(value, null, 2), data: value });
+export const fail = (message: string): McpToolResult => ({ content: message, isError: true });
+export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 
 /** Reads `key` as a finite number (or absent); a string is an error message. */
@@ -24,7 +26,7 @@ function num(args: Record<string, unknown>, key: string, opts: { min?: number; i
   return v;
 }
 
-const unknownFields = (args: Record<string, unknown>, allowed: readonly string[]): string | undefined => {
+export const unknownFields = (args: Record<string, unknown>, allowed: readonly string[]): string | undefined => {
   const extra = Object.keys(args).find((k) => !allowed.includes(k));
   return extra === undefined ? undefined : `Unknown field "${extra}"; allowed: ${allowed.join(", ")}.`;
 };
@@ -292,4 +294,43 @@ export function beatTools(app: App): McpTool[] {
     },
   };
   return [analyzeBeats];
+}
+
+/** `set_skin`: the look of the studio, the same choice as the skin buttons. It is a browser preference, never part of the song. */
+export function skinTools(app: App): McpTool[] {
+  const choices: readonly string[] = [...THEME_IDS, "system"];
+  const nameOf = (id: string) => t(`settings.theme.${id as (typeof THEME_IDS)[number] | "system"}`);
+  const setSkin: McpTool = {
+    name: "set_skin",
+    category: "edit",
+    description: `Read or change the studio's skin (its colors and waveform style). Without \`skin\` it only reports the current choice, the skin on screen and the available skins. With \`skin\` (${choices.join(", ")}; "system" follows the computer's light or dark mode) it changes it; do that only when the person asks. It is a preference of this browser, not part of the song, so the \`undo\` tool and the song's Undo history do not take it back: call again with \`previous\` to restore it.`,
+    inputSchema: {
+      type: "object",
+      properties: { skin: { type: "string", enum: [...choices], description: "The skin to switch to; leave out to only read." } },
+    },
+    async call(raw) {
+      const args = raw === undefined ? {} : raw;
+      if (!isRecord(args)) return fail("Arguments must be an object.");
+      const extra = unknownFields(args, ["skin"]);
+      if (extra) return fail(extra);
+      const theme = app.settings.theme;
+      const skin = args.skin;
+      if (skin === undefined)
+        return ok({ status: "read", skin: theme.value, active: activeTheme(), skins: choices.map((id) => ({ id, name: nameOf(id) })) });
+      if (typeof skin !== "string" || !choices.includes(skin))
+        return fail(`No skin ${JSON.stringify(skin)}. Set "skin" to one of: ${choices.join(", ")}.`);
+      if (theme.value === skin) return ok({ status: "noop", skin, active: activeTheme() });
+      const previous = theme.value;
+      theme.value = skin as typeof previous;
+      toast(t("assistant.skinChanged", { skin: nameOf(skin) }), "info", 6000, {
+        label: t("browser.undo"),
+        // a skin the person picked in the meantime stands
+        run: () => {
+          if (theme.value === skin) theme.value = previous;
+        },
+      });
+      return ok({ status: "applied", skin, active: activeTheme(), previous });
+    },
+  };
+  return [setSkin];
 }

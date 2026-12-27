@@ -4,9 +4,10 @@ import { MidiToCv } from "@audiorective/midi/web";
 import { AudioOut, createRack, type Patch } from "../src";
 
 const RATE = 48000;
-const open: Array<() => void> = [];
-afterEach(() => {
-  while (open.length) open.pop()!();
+// every context is closed before the page goes: Chromium can stall for good when a page is removed while its audio still runs
+const open: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (open.length) await open.pop()!();
 });
 
 // the 10 V gates and 0.2-per-octave pitch of a modular rack, stated once where the type enters the catalog
@@ -68,6 +69,7 @@ describe("catalog entries with construction options", () => {
     open.push(() => {
       rack.dispose();
       engine.dispose();
+      return context.close();
     });
     const midi = rack.module("midicv1", MidiToCv)!;
     expect(midi.voices).toBe(8);

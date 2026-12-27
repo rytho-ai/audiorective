@@ -1,7 +1,7 @@
 import { decode } from "@toon-format/toon";
 import { afterEach, describe, expect, test } from "vitest";
 import { Project, Workspace, type MidiClip } from "../src";
-import { mcpTools, type McpToolResult } from "../src/mcp";
+import { EDIT_OP_SPECS, mcpTools, type McpToolResult } from "../src/mcp";
 
 /** Notes with detune and expression, and clips in seconds, through the page tools. */
 const RATE = 48_000;
@@ -72,6 +72,33 @@ describe("notes with detune and expression through the tools", () => {
     expect((await edit([{ type: "addNotes", clip: { clipId: clip.id }, notes: [{ pitch: 60, start: 0, duration: 1, detune: 5000 }] }])).status).toBe(
       "rejected",
     );
+  });
+
+  test("every curve a note can have is in the schema of the operations, goes in and comes back", async () => {
+    const { project, call, edit, keys } = await song();
+    const line = [
+      { time: 0, value: 0 },
+      { time: 1, value: 1 },
+    ];
+    const expression = { pitch: line, gain: line, timbre: line };
+    // the schema closes `expression`, so an agent that checks it can send only what it names
+    const closed: string[][] = [];
+    const walk = (node: unknown): void => {
+      if (typeof node !== "object" || node === null) return;
+      const { expression: found, ...rest } = node as { expression?: { properties?: object; additionalProperties?: unknown } };
+      if (found?.properties && found.additionalProperties === false) closed.push(Object.keys(found.properties).sort());
+      Object.values({ ...rest, found }).forEach(walk);
+    };
+    walk(EDIT_OP_SPECS);
+    expect(closed.length).toBeGreaterThan(0);
+    for (const curves of closed) expect(curves).toEqual(["gain", "pitch", "timbre"]);
+    const receipt = await edit([
+      { type: "addMidiClip", trackId: keys.id, atBeat: 0, duration: 4, as: "clip" },
+      { type: "addNotes", clip: { fromCopy: "clip" }, notes: [{ pitch: 60, start: 0, duration: 2, expression }] },
+    ]);
+    expect(receipt.status).toBe("applied");
+    const read = decode((await call("read_notes", { clipId: project.tracks[0]!.clips[0]!.id })).content) as { notes: Array<{ expression: string }> };
+    expect(JSON.parse(read.notes[0]!.expression)).toEqual(expression);
   });
 
   test("a seconds clip shows its time base and is added at atSeconds", async () => {

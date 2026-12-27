@@ -480,14 +480,14 @@ type SoundHit = Readonly<{
 }>;
 ```
 
-| Member       | What it does                                                                                                                                                                                                                                 |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `when`       | Audio-context seconds the voice starts; never in the past.                                                                                                                                                                                   |
-| `velocity`   | 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre.                                                                                                                             |
-| `pitch`      | Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`.                                             |
-| `duration`   | Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`).                                                                                                                 |
-| `detune`     | Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself.                                                                                          |
-| `expression` | Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level. A buffer and a built-in tone follow both automatically; a factory reads them itself. Absent for none. |
+| Member       | What it does                                                                                                                                                                                                                                                                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `when`       | Audio-context seconds the voice starts; never in the past.                                                                                                                                                                                                                                      |
+| `velocity`   | 0..1. The player already scales the voice's level by it after the factory's output; use it only to shape timbre.                                                                                                                                                                                |
+| `pitch`      | Semitones from the sound's natural pitch (note minus `rootNote`, plus any `pitch` option or step pitch). A factory applies it itself; a buffer follows it as `playbackRate = 2 ** (pitch / 12)`.                                                                                                |
+| `duration`   | Seconds the hit is held: a step's or clip's length, or Infinity for `trigger` and `noteOn` (held until `noteOff` or `stop`).                                                                                                                                                                    |
+| `detune`     | Cents added to `pitch` for the whole hit (a note's `detune`); absent or 0 for none. A buffer follows it automatically; a factory applies it itself.                                                                                                                                             |
+| `expression` | Curves over the hit's length (seconds from `when`): `pitch` in cents on top of `pitch` and `detune`, `gain` a multiplier of the level, `timbre` 0 to 1. A buffer and a built-in tone follow `pitch` and `gain` automatically and ignore `timbre`; a factory reads them itself. Absent for none. |
 
 <!-- /api -->
 

@@ -15,6 +15,7 @@
     "@audiorective/clock": "workspace:^",
     "@audiorective/core": "workspace:^",
     "@audiorective/effects": "workspace:^",
+    "@audiorective/glass-kit": "workspace:^",
     "@audiorective/mcp": "workspace:^",
     "@audiorective/recorder": "workspace:^",
     "three": "^0.182.0"

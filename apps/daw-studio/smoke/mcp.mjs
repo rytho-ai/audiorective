@@ -101,6 +101,12 @@ await run("mcp", async ({ newStudio, errors }) => {
       "resolve_comment",
       "list_comments",
       "analyze_beats",
+      "set_skin",
+      "session_status",
+      "timeline_to_scenes",
+      "session_launch",
+      "session_stop",
+      "transport",
     ])
       assert.ok(names.includes(n), `tools/list has ${n}: ${names.join(", ")}`);
     console.log(`tools: ${names.length} (${names.join(", ")})`);
@@ -128,6 +134,14 @@ await run("mcp", async ({ newStudio, errors }) => {
     const after = await page.evaluate((id) => window.app.project.tracks.find((x) => x.id === id).volume, info.id);
     assert.equal(after, 0.5, "the page changed");
     assert.match(await page.evaluate(() => window.app.project.cells.history.value.undo), /Bass a little quieter/);
+
+    // ---- the studio's playing and skin tools answer through the relay
+    const session = parse(await client.callTool({ name: "session_status", arguments: {} }));
+    assert.equal(session.status, "read");
+    assert.equal(session.transport, "stopped");
+    assert.ok(session.tracks.length > 0);
+    assert.equal(parse(await client.callTool({ name: "set_skin", arguments: { skin: "gold" } })).status, "applied");
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "gold");
 
     // ---- comments: add (bar), reply, resolve, list; one undo step each, authored Assistant, violet
     const added = parse(
@@ -180,8 +194,10 @@ await run("mcp", async ({ newStudio, errors }) => {
 
     // ---- every call is in the activity log, as the assistant
     const logged = await page.evaluate(async () => (await import("/src/views/assistant/agent.ts")).agentLog.map((e) => e.tool));
-    for (const n of ["read_project", "apply_edits", "add_comment", "reply_comment", "resolve_comment", "list_comments"])
+    for (const n of ["read_project", "apply_edits", "set_skin", "add_comment", "reply_comment", "resolve_comment", "list_comments"])
       assert.ok(logged.includes(n), `activity log has ${n}: ${logged.join(", ")}`);
+    // an agent that plays along asks for the status every few seconds: it would push the edits out of the log
+    assert.ok(!logged.includes("session_status"));
 
     // ---- listen reports true peak next to the sample peak
     const heard = parse(await client.callTool({ name: "listen", arguments: { range: { startBeat: 8, endBeat: 12 } } }));

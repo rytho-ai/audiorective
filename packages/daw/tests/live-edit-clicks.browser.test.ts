@@ -17,6 +17,19 @@ const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
 const oxo = "/@fs" + new URL("../../../apps/daw-studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+/** An effect with its `mix` at 0, which hands the sound on unchanged. */
+const dry = {
+  kind: "webclap",
+  pluginId: "uk.co.signalsmith.basics.freq-shifter",
+  name: "Shifter",
+  vendor: "",
+  version: "",
+  bundleUrl: "/@fs" + new URL("../../../apps/daw-studio/public/plugin/signalsmith-basics.wclap", import.meta.url).pathname.replace(/^\/@fs/, ""),
+  parameters: [{ id: "1223226259", name: "mix", min: 0, max: 1, default: 1, value: 0 }],
+} as const;
+
+/** Looks 20 ms ahead and leaves a sound below its limit as it is. */
+const limiter = { ...dry, pluginId: "uk.co.signalsmith.basics.limiter", name: "Limiter", parameters: [] };
 
 /** First difference may be this many times the steady signal's own largest slope; second difference likewise. */
 const JUMP1_LIMIT = 3;
@@ -129,7 +142,8 @@ function longestQuiet(rec: Recording, window: Window, level: number): number {
   return (worst / RATE) * 1000;
 }
 
-export type Measure = { jump1: number; jump2: number; dropMs: number; at: number };
+/** `loud` is the highest peak near the edit against the steady level. */
+export type Measure = { jump1: number; jump2: number; dropMs: number; loud: number; at: number };
 function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
   let n1 = 0;
   let n2 = 0;
@@ -146,15 +160,23 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
     console.log(
       `no reference level; whole-recording peak ${stat(rec.l, { from: 0, to: 60 }, rec.first).peak} length ${rec.l.length} first ${rec.first} refs ${JSON.stringify(refs)} segs ${Array.from({ length: 19 }, (_, i) => stat(rec.l, { from: i * 0.5, to: i * 0.5 + 0.5 }, rec.first).peak.toFixed(3)).join(" ")}`,
     );
-  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity };
+  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity };
   let d1 = 0;
   let d2 = 0;
+  let peak = 0;
   for (const x of [rec.l, rec.r]) {
     const s = stat(x, edit, rec.first);
     d1 = Math.max(d1, s.d1);
     d2 = Math.max(d2, s.d2);
+    peak = Math.max(peak, s.peak);
   }
-  return { jump1: d1 / (n1 * level), jump2: d2 / (n2 * level), dropMs: longestQuiet(rec, edit, level * 0.02), at: worstAt(rec, edit) };
+  return {
+    jump1: d1 / (n1 * level),
+    jump2: d2 / (n2 * level),
+    dropMs: longestQuiet(rec, edit, level * 0.02),
+    loud: peak / level,
+    at: worstAt(rec, edit),
+  };
 }
 /** Seconds into the window of the largest second difference on either channel, for the failure message. */
 function worstAt(rec: Recording, window: Window): number {
@@ -218,6 +240,8 @@ type Edit = {
    * leaves the state as it found it, so a repeat is the same edit.
    */
   retries?: number;
+  /** The most the sound may rise above its steady level, as a factor; not checked when omitted (the edit may change the level). */
+  loudest?: number;
   /** Second-difference limit when the edit joins two sources by sample rounding (a split), where a sub-sample kink is inherent. */
   limit2?: number;
 };
@@ -332,7 +356,7 @@ async function runGroup(group: Group): Promise<Row[]> {
 
 /** Measures every window of one edit in one recording and keeps the worst jump and dropout. */
 function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: Window[]): Row {
-  let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, at: 0 };
+  let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, loud: 0, at: 0 };
   let when = 0;
   for (const { from, to } of edits) {
     const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
@@ -353,9 +377,11 @@ function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: W
       jump1: Math.max(worst.jump1, result.jump1),
       jump2: Math.max(worst.jump2, result.jump2),
       dropMs: edit.quiet ? 0 : Math.max(worst.dropMs, result.dropMs),
+      loud: Math.max(worst.loud, result.loud),
     };
   }
-  const click = worst.jump1 > JUMP1_LIMIT || worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) || worst.dropMs > DROPOUT_MS;
+  const click =
+    worst.jump1 > JUMP1_LIMIT || worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) || worst.dropMs > DROPOUT_MS || worst.loud > (edit.loudest ?? Infinity);
   return { group: group.name, name: edit.name, expect: edit.expect, tap: label, ...worst, when, ok: edit.expect === "clean" ? !click : click };
 }
 
@@ -363,7 +389,7 @@ afterAll(() => {
   const fmt = (n: number) => (Number.isFinite(n) ? n.toFixed(2) : "inf");
   const lines = rows.map(
     (r) =>
-      `${r.ok ? "ok   " : "FAIL "} ${r.expect.padEnd(7)} ${(r.group + " / " + r.name).padEnd(70)} ${r.tap.padEnd(7)} jump1 ${fmt(r.jump1).padStart(7)}/${JUMP1_LIMIT}  jump2 ${fmt(r.jump2).padStart(8)}/${JUMP2_LIMIT}  drop ${fmt(r.dropMs).padStart(6)}ms  at ${r.when.toFixed(1)}s+${(r.at * 1000).toFixed(0).padStart(4)}ms`,
+      `${r.ok ? "ok   " : "FAIL "} ${r.expect.padEnd(7)} ${(r.group + " / " + r.name).padEnd(70)} ${r.tap.padEnd(7)} jump1 ${fmt(r.jump1).padStart(7)}/${JUMP1_LIMIT}  jump2 ${fmt(r.jump2).padStart(8)}/${JUMP2_LIMIT}  drop ${fmt(r.dropMs).padStart(6)}ms  loud ${fmt(r.loud)}  at ${r.when.toFixed(1)}s+${(r.at * 1000).toFixed(0).padStart(4)}ms`,
   );
   console.log(`\nLIVE-EDIT RESULTS\n${lines.join("\n")}`);
 });
@@ -412,6 +438,13 @@ const heldStereo: SoundFactory = (context, hit) => {
   const panner = new StereoPannerNode(context);
   voice.output.connect(panner);
   return { output: panner, sources: voice.sources };
+};
+
+/** The held sound on the left side only, so a moment in mono is heard on the right. */
+const heldLeft: SoundFactory = (context, hit) => {
+  const voice = heldStereo(context, hit) as { output: StereoPannerNode; sources: AudioScheduledSourceNode[] };
+  voice.output.pan.value = -1;
+  return voice;
 };
 
 /** A held 250 Hz note (380 beats in a 400-beat clip placed at `beat`) through a sine sound, and a short 67 later in the clip. */
@@ -879,6 +912,172 @@ register([
     ],
   },
   {
+    name: "WebCLAP effect on the sound of a built-in instrument",
+    setup: () => midiSong(),
+    edits: [
+      {
+        // Without a mix the plug-in hands the sound on as it is, so the note must go on as if nothing had happened.
+        name: "add then remove an effect under a held note",
+        expect: "clean",
+        judge: ["master"],
+        reps: 2,
+        steps: 2,
+        interval: 300,
+        act: async (rig, _rep, step) => {
+          if (step === 1) return removeDevice(rig);
+          rig.memory.device = rig.project.edit("Add effect", () => rig.project.addDevice(rig.ids.m, dry));
+          await rig.workspace.flush();
+        },
+      },
+    ],
+  },
+  {
+    name: "WebCLAP effect that a stereo built-in instrument had from the start",
+    setup: () => {
+      const song = midiSong();
+      const device = song.project.addDevice(song.ids.m, dry);
+      return { ...song, options: { instruments: { [song.ids.m]: { sound: heldLeft } } }, prepare: async (rig) => void (rig.memory.device = device) };
+    },
+    edits: [
+      {
+        // Nothing measured the sound's width while the song was opened, so the removal has to.
+        name: "remove it, then add it again, under a held note",
+        expect: "clean",
+        judge: ["master"],
+        steps: 2,
+        interval: 300,
+        act: async (rig, _rep, step) => {
+          if (step === 0) return removeDevice(rig);
+          rig.project.edit("Add effect", () => rig.project.addDevice(rig.ids.m, dry));
+          await rig.workspace.flush();
+        },
+      },
+    ],
+  },
+  ...[
+    { on: "an audio track", song: () => audioSong(), track: "a" },
+    { on: "the sound of a built-in instrument", song: () => midiSong(), track: "m" },
+  ].map(
+    ({ on, song, track }): Group => ({
+      name: `two WebCLAP effects on ${on}`,
+      setup: () => {
+        const made = song();
+        for (let i = 0; i < 2; i++) made.project.addDevice(made.ids[track], dry);
+        return made;
+      },
+      edits: [
+        {
+          // The effect that stays gets its sound from another node, and must not get it from both at once.
+          name: "remove the first and undo",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.1,
+          reps: 2,
+          steps: 2,
+          interval: 300,
+          act: async (rig, _rep, step) => {
+            if (step === 0) rig.project.edit("Remove first", () => rig.project.removeDevice(devicesOf(rig, track)[0].id));
+            else rig.project.undo();
+            await rig.workspace.flush();
+          },
+        },
+        {
+          // Each would feed the other if the two orders were connected at once, so the sound makes way for a moment.
+          name: "change their order",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.1,
+          quiet: true,
+          reps: 2,
+          act: async (rig) => {
+            moveLast(rig, track);
+            await rig.workspace.flush();
+          },
+        },
+        {
+          name: "change their order twice, 20 ms apart",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.1,
+          quiet: true,
+          reps: 2,
+          steps: 2,
+          interval: 20,
+          act: (rig) => moveLast(rig, track),
+          hold: 0.5,
+        },
+      ],
+    }),
+  ),
+  ...[
+    { on: "a mono audio track", song: () => audioSong(), track: "a" },
+    { on: "a mono built-in sound", song: () => midiSong(), track: "m" },
+  ].map(
+    ({ on, song, track }): Group => ({
+      name: `the only WebCLAP effect of ${on}`,
+      setup: () => {
+        const made = song();
+        made.project.addDevice(made.ids[track], dry);
+        return made;
+      },
+      edits: [
+        {
+          // The track becomes mono in two steps, and the plug-in sounds until the second one is over.
+          name: "remove it",
+          expect: "clean",
+          judge: ["master"],
+          act: async (rig) => {
+            rig.project.edit("Remove", () => rig.project.removeDevice(devicesOf(rig, track)[0].id));
+            await rig.workspace.flush();
+          },
+          hold: 0.3,
+        },
+        {
+          // At the centre the same sound is 1.41 times louder with the stereo law, which the plug-in brings.
+          name: "remove it and undo at once",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.45,
+          before: async (rig) => {
+            rig.project.undo();
+            await rig.workspace.flush();
+          },
+          reps: 2,
+          steps: 2,
+          interval: 5,
+          act: (rig, _rep, step) => {
+            if (step === 0) rig.project.edit("Remove", () => rig.project.removeDevice(devicesOf(rig, track)[0].id));
+            else rig.project.undo();
+          },
+          hold: 0.6,
+        },
+      ],
+    }),
+  ),
+  {
+    name: "WebCLAP effects with latency",
+    setup: () => {
+      const song = midiSong();
+      for (const device of [{ ...dry, parameters: [] }, limiter, limiter]) song.project.addDevice(song.ids.m, device);
+      return song;
+    },
+    edits: [
+      {
+        // What goes into a limiter comes out 20 ms later: a hard switch at its input would be heard when the track is back. The first plug-in moves the pitch, so its place matters.
+        name: "change their order",
+        expect: "clean",
+        judge: ["master"],
+        quiet: true,
+        reps: 3,
+        act: async (rig) => {
+          moveLast(rig, "m");
+          await rig.workspace.flush();
+        },
+        hold: 0.3,
+      },
+    ],
+  },
+  {
     name: "WebCLAP instrument: device added and removed on the playing track",
     setup: () => oxoSong(),
     edits: [
@@ -905,6 +1104,10 @@ function trimmed(rig: Rig, step: number) {
   const end = ((rig.memory.end as number | undefined) ?? (rig.memory.end = clip.time + clip.duration)) as number;
   rig.project.resizeClip(clip.id, { end: end - (step % 2 === 0 ? 1 : 2) });
 }
+const devicesOf = (rig: Rig, track: string) => rig.project.tracks.find(({ id }) => id === rig.ids[track])!.devices;
+const moveLast = (rig: Rig, track: string) => {
+  rig.project.edit("Move", () => rig.project.moveDevice(devicesOf(rig, track).at(-1)!.id, 0));
+};
 async function addDevice(rig: Rig, trackId: string) {
   rig.memory.device = await rig.workspace.addWebClapDevice(trackId, oxo);
 }

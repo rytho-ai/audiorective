@@ -21,8 +21,8 @@ export const reduced = (): boolean => {
   return choice === "on" ? true : choice === "off" ? false : !!query?.matches;
 };
 
-/** Durations in ms; keep in step with the --dur-* tokens in theme.css. */
-export const DUR = { pop: 120, spawn: 150, settle: 160, view: 200, glow: 1100 } as const;
+/** Durations in ms; keep in step with the --dur-* tokens in theme.css. `flight` has no token: it carries clips from one view to another (clip-flight.ts), far enough that 180 ms would read as a jump. */
+export const DUR = { pop: 120, spawn: 150, settle: 160, view: 200, flight: 360, glow: 1100 } as const;
 export const EASE = "cubic-bezier(0.2, 0.7, 0.2, 1)";
 
 type Keys = Keyframe[] | PropertyIndexedKeyframes;

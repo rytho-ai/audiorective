@@ -16,7 +16,7 @@ export const appDescriptions: Record<string, Copy> = {
     zh: "用滑鼠或鍵盤寫譜，按空白鍵試聽，寫好就能下載。也可以在自己的電腦上用 MCP 接上 AI 助手，一起改譜。",
   },
   "dj-booth": {
-    en: "Mix two starter tracks with the ARC-2 jog wheels, EQ and crossfader.",
+    en: "Mix two hip-hop tracks with the ARC-2 jog wheels, EQ and crossfader.",
     zh: "在 ARC-2 上按 Sync 對拍，再把推桿從 A 慢慢推到 B，讓兩首歌接在一起。",
   },
   "guitar-studio": {
@@ -95,6 +95,18 @@ export const appDescriptions: Record<string, Copy> = {
     en: "Control breath and valve fingering together to change pitch.",
     zh: "按住空白鍵吹小號，用上下鍵控制氣流，再用數字鍵換指法。",
   },
+  "glass-singer": {
+    en: "Press a glass singer and move to change the note and the vowel, or let the two sing a duet computed from lungs to lips.",
+    zh: "按住玻璃歌手移動，換音高和母音；也可以聽兩人對唱，聲音從肺到嘴唇都是算出來的。",
+  },
+  "glass-drum": {
+    en: "Watch a glass drummer play, then hit the drums yourself: where and how hard you strike changes the sound.",
+    zh: "看玻璃鼓手打鼓，再自己敲：敲在哪裡、多用力，聲音都不一樣。",
+  },
+  "glass-bass": {
+    en: "Watch a glass bassist play, then pluck, fret and slide on four computed strings.",
+    zh: "看玻璃貝斯手彈奏，再自己撥弦、按格、滑音，四條弦都是算出來的。",
+  },
   glassblower: {
     en: "Shape glass and tune it with water.",
     zh: "趁玻璃還熱的時候吹出形狀。換到玻璃杯，敲一下、加點水，再敲一次比比音高。",
@@ -105,6 +117,10 @@ export const appDescriptions: Record<string, Copy> = {
   },
 };
 export const examples: Record<string, { title: Copy; blurb: Copy }> = {
+  faces: {
+    title: { en: "One Engine, Four Faces", zh: "同一個引擎，四種介面" },
+    blurb: { en: "Edit a beat in four different interfaces without stopping the music.", zh: "播放中切換四種介面，接著編輯同一段節奏。" },
+  },
   "piano-roll": {
     title: {
       en: "MIDI Piano Roll",

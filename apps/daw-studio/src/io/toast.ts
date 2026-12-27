@@ -131,12 +131,12 @@ export function openModal(
   return { close, root: box };
 }
 
-/** Anchored popover under `anchor`. Closes on outside click or Escape. */
+/** Anchored popover under `anchor`, higher up when it would leave the page. Closes on outside click or Escape. */
 export function openPopover(anchor: HTMLElement, content: HTMLElement, onClose?: () => void): () => void {
   const pop = h("div", { class: "popover" }, content);
   document.body.append(pop);
   const r = anchor.getBoundingClientRect();
-  pop.style.top = `${r.bottom + 6}px`;
+  pop.style.top = `${Math.max(8, Math.min(r.bottom + 6, window.innerHeight - pop.offsetHeight - 8))}px`;
   pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
   const close = () => {
     document.removeEventListener("pointerdown", onDown, true);

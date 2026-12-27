@@ -1,4 +1,4 @@
-import { MidiClip as MidiNotes, type ClipMessage, type MidiNote } from "@audiorective/midi";
+import { MidiClip as MidiNotes, sliceExpression, type ClipMessage, type MidiNote } from "@audiorective/midi";
 import type { ClipScheduler } from "@audiorective/launcher";
 import { untracked } from "@audiorective/core";
 import { MidiClip, type Project } from "./model";
@@ -62,7 +62,11 @@ export function sessionNotes(
       if (note.start >= from + length || (!crossing && note.start < from)) return [];
       const start = Math.max(note.start, from);
       const end = Math.min(note.start + note.duration, from + length);
-      return end > start ? [tuneNote(tuning, { ...note, start: start - from, duration: end - start })] : [];
+      if (!(end > start)) return [];
+      // as in the Arrangement: a cut note keeps the part of its curves that plays
+      const { expression, ...plain } = note;
+      const kept = sliceExpression(expression, start - note.start, end - start);
+      return [tuneNote(tuning, { ...plain, ...(kept ? { expression: kept } : {}), start: start - from, duration: end - start })];
     });
   const mirror = new MidiNotes(view(untracked(() => clip.midi.notes.value)), { instrument: host, messages, pitchFilter: audible });
   // The follower lives as long as the launcher clip that holds it: attaching starts it, and the launcher's cleanup (a dispose or a rebuild) ends it.

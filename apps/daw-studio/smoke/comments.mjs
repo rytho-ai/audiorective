@@ -62,7 +62,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   // ---- empty: the list says what to do next
   await page.locator('[data-role="comment-panel-toggle"]').click();
   await page.waitForFunction(() => document.querySelector(".cm-panel").getBoundingClientRect().width > 300);
-  assert.match(await page.locator('[data-role="comment-empty"]').innerText(), /按 C 進入評語模式/);
+  assert.match(await page.locator('[data-role="comment-empty"]').innerText(), /按 C，再點音軌留言/);
   await page.locator('[data-role="comment-panel-close"]').click();
   await page.waitForFunction(() => document.querySelector(".cm-panel").getBoundingClientRect().width < 2);
 
@@ -190,7 +190,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   assert.ok(agent, "the assistant's comment is saved under its writer id");
   assert.equal(agent.trackId, undefined);
   assert.ok(agent.end > agent.start, "a range over the stretch it talks about");
-  assert.match(agent.text, /同時有 \d+ 條音軌發聲/);
+  assert.match(agent.text, /有 \d+ 軌同時在響/);
   assert.deepEqual(agent.replies, [], "no automatic replies");
   const colours = await page.evaluate(() => {
     const probe = document.createElement("i");
@@ -216,7 +216,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   await page.locator('[data-task="comment"]').click();
   await page.waitForFunction(() => document.querySelector(".cm-pin.agent"));
   await page.locator('[data-task="comment"]').click();
-  assert.match(await page.locator(".as-toast").innerText(), /已經對這一段留過評語/, "a second click does not stack the same remark");
+  assert.match(await page.locator(".as-toast").innerText(), /助理已在這一段留過評語/, "a second click does not stack the same remark");
   await page.locator('[data-side="assistant"]').click();
 
   // ---- the list panel: filters, order, click to reveal
@@ -341,7 +341,7 @@ await run("comments", async ({ newStudio, browser, errors }) => {
   // ---- every theme: badges, pins and the panel keep their roles
   await reopened.locator('[data-role="comment-panel-toggle"]').click();
   await reopened.waitForFunction(() => document.querySelector(".cm-panel").getBoundingClientRect().width > 300);
-  for (const theme of ["midnight", "slate", "canvas", "orchid"]) {
+  for (const theme of ["midnight", "slate", "canvas", "orchid", "gold"]) {
     await reopened.evaluate((id) => (window.app.settings.theme.value = id), theme);
     await reopened.waitForFunction((id) => document.documentElement.dataset.theme === id, theme);
     await reopened.waitForTimeout(450); // the theme cross-fade (200 ms) must have finished before colours are read

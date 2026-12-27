@@ -281,6 +281,7 @@ header .tools button {
   background: #171411bb;
   border: 1px solid #f9d09827;
 }
+#hd[aria-pressed="true"],
 #controls[aria-expanded="true"] {
   color: var(--gold);
   border-color: var(--gold);

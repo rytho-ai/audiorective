@@ -292,7 +292,7 @@ export const mount: Mount = (root, app) => {
     }
     overlays.push(() =>
       layer(34, () => {
-        const t = ctl().deck.positionAt(),
+        const t = ctl().recordAt(),
           a = (t * 2 * PI) / 1.8;
         g.save();
         g.translate(x, z);
@@ -590,7 +590,7 @@ export const mount: Mount = (root, app) => {
         text(g, c().track.value?.title || "Load in Library", sx - 84, -199, 15, "white", "left");
         text(
           g,
-          (c().effectiveBpm || 0).toFixed(1) + " BPM    " + clock(c().deck.positionAt()) + "    SHIFT " + c().keyShift.value,
+          (c().effectiveBpm || 0).toFixed(1) + " BPM    " + clock(c().recordAt()) + "    SHIFT " + c().keyShift.value,
           sx - 84,
           -180,
           11,

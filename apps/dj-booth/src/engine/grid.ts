@@ -13,8 +13,14 @@ export type { BeatGrid };
 
 const mod = (a: number, n: number) => ((a % n) + n) % n;
 
-/** The constant-tempo grid of a tracker result, or null when the beats are too few or too irregular to fit one. */
-export const gridOf = (result: BeatsResult): BeatGrid | null => fitBeatGrid(result.beats, { downbeats: result.downbeats });
+/**
+ * The constant-tempo grid of a tracker result, or null when the beats are too few or too irregular to fit one. A result whose only tempo
+ * reading has weight 1 states a known tempo (a song that ships with the app), so a slow or fast one is not marked as possibly half or double.
+ */
+export function gridOf(result: BeatsResult): BeatGrid | null {
+  const known = result.tempoCandidates?.length === 1 && result.tempoCandidates[0]!.weight === 1;
+  return fitBeatGrid(result.beats, { downbeats: result.downbeats, comfortableBpm: known ? [30, 300] : undefined });
+}
 
 /** The x2 / ÷2 readings of the same grid. ÷2 keeps the beats that sit on the downbeat parity. */
 export function scaleGrid(g: BeatGrid, factor: 2 | 0.5): BeatGrid {

@@ -77,11 +77,11 @@ describe("what the drum staff draws", () => {
     expect(down).toEqual(["vq. f/4", "vrq. g/4"]);
   });
 
-  it("puts a whole-measure rest in the middle of the staff and draws nothing for a voice with no hits", () => {
+  it("hangs a whole-measure rest from the fourth line and draws nothing for a voice with no hits", () => {
     const [m] = layoutDrumStaff([], uniformMap([4, 4], 1)).measures;
     expect(m.down).toEqual([]);
     expect(m.up).toHaveLength(1);
-    expect(drawDrumEvent(m.up[0], true).keys).toEqual(["b/4"]);
+    expect(drawDrumEvent(m.up[0], true).keys).toEqual(["d/5"]);
     expect(drawDrumEvent(m.up[0]).keys).toEqual(["d/5"]);
   });
 });

@@ -1,11 +1,12 @@
 // WebCLAP devices in the device panel: one card per plug-in (parameters, own editor), and the 「加入 WebCLAP」 picker.
 import { WebClapHost } from "@audiorective/host/webclap";
-import { cell } from "@audiorective/core";
+import { cell, effect } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { toast } from "../../io/toast";
 import { t } from "../../i18n";
 import { mountControl } from "./controls";
+import { isPluginWindowOpen, openPluginWindow } from "./plugin-window";
 import { OXO_SYNTH, trustBundle, webclapOptions } from "./webclap";
 
 /** The 「加入 WebCLAP」 form is open (page state, not saved). */
@@ -23,18 +24,19 @@ export async function validateBundle(app: App, bundleUrl: string, pluginId?: str
   probe.dispose();
 }
 
-/** Add a plug-in to a track: the bundle is loaded and checked first, so a bad URL or CLAP ID never touches the project. One Undo step. */
+/** Add a plug-in to a track and open its window: the bundle is loaded and checked first, so a bad URL or CLAP ID never touches the project. One Undo step. */
 export async function addPlugin(app: App, trackId: string, bundleUrl: string, pluginId?: string): Promise<void> {
   await validateBundle(app, bundleUrl, pluginId); // before the project changes
   trustBundle(bundleUrl);
-  await app.ws.addWebClapDevice(trackId, bundleUrl, pluginId ? { pluginId } : undefined);
+  const { id } = await app.ws.addWebClapDevice(trackId, bundleUrl, pluginId ? { pluginId } : undefined);
+  if (app.ws.host(id)?.hasEditor) openPluginWindow(id);
 }
 
 export function removePlugin(app: App, deviceId: string, name: string): void {
   app.project.edit(t("devices.plugin.undoRemove", { name }), () => app.project.removeDevice(deviceId), { author: app.author });
 }
 
-/** A card for one loaded plug-in: parameter knobs bound to the host values, and the plug-in's own editor when it has one. */
+/** A card for one loaded plug-in: parameter knobs bound to the host values, and a button for its own window when it has one. */
 const loadTries = new Map<string, number>();
 
 export function pluginCard(
@@ -87,46 +89,17 @@ export function pluginCard(
   const hidden = new Set(host.parameterInfo.filter((i) => (i.flags ?? 0) & (CLAP_HIDDEN | CLAP_READONLY)).map((i) => String(i.id)));
   const shown = rows.filter((r) => !hidden.has(r.id) && Number.isFinite(r.min) && Number.isFinite(r.max) && r.min < r.max);
 
-  const tabs = h("div", { class: "dv-seg" });
   const params = h("div", { class: "dv-params dv-pparams", "data-role": "plugin-params" });
-  const frame = h("iframe", { class: "dv-editor", title: t("devices.plugin.editorTitle", { name: device.name }), "data-role": "plugin-editor" });
-  const body = h("div", { class: "dv-pbody" }, params);
-  let detach: (() => void) | undefined;
-  const showParams = () => {
-    detach?.();
-    detach = undefined;
-    frame.remove();
-    body.replaceChildren(params);
-    paramBtn.setAttribute("aria-pressed", "true");
-    editorBtn?.setAttribute("aria-pressed", "false");
-  };
-  const paramBtn = h("button", { class: "pill sm", text: t("devices.plugin.params"), "aria-pressed": "true", onclick: showParams });
-  let editorBtn: HTMLButtonElement | undefined;
-  tabs.append(paramBtn);
   if (host.hasEditor) {
-    editorBtn = h("button", {
-      class: "pill sm",
-      text: t("devices.plugin.editor"),
-      "aria-pressed": "false",
-      "data-role": "plugin-editor-open",
-      onclick: async () => {
-        if (detach) return;
-        body.replaceChildren(frame);
-        paramBtn.setAttribute("aria-pressed", "false");
-        editorBtn!.setAttribute("aria-pressed", "true");
-        try {
-          const mounted = await host.mountEditor(frame);
-          if (!frame.isConnected) mounted();
-          else detach = mounted;
-        } catch (err) {
-          toast(t("devices.plugin.editorFailed", { error: err instanceof Error ? err.message : String(err) }), "error");
-          showParams();
-        }
-      },
-    }) as HTMLButtonElement;
-    tabs.append(editorBtn);
+    const openBtn = h("button", { class: "pill sm", "data-role": "plugin-editor-open", onclick: () => openPluginWindow(deviceId) });
+    d.add(
+      effect(() => {
+        openBtn.textContent = t(isPluginWindowOpen(deviceId) ? "devices.plugin.showWindow" : "devices.plugin.openWindow");
+      }),
+    );
+    card.append(h("div", { class: "dv-row" }, openBtn));
   }
-  card.append(tabs, body);
+  card.append(h("div", { class: "dv-pbody" }, params));
 
   if (!shown.length) params.append(h("div", { class: "dv-empty", text: t("devices.plugin.noParams") }));
   for (const row of shown) {
@@ -150,9 +123,6 @@ export function pluginCard(
       }),
     );
   }
-  d.add(() => {
-    detach?.();
-  });
   return { el: card, dispose: d.run };
 }
 
@@ -190,7 +160,20 @@ export function pluginPicker(app: App, trackId: string, onDone: () => void): HTM
   return h(
     "section",
     { class: "dv-card dv-picker", "data-role": "plugin-picker" },
-    h("header", {}, h("strong", { text: t("devices.plugin.pickerTitle") })),
+    h(
+      "header",
+      {},
+      h("strong", { text: t("devices.plugin.pickerTitle") }),
+      h("span", { class: "spacer" }),
+      h("button", {
+        class: "icon-btn sm",
+        text: "×",
+        title: t("common.close"),
+        "aria-label": t("common.close"),
+        "data-role": "plugin-picker-close",
+        onclick: onDone,
+      }),
+    ),
     h("label", { class: "dv-field" }, h("span", { text: "Bundle URL" }), bundle),
     h("label", { class: "dv-field" }, h("span", { text: t("devices.plugin.clapIdLabel") }), clap),
     h("div", { class: "dv-row" }, go, oxo),

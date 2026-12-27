@@ -85,10 +85,12 @@ For a recorded take, call `workspace.takeAnchor()` before you arm `AudioRecorder
 
 ## Apply Project edits to the live graph
 
-Workspace batches edits made directly to its Project and applies them to clips, tempo, mixer settings, volume automation, routes, built-in inserts and hosted patch state. It can also add or remove a bus that has no hosted device. Other tracks and transport are kept.
+Workspace batches edits made directly to its Project and applies them to clips, tempo, mixer settings, volume automation, routes, built-in inserts and hosted patch state, and to the track list. Playback goes on.
 
-- Use `await workspace.flush()` when the caller must wait for application, and observe `workspace.cells.error` for application errors.
-- Observe `workspace.cells.needsSync.value` when adding or removing ordinary tracks, then call `await workspace.sync()` to rebuild the graph and stop transport at the current position. Changes to the hosted device list of tracks that stay do not need it (see [Editing a running project](./daw-editing.md#editing-a-running-project)).
+- Use `await workspace.flush()` when the caller must wait for application (`{ loading: false }` skips plug-ins that still load), and observe `workspace.cells.error` for application errors.
+- Adding, removing, undoing or redoing a track is an edit like any other, and the song plays on. A new track loads its instruments, plug-ins and effects first, then joins at the playhead with a short fade; other edits and `play()` do not wait for a plug-in that still loads. A removed one fades out. A track that brings latency (a limiter, some plug-ins) [shifts the others by it](./daw-mixing.md#latency-compensation). Changes to a track's device list apply the same way (see [Editing a running project](./daw-editing.md#editing-a-running-project)).
+- A new track that cannot be built is reported in `cells.error` (`editStatus` answers `"failed"`). The rest of the edit applies, the song can be played and saved, and the track is tried again when it changes.
+- `await workspace.sync()` rebuilds every track and stops playback. Call it after a `sync()` that failed (`cells.needsSync` is `true`, and edits wait until it succeeds) or to load again a plug-in that was missing.
 - `workspace.checkpoint()` waits for light edits, folds live plug-in state into `Project` and returns it. `saveWorkspace()` and `saveWorkspaceTo()` call it before encoding.
 
 To notice every saved change, such as for a dirty flag, read `project.cells.content` (see `Project.cells`).
@@ -123,7 +125,7 @@ The cell holds the instantaneous peak. `mountLevelMeter` draws its `source` as g
 
 ## Page-made instruments
 
-A MIDI track without a WebCLAP device can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
+A MIDI track without an instrument plug-in can play a sound the page makes itself. `WorkspaceOptions.instruments` maps track IDs to core [`Sampler`](./core.md) options, and the track's notes play through its mixer channel.
 
 ```ts
 import type { SoundFactory } from "@audiorective/core";
@@ -170,11 +172,14 @@ A MIDI track can carry its own samples in the song file. `project.setTrackSample
 
 | Order | Source                               | Set by                         | In the file |
 | ----- | ------------------------------------ | ------------------------------ | ----------- |
-| 1     | The track's first WebCLAP device     | `project.addDevice`            | yes         |
+| 1     | The track's first instrument plug-in | `project.addDevice`            | yes         |
 | 2     | An `instruments` entry for the track | `WorkspaceOptions.instruments` | no          |
-| 3     | The track's saved sampler            | `project.setTrackSampler`      | yes         |
+| 3     | The track's patch                    | `project.setTrackPatch`        | yes         |
+| 4     | The track's saved sampler            | `project.setTrackSampler`      | yes         |
 
 A source lower in the table is ignored when a higher one exists. An ignored sampler stays in the song, silent in that Workspace.
+
+**Effect plug-ins.** A WebCLAP device whose `role` is `"effect"` plays no notes. It works on the sound of the source above it, in the order of `track.devices` and before the track's built-in effects. The Workspace learns the role from the plug-in itself when it loads and writes it into the song. `instrumentDevice(track)` returns the device that plays the notes, or `undefined` when a built-in source does.
 
 ### Sampler zones
 

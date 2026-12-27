@@ -8,7 +8,8 @@
  * how many are live), a mono cable into it is copied to every voice, and VCF, ENV and VCA are `dsp` kernels (`kernels.ts`) written once as mono code. The
  * inputs that fold voices (ECHO, OUT, MIXER, SCOPE) are `voices: true, copy: false`: a mono cable ends on voice 1 only and a polyphonic cable is summed.
  */
-import { defineModule, jack, param } from "@audiorective/core";
+import { defineModule, jack, param, type ModuleDescription } from "@audiorective/core";
+import { MidiToCv } from "@audiorective/midi/web";
 import { createEnv, createLfo, createNoise, createVca, createVco } from "@audiorective/synth";
 import { buildEcho, buildMixer, buildOut } from "./builds";
 import { vcfKernel } from "./kernels";
@@ -185,3 +186,14 @@ export const Scope = defineModule({
   },
   worklet: { name: "rack-scope", source: source(scopeSrc), options: common },
 });
+
+/**
+ * MIDI·CV as this rack offers it: the library's `MidiToCv` without its `timbre` output. Nothing in the app gives a note a timbre curve, so the jack would stay
+ * at 0: the panel does not draw it, and a patch or an agent cannot name it.
+ */
+export class MidiCv extends MidiToCv {
+  static override describe(): ModuleDescription {
+    const { jacks, ...rest } = super.describe();
+    return { ...rest, jacks: Object.fromEntries(Object.entries(jacks).filter(([id]) => id !== "timbre")) };
+  }
+}

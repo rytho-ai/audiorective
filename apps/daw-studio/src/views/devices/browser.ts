@@ -1,13 +1,29 @@
 // Browser panel (side 瀏覽): instruments, effects and the session sample library, all applied to one visible target track.
 // Clicking only auditions; a button (or a drag onto a track) commits. Every commit is one undo step with a 復原 toast.
-import { effect } from "@audiorective/core";
+import { cell, computed, effect, untracked } from "@audiorective/core";
 import type { App } from "../../app";
 import { h, disposer } from "../../dom";
 import { t as tl, type MsgId } from "../../i18n";
 import { trackColor } from "../../colors";
 import { toast, openPopover } from "../../io/toast";
 import { INSTRUMENT_PRESETS, type InstrumentPreset } from "../../demo/sounds";
+import {
+  LICENCES_URL,
+  PLUGIN_GROUPS,
+  about,
+  addFromCatalogue,
+  adding,
+  loadCatalogue,
+  isPort,
+  offered,
+  placeFor,
+  stopAdding,
+  shotUrl,
+  type CataloguePlugin,
+  type PluginGroup,
+} from "./catalogue";
 import { EFFECT_TYPES, addEffect, effectLabel } from "./effects";
+import { pickerOpen } from "./webclap-card";
 import { noteLabel } from "./devices";
 import { importSamples, placeSample, sampleLibrary } from "../audition/library";
 import { installDrop, setDragging } from "../audition/drop";
@@ -18,7 +34,15 @@ const presetName = (p: InstrumentPreset) => tl(`devices.preset.${p.id}` as MsgId
 import "./devices.css";
 import "./browser.css";
 
-type Tab = "inst" | "fx" | "smp";
+type Tab = "inst" | "fx" | "plug" | "smp";
+/** The open tab (page state). */
+const browserTab = cell<Tab>("inst");
+/** Opens the plug-ins for a track, from the device panel that shows it. */
+export function browsePlugins(app: App, trackId: string): void {
+  app.ui.selectedTrackId.value = trackId;
+  browserTab.value = "plug";
+  app.ui.side.value = "browser";
+}
 const KIND = {
   get midi() {
     return tl("browser.kind.midi");
@@ -65,8 +89,9 @@ function previewPreset(app: App, preset: InstrumentPreset, centre: number | null
 
 export function mountBrowser(root: HTMLElement, app: App): () => void {
   const d = disposer();
-  let tab: Tab = "inst";
+  let group: PluginGroup | "all" = "all";
   let query = "";
+  let drawn = "";
   const el = h("div", { class: "br" });
   root.append(el);
 
@@ -109,12 +134,12 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
 
   const fxChain = h("div", { class: "br-chain", "data-role": "chain" });
   const rangeBtn = h("button", { class: "pill sm br-range", "data-role": "audition-range", onclick: () => void toggleRangeAudition(app) });
-  const tabs = (["inst", "fx", "smp"] as const).map((k) =>
+  const tabs = (["inst", "fx", "plug", "smp"] as const).map((k) =>
     h("button", {
       class: "pill sm",
       "data-tab": k,
-      text: k === "inst" ? tl("browser.tab.inst") : k === "fx" ? tl("browser.tab.fx") : tl("browser.tab.smp"),
-      onclick: () => ((tab = k), render()),
+      text: tl(k === "plug" ? "plugins.tab" : `browser.tab.${k}`),
+      onclick: () => (browserTab.value = k),
     }),
   );
   const search = h("input", {
@@ -128,17 +153,45 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
   fileInput.addEventListener("change", () => {
     const files = Array.from(fileInput.files ?? []);
     fileInput.value = "";
-    void importSamples(app, files).then(() => void (tab !== "smp" && ((tab = "smp"), render())));
+    void importSamples(app, files).then(() => void (browserTab.value = "smp"));
   });
   const importBtn = h("button", { class: "pill sm on", "data-role": "import", text: tl("browser.import"), onclick: () => fileInput.click() });
+  const foot = h("div", { class: "br-foot" }, rangeBtn, h("span", { class: "spacer" }), importBtn, fileInput);
   const list = h("div", { class: "br-list" });
+  const groups = h(
+    "div",
+    { class: "br-groups", role: "group" },
+    ...(["all", ...PLUGIN_GROUPS] as const).map((k) =>
+      h("button", { class: "pill sm", "data-group": k, text: tl(`plugins.group.${k}`), onclick: () => ((group = k), render()) }),
+    ),
+  );
+  /** Said once above the list, so every row keeps its description. */
+  const why = h("div", { class: "br-why", role: "status", "data-role": "plugin-why" });
+  const pluginFoot = h(
+    "div",
+    { class: "br-pluginfoot" },
+    h("a", { class: "br-link", href: LICENCES_URL, target: "_blank", rel: "noopener", text: tl("plugins.licences") }),
+    h("span", { class: "spacer" }),
+    h("button", {
+      class: "pill sm",
+      "data-role": "plugin-open-picker",
+      text: tl("plugins.byAddress"),
+      onclick: () => {
+        app.ui.dock.value = "devices";
+        pickerOpen.value = true;
+      },
+    }),
+  );
   el.append(
-    h("div", { class: "br-head" }, h("strong", { text: tl("browser.title") }), h("span", { class: "spacer" }), ...tabs),
+    h("div", { class: "br-head" }, h("strong", { text: tl("browser.title") }), h("div", { class: "br-tabs" }, ...tabs)),
     search,
+    groups,
     targetRow,
+    why,
     fxChain,
     list,
-    h("div", { class: "br-foot" }, rangeBtn, h("span", { class: "spacer" }), importBtn, fileInput),
+    pluginFoot,
+    foot,
   );
 
   // files dropped on the panel are imported
@@ -149,7 +202,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
     const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith("audio/") || /\.(wav|mp3|ogg|flac|m4a|aac)$/i.test(f.name));
     if (!files.length) return;
     e.preventDefault();
-    void importSamples(app, files).then(() => void (tab !== "smp" && ((tab = "smp"), render())));
+    void importSamples(app, files).then(() => void (browserTab.value = "smp"));
   });
 
   const done = (msg: string, undo: () => void) => toast(msg, "ok", 6000, { label: tl("browser.undo"), run: undo });
@@ -177,9 +230,10 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
   d.add(
     effect(() => {
       const t = selTrack();
-      fxChain.hidden = tab !== "fx";
+      const shown = browserTab.value === "fx";
+      fxChain.hidden = !shown;
       fxChain.replaceChildren();
-      if (!t || tab !== "fx") return;
+      if (!t || !shown) return;
       fxChain.append(h("span", { class: "br-tlabel", text: tl("browser.chain", { name: t.name }) }));
       if (!t.effects.length) fxChain.append(h("span", { class: "br-tag", text: tl("browser.chainEmpty") }));
       for (const e of t.effects) fxChain.append(h("span", { class: `br-fxchip${e.enabled ? "" : " off"}`, text: effectLabel(e.type) }));
@@ -236,10 +290,96 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
   const item = (cls: string, attrs: Record<string, unknown>, ...kids: Array<Node | string | null>) =>
     h("div", { class: `br-item ${cls}`, ...attrs }, ...kids);
 
+  // One popover at a time: a plug-in's picture, author, licence and source.
+  let closeAbout: (() => void) | null = null;
+  const showAbout = (anchor: HTMLElement, p: CataloguePlugin) => {
+    closeAbout?.();
+    const link = (href: string, text: string) => h("a", { class: "br-link", href, target: "_blank", rel: "noopener", text });
+    const shot = shotUrl(p);
+    const box = h(
+      "div",
+      { class: "br-about", "data-role": "plugin-about", role: "dialog", "aria-label": tl("plugins.more", { name: p.name }) },
+      shot ? h("img", { src: shot, width: "240", height: "150", alt: "" }) : null,
+      h("strong", { text: p.name }),
+      h("span", { text: about(p) }),
+      h("span", { class: "br-note", text: tl("plugins.by", { author: p.author }) }),
+      h("div", { class: "br-links" }, link(LICENCES_URL, `${tl("plugins.licence")}: ${p.licence}`), link(p.source, tl("plugins.source"))),
+      h("span", { class: "br-note", text: tl(isPort(p) ? "plugins.port" : "plugins.noWarranty") }),
+    );
+    closeAbout = openPopover(anchor, box, () => {
+      closeAbout = null;
+      list.querySelector<HTMLElement>(`[data-plugin="${p.slug}"]`)?.focus({ preventScroll: true }); // the row may have been drawn again
+    });
+    box.querySelector("a")!.focus({ preventScroll: true });
+  };
+  const pluginRow = (p: CataloguePlugin, t: ReturnType<typeof selTrack>): HTMLElement => {
+    const instrument = p.kind === "instrument";
+    const place = placeFor(p, t);
+    const newTrack = place === "new";
+    const bad = typeof place === "object" ? tl(place.refused) : null;
+    const label = tl(newTrack ? "plugins.newTrack" : instrument ? "browser.inst.swap" : "plugins.add");
+    const shot = shotUrl(p);
+    const row = item(
+      bad ? "incompat" : "",
+      {
+        "data-plugin": p.slug,
+        role: "button",
+        tabindex: "0",
+        draggable: "true",
+        title: tl("plugins.more", { name: p.name }),
+        onclick: () => showAbout(row, p),
+        onkeydown: (e: KeyboardEvent) => e.key === "Enter" && e.target === row && showAbout(row, p),
+        ondragstart: (ev: DragEvent) => {
+          setDragging({ kind: "plugin", plugin: p });
+          ev.dataTransfer?.setData("text/plain", p.name);
+          if (ev.dataTransfer) ev.dataTransfer.effectAllowed = "copy";
+        },
+      },
+      h("span", { class: "br-shot" }, shot ? h("img", { src: shot, alt: "", loading: "lazy", draggable: "false" }) : null),
+      h("div", { class: "br-meta" }, h("span", { class: "br-name", text: p.name }), h("span", { class: "br-tag", text: about(p) })),
+      h("button", {
+        class: "pill sm br-commit",
+        "data-role": "add-plugin",
+        "data-label": label,
+        "data-title":
+          bad ??
+          tl(newTrack ? "plugins.newTrackTitle" : instrument ? "plugins.swapTitle" : "plugins.addTitle", { name: p.name, track: t?.name ?? "" }),
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          if (e.detail > 1) return; // the second press of a double click would stop it, or add another
+          if (adding.value?.slug === p.slug) stopAdding();
+          else void addFromCatalogue(app, p, t?.id);
+        },
+      }),
+    );
+    return row;
+  };
+
+  /** While one plug-in is added its button counts the download and stops it, and the others wait. The rows stay as they are, so a press on one is not lost. */
+  const showAdding = () => {
+    const busy = adding.value;
+    for (const row of Array.from(list.children) as HTMLElement[]) {
+      const button = row.querySelector<HTMLButtonElement>('[data-role="add-plugin"]');
+      if (!button) continue;
+      const mine = busy?.slug === row.dataset.plugin;
+      const starting = mine && busy!.percent === null;
+      button.disabled = !mine && (busy !== null || row.classList.contains("incompat")); // the pressed one keeps the focus
+      button.setAttribute("aria-disabled", String(starting));
+      button.textContent = !mine ? button.dataset.label! : starting ? tl("plugins.starting") : `${busy!.percent}% ×`;
+      button.title = mine && !starting ? tl("plugins.stop", { name: row.querySelector(".br-name")!.textContent! }) : button.dataset.title!;
+    }
+  };
   function render() {
+    const tab = browserTab.value;
     tabs.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
+    groups.querySelectorAll<HTMLElement>("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.group === group)));
+    groups.hidden = pluginFoot.hidden = why.hidden = tab !== "plug";
+    foot.hidden = tab === "plug";
     fxChain.hidden = tab !== "fx";
     const t = selTrack();
+    const key = [tab, group, query].join(" ");
+    const top = key === drawn ? list.scrollTop : 0; // another list starts at its top
+    drawn = key;
     list.replaceChildren();
     const match = (s: string) => !query || s.toLowerCase().includes(query);
 
@@ -289,6 +429,15 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
           ),
         );
       }
+    } else if (tab === "plug") {
+      const all = offered.value;
+      const rows = (all?.plugins ?? []).filter((p) => (group === "all" || p.group === group) && match(`${p.name} ${p.author} ${about(p)}`));
+      list.append(...rows.map((p) => pluginRow(p, t)));
+      const refused = rows.map((p) => placeFor(p, t)).find((place) => typeof place === "object");
+      why.textContent = refused ? tl(refused.refused) : "";
+      if (all && !rows.length) list.append(h("div", { class: "br-empty", "data-role": "empty", text: tl(all.problem ?? "plugins.none") }));
+      list.scrollTop = top; // the list is drawn again when the track changes
+      untracked(showAdding);
     } else if (tab === "fx") {
       const bad = t ? null : tl("browser.needTrack");
       for (const e of EFFECT_TYPES.filter((x) => match(`${x.label} ${x.en}`))) {
@@ -398,9 +547,21 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
       }
     }
   }
+  d.add(effect(() => void (browserTab.value === "plug" && loadCatalogue())));
+  d.add(effect(showAdding));
+  // What the plug-in rows show of the track. Its devices are new objects whenever a plug-in's state is read, and rows drawn again lose a press.
+  const plugTarget = computed(() => {
+    const t = selTrack();
+    return t ? [t.id, t.kind, t.name, ...t.devices.map((x) => x.id)].join(" ") : "";
+  });
   // the list follows what it depends on: the target, its instrument, sample rows and preview state
   d.add(
     effect(() => {
+      if (browserTab.value === "plug") {
+        void plugTarget();
+        void offered.value;
+        return untracked(render);
+      }
       void selTrack();
       void app.project.tracks.map((t) => `${t.id}${t.sampler?.zones.map((z) => z.id + z.name).join()}${t.kind}`);
       void lib.state.value;
@@ -410,6 +571,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
 
   return () => {
     closeMenu?.();
+    closeAbout?.();
     lib.stopPreview();
     d.run();
     el.remove();

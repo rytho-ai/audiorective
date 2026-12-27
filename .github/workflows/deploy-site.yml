@@ -27,6 +27,12 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/cache@v4
+        with:
+          path: apps/daw-studio/node_modules/.cache/daw-plugins
+          key: daw-plugins-${{ hashFiles('apps/daw-studio/plugins/catalog.json') }}
+          restore-keys: daw-plugins-
+      - run: pnpm --filter @audiorective/daw-studio plugins
       - run: pnpm build:site
       - run: npx --yes wrangler@4.176.0 deploy
         env:

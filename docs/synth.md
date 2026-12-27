@@ -21,23 +21,25 @@ A rack that uses other numbers (a hardware-style 0.2 per volt, say) makes its mo
 ## The modules
 
 ```typescript
-import { defineGraph } from "@audiorective/core";
+import { defineGraph, VoiceMix } from "@audiorective/core";
 import { MidiToCv } from "@audiorective/midi/web";
 import { Env, Vca, Vco } from "@audiorective/synth";
 
 declare const context: AudioContext;
-await Promise.all([MidiToCv.load(context), Vco.load(context), Env.load(context), Vca.load(context)]);
+await Promise.all([MidiToCv, Vco, Env, Vca, VoiceMix].map((type) => type.load(context)));
 const keys = new MidiToCv(context, { voices: 4 });
 const vco = new Vco(context, { voices: 4 });
 const env = new Env(context, { voices: 4, params: { attack: 0.01, release: 0.2 } });
 const vca = new Vca(context, { voices: 4, params: { level: 0 } });
+const mix = new VoiceMix(context, { voices: 4 }); // one signal per voice in, their sum out
 defineGraph(
   () => [
     [keys.jacks.pitch, vco.jacks.voct],
     [keys.jacks.gate, env.jacks.gate],
     [env.jacks.env, vca.jacks.cv],
     [vco.jacks.saw, vca.jacks.in],
-    [vca, context.destination],
+    [vca, mix.jacks.in],
+    [mix.jacks.left, context.destination],
   ],
   { context },
 );

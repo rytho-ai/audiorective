@@ -1,4 +1,4 @@
-/** What a MIDI track plays into: its first WebCLAP device, or a `Sampler` from `WorkspaceOptions.instruments` adapted to the same calls.
+/** What a MIDI track plays into: its first instrument plug-in, or a `Sampler` from `WorkspaceOptions.instruments` adapted to the same calls.
  * Reads: core `Sampler`/`Voice`, midi `Instrument`. Owns no audio routing; the Workspace connects the sampler.
  */
 import { untracked, type CancellableEvent, type Sampler, type Voice } from "@audiorective/core";

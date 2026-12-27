@@ -1,0 +1,930 @@
+{
+  "bundles": {
+    "airwindows": {
+      "url": "https://github.com/plugin-circuit-external/airwindows/releases/download/2.12.0.webclap.2/airwindows-2.12.0.webclap.2.tar.gz",
+      "sha256": "ee107f6100a4ef838cdd29160c5ff5af35b6ebcae656837a937ca8bbfd938980",
+      "folder": "airwindows.wclap",
+      "moduleBytes": 6012198
+    },
+    "chowkick": {
+      "url": "https://github.com/plugin-circuit-external/chowkick/releases/download/1.2.0.webclap.3/chowkick-1.2.0.webclap.3.tar.gz",
+      "sha256": "49553d13081d97e43020a9b52fdf7fde6818c42558fef98a66405c0d16d92711",
+      "folder": "chowkick.wclap",
+      "moduleBytes": 1224028
+    },
+    "chowmatrix": {
+      "url": "https://github.com/plugin-circuit-external/chowmatrix/releases/download/1.3.0.webclap.2/chowmatrix-1.3.0.webclap.2.tar.gz",
+      "sha256": "d98bab85f9d7f5ae6ca085506312123c90a40ae4379979a5e7c52887947d49c9",
+      "folder": "chowmatrix.wclap",
+      "moduleBytes": 1392596
+    },
+    "cloudreverb": {
+      "url": "https://github.com/plugin-circuit-external/cloudreverb/releases/download/0.5.webclap.2/cloudreverb-0.5.webclap.2.tar.gz",
+      "sha256": "0114be8c781e9a16717ddbe9d5144b3f4d4a87c35d55d29f68c3845a6dd4afb1",
+      "folder": "cloudreverb.wclap",
+      "moduleBytes": 911701
+    },
+    "curvessor": {
+      "url": "https://github.com/plugin-circuit-external/curvessor/releases/download/2.1.0.webclap.2/curvessor-2.1.0.webclap.2.tar.gz",
+      "sha256": "2d09b670d5587e1e5dc8f494eee0ef50b2bc2a8de996cbeeec734d30eb7aac97",
+      "folder": "curvessor.wclap",
+      "moduleBytes": 1016075
+    },
+    "dexed": {
+      "url": "https://github.com/plugin-circuit-external/dexed/releases/download/1.1.1.webclap.2/dexed-1.1.1.webclap.2.tar.gz",
+      "sha256": "d1442a497c679fd9426f481a766dd5304402a98c2f9f8d5157d7a48cf019573f",
+      "folder": "dexed.wclap",
+      "moduleBytes": 1480077
+    },
+    "dragonfly-early-reflections": {
+      "url": "https://github.com/plugin-circuit-external/dragonfly-reverb/releases/download/3.2.10.webclap.3/dragonfly-early-reflections-3.2.10.webclap.3.tar.gz",
+      "sha256": "25b8d7e6d15650ee4bc7c4b238f83845744a3e3f34cbfbdaab5b1e3d33e89370",
+      "folder": "dragonfly-early-reflections.wclap",
+      "moduleBytes": 174410
+    },
+    "dragonfly-hall-reverb": {
+      "url": "https://github.com/plugin-circuit-external/dragonfly-reverb/releases/download/3.2.10.webclap.3/dragonfly-hall-reverb-3.2.10.webclap.3.tar.gz",
+      "sha256": "340c113b19b8027f2e83e5b052d0aef9ff4354a9d41bab4932a76aa194387068",
+      "folder": "dragonfly-hall-reverb.wclap",
+      "moduleBytes": 234506
+    },
+    "dragonfly-plate-reverb": {
+      "url": "https://github.com/plugin-circuit-external/dragonfly-reverb/releases/download/3.2.10.webclap.3/dragonfly-plate-reverb-3.2.10.webclap.3.tar.gz",
+      "sha256": "e52b8d164f3cb3627daea7bd5c05b3b21d69786b497120042980a2ea16e26df1",
+      "folder": "dragonfly-plate-reverb.wclap",
+      "moduleBytes": 235949
+    },
+    "dragonfly-room-reverb": {
+      "url": "https://github.com/plugin-circuit-external/dragonfly-reverb/releases/download/3.2.10.webclap.3/dragonfly-room-reverb-3.2.10.webclap.3.tar.gz",
+      "sha256": "1c8f769082c3a84b3529bd2f0524a1aa99c5d1a9f0bb627c3fce63261ac520a7",
+      "folder": "dragonfly-room-reverb.wclap",
+      "moduleBytes": 242565
+    },
+    "helm": {
+      "url": "https://github.com/plugin-circuit-external/helm/releases/download/0.9.0.webclap.2/helm-0.9.0.webclap.2.tar.gz",
+      "sha256": "22888aa3224142bccb178475dc7f465a91e524a84fb679f2969ac5407424d457",
+      "folder": "helm.wclap",
+      "moduleBytes": 1872890
+    },
+    "maim": {
+      "url": "https://github.com/plugin-circuit-external/maim/releases/download/1.1.1.webclap.2/maim-1.1.1.webclap.2.tar.gz",
+      "sha256": "868c2525abba776b5a1f09d350225784e00dba2cfc057e66a3251cca77aceff1",
+      "folder": "maim.wclap",
+      "moduleBytes": 1552576
+    },
+    "mno": {
+      "url": "https://raw.githubusercontent.com/charCulbert/char-wclaps/caba90dec7d79dfce4c783c8c2670aca00b4be23/MNO.wclap.tar.gz",
+      "sha256": "758390d0ad9aa284975dd85facaacdca4529e1c1be281bb4f3064820d22f6bb6",
+      "folder": "",
+      "moduleBytes": 555128
+    },
+    "mverb": {
+      "url": "https://github.com/plugin-circuit-external/mverb/releases/download/1.0.0.webclap.2/mverb-1.0.0.webclap.2.tar.gz",
+      "sha256": "1b3b9f0429f03d5e987df224c05389fc2799bddbdfb8ee05e0506b268daf5aba",
+      "folder": "mverb.wclap",
+      "moduleBytes": 152644
+    },
+    "nekobi": {
+      "url": "https://github.com/plugin-circuit-external/nekobi/releases/download/1.1.0.webclap.2/nekobi-1.1.0.webclap.2.tar.gz",
+      "sha256": "ef4c8c0c1e2a6186ce158ba70959f49bf33206ac0a8e7129cb8e9cbb95cb7e5d",
+      "folder": "nekobi.wclap",
+      "moduleBytes": 182174
+    },
+    "ob-xf": {
+      "url": "https://github.com/plugin-circuit-external/ob-xf/releases/download/1.1.1.webclap.2/ob-xf-1.1.1.webclap.2.tar.gz",
+      "sha256": "e0a3728ac268d6f9406abcb3613f9dd187d515111e207f583e1269fd6ddf4d55",
+      "folder": "ob-xf.wclap",
+      "moduleBytes": 1815943
+    },
+    "overdraw": {
+      "url": "https://github.com/plugin-circuit-external/overdraw/releases/download/1.2.0.webclap.2/overdraw-1.2.0.webclap.2.tar.gz",
+      "sha256": "c3342bcafb34f1d7ee4f8628390964d32f86fc5f5ae8eb170581cf4a97334482",
+      "folder": "overdraw.wclap",
+      "moduleBytes": 996725
+    },
+    "peakeater": {
+      "url": "https://github.com/plugin-circuit-external/peakeater/releases/download/0.8.2.webclap.2/peakeater-0.8.2.webclap.2.tar.gz",
+      "sha256": "0e65819c0d3dce7a0fccefaef030387fa25c55fed678cefa41e528d6526765cc",
+      "folder": "peakeater.wclap",
+      "moduleBytes": 859400
+    },
+    "picoh-101": {
+      "url": "https://raw.githubusercontent.com/charCulbert/char-wclaps/caba90dec7d79dfce4c783c8c2670aca00b4be23/PICOH-101.wclap.tar.gz",
+      "sha256": "8b50838c718e130ee0afc1fc9b3e1f33156b12a60986a306184b270585c23878",
+      "folder": "",
+      "moduleBytes": 531722
+    },
+    "polarity-sc-dark": {
+      "url": "https://github.com/plugin-circuit-external/polarity-sc-dark/releases/download/0.5.4.webclap/polarity-sc-dark-0.5.4.webclap.tar.gz",
+      "sha256": "3d468443f342cb413b7b53d6acc1de9a71de661aab3769f96bd5065086a63257",
+      "folder": "polarity-sc-dark.wclap",
+      "moduleBytes": 1163062
+    },
+    "qdelay": {
+      "url": "https://github.com/plugin-circuit-external/qdelay/releases/download/1.2.3.webclap.2/qdelay-1.2.3.webclap.2.tar.gz",
+      "sha256": "28914cf26385f4957ecc8821d9f9be70c1dc9532f182303b6bfc2d957d096c7d",
+      "folder": "qdelay.wclap",
+      "moduleBytes": 1334127
+    },
+    "ripplerx": {
+      "url": "https://github.com/plugin-circuit-external/ripplerx/releases/download/1.5.19.webclap.2/ripplerx-1.5.19.webclap.2.tar.gz",
+      "sha256": "728e60644756811d99a3534dc0c9986310f127f112346a8429de542c9e22c8e6",
+      "folder": "ripplerx.wclap",
+      "moduleBytes": 1625803
+    },
+    "room-reverb": {
+      "url": "https://github.com/plugin-circuit-external/room-reverb/releases/download/1.4.1.webclap.2/room-reverb-1.4.1.webclap.2.tar.gz",
+      "sha256": "36b33f53a27681debc14786133ecc4237605811bca8834e48c6b21fb8d6aae65",
+      "folder": "room-reverb.wclap",
+      "moduleBytes": 878080
+    },
+    "signalsmith-basics": {
+      "url": "https://github.com/plugin-circuit-external/signalsmith-basics/releases/download/1.2.1.webclap.3/signalsmith-basics-1.2.1.webclap.3.tar.gz",
+      "sha256": "aa72813955ccb4bdc8761504ebe08a173f52fa845bb84854d4e3f0b6e511bb3d",
+      "folder": "signalsmith-basics.wclap",
+      "moduleBytes": 266097
+    },
+    "six-sines": {
+      "url": "https://github.com/plugin-circuit-external/six-sines/releases/download/1.2.1.webclap.3/six-sines-1.2.1.webclap.3.tar.gz",
+      "sha256": "6a911984baecf8f6de2e81ac526e9e599d74a67eced459719ad36470c945c1dd",
+      "folder": "six-sines.wclap",
+      "moduleBytes": 3629021
+    },
+    "slide": {
+      "url": "https://raw.githubusercontent.com/charCulbert/char-wclaps/caba90dec7d79dfce4c783c8c2670aca00b4be23/Slide.wclap.tar.gz",
+      "sha256": "2fc40e825660e8592f29e39ee1a84c7588b8bcf3750f15b7ba51af7b6526c20d",
+      "folder": "",
+      "moduleBytes": 530327
+    },
+    "spectrata": {
+      "url": "https://github.com/plugin-circuit-external/spectrata/releases/download/0.1.0.webclap/spectrata-0.1.0.webclap.tar.gz",
+      "sha256": "ca4c86ddad9d3083137e4c474ab5c57a10eae8d7b54b1255a20a9dfc2815a9aa",
+      "folder": "spectrata.wclap",
+      "moduleBytes": 1228022
+    },
+    "stftpitchshift": {
+      "url": "https://github.com/plugin-circuit-external/stftpitchshift/releases/download/1.1.5.webclap.2/stftpitchshift-1.1.5.webclap.2.tar.gz",
+      "sha256": "c89c45f18ac8a37831a6e1db19812aec7a9839690e60d4de87e14d20ecad543c",
+      "folder": "stftpitchshift.wclap",
+      "moduleBytes": 1072521
+    },
+    "surge": {
+      "url": "https://github.com/plugin-circuit-external/surge/releases/download/1.4.0.webclap.3/surge-1.4.0.webclap.3.tar.gz",
+      "sha256": "6cc2b960dca6bb690874f20584586fd9b7bd706f55c8ca3fec365090577b5103",
+      "folder": "surge.wclap",
+      "moduleBytes": 9523990
+    },
+    "tapa": {
+      "url": "https://raw.githubusercontent.com/charCulbert/char-wclaps/caba90dec7d79dfce4c783c8c2670aca00b4be23/tapa.wclap.tar.gz",
+      "sha256": "da613dcd0679e73f824e5175eb35e1660ae9a7372e2abf09b46a70dbda9a8a9e",
+      "folder": "",
+      "moduleBytes": 517251
+    },
+    "time12": {
+      "url": "https://github.com/plugin-circuit-external/time12/releases/download/1.2.3.webclap.2/time12-1.2.3.webclap.2.tar.gz",
+      "sha256": "fa24f2e672d9df6ea9f806c86ad9dc4324f203bb39eb52baf63898c0edd1f530",
+      "folder": "time12.wclap",
+      "moduleBytes": 1118829
+    },
+    "two-filters": {
+      "url": "https://github.com/plugin-circuit-external/two-filters/releases/download/1.0.0.webclap.2/two-filters-1.0.0.webclap.2.tar.gz",
+      "sha256": "0b180cfc2c40850c0ab94e4f00d6ed8c3a6f77b8f577dbd37a38a224b4086424",
+      "folder": "two-filters.wclap",
+      "moduleBytes": 1241564
+    },
+    "valentine": {
+      "url": "https://github.com/plugin-circuit-external/valentine/releases/download/1.0.1.webclap.2/valentine-1.0.1.webclap.2.tar.gz",
+      "sha256": "638e95dd9d83a0133985a653922452c39c89d8c9ccd1368c236dc154a4ac9aea",
+      "folder": "valentine.wclap",
+      "moduleBytes": 981531
+    },
+    "wolf-shaper": {
+      "url": "https://github.com/plugin-circuit-external/wolf-shaper/releases/download/1.0.2.webclap.2/wolf-shaper-1.0.2.webclap.2.tar.gz",
+      "sha256": "4e4fe1f73814323aaf291dc1f493c62571b5504ec66adeb2d02e5b818131ef80",
+      "folder": "wolf-shaper.wclap",
+      "moduleBytes": 194724
+    },
+    "wolf-spectrum": {
+      "url": "https://github.com/plugin-circuit-external/wolf-spectrum/releases/download/1.0.0.webclap.2/wolf-spectrum-1.0.0.webclap.2.tar.gz",
+      "sha256": "33ac7a00f610580b8b1fb2b0717082a012fbafa02649fdc1e176d991943580f9",
+      "folder": "wolf-spectrum.wclap",
+      "moduleBytes": 137850
+    },
+    "wt-synth": {
+      "url": "https://github.com/plugin-circuit-external/wt-synth/releases/download/1.0.6.webclap.2/wt-synth-1.0.6.webclap.2.tar.gz",
+      "sha256": "88d8f59fe3510eca7df0b504018f85c6dbc881267963099576c5fbf8093032b2",
+      "folder": "wt-synth.wclap",
+      "moduleBytes": 2580031
+    },
+    "zl-compressor": {
+      "url": "https://github.com/plugin-circuit-external/zl-compressor/releases/download/0.6.1.webclap.2/zl-compressor-0.6.1.webclap.2.tar.gz",
+      "sha256": "8ea63ba8e32086343e09d5a349bc4a63e4c05f6c6f4962e5d5a42e29c90e063f",
+      "folder": "zl-compressor.wclap",
+      "moduleBytes": 1420163
+    },
+    "zl-equalizer": {
+      "url": "https://github.com/plugin-circuit-external/zl-equalizer/releases/download/1.4.2.webclap.2/zl-equalizer-1.4.2.webclap.2.tar.gz",
+      "sha256": "50987eba0e970baa28a2956f3d1c5aa8df9be2f73d61cc29c0d03d0f5491bff0",
+      "folder": "zl-equalizer.wclap",
+      "moduleBytes": 1658892
+    },
+    "zl-inflator": {
+      "url": "https://github.com/plugin-circuit-external/zl-inflator/releases/download/0.3.0.webclap.2/zl-inflator-0.3.0.webclap.2.tar.gz",
+      "sha256": "0e92ff81ba221e4e9bb40b562b3afdcb71dc8e0cef370853bce200b0dac07692",
+      "folder": "zl-inflator.wclap",
+      "moduleBytes": 992812
+    },
+    "zl-limiter": {
+      "url": "https://github.com/plugin-circuit-external/zl-limiter/releases/download/0.1.0.webclap.2/zl-limiter-0.1.0.webclap.2.tar.gz",
+      "sha256": "c97579527fd18aa823434c7b8baa60da4218cffa413c01477ee9ee1ccda4a8da",
+      "folder": "zl-limiter.wclap",
+      "moduleBytes": 1198243
+    },
+    "zl-splitter": {
+      "url": "https://github.com/plugin-circuit-external/zl-splitter/releases/download/0.4.0.webclap.2/zl-splitter-0.4.0.webclap.2.tar.gz",
+      "sha256": "33178c5c886928441d6d559798f23d55ba0f6c2030cc9a653289dab14de78c4f",
+      "folder": "zl-splitter.wclap",
+      "moduleBytes": 1141098
+    },
+    "zl-warm": {
+      "url": "https://github.com/plugin-circuit-external/zl-warm/releases/download/0.2.1.webclap.2/zl-warm-0.2.1.webclap.2.tar.gz",
+      "sha256": "92b5564d0ef9014f309a35033b80c5c8b8ba06c5acabfd06bc2e0bdc1f684d04",
+      "folder": "zl-warm.wclap",
+      "moduleBytes": 997182
+    }
+  },
+  "plugins": [
+    {
+      "slug": "surge-xt",
+      "name": "Surge XT",
+      "bundle": "surge",
+      "clapId": "org.surge-synth-team.surge-xt",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Surge Synth Team",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/surge-synthesizer/surge",
+      "source": "https://github.com/plugin-circuit-external/surge/tree/2f2c22255a0faaa76d895bf1daa90b844978a4f4",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "ob-xf",
+      "name": "OB-Xf",
+      "bundle": "ob-xf",
+      "clapId": "org.surge-synth-team.OB-Xf",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Vadim Filatov, Surge Synth Team",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/surge-synthesizer/OB-Xf",
+      "source": "https://github.com/plugin-circuit-external/ob-xf/tree/7d6ceea2cb2c8f716dfd3fd7016db05b96e45a8d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "dexed",
+      "name": "Dexed",
+      "bundle": "dexed",
+      "clapId": "com.digital-suburban.dexed",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Pascal Gauthier",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://asb2m10.github.io/dexed/",
+      "source": "https://github.com/plugin-circuit-external/dexed/tree/81f1e83299476bb2f14ff91c2e15712a30a9999c",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "helm",
+      "name": "Helm",
+      "bundle": "helm",
+      "clapId": "org.tytel.helm",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Matt Tytel",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://tytel.org/helm",
+      "source": "https://github.com/plugin-circuit-external/helm/tree/a28d86d7d172ce1393d749f24adcb8250350d853",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "wt-synth",
+      "name": "WT Synth",
+      "bundle": "wt-synth",
+      "clapId": "org.plugin-circuit.wt-synth",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Matt Tytel",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/mtytel/vital",
+      "source": "https://github.com/plugin-circuit-external/wt-synth/tree/5cbbfa35c4730d582ba8312f53f1ebc26fbe3214",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "six-sines",
+      "name": "Six Sines",
+      "bundle": "six-sines",
+      "clapId": "org.baconpaul.six-sines",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Paul Walker (BaconPaul)",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/baconpaul/six-sines",
+      "source": "https://github.com/plugin-circuit-external/six-sines/tree/82d20ed870e77d4bb8174f97cef05a104cd7052f",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "ripplerx",
+      "name": "RipplerX",
+      "bundle": "ripplerx",
+      "clapId": "com.tilr.ripplerx",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "tilr",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/tiagolr/ripplerx",
+      "source": "https://github.com/plugin-circuit-external/ripplerx/tree/34194b43d35d8b894bb4e8ea4dca1a8e32a138c6",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "mno",
+      "name": "MNO",
+      "bundle": "mno",
+      "clapId": "com.charlieculbert.mno",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Charlie Culbert",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/charCulbert",
+      "source": "https://github.com/charCulbert/mno/tree/92d052f96b85329116329097e78a903faf65bfa8",
+      "tools": null
+    },
+    {
+      "slug": "picoh-101",
+      "name": "PICOH-101",
+      "bundle": "picoh-101",
+      "clapId": "com.charlieculbert.picoh-101",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Charlie Culbert",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/charCulbert",
+      "source": "https://github.com/charCulbert/picoh-101/tree/80788fcb97f59258687f59ba3c80481c9eb92c16",
+      "tools": null
+    },
+    {
+      "slug": "nekobi",
+      "name": "Nekobi",
+      "bundle": "nekobi",
+      "clapId": "studio.kx.distrho.Nekobi",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Sean Bolton, Filipe Coelho",
+      "licence": "GPL-2.0-or-later",
+      "pluginLicence": "GPL-2.0-or-later",
+      "homepage": "https://github.com/DISTRHO/Nekobi",
+      "source": "https://github.com/plugin-circuit-external/nekobi/tree/2b78b8b9324e5f6b4f55e6a3ce38cbd6e4743d83",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "chowkick",
+      "name": "ChowKick",
+      "bundle": "chowkick",
+      "clapId": "org.chowdsp.ChowKick",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Jatin Chowdhury",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "BSD-3-Clause",
+      "homepage": "https://chowdsp.com",
+      "source": "https://github.com/plugin-circuit-external/chowkick/tree/8641cbe969aac00d1b401e1768d3c0f4e2f03bff",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c0c88879b48dd7e99641334b5013a87e2e56303b"
+    },
+    {
+      "slug": "tapa",
+      "name": "Tapa",
+      "bundle": "tapa",
+      "clapId": "com.charlieculbert.tapa",
+      "kind": "instrument",
+      "group": "instrument",
+      "author": "Charlie Culbert",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/charCulbert",
+      "source": "https://github.com/charCulbert/Tapa/tree/765d8dafc2e8f868d3d1c8e9a02675a5c09f2778",
+      "tools": null
+    },
+    {
+      "slug": "dragonfly-hall",
+      "name": "Dragonfly Hall",
+      "bundle": "dragonfly-hall-reverb",
+      "clapId": "michaelwillis.dragonfly.hall",
+      "kind": "effect",
+      "group": "space",
+      "author": "Michael Willis, Rob van den Berg",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://michaelwillis.github.io/dragonfly-reverb/",
+      "source": "https://github.com/plugin-circuit-external/dragonfly-reverb/tree/15022df51b3bb0bfc25f08c4c487b6c6cb9b6ccf",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "dragonfly-room",
+      "name": "Dragonfly Room",
+      "bundle": "dragonfly-room-reverb",
+      "clapId": "michaelwillis.dragonfly.room",
+      "kind": "effect",
+      "group": "space",
+      "author": "Michael Willis, Rob van den Berg",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://michaelwillis.github.io/dragonfly-reverb/",
+      "source": "https://github.com/plugin-circuit-external/dragonfly-reverb/tree/15022df51b3bb0bfc25f08c4c487b6c6cb9b6ccf",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "dragonfly-plate",
+      "name": "Dragonfly Plate",
+      "bundle": "dragonfly-plate-reverb",
+      "clapId": "michaelwillis.dragonfly.plate",
+      "kind": "effect",
+      "group": "space",
+      "author": "Michael Willis, Rob van den Berg",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://michaelwillis.github.io/dragonfly-reverb/",
+      "source": "https://github.com/plugin-circuit-external/dragonfly-reverb/tree/15022df51b3bb0bfc25f08c4c487b6c6cb9b6ccf",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "dragonfly-early",
+      "name": "Dragonfly Early Reflections",
+      "bundle": "dragonfly-early-reflections",
+      "clapId": "michaelwillis.dragonfly.early",
+      "kind": "effect",
+      "group": "space",
+      "author": "Michael Willis, Rob van den Berg",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://michaelwillis.github.io/dragonfly-reverb/",
+      "source": "https://github.com/plugin-circuit-external/dragonfly-reverb/tree/15022df51b3bb0bfc25f08c4c487b6c6cb9b6ccf",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "cloudreverb",
+      "name": "CloudReverb",
+      "bundle": "cloudreverb",
+      "clapId": "com.BensonC.CloudReverb",
+      "kind": "effect",
+      "group": "space",
+      "author": "xunil-cloud (BensonC)",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/xunil-cloud/CloudReverb",
+      "source": "https://github.com/plugin-circuit-external/cloudreverb/tree/6301d6604f7b049c8e903f21cdac0d9e06514b1f",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "mverb",
+      "name": "MVerb",
+      "bundle": "mverb",
+      "clapId": "studio.kx.distrho.MVerb",
+      "kind": "effect",
+      "group": "space",
+      "author": "Martin Eastwood, Filipe Coelho",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/DISTRHO/MVerb",
+      "source": "https://github.com/plugin-circuit-external/mverb/tree/a03fec85ba19925603fc142be4fcd7fc12cab378",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "room-reverb",
+      "name": "Room Reverb",
+      "bundle": "room-reverb",
+      "clapId": "com.elephantdsp.roomreverb",
+      "kind": "effect",
+      "group": "space",
+      "author": "Christian Voigt",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://www.elephantdsp.com/products/room-reverb/",
+      "source": "https://github.com/plugin-circuit-external/room-reverb/tree/86bd424faf7ef8e9f356abd4461e71b552618100",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "qdelay",
+      "name": "QDelay",
+      "bundle": "qdelay",
+      "clapId": "com.tilr.qdelay",
+      "kind": "effect",
+      "group": "space",
+      "author": "tilr",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/tiagolr/qdelay",
+      "source": "https://github.com/plugin-circuit-external/qdelay/tree/32c6b6e38bb4d7cad50d8979429c62c23fdd04b9",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/657b385f5a60551f79552c6db777fd48878477c8"
+    },
+    {
+      "slug": "chowmatrix",
+      "name": "ChowMatrix",
+      "bundle": "chowmatrix",
+      "clapId": "org.chowdsp.ChowMatrix",
+      "kind": "effect",
+      "group": "space",
+      "author": "Jatin Chowdhury",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "BSD-3-Clause",
+      "homepage": "https://chowdsp.com",
+      "source": "https://github.com/plugin-circuit-external/chowmatrix/tree/6bf8a97f686ed7a7f18e86408988b8680975bde5",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "time-12",
+      "name": "TIME-12",
+      "bundle": "time12",
+      "clapId": "com.tilr.time12",
+      "kind": "effect",
+      "group": "space",
+      "author": "tilr",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/tiagolr/time12",
+      "source": "https://github.com/plugin-circuit-external/time12/tree/b5d1c556601f1a0f559c2ddae9c86467276d33dc",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/657b385f5a60551f79552c6db777fd48878477c8"
+    },
+    {
+      "slug": "slide",
+      "name": "Slide",
+      "bundle": "slide",
+      "clapId": "com.charlieculbert.slide",
+      "kind": "effect",
+      "group": "space",
+      "author": "Charlie Culbert",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/charCulbert",
+      "source": "https://github.com/charCulbert/slide/tree/16749e1c279e51713125e5b463aaa2ff18953809",
+      "tools": null
+    },
+    {
+      "slug": "basics-reverb",
+      "name": "Signalsmith Reverb",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.reverb",
+      "kind": "effect",
+      "group": "space",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "zl-compressor",
+      "name": "ZL Compressor",
+      "bundle": "zl-compressor",
+      "clapId": "com.zlaudio.plugins.ZLCompressor",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "AGPL-3.0-only",
+      "homepage": "https://github.com/ZL-Audio/ZLCompressor",
+      "source": "https://github.com/plugin-circuit-external/zl-compressor/tree/a6e70fe57b031d6b25bbe16535211b6441542f21",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "zl-limiter",
+      "name": "ZL Limiter",
+      "bundle": "zl-limiter",
+      "clapId": "com.zlaudio.plugins.ZLLimiter",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "AGPL-3.0-only",
+      "homepage": "https://github.com/ZL-Audio/ZLLimiter",
+      "source": "https://github.com/plugin-circuit-external/zl-limiter/tree/af514af420a7714198051df821982928ce1ed265",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "valentine",
+      "name": "Valentine",
+      "bundle": "valentine",
+      "clapId": "com.ToteBagLabs.Valentine",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Jose Diaz Rohena",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/tote-bag-labs/valentine",
+      "source": "https://github.com/plugin-circuit-external/valentine/tree/4771066f976b0365304229c078befb5f6817afb7",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/657b385f5a60551f79552c6db777fd48878477c8"
+    },
+    {
+      "slug": "curvessor",
+      "name": "Curvessor",
+      "bundle": "curvessor",
+      "clapId": "net.unevens.Curvessor",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Dario Mambro",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://www.unevens.net/curvessor.html",
+      "source": "https://github.com/plugin-circuit-external/curvessor/tree/8b7cf70ebc7148bc67d6240495a7df8b9503ecda",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "polarity-sc",
+      "name": "Polarity SC Dark",
+      "bundle": "polarity-sc-dark",
+      "clapId": "de.polarity-music.polarity-sc-dark",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Robbert van der Helm, Robert Polarity Agthe",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://polarity.productions/polarity-sc/",
+      "source": "https://github.com/plugin-circuit-external/polarity-sc-dark/tree/b604ac294f01f1121a00796415c9bfa596c71f53",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/6eb22a5bb747ae7ac6a3b67165b38d7bed06cb9e"
+    },
+    {
+      "slug": "spectrata",
+      "name": "Spectrata",
+      "bundle": "spectrata",
+      "clapId": "de.polarity-music.spectrata",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Robbert van der Helm, Robert Polarity Agthe",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://polarity.productions/",
+      "source": "https://github.com/plugin-circuit-external/spectrata/tree/88a8e4d61f3f92b6c15e22d411434414adad6e47",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c0c88879b48dd7e99641334b5013a87e2e56303b"
+    },
+    {
+      "slug": "basics-dynamics",
+      "name": "Signalsmith Dynamics",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.dynamics",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "basics-limiter",
+      "name": "Signalsmith Limiter",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.limiter",
+      "kind": "effect",
+      "group": "dynamics",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "zl-equalizer",
+      "name": "ZL Equalizer 2",
+      "bundle": "zl-equalizer",
+      "clapId": "com.zlaudio.plugins.ZLEqualizer",
+      "kind": "effect",
+      "group": "tone",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "AGPL-3.0-only",
+      "homepage": "https://github.com/ZL-Audio/ZLEqualizer",
+      "source": "https://github.com/plugin-circuit-external/zl-equalizer/tree/ef65717025afdda8048d0efce41667ba39437444",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "two-filters",
+      "name": "Two Filters",
+      "bundle": "two-filters",
+      "clapId": "org.baconpaul.twofilters",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Paul Walker (BaconPaul)",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/baconpaul/two-filters",
+      "source": "https://github.com/plugin-circuit-external/two-filters/tree/9f852fbf6ad35fc2b49b45090a2053bd9e9b1b6e",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c3d8b7613e8370e8436f68193ba0df1ac6d0da35"
+    },
+    {
+      "slug": "airwindows",
+      "name": "Airwindows",
+      "bundle": "airwindows",
+      "clapId": "com.airwindows.consolidated",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Chris Johnson (Airwindows), Paul Walker (BaconPaul)",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/baconpaul/airwin2rack",
+      "source": "https://github.com/plugin-circuit-external/airwindows/tree/92c57fb8f6b5baf14f6ae09a8b5b597354335a06",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "zl-inflator",
+      "name": "ZL Inflator",
+      "bundle": "zl-inflator",
+      "clapId": "com.ZL.ZLInflator",
+      "kind": "effect",
+      "group": "tone",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/ZL-Audio/ZLInflator",
+      "source": "https://github.com/plugin-circuit-external/zl-inflator/tree/b8725e751e776f8f85f50099404312524a3cce8e",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "zl-warm",
+      "name": "ZL Warm",
+      "bundle": "zl-warm",
+      "clapId": "com.zlaudio.plugins.ZLWarm",
+      "kind": "effect",
+      "group": "tone",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/ZL-Audio/ZLWarm",
+      "source": "https://github.com/plugin-circuit-external/zl-warm/tree/18d0c7e2fc303da7c33f3980ec3ecb33a99278e7",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "overdraw",
+      "name": "Overdraw",
+      "bundle": "overdraw",
+      "clapId": "net.unevens.Overdraw",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Dario Mambro",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://www.unevens.net/overdraw.html",
+      "source": "https://github.com/plugin-circuit-external/overdraw/tree/09425fc8aed92e035a8112bd1b90181ccd1900d5",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "peakeater",
+      "name": "PeakEater",
+      "bundle": "peakeater",
+      "clapId": "com.T-Audio.peakeater",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Vladyslav Voinov",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/vvvar/PeakEater",
+      "source": "https://github.com/plugin-circuit-external/peakeater/tree/d1273a9d7e8a956b6194eedc571cc73d4f664502",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "wolf-shaper",
+      "name": "Wolf Shaper",
+      "bundle": "wolf-shaper",
+      "clapId": "com.github.wolf-plugins.wolf-shaper",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Patrick Desaulniers",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/wolf-plugins/wolf-shaper",
+      "source": "https://github.com/plugin-circuit-external/wolf-shaper/tree/480fcf0ee0e93797e42a66d124a2934511385857",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c0c88879b48dd7e99641334b5013a87e2e56303b"
+    },
+    {
+      "slug": "basics-crunch",
+      "name": "Signalsmith Crunch",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.crunch",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "maim",
+      "name": "Maim",
+      "bundle": "maim",
+      "clapId": "com.wildergarden.maim",
+      "kind": "effect",
+      "group": "tone",
+      "author": "Arden Butterfield",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/ArdenButterfield/Maim",
+      "source": "https://github.com/plugin-circuit-external/maim/tree/830fc1ede7597a65b365d6a02182b2c2e35c75fb",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "basics-chorus",
+      "name": "Signalsmith Chorus",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.chorus",
+      "kind": "effect",
+      "group": "tools",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "basics-shifter",
+      "name": "Signalsmith Frequency Shifter",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.freq-shifter",
+      "kind": "effect",
+      "group": "tools",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "stft-pitch",
+      "name": "StftPitchShift",
+      "bundle": "stftpitchshift",
+      "clapId": "de.jurihock.stftpitchshift",
+      "kind": "effect",
+      "group": "tools",
+      "author": "Jürgen Hock",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "GPL-3.0-only",
+      "homepage": "https://github.com/jurihock/stftPitchShiftPlugin",
+      "source": "https://github.com/plugin-circuit-external/stftpitchshift/tree/4a175b55c9318943209f32b1703d3b457dbc8f3c",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/79528535fe4d83ff8c4591071bff8708c1f1febd"
+    },
+    {
+      "slug": "zl-splitter",
+      "name": "ZL Splitter",
+      "bundle": "zl-splitter",
+      "clapId": "com.zlaudio.plugins.ZLSplitter",
+      "kind": "effect",
+      "group": "tools",
+      "author": "zsliu98",
+      "licence": "AGPL-3.0-only",
+      "pluginLicence": "AGPL-3.0-only",
+      "homepage": "https://github.com/ZL-Audio/ZLSplitter",
+      "source": "https://github.com/plugin-circuit-external/zl-splitter/tree/47ee335172d860466c6afe38987b74a3463b74d4",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "basics-analyser",
+      "name": "Signalsmith Analyser",
+      "bundle": "signalsmith-basics",
+      "clapId": "uk.co.signalsmith.basics.analyser",
+      "kind": "effect",
+      "group": "tools",
+      "author": "Signalsmith Audio",
+      "licence": "MIT",
+      "pluginLicence": "MIT",
+      "homepage": "https://github.com/Signalsmith-Audio/basics",
+      "source": "https://github.com/plugin-circuit-external/signalsmith-basics/tree/355d06a86fb8d2c154e01442710067409a1d2d3d",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/5fb98c5d34afce982535ac693b2a08457bab3d22"
+    },
+    {
+      "slug": "wolf-spectrum",
+      "name": "Wolf Spectrum",
+      "bundle": "wolf-spectrum",
+      "clapId": "com.github.wolf-plugins.wolf-spectrum",
+      "kind": "effect",
+      "group": "tools",
+      "author": "Patrick Desaulniers",
+      "licence": "GPL-3.0-or-later",
+      "pluginLicence": "GPL-3.0-or-later",
+      "homepage": "https://github.com/wolf-plugins/wolf-spectrum",
+      "source": "https://github.com/plugin-circuit-external/wolf-spectrum/tree/1f52cf58196ccefc6d4f91906ebea65f9ca98492",
+      "tools": "https://github.com/plugin-circuit-external/circuit-forge/tree/c0c88879b48dd7e99641334b5013a87e2e56303b"
+    }
+  ]
+}

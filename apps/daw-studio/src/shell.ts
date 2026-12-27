@@ -18,6 +18,7 @@ import { mountSession } from "./views/session/session";
 import { mountMixer } from "./views/mixer/mixer";
 import { mountDevices } from "./views/devices/devices";
 import { mountPatchEditor } from "./views/devices/patch-editor";
+import { mountPluginWindows } from "./views/devices/plugin-window";
 import { openPatch } from "./views/devices/patch-state";
 import { mountBrowser } from "./views/devices/browser";
 import { mountAssistant } from "./views/assistant/assistant";
@@ -79,12 +80,13 @@ const MIN_MAIN_H = 160;
 const DOCK_TABS_H = 36;
 const DOCK_STEP = 24;
 
-// Fixed icons represent the four peak drawing modes. The settings panel owns the same preference.
+// One fixed icon per skin. The settings panel owns the same preference.
 const skinIcons: Record<ThemeId, string> = {
   midnight: "M1 8h2m2-3v6m3-9v12m3-10v8m3-7v6m3-9v12m3-9v6m3-3h1",
   canvas: "M1 8l3-2 2-4 3 4 4-2 3 2 3-3 3 4 2 1-4 2-2 3-4-3-4 2-4-1Z",
   slate: "M2 7v2M6 3v10M10 5v6M14 6v4M18 2v12M22 5v6",
   orchid: "M1 13l3-6 2 2 3-7 3 6 2-1 3 3 3-6 4 9Z",
+  gold: "M8 2h9v4a4.5 4.5 0 0 1-9 0ZM8 4H4.5c0 3 1.7 4 4 4M17 4h3.5c0 3-1.7 4-4 4M12.5 10.5V14M9 14h7",
 };
 
 function skinBar(d: ReturnType<typeof disposer>): HTMLElement {
@@ -126,21 +128,17 @@ export function mountShell(root: HTMLElement, app: App): () => void {
     "data-role": "dock-resize",
   });
   const dock = h("div", { class: "dock", "data-open": "false" }, resize, dockTabs, dockContent);
+  const center = h("div", { class: "shell-center" }, mainArea, dock);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
-  const shell = h(
-    "div",
-    { class: "shell" },
-    skinBar(d),
-    transport,
-    h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, mainArea, dock), side),
-  );
+  const shell = h("div", { class: "shell" }, skinBar(d), transport, h("div", { class: "shell-body" }, center, side));
   root.append(shell);
 
   let stopTransport = mountTransport(transport, app);
   d.add(() => stopTransport());
   // session-wide: the other writers' pointers (any view, any side panel) and the arrangement's edit commands
   d.add(mountWriterPointers(app));
+  d.add(mountPluginWindows(app, center));
   registerEditCommands(app);
 
   d.add(

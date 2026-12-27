@@ -30,7 +30,7 @@ The tools `mcpTools(workspace)` gives an agent: reading a song, editing it, reso
 
 ## Notes beyond twelve tones, and clips in seconds
 
-A note's `pitch` is a 12-TET integer 0-127. Give a note `detune` (cents) for anything between the semitones, and `expression` (`{ pitch?, gain? }` curves) for a glide or a swell. `addNotes` and `editNotes` take both (`editNotes`: `detune: 0` clears the detune and `expression: null` the curves), `read_notes` shows them, and an `expression` read from a row goes back unchanged. A rejected field names the rule. The ranges are in [Notes beyond twelve tones](./daw-arrange.md#notes-beyond-twelve-tones).
+A note's `pitch` is a 12-TET integer 0-127. Give a note `detune` (cents) for anything between the semitones, and `expression` (`{ pitch?, gain?, timbre? }` curves) for a glide, a swell or a change of tone. `addNotes` and `editNotes` take both (`editNotes`: `detune: 0` clears the detune and `expression: null` the curves), `read_notes` shows them, and an `expression` read from a row goes back unchanged. A rejected field names the rule. The ranges are in [Notes beyond twelve tones](./daw-arrange.md#notes-beyond-twelve-tones).
 
 `addMidiClip` with `timeBase: "seconds"` makes a clip positioned (`atSeconds`) and measured in project seconds, so it does not move when `setTempoChanges` changes the tempo. `read_project`, `find` and `read_notes` show `timeBase`. Moving, resizing, splitting, duplicating and the range edits work on it as on any clip; looping, linking and Session slots are rejected with an error that says why (see [MIDI clips in seconds](./daw-arrange.md#midi-clips-in-seconds)).
 
@@ -110,7 +110,7 @@ Every edit the core supports is an `apply_edits` operation; what lives outside t
 
 **Device parameters.** Read a parameter with `read_device_params`, then send `{ type: "setDeviceParameter", deviceId, parameterId: id, value, expectedValue: <the value read> }`. A built-in effect's `deviceId` is `trackId:slotId` (`read_project` `effectDevices` lists them). A choice row (an effect's `enabled`, a filter's `mode`) takes its label or its index, and automation refuses it. A parameter that a macro drives is refused: set the macro. The rules are on `Project.setDeviceParameter` in the Reference.
 
-**Playback.** Mixer, tempo, marker, clip, scene and device-order changes are light edits and reach playback (`playback.status` `applied`). Adding a track, or removing a track that has been playing, is structural: the receipt reports `playback.status: "needs-sync"` and `needsSync: true` until the page runs `workspace.sync()` (removing a track that was only just added restores the running topology and plays at once).
+**Playback.** Mixer, tempo, marker, clip, scene, device and track edits reach playback (`playback.status` `applied`), and a playing song goes on. `"failed"` means part of the edit could not be applied, such as a new track that cannot be built (`playback.error` says why). `"needs-sync"` only follows a `workspace.sync()` that failed, and lasts until the page runs one that succeeds.
 
 ### Coverage: method to operation
 
@@ -226,7 +226,7 @@ Each public method of `Project` and `ProjectSession` either has an operation or 
 
 `apply_edits` takes the operations of `project.applyEdits` (see [Edit a project as one undoable step](./daw-editing.md#edit-a-project-as-one-undoable-step)) with the `version` the agent last read as `expectedVersion`. The undo label is `Agent: <label>`, so the person presses Undo once in the app and the whole agent edit goes.
 
-- `applied`: the edit is in the project. The receipt waits for the running Workspace to apply it, then reports `playback: { status, inPlayback, needsSync, error }`. `inPlayback: true` means it is audible now. `needsSync: true` means a structural change (a track or device) waits for `workspace.sync()`, which the page runs when the person accepts a glitch; the agent should say so instead of claiming it plays.
+- `applied`: the edit is in the project. The receipt waits for the running Workspace to apply it, then reports `playback: { status, inPlayback, needsSync, error }`. `inPlayback: true` means it is audible now. Otherwise the agent should say that the edit is not audible yet, with `error` as the reason. `needsSync: true` means a `workspace.sync()` of the page failed, and the edit waits until the page runs one that succeeds.
 - `noop`: the edit ran but left the project as it was (for example a volume already at that value); there is no undo step and the receipt says so.
 - `conflict`: the person changed the project after the agent read it, or a `setDeviceParameter` carried an `expectedValue` the parameter no longer holds (the `reason` names the current value). Nothing changed and the person's edit is kept. The receipt carries `currentVersion`; the agent calls `read_project` (or `read_device_params`), re-plans and sends again.
 - `rejected`: the request is invalid (`code`, `reason`, `opIndex`). Nothing changed.

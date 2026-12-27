@@ -232,6 +232,9 @@ const DYNAMIC_PAD = 4;
 /** Air between the lowest glyph of a staff and a hairpin under it (to the nearer stroke). */
 const HAIRPIN_PAD = 4;
 const TAB_SLOT = 100;
+/** How far the sign of a bend ("full" over its arrow) and of a vibrato reach above a tab staff. */
+const TAB_BEND = 28;
+const TAB_VIBRATO = 16;
 /** A numbered line on its own: baseline of the digits from the row's top, and the room below the baseline (two dots under three underlines). */
 const JP_BASELINE = 50;
 const JP_BELOW = 28;
@@ -250,6 +253,8 @@ const REPEAT_ROOM = 30;
 /** The least air kept between the lowest glyph of a system and the highest glyph of the next one, and above the first system. */
 const SYSTEM_GAP = 12;
 const PAGE_EDGE = 4;
+/** The least air kept between two staves of a system: the lowest glyph of the upper one, or its bottom line, and the highest of the lower one. */
+const ROW_GAP = 4;
 /** A tempo word (rit., accel., a tempo) stands this far above the highest glyph under it. */
 const TEMPO_PAD = 5;
 /** Air kept between a hairpin and the dynamic it starts or ends at, and between a fermata and a slur or tie it clears. */
@@ -278,7 +283,7 @@ function minWidthOf(events: readonly WrittenEvent[], bar: Measure, spec: StaffSp
   const voices = byVoice(events).map(({ no, events: list }) => {
     const notes = list.map((ev) => {
       const note = new StaveNote({
-        keys: ev.rest ? [restKey(spec, no ? no - 1 : 0, no ? 2 : 1)] : ev.keys.map((key) => key.key),
+        keys: ev.rest ? [restKey(spec, no ? no - 1 : 0, no ? 2 : 1, ev.duration.startsWith("w"))] : ev.keys.map((key) => key.key),
         duration: ev.duration + (ev.rest ? "r" : ""),
         dots: ev.dots,
         clef: spec.clef,
@@ -425,10 +430,12 @@ function attachTuplets(events: readonly WrittenEvent[], notes: readonly Tickable
 /** A tuplet whose notes are all under a beam shows only its number; one with a rest or an unbeamed note keeps its bracket. */
 const settleBrackets = (tuplets: readonly Tuplet[]) => tuplets.forEach((t) => t.setBracketed(t.getNotes().some((n) => !n.hasBeam())));
 
-const restKey = (spec: StaffSpec, voice: number, voices: number) => {
+/** Where a rest is drawn: on the middle line, but a whole rest hangs from the fourth line; with two voices, high for the first and low for the second. */
+const restKey = (spec: StaffSpec, voice: number, voices: number, whole: boolean) => {
   if (isTab(spec)) return "b/4";
-  const base = spec.clef === "bass" ? ["d/3", "f/3", "b/2"] : spec.clef === "alto" ? ["c/4", "e/4", "a/3"] : ["b/4", "d/5", "g/4"];
-  return voices === 1 ? base[0] : voice === 0 ? base[1] : base[2];
+  const [middle, high, low] = spec.clef === "bass" ? ["d/3", "f/3", "b/2"] : spec.clef === "alto" ? ["c/4", "e/4", "a/3"] : ["b/4", "d/5", "g/4"];
+  if (voices === 1) return whole ? high : middle;
+  return voice === 0 ? high : low;
 };
 
 export function renderScore(host: HTMLElement, given: RenderInput): Layout {
@@ -986,7 +993,7 @@ function drawScore(
    * the two staves grows), or above the first staff of the system. The staff above is clear down to its lowest glyph in that span when
    * it is a plain staff; when it carries lyrics or a numbered line under it, down to the end of its row.
    */
-  const roomAbove = (system: number, row: number, edge: number, from: number, to: number) => {
+  const roomAbove = (system: number, row: number, edge: number, from: number, to: number, pad = HAIRPIN_PAD) => {
     let free: number;
     if (row === 0) free = Math.max(4, systemTops[system] - abovePad - 20);
     else {
@@ -997,7 +1004,7 @@ function drawScore(
       if (bottom === undefined || start === undefined || prev.jp === "only") return;
       free = plain ? Math.max(bottom, ...inkOf(system, row - 1, from, to).map((b) => b.bottom)) : start - gapAt(system, row - 1);
     }
-    const short = free + HAIRPIN_PAD - edge;
+    const short = free + pad - edge;
     const key = `${system}:${row === 0 ? -1 : row - 1}`;
     if (short > 0.5) need.set(key, Math.max(need.get(key) ?? 0, Math.ceil(short)));
   };
@@ -1222,6 +1229,19 @@ function drawScore(
     for (const d of dynamicJobs.values()) d.settle();
   };
   /**
+   * Ask for the room each staff needs from the one above it in its system: high notes with their ledger lines, slurs and bend signs stay clear of
+   * the staff above and of what hangs from it, and low notes stay clear of the staff below. A curve drawn between the two staves belongs to both and asks for nothing.
+   */
+  const fitRows = () => {
+    for (let system = 0; system < systems; system++)
+      for (let k = 1; k < list.length; k++) {
+        const above = new Set(inkStore.get(`${system}:${k - 1}`));
+        for (const b of inkStore.get(`${system}:${k}`) ?? []) if (!above.has(b)) roomAbove(system, k, b.top, b.left, b.right, ROW_GAP);
+        const line = topLines.get(`${system}:${k}`);
+        if (line !== undefined && list[k].jp !== "only") roomAbove(system, k, line, -Infinity, Infinity, ROW_GAP);
+      }
+  };
+  /**
    * Ask for the room each system needs from the one above it: its highest glyph (a tempo word, a chord with ledger lines) stays `SYSTEM_GAP`
    * clear of the lowest glyph above it (low ledger notes, dynamics, a pedal line, lyrics), and the first system clear of the page's edge.
    * The room is added above the system (key `"s:-1"`) and the page is drawn again with it (see `renderScore`).
@@ -1444,7 +1464,7 @@ function drawScore(
                   keys: drum
                     ? [...drum.keys]
                     : ev.rest
-                      ? [no ? restKey(row.spec, no - 1, 2) : restKey(row.spec, v, row.voices.length)]
+                      ? [restKey(row.spec, no ? no - 1 : v, no ? 2 : row.voices.length, ev.duration.startsWith("w"))]
                       : ev.keys.map((key) => key.key),
                   duration: ev.duration + (ev.rest ? "r" : ""),
                   dots: ev.dots,
@@ -1493,9 +1513,13 @@ function drawScore(
               const attached = attachTuplets(events, notes);
               if (row.jp !== "only") {
                 tuplets.push(...attached);
-                const stemmed = notes.filter((n) => n instanceof StaveNote && !n.isRest()) as StemmableNote[];
+                // Beat by beat, by where each event starts: VexFlow counts the beats along the notes it is given, and loses count over rests and
+                // triplets. The rests go in too, because a rest inside a beat ends the beam.
                 const groups = Beam.getDefaultBeamGroups(signatureName(bar.numerator, bar.denominator));
-                beams.push(...Beam.generateBeams(stemmed, { groups, ...(stem ? { stemDirection: stem } : {}) }));
+                const span = toTicks(4 * groups[0].value());
+                const beats: StemmableNote[][] = [];
+                notes.forEach((n, i) => (beats[Math.floor((events[i].start - bar.startTick) / span)] ??= []).push(n as StaveNote));
+                beams.push(...beats.flatMap((beat) => Beam.generateBeams(beat, { groups, ...(stem ? { stemDirection: stem } : {}) })));
               }
             }
             const voice = new Voice({ numBeats: bar.numerator, beatValue: bar.denominator }).setMode(Voice.Mode.SOFT);
@@ -1621,6 +1645,14 @@ function drawScore(
       if (list[0].jp !== "only" && (voltas.some((v) => m >= v.from && m <= v.to) || here.segno || here.coda || here.fine || here.toCoda || here.jump))
         addInk(0, { x: staves[0].getX(), y: staves[0].getYForLine(0) - 40, w: staves[0].getWidth(), h: 22 }, false);
       for (const [n, k] of inkRows) if (n instanceof StaveNote) addInk(k, n.getBoundingBox());
+      // The bend and vibrato signs over a tab staff: VexFlow counts them in no box.
+      for (const [n, ids] of tabIds) {
+        const tech = techOf(ids);
+        const k = inkRows.get(n);
+        if (k === undefined || !(tech?.bend || tech?.vibrato)) continue;
+        const h = tech.bend ? TAB_BEND : TAB_VIBRATO;
+        addInk(k, { x: n.getAbsoluteX() - 6, y: staves[k].getYForLine(0) - h, w: 46, h }, false);
+      }
       for (const b of beams) addInk(inkRows.get(b.getNotes()[0]), b.getBoundingBox());
       for (const t of tuplets) addInk(inkRows.get(t.getNotes()[0]), t.getBoundingBox());
       list.forEach((_, k) => {
@@ -1959,6 +1991,7 @@ function drawScore(
   settleLines();
   if (scratch) scratch.host.remove();
   for (const items of syllables.values()) for (const item of items) reach(item.system, item.y - 11, item.y + 4);
+  fitRows();
   fitSystems();
   // The range marks of the numbered lines, now that every dynamic is placed: a hairpin stops short of a dynamic at either end.
   for (const open of jpSpans.values()) jpRanges.push({ ...open, continues: false });

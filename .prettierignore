@@ -19,3 +19,7 @@ packages/analysis/tests/fixtures/efficientat-mids.json
 packages/analysis/tests/fixtures/lv-chordia-chords.json
 packages/analysis/tests/fixtures/lv-chordia-dsp-manifest.json
 packages/analysis/tests/fixtures/lv-chordia-dsp
+
+# Downloaded plug-ins and licence texts of the DAW Studio
+apps/daw-studio/public/plugin-catalogue
+apps/daw-studio/public/licences

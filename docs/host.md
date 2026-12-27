@@ -67,11 +67,28 @@ slider.oninput = () => {
 
 `saveState()` returns opaque bytes, and `loadState(bytes)` restores them and updates the Params. Show `host.cells.error` to the user when a plug-in reports an error.
 
+## Show the plug-in's editor
+
+`mountEditor` puts the plug-in's own page in your iframe. Give the frame the size in `host.cells.editorSize`, which the plug-in names when it opens and can change later. An editor in a smaller frame is cut off.
+
+```ts
+const unmount = await host.mountEditor(iframe);
+const stopSizing = effect(() => {
+  const size = host.cells.editorSize.value;
+  if (size) Object.assign(iframe.style, { width: `${size.width}px`, height: `${size.height}px` });
+});
+// On teardown: stopSizing(); unmount();
+```
+
 ## Select a device in a bundle
 
 Pass `pluginId` (or `pluginIndex`) to `WebClapHost.load` to pick one plug-in from a bundle's `module.wasm`. Workspace uses the saved CLAP ID when it opens a project.
 
 The host covers one plug-in per AudioWorklet, MIDI input, stereo output, CLAP state and the webview bridge. Test other layouts and extensions with your bundle before relying on them.
+
+## Memory per plug-in
+
+A plug-in may use up to 256 MB. Pass `maxMemoryMB` to `WebClapHost.load` for one that keeps large samples in memory. The browser sets the whole amount aside for each plug-in that imports shared memory, so a high limit leaves room for fewer plug-ins in a page, in Safari above all.
 
 ## Reference
 
@@ -86,6 +103,7 @@ class WebClapHost extends AudioProcessor<
   {
     parameterInfo: ReadonlyCell<readonly WebClapParameter[]>;
     error: ReadonlyCell<Error | null>;
+    editorSize: ReadonlyCell<WebClapEditorSize | null>;
   }
 > {
   readonly params: WebClapParamAccess;
@@ -146,10 +164,11 @@ class WebClapHost extends AudioProcessor<
 | `messagesHandled()`   | Resolves once the worklet has handled every message posted before this call, without calling into the plug-in.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `saveState()`         | The plug-in's state as bytes; pass them to `loadState` later to restore it. It also refreshes `parameterInfo` and `params` from the plug-in, so a parameter the plug-in changed inside (loading a preset in its own editor) is in them by the time the bytes arrive; a reported value that differs from one this host wrote and the plug-in has not confirmed yet is ignored (a plug-in that has processed no audio still reports the old value). Rejects on timeout or `dispose()`.                                                   |
 | `loadState()`         | Restores bytes made by `saveState`, resolves once the plug-in has applied them and matching readback is confirmed; the reported parameter values then update the existing Params so controls reflect the loaded patch. Rejects on timeout or `dispose()`.                                                                                                                                                                                                                                                                              |
-| `mountEditor()`       | Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `mountEditor()`       | Shows the plug-in's GUI in `frame`; returns a function that unmounts it. Throws when `hasEditor` is false. `cells.editorSize` then holds the size to give the frame.                                                                                                                                                                                                                                                                                                                                                                   |
 | `dispose()`           | Unmounts the editor, stops the worklet and rejects pending state requests; safe to call twice.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `cells.parameterInfo` | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `cells.error`         | —                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `cells.editorSize`    | The size the plug-in's editor asks for while it is mounted, and again whenever the plug-in resizes it; null before that and when it names none. Give the iframe this size, or the editor is cut off.                                                                                                                                                                                                                                                                                                                                   |
 
 ```typescript fragment: generated from the declarations
 type WebClapBundle = Readonly<{
@@ -157,15 +176,17 @@ type WebClapBundle = Readonly<{
   pluginId?: string;
   pluginIndex?: number;
   workletUrl?: string;
+  maxMemoryMB?: number;
 }>;
 ```
 
-| Member        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `url`         | URL of the WebCLAP bundle directory, resolved by the browser. The host fetches `<url>/module.wasm` and, for the editor, `ui/`. Serve it from the app's origin, with `.wasm` as `application/wasm`. A module that declares shared memory also needs a cross-origin isolated page (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`).                                                                                                                       |
-| `pluginId`    | Optional CLAP identifier to select the exact descriptor from the bundle's `module.wasm`; takes precedence over pluginIndex. Workspace saves it and uses it when it opens a project.                                                                                                                                                                                                                                                                                                                 |
-| `pluginIndex` | Zero-based plug-in slot in factory order within the bundle, used when `pluginId` is omitted; defaults to 0.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `workletUrl`  | Optional processor-worklet URL. When omitted, the host resolves `webclap-worklet.js` beside its published JS module. Under a bundler such as Vite that default location no longer exists, so copy `node_modules/@audiorective/host/dist/webclap-worklet.js` into the app's static files and pass its root-relative URL (prefix `import.meta.env.BASE_URL` under a Vite `base`). The worklet has no imports, so it is a plain static file. Keep the copy in step with the installed package version. |
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `url`         | URL of the WebCLAP bundle directory, resolved by the browser. The host fetches `<url>/module.wasm` and, for the editor, `ui/`. Serve it from the app's origin, with `.wasm` as `application/wasm`. A module that declares shared memory also needs a cross-origin isolated page (`Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`).                                                                                                                         |
+| `pluginId`    | Optional CLAP identifier to select the exact descriptor from the bundle's `module.wasm`; takes precedence over pluginIndex. Workspace saves it and uses it when it opens a project.                                                                                                                                                                                                                                                                                                                   |
+| `pluginIndex` | Zero-based plug-in slot in factory order within the bundle, used when `pluginId` is omitted; defaults to 0.                                                                                                                                                                                                                                                                                                                                                                                           |
+| `workletUrl`  | Optional processor-worklet URL. When omitted, the host resolves `webclap-worklet.js` beside its published JS module. Under a bundler such as Vite that default location no longer exists, so copy `node_modules/@audiorective/host/dist/webclap-worklet.js` into the app's static files and pass its root-relative URL (prefix `import.meta.env.BASE_URL` under a Vite `base`). The worklet has no imports, so it is a plain static file. Keep the copy in step with the installed package version.   |
+| `maxMemoryMB` | The most memory the plug-in may use, in MB; 256 when omitted. It applies to a module that imports shared memory, as most ported plug-ins do. The browser sets the whole amount aside when the plug-in loads, so it decides how many fit in one page: Safari's engine holds about 13 at 2048 and more than 100 at 256. Raise it for a plug-in that keeps large samples in memory: one that needs more than its limit fails with the error its own code raises. The module's own maximum still applies. |
 
 ```typescript fragment: generated from the declarations
 type WebClapDescriptor = Readonly<{
@@ -260,8 +281,8 @@ Every name below is exported by the entry named in its heading, and nothing else
 
 ```text
 values: WebClapHost
-types: WebClapBundle, WebClapDescriptor, WebClapEvent, WebClapParamAccess, WebClapParamRun, WebClapParameter,
-  WebClapParams
+types: WebClapBundle, WebClapDescriptor, WebClapEditorSize, WebClapEvent, WebClapParamAccess, WebClapParamRun,
+  WebClapParameter, WebClapParams
 ```
 
 ## Common errors

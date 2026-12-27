@@ -1,6 +1,8 @@
 # DJ Booth
 
-Mix two tracks in your browser with the ARC-2 controller. Start **Low Tide** on deck A (120 BPM). Press **Sync** on deck B, start **Neon Relay** (126 BPM), then slide the crossfader toward B to hear the transition.
+Mix two tracks in your browser with the ARC-2 controller. Start **99.1%** on deck A. Press **Sync** on deck B, start **Who’s That**, then slide the crossfader toward B to hear the transition. Both songs run at 85 BPM in F minor.
+
+The library holds the first 60 seconds of all eleven songs of 《最佳嘻哈專輯》 (THE BEST HIPHOP ALBUM). The recordings are [not covered by the MIT license](./public/album/NOTICE.md).
 
 [Open ARC-2](https://audiorective.rytho.ai/showroom/apps/dj-booth/?controller) · [Open the mixer](https://audiorective.rytho.ai/showroom/apps/dj-booth/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
@@ -42,6 +44,12 @@ Two tracks can run at the same tempo while the kick drums land a beat apart. In 
 Use the scratch controls on `LivePlayer` for variable-speed playback. The ARC-2 controller translates the angle traveled between pointer events into a signed speed. Moving backward reverses the sound.
 
 [LivePlayer scratching](../../docs/player.md#scratch) · [`jog()`](./src/features/arc/controller.ts)
+
+### Let an agent mix on the beat
+
+An agent answers in seconds, and a beat lasts under one. DJ Booth lets it hand over the whole mix in advance with the `schedule_mix` tool: each move has a time in the playing track and a reason. The booth performs the moves on time and shows each reason on screen. Touch a control or a deck and it stays yours for the rest of the plan.
+
+[Connect an agent](../../docs/mcp.md) · [`mixTools()`](./src/features/mcp/mix-tools.ts) · [`checkPlan()`](./src/state/mix-plan.ts) · [`MixPlayer`](./src/state/mix.ts)
 
 ### Show what the EQ controls
 

@@ -1,0 +1,12 @@
+{
+  "note": "Characters the Mandarin reading rules name. Data, not copy: kept out of the code so the translation check reads code only.",
+  "bu": "不",
+  "yi": "一",
+  "er": "儿",
+  "afterDegree": { "长": "chang2" },
+  "degreeWords": "很 太 真 挺 好 多 更 最 极 蛮 超 够 越 那么 这么 多么 非常 特别 比较 有点 这样 那样",
+  "asSimplified": "著乾麽閡",
+  "asWritten": "著名 著作 著稱 著述 著書 著者 著錄 顯著 名著 原著 巨著 專著 編著 譯著 論著 遺著 土著 昭著 卓著 乾坤 乾隆",
+  "erhuaAfter": "哪这那",
+  "erSyllableAfter": "女婴孤幼男健宠胎孙侄托"
+}

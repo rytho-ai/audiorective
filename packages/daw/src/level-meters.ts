@@ -6,7 +6,7 @@ import type { Channel } from "@audiorective/effects";
 export type WorkspaceLevels = Readonly<{
   /** Post-fader master peak in dBFS, measured after the master volume; -Infinity when silent or the audio context is not running. */
   master: number;
-  /** Post-fader peaks in dBFS keyed by opaque track ID, one entry per live track (a track added or removed by `sync()` appears or leaves); each silent track reads -Infinity. They fall to -Infinity when playback stops or the context is suspended. */
+  /** Post-fader peaks in dBFS keyed by opaque track ID, one entry per live track (an added or removed track appears or leaves); each silent track reads -Infinity. They fall to -Infinity when playback stops or the context is suspended. */
   tracks: Readonly<Record<string, number>>;
   /**
    * Loudness of the master output, from a worklet meter that updates about 10 times a second: momentary (400 ms) and short-term (3 s) loudness in LUFS, gated integrated

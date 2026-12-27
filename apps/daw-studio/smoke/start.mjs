@@ -149,7 +149,7 @@ await run("start", async ({ newStudio }) => {
   });
   await tile(page, "ambient").locator('[data-role="recipe-play"]').click();
   await tile(page, "ambient").locator('[data-role="preview-status"].error').waitFor({ timeout: 20_000 });
-  assert.match(await tile(page, "ambient").locator('[data-role="preview-status"]').innerText(), /預覽失敗：no buffer today/);
+  assert.match(await tile(page, "ambient").locator('[data-role="preview-status"]').innerText(), /無法試聽：no buffer today/);
   await shot(page, "failed");
   await page.evaluate(() => (window.app.ctx.createBuffer = window.__createBuffer));
 

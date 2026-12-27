@@ -135,16 +135,22 @@ export type TrackRuntime = {
     gate: GainNode;
     /** Ordered source/destination connections owned by this device chain. */
     edges: ReadonlyArray<readonly [AudioNode, AudioNode]>;
+    /** What each device is fed by, through a gain of its own, by the device's input and in chain order: a device that stays in a changed chain crosses from its old source to its new one. */
+    feeds: ReadonlyMap<AudioNode, Readonly<{ from: AudioNode; gain: GainNode }>>;
+    /** Set while this chain takes over from the one before: `"cross"` when both sound meanwhile, `"order"` when the track makes way for a moment. */
+    changing?: "cross" | "order";
+    /** Completes a change of order that still waits for the old chain to fade out. */
+    settle?: () => void;
   };
   /** How many channels the track's own sources carry, as last measured in the graph (instrument sounds and buses; audio tracks read it from their clips). */
   sourceWidth?: 1 | 2;
   /** The stereo way into the strip, built the first time a device change switches the track between mono and stereo. */
   widthPath?: WidthPath;
-  /** Where the track's MIDI plays: its first WebCLAP device, or its `instruments` sampler. */
+  /** Where the track's MIDI plays: its first instrument plug-in, or its built-in instrument. */
   midi?: MidiSink;
-  /** The sampler the track plays when it has no device: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
+  /** The sampler the track plays when it has no instrument plug-in: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
   sampler?: Sampler | StoredSampler;
-  /** The patch instrument the track plays when it has no device and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */
+  /** The patch instrument the track plays when it has no instrument plug-in and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */
   patch?: PatchInstrument;
   /** The voices of the track's patch instrument (`ProjectTrack.patch`) as last applied, 0 for none, to notice a change. */
   patchVoices: number;

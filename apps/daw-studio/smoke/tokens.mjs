@@ -63,10 +63,13 @@ for (const file of walk(SRC)) {
       let scan;
       if (isCss) scan = line.slice(line.lastIndexOf("{") + 1).replace(/var\([^)]*\)/g, "");
       else scan = (line.match(/(["'`])(?:\\.|(?!\1).)*\1/g) ?? []).join(" ");
-      // named colours: any declaration value in CSS; in TS only a string that is exactly a colour name (class names like "white" are not)
+      // named colours: any declaration value in CSS; in TS only a string that is exactly a colour name (class names like "white" are not).
+      // "gold" is also a skin id and its English name, so a TS string may say it.
       const named = isCss
         ? scan.match(NAME)
-        : (line.match(/(["'`])(?:\w+)\1/g) ?? []).map((q) => q.slice(1, -1)).find((w) => NAMED.includes(w.toLowerCase()));
+        : (line.match(/(["'`])(?:\w+)\1/g) ?? [])
+            .map((q) => q.slice(1, -1))
+            .find((w) => NAMED.includes(w.toLowerCase()) && w.toLowerCase() !== "gold");
       const found = scan.match(FN) || scan.match(HEX) || (named ? [named] : null);
       if (found) hits.push(`${rel}:${i + 1}: ${found[0]}   ${raw.trim()}`);
     });

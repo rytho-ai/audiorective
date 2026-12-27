@@ -43,7 +43,7 @@ import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement
 import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
-import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
+import { audioChannelCount, captureDeviceParameters, captureDeviceRole, captureDeviceState, MidiClip, Project, type DeviceRole } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
 import {
   generatorParameters,
@@ -122,10 +122,10 @@ export type WorkspaceOptions = {
   /** Resolve bundle hints from opened files: bundle URLs from project files are hints, and an app approves a URL by returning it, or returns undefined to decline. It applies to both workspace open functions and to `Workspace.create` with a project read by the codec. */
   resolveBundle?: (device: WebClapDevice) => string | Promise<string | undefined> | undefined;
   /**
-   * Sound for MIDI tracks without a plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
-   * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with a WebCLAP device ignores its entry.
-   * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without a device,
-   * including tracks added before a `sync()`.
+   * Sound for MIDI tracks without an instrument plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
+   * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with an instrument plug-in ignores its entry; effect plug-ins work on its sound.
+   * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without an instrument plug-in,
+   * including tracks added later.
    * A sampler plays notes (velocity from the note-on) and the sustain pedal (CC64, one pedal for every channel); all-notes-off (CC120, CC123) releases at once. It ignores pitch bend, mod wheel and
    * every other controller, channel and polyphonic pressure, and program change: a track's controller lanes and clip events of those kinds only reach a WebCLAP device.
    * A note starts a voice at its time with its velocity (the sampler plays the level of the MIDI byte, `round(velocity * 127) / 127`, from the Arrangement, a Session clip or `renderSession`, so a live Session and its render match) and is released at its end over `release`, so a one-shot sound longer than its note is cut there unless `release` is long enough.
@@ -214,18 +214,37 @@ export type WorkspacePlayer = Readonly<{
   }>;
 }>;
 export type { TakeAnchor } from "./take-placement";
+/** A new track that loads next to the song. `done` resolves when it has landed, or when nobody wants it any more. */
+type AsideBuild = Readonly<{ track: ProjectTrack; done: Promise<void>; finish: () => void }>;
+
+/** Whether a runtime built for `a` can serve `b`: what else differs is applied to it when it joins. */
+function sameBuild(a: ProjectTrack, b: ProjectTrack): boolean {
+  const [keys, others] = [deviceKeys(a), deviceKeys(b)];
+  return (
+    a.kind === b.kind &&
+    keys.length === others.length &&
+    keys.every((key, index) => key === others[index]) &&
+    a.devices.every((device, index) => device.state === b.devices[index].state) &&
+    a.sampler === b.sampler &&
+    (a.patch?.voices ?? 0) === (b.patch?.voices ?? 0)
+  );
+}
+
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+
 /**
  * One live DAW workspace over one Project. Project remains the sole persistent-data owner. The Workspace owns runtime nodes and Clock; the caller owns its context and any `Project` passed to `Workspace.create`, and disposes that project separately (a disposed Project rejects edits and saves).
  * A Workspace from `openWorkspace` owns the project it opened: `dispose()` disposes it, and disposing it again is harmless. `{ ownsProject: true }` hands a project over the same way, and `open` ends that ownership by disposing the song it replaces.
  * `workspace.position` and `workspace.duration` are project seconds, for external playheads and seek controls; for a MIDI piano roll, the playhead is `project.tempoMap.secondsToBeat(workspace.position) - clip.time` (beats from the clip's start).
- * `sync()` rebuilds routing after changing tracks or devices (`cells.needsSync` reports when), preserving the playhead and stopping playback. MIDI note edits refresh Clock while playing.
+ * Adding, removing, undoing or redoing a track is a light edit like any other: the song plays on, a new track joins at the playhead with a short fade once its instruments, plug-ins and effects have loaded, and a removed one fades out. Other edits and `play()` do not wait for a plug-in that still loads; `await workspace.flush()` does. A track that brings latency to the song (a limiter, some plug-ins) delays the others by it, with a gap of that length. MIDI note edits refresh Clock while playing.
+ * `sync()` rebuilds every track and device, preserving the playhead and stopping playback: call it after a `sync()` that failed (`cells.needsSync`) or to load again a plug-in that was missing.
  * `pause`, `stop` and `seek` fade out active arrangement sources and release hosted instruments. Playback schedules a live start ahead on the audio clock. Play and seek wait for file-backed chunks at the target and request later chunks ahead of the playback window.
  * A seek made while playing keeps `clock.state` and `player.isPlaying` at `playing` during that wait: the playhead holds at the target, nothing sounds, and audio resumes from the exact requested frame (a `play()` during the wait resolves when it has).
  * A tempo edit while paused or stopped keeps the playhead's beat too: `position` moves to the same beat under the new tempo map. A tempo edit while playing (`setTempoChanges`, a tempo step, `setClipWarp`, a marker edit) does not stop or seek the transport: the playhead keeps its beat and `position` is recomputed from the new tempo map, and the clock reports the edit as a tempo change only. Content in beats (warped clips, MIDI clips with `timeBase: "beats"`, a generator) plays on without a restart and is re-timed from the next tick; notes that sound end at their new beat time. Content placed in seconds has moved against the playhead, so an unwarped audio clip is crossfaded and starts again at its new offset, the sounding notes of a MIDI clip in seconds end, and automation follows the new playhead second. The new tempo takes effect about 120 ms after the edit, so each stretch node has its change before the audio clock reaches it. A burst of edits (a dragged tempo control) is applied at most about nine times a second, each time with the latest tempo map, because a stretch node degrades when it is changed twice within 100 ms.
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
- * A device change on a playing track crossfades from the old chain to the new over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
+ * A device change on a playing track crossfades from the old chain to the new over 25 ms (a change of order fades out and in again, as the two orders would feed each other), and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
  * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
  * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
  * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
@@ -248,6 +267,10 @@ export class Workspace {
   /** This Workspace as a player for the widgets: play, pause, seek and the song `duration` and `position` in project seconds. Borrowed; it needs no dispose. */
   readonly player: WorkspacePlayer;
   private readonly topologyPending = cell(false);
+  /** Why the last `sync()` failed and left no tracks: only another one can build them. */
+  private rebuildFailure?: { cause: unknown };
+  /** Tracks built for an edit that another one overtook: they join with the next attempt, so a plug-in that loads slowly loads once. */
+  private readonly joining = new Map<string, TrackRuntime>();
   /** `dispose()` is stopping playback: devices are about to be disposed, so a stop sends them no controller resets. */
   private disposing = false;
   private readonly mediaError = cell<string | null>(null);
@@ -262,10 +285,10 @@ export class Workspace {
   private readonly audition: Audition;
   /** Live state, as cells: read inside an effect or `subscribe` to follow it. */
   readonly cells: Readonly<{
-    /** True after tracks were added or removed: call `sync()` to rebuild the graph. A change to the hosted device list of tracks that stay does not set it. */
+    /** True only after a `sync()` that failed and left no tracks: edits wait until `sync()` is called again and succeeds. Adding, removing and editing tracks and devices does not set it. */
     needsSync: ReadonlyCell<boolean>;
     /**
-     * The message of the latest failed automatic application (for example a plug-in rejecting saved state), or `null`. The next successful application or `sync()` clears it; edit again or call `sync()` to retry. Failures never become unhandled rejections.
+     * The message of the latest failed automatic application (for example a plug-in rejecting saved state, or a new track that cannot be built), or `null`. The next successful application or `sync()` clears it; edit again or call `sync()` to retry. A new track that cannot be built stays named here until it is built or removed: it is tried again when that track changes. Failures never become unhandled rejections.
      * A media read failure publishes one error per clip in this cell. An audio fallback export rejects and aborts its destination when its render cannot read a clip's media.
      */
     error: ReadonlyCell<string | null>;
@@ -295,7 +318,7 @@ export class Workspace {
      * and is replaced by `sync()` and `open()`: a launcher read once and kept goes stale, so read `session.value` inside an effect (or subscribe to this cell) to follow the replacement. See `sessionClip` and docs/daw.md.
      * The launcher is built from `sessionFor(project)` with `emptySlots: "stop"`, so launching a scene (or each entry of `playChain`) stops the tracks whose slot in that scene is empty, on the scene's boundary; a `launchScene([clipA, clipB])` clip list leaves other tracks alone.
      * A slot is `null` when it is empty, holds a file-backed audio clip or a MIDI clip on a track with neither a device nor an `instruments` entry. A file-backed audio slot clip (what a file opened with `openWorkspace` from a Blob holds) has no launcher clip until its audio has been read into memory; that copy costs the clip's window, or the whole recording when the clip loops, as 32-bit floats per channel, plus the launcher's own buffer. File-backed media plays only in the Arrangement.
-     * Adding, duplicating, renaming, moving or removing a scene changes the launcher in place: clips in other scenes keep playing, a launch already waiting keeps its clips and `clip.index` follows the move; only a clip in a removed scene stops. Other edits replace only the clips they change, and a Session clip whose slot clip is replaced or cleared is stopped at once.
+     * Adding, duplicating, renaming, moving or removing a scene changes the launcher in place: clips in other scenes keep playing, a launch already waiting keeps its clips and `clip.index` follows the move; only a clip in a removed scene stops. A track added to or removed from the song is added to or removed from the same launcher. Other edits replace only the clips they change, and a Session clip whose slot clip is replaced or cleared is stopped at once.
      * The launcher follows `workspace.transport`: a launch made while stopped waits for `play()`, Pause freezes it and Play starts fresh (clips are silent, waiting launches keep their place), Stop and Seek clear it, a tempo change moves waiting boundaries with the beat and keeps playing clips going.
      * It is built the first time `session` or `sessionClip` is read (an app that never launches clips never copies their audio), and a clip's audio is read when the launcher is built or the clip is replaced. What is launched or queued is runtime state and is not saved.
      * A launched clip plays through the track's devices, inserts and mixer and takes that track away from Arrangement until it is stopped or a one-shot ends; tracks that are not launched keep playing as before. Its `quantize` cell defaults to a bar: the next bar line of the Project's time signatures, so a launch lands on the right line after a change.
@@ -421,6 +444,10 @@ export class Workspace {
   private stopWatchingProject?: () => void;
   private applyingOwnEdit = false;
   private failedApplication?: { cause: unknown };
+  /** New tracks that could not be built, by track ID: the rest of the song is live. One is tried again when its track changes, and by `sync()`. */
+  private readonly unbuilt = new Map<string, { track: ProjectTrack; cause: unknown; version: ProjectVersion }>();
+  /** New tracks with plug-ins, loading off to the side while the song and other edits go on, by track ID. */
+  private readonly building = new Map<string, AsideBuild>();
   private playRequest = 0;
   /** A seek into file-backed media is waiting for its chunks; the transport is held `playing` at the target until they arrive. */
   private resumingSeek = false;
@@ -633,12 +660,12 @@ export class Workspace {
   }
 
   /**
-   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its patch instrument, else its saved sampler, the order
+   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first instrument plug-in, else its `instruments` entry, else its patch instrument, else its saved sampler, the order
    * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
    * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
    * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
    * A transport stop or pause, `releaseNotes`, a change of the track's instrument (a device added or removed, a new saved sampler) and `dispose()` release held live notes too.
-   * The track's tuning table (`track.tuning ?? project.tuning`) sends the nearest semitone and adds the remainder to `detune`. A sampler plays `detune` and `expression` itself; a plug-in receives them as MPE on a channel of its own, so several bent notes can sound together.
+   * The track's tuning table (`track.tuning ?? project.tuning`) sends the nearest semitone and adds the remainder to `detune`. A sampler plays `detune` and `expression` itself, and so does a patch instrument; a plug-in receives them as MPE on a channel of its own, so several bent notes can sound together.
    * The track's mute and solo are not checked: they act on the strip, so a muted track plays silently and shows no level.
    * Throws for a disposed Workspace, an unknown or non-MIDI track, a track with no instrument, and a bad pitch, velocity, channel or time.
    */
@@ -657,7 +684,7 @@ export class Workspace {
     const sink = runtime.midi;
     if (!sink)
       throw new Error(
-        `Workspace playNote needs the track to have an instrument (a WebCLAP device, an instruments entry, a patch instrument or a saved sampler); "${trackId}" has none.`,
+        `Workspace playNote needs the track to have an instrument (an instrument plug-in, an instruments entry, a patch instrument or a saved sampler); "${trackId}" has none.`,
       );
     const tuned = tuneNote(runtime.tuning, { ...note, pitch: note.pitch });
     if (!this.pitchAudible(trackId, tuned.pitch)) return { pitch: note.pitch, noteOff() {} };
@@ -952,7 +979,9 @@ export class Workspace {
   }
 
   private scheduleProjectEdit(): void {
-    if (this.disposed || this.automaticApply) return;
+    if (this.disposed) return;
+    // An application that waits for a plug-in to load does not hold up a mute or a fader.
+    if (this.automaticApply) return untracked(() => this.mixer.applyMixer());
     this.automaticApply = this.serialize(async () => {
       try {
         if (!this.disposed && !this.isCurrentProject()) await this.applyProjectEdit(() => this.applyLight());
@@ -969,53 +998,66 @@ export class Workspace {
     try {
       await apply();
       this.failedApplication = undefined;
-      this.applicationError.value = null;
+      // A track that is still missing stays reported after other edits have applied.
+      const [missing] = this.unbuilt.values();
+      this.applicationError.value = missing ? messageOf(missing.cause) : null;
     } catch (cause) {
       if (!this.disposed) {
         this.failedApplication = { cause };
-        this.applicationError.value = cause instanceof Error ? cause.message : String(cause);
+        this.applicationError.value = messageOf(cause);
       }
       throw cause;
     }
   }
 
-  /** Wait for queued Project edits, including an explicitly requested rebuild; it resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo` wait for pending application first, but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error. Use it when the caller must wait for application, such as before inspecting a new bus node or triggering a newly added clip. It also waits for the pitch-preserving render of a clip whose warp was turned off; `play()` does not, and the clip changes over when its render is ready. It rejects with the failed edit's cause; `cells.error` shows application errors. */
-  async flush(): Promise<void> {
-    await this.settleEdits();
-    await this.pitchRenders.settled();
-    await this.settleEdits();
+  /** Wait for queued Project edits, including an explicitly requested rebuild; it resolves when all pending automatic application has finished and rejects with the latest failure. `checkpoint()` (and so `saveWorkspace()` and `saveWorkspaceTo()`) and `exportAudioFallbackTo` wait for pending application first (not for a plug-in that still loads, except to render), but do not reject because of an earlier failure: `Project` is the document. After `dispose()` the watcher is disposed, pending applications are dropped, and `flush()` resolves without error. Use it when the caller must wait for application, such as before inspecting a new bus node or triggering a newly added clip. It also waits for the pitch-preserving render of a clip whose warp was turned off; `play()` does not, and the clip changes over when its render is ready. It rejects with the failed edit's cause; `cells.error` shows application errors. */
+  async flush(
+    options: {
+      /** `false`: do not wait for what still loads or renders, the plug-ins of a new track and the render of a clip whose warp was turned off, as `play()` does not. Default `true`. */
+      loading?: boolean;
+    } = {},
+  ): Promise<void> {
+    const loading = options.loading ?? true;
+    await this.settleEdits(loading);
+    if (loading) {
+      await this.pitchRenders.settled();
+      await this.settleEdits();
+    }
+    this.assertBuilt();
   }
 
-  /** `flush()` without the wait for pitch renders. */
-  private async settleEdits(): Promise<void> {
+  /** `flush()` without the wait for pitch renders; with `loading` false also without the wait for new tracks whose plug-ins still load. */
+  private async settleEdits(loading = true): Promise<void> {
     for (;;) {
       const tail = this.commitTail;
       await tail;
-      if (tail === this.commitTail) break;
+      if (loading && this.building.size) await Promise.all([...this.building.values()].map(({ done }) => done));
+      else if (tail === this.commitTail) break;
     }
     if (!this.disposed && this.failedApplication) throw this.failedApplication.cause;
   }
 
   /**
-   * Wait for queued edits, then report what playback does with `version`: `"applied"` is live, `"needs-sync"` waits for `sync()`,
-   * `"failed"` could not be applied (see `cells.error`), and `"superseded"` means the Project has since moved to another version.
+   * Wait for queued edits, then report what playback does with `version`: `"applied"` is live, `"failed"` could not all be applied (see `cells.error`; a new track that cannot be built
+   * is left out and the rest of the edit applies; it is tried again when the track changes), `"needs-sync"` waits for another `sync()` after one that failed, and `"superseded"` means the Project has since moved to another version.
    */
   async editStatus(version: ProjectVersion): Promise<PlaybackEditStatus> {
     if (this.disposed) throw new Error("Workspace is disposed.");
     let failed = false;
     try {
       await this.settleEdits();
+      this.assertBuilt();
     } catch {
       failed = true;
     }
     return untracked(() => {
       if (this.project.cells.version.value !== version) return "superseded";
-      if (failed) return "failed";
-      return this.topologyPending.value ? "needs-sync" : "applied";
+      if (this.topologyPending.value) return "needs-sync";
+      return failed ? "failed" : "applied";
     });
   }
 
-  /** Rebuild every track and device from the Project after a structural edit: stops playback, reloads, seeks back to the previous position and clears `cells.needsSync`. A failure rejects and leaves `cells.needsSync` set. */
+  /** Rebuild every track and device from the Project: stops playback, reloads, seeks back to the previous position and clears `cells.needsSync`. Edits, added and removed tracks included, apply without it: call it after a `sync()` that failed or to load again a plug-in that was missing. A failure rejects, leaves no tracks and sets `cells.needsSync`. */
   sync(): Promise<void> {
     return this.serialize(() => this.applyProjectEdit(() => this.rebuildTracks()));
   }
@@ -1023,9 +1065,9 @@ export class Workspace {
   /**
    * Add the WebCLAP plug-in at `bundleUrl` to a track: loads the bundle once to read its CLAP ID, name, vendor and version, then records the device with
    * `project.addDevice` (`bundleUrl` is stored as given) as one Undo step named `Add <name>`, and resolves once the running track has it. Playback does not stop: the plug-in is spliced into the running track.
-   * Only a pending track-list change (`cells.needsSync`) runs `sync()` first, which stops playback.
+   * Only after a failed `sync()` (`cells.needsSync`) does it run `sync()` first, which stops playback.
    * `options.pluginId` picks one plug-in of a bundle that holds several.
-   * The new plug-in is loaded off to the side and spliced into that track's chain, and the other tracks play on; the edited track may glitch for a moment while its chain is rewired, and a MIDI track now plays through the plug-in (the track's `instruments` entry is used again when its last device goes).
+   * The new plug-in is loaded off to the side and spliced into that track's chain, and the other tracks play on; the edited track may glitch for a moment while its chain is rewired, and an instrument plug-in on a MIDI track plays its notes from then on (the track's `instruments` entry, patch or sampler is used again when its last instrument plug-in goes). An effect plug-in works on the sound the track already has.
    * Undo and Redo of a device step, `project.moveDevice` and `project.removeDevice` inside `project.edit` all apply the same way, and the plug-in's last state goes into the step, so Redo brings it back as it was. Use `project.addWebClapDevice` directly only when the Project is built without a browser (a server, a test) and the identity is known.
    * A bundle that cannot load rejects with its error and leaves the Project unchanged; if the rebuild fails, only this device is removed again (as Undo when nothing was edited since, else as a new edit), and any other edit stays. If the device is gone from the Project when loading ends (Undo, a removal, a replaced song), it rejects with `Workspace device was removed before it finished loading.`
    */
@@ -1035,17 +1077,27 @@ export class Workspace {
     if (typeof bundleUrl !== "string" || !bundleUrl) throw new Error("Workspace device needs a bundle URL.");
     const host = await WebClapHost.load(this.context, { url: bundleUrl, pluginId: options.pluginId, workletUrl: this.options.workletUrl });
     const { id, name, vendor, version } = host.descriptor;
+    const role = pluginRole(host);
     host.dispose();
     if (this.disposed) throw new Error("Workspace is disposed.");
     const project = this.project;
-    const device = project.edit(`Add ${name}`, () => project.addDevice(trackId, { kind: "webclap", pluginId: id, name, vendor, version, bundleUrl }));
+    const device = project.edit(`Add ${name}`, () =>
+      project.addDevice(trackId, { kind: "webclap", pluginId: id, name, vendor, version, bundleUrl, ...(role ? { role } : {}) }),
+    );
     const added = untracked(() => project.cells.version.value);
     const present = () =>
       !this.disposed && this.project === project && project.tracks.some((track) => track.devices.some((item) => item.id === device.id));
     try {
-      // A structural edit still waiting (a new track) is applied with it; otherwise the device goes into the running track.
+      // After a failed sync() only another one builds the tracks; otherwise the device goes into the running track.
       if (untracked(() => this.topologyPending.value)) await this.sync();
-      else await this.settleEdits();
+      else await this.settleEdits(false);
+      // The plug-ins of its own track count; one that loads on another track does not.
+      for (let build = this.building.get(trackId); build; build = this.building.get(trackId)) {
+        await build.done;
+        await this.settleEdits(false);
+      }
+      const missing = this.unbuilt.get(trackId);
+      if (missing) throw missing.cause;
     } catch (error) {
       if (present()) {
         // Undo only while nothing else has been edited since; otherwise take out just this device, so another edit stays.
@@ -1069,7 +1121,7 @@ export class Workspace {
    * Ownership: a song read from a file belongs to this Workspace. A `Project` you pass belongs to you, as with `Workspace.create`, unless `options.ownsProject` is true, and then the Workspace
    * takes it over once the call succeeds and disposes it when it is replaced or the Workspace is disposed. A call that rejects leaves your `Project` alone, whatever `ownsProject` says.
    * The Workspace disposes the Project it replaces only if it owned it. Passing the Project already open throws; call `sync()` to rebuild it.
-   * Edits made to the new `Project` while it loads are applied after the swap: light edits (clips, mixer, tempo) play at once, a new or removed track sets `cells.needsSync`.
+   * Edits made to the new `Project` while it loads, added and removed tracks included, are applied after the swap.
    * `loop.cells.region` becomes `null` and `loop.cells.enabled` `false`, and a Loop button bound to those cells follows; call `play()` again for the new song. `cells`, `loop`, `player` and `output` are the same objects, so effects and subscriptions that read `workspace.project` or `workspace.cells.*` keep firing.
    * Anything derived from the old Project (track IDs, clip IDs, a mixer UI keyed by track ID, an undo history) belongs to the old song and must be rebuilt from `workspace.project` inside an effect.
    */
@@ -1159,6 +1211,7 @@ export class Workspace {
       this.mediaError.value = null;
       this.applicationError.value = null;
       this.failedApplication = undefined;
+      this.rebuildFailure = undefined;
       this.topologyPending.value = false;
     });
     old?.dispose();
@@ -1224,9 +1277,11 @@ export class Workspace {
       this.sessionRevision.value++;
       this.bindNotes();
       this.seek(position);
+      this.rebuildFailure = undefined;
       this.topologyPending.value = false;
     } catch (error) {
       this.disposeTracks();
+      this.rebuildFailure = { cause: error };
       if (!this.disposed) this.topologyPending.value = true;
       throw error;
     }
@@ -1259,6 +1314,8 @@ export class Workspace {
       stage.loaded.get(device.pluginId)!.add(bundleUrl);
       if (device.state.length) await host.loadState(device.state);
       this.reconcileParameters(stage.project, device, host);
+      const role = pluginRole(host);
+      if (role && role !== device.role) this.capture(stage.project, () => captureDeviceRole(stage.project, device.id, role));
       return host;
     } catch (error) {
       host?.dispose();
@@ -1306,6 +1363,11 @@ export class Workspace {
         this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`, "device.state-not-stored");
       }
     };
+    this.capture(project, store);
+  }
+
+  /** Writes what a plug-in reports into the Project; the running tracks already have it. */
+  private capture(project: Project, store: () => void): void {
     if (project === this.project) this.reflectProjectEdit(store);
     else store();
   }
@@ -1338,28 +1400,48 @@ export class Workspace {
     }
   }
 
-  /** Connect the track's input through its hosts, in order, to its effects. Reconnects a chain that is already wired. */
   /**
    * Connect the track input through its devices into the effects, behind a gate of its own. With `fade` (a live change) the previous chain stays connected
-   * while the new gate fades in and the old one out over `chainFadeSeconds`; the old edges are removed afterwards, and `later` tells the caller when.
+   * while the new gate fades in and the old one out over `chainFadeSeconds`; the old edges are removed afterwards. A device in both chains crosses from its old
+   * source to its new one in the same time, so it never gets the sound twice. Devices that change places would feed each other while both chains are connected,
+   * so then the old chain fades out before the new one is connected. The `leaving` devices are disposed when the old chain is gone.
    */
-  private wireDevices(runtime: TrackRuntime, fade = false, widths?: { before: 1 | 2 | undefined; after: 1 | 2 | undefined }): void {
+  private wireDevices(
+    runtime: TrackRuntime,
+    fade = false,
+    widths?: { before: 1 | 2 | undefined; after: 1 | 2 | undefined },
+    leaving: readonly WebClapHost[] = [],
+  ): void {
+    runtime.chain?.settle?.();
     const old = runtime.chain;
+    const live = fade && !!old;
+    const hosts = [...runtime.hosts.values()];
+    const stay = hosts.map((host) => host.input).filter((input) => old?.feeds.has(input));
+    const placed = [...(old?.feeds.keys() ?? [])].filter((input) => stay.includes(input));
+    const moved = live && stay.some((input, index) => input !== placed[index]);
     const gate = this.context.createGain();
     const edges: Array<readonly [AudioNode, AudioNode]> = [];
-    const link = (from: AudioNode, to: AudioNode) => {
-      from.connect(to);
-      edges.push([from, to]);
-    };
+    const feeds = new Map<AudioNode, { from: AudioNode; gain: GainNode }>();
+    const crossing: Array<readonly [GainNode, GainNode]> = [];
     let previous: AudioNode = runtime.input;
-    for (const host of runtime.hosts.values()) {
-      link(previous, host.input);
+    for (const host of hosts) {
+      const before = old?.feeds.get(host.input);
+      const gain = before?.from === previous ? before.gain : this.context.createGain();
+      if (live && before && gain !== before.gain) {
+        gain.gain.value = 0;
+        crossing.push([before.gain, gain]);
+      }
+      feeds.set(host.input, { from: previous, gain });
+      edges.push([previous, gain], [gain, host.input]);
       previous = host.output;
     }
-    link(previous, gate);
-    runtime.chain = { gate, edges };
+    edges.push([previous, gate]);
+    const connect = () => edges.forEach(([from, to]) => from.connect(to));
+    if (!moved) connect();
+    const chain: NonNullable<TrackRuntime["chain"]> = { gate, edges, feeds, ...(live ? { changing: moved ? "order" : "cross" } : {}) };
+    runtime.chain = chain;
     // A live change connects the new chain silent; the gate fades in when the crossfade begins.
-    if (fade && old) gate.gain.value = 0;
+    if (live) gate.gain.value = 0;
     // The channel pans a mono input with the mono law and a stereo one with the stereo law, and follows the widest connection, so connecting a stereo chain
     // to a mono track would step its level in whatever render quantum the edit lands in. A track that changes width crosses between two ways into the strip
     // (`WidthPath`) with scheduled gains instead, so no graph edit is ever heard.
@@ -1381,23 +1463,51 @@ export class Workspace {
           }
         }
       old.gate.disconnect();
+      for (const host of leaving) host.dispose();
     };
+    const done = () => (chain.changing = undefined);
     if (!fade) return release();
+    const ramp = ({ gain }: GainNode, from: number, to: number, at: number) => {
+      gain.cancelScheduledValues(at);
+      gain.setValueAtTime(from, at);
+      gain.linearRampToValueAtTime(to, at + chainFadeSeconds);
+    };
     const crossfade = () => {
       // Re-read the clock right before scheduling, so a slow main thread moves the start forward instead of putting events in the past.
       const at = this.context.currentTime + chainLead;
-      gate.gain.cancelScheduledValues(at);
-      gate.gain.setValueAtTime(0, at);
-      gate.gain.linearRampToValueAtTime(1, at + chainFadeSeconds);
-      old.gate.gain.cancelScheduledValues(at);
-      old.gate.gain.setValueAtTime(old.gate.gain.value, at);
-      old.gate.gain.linearRampToValueAtTime(0, at + chainFadeSeconds);
+      for (const [out, into] of [[old.gate, gate] as const, ...crossing]) {
+        ramp(into, 0, 1, at);
+        ramp(out, out.gain.value, 0, at);
+      }
       return at;
     };
     const settle = (work: () => void) => this.afterAudio(chainLead + chainFadeSeconds + 0.04, work);
+    if (moved) {
+      chain.settle = () => {
+        if (!chain.settle) return;
+        chain.settle = undefined;
+        release();
+        if (this.disposed || this.tracks.get(runtime.id) !== runtime) return;
+        connect();
+        const at = this.context.currentTime + chainLead;
+        for (const into of [gate, ...crossing.map(([, gain]) => gain)])
+          if (this.context.state === "running") ramp(into, 0, 1, at);
+          else into.gain.value = 1;
+        settle(done);
+      };
+      // Nothing sounds while the audio clock stands still, and a fade would wait for it and take the start of the song.
+      if (this.context.state !== "running") return chain.settle();
+      const at = this.context.currentTime + chainLead;
+      for (const out of [old.gate, ...crossing.map(([gain]) => gain)]) ramp(out, out.gain.value, 0, at);
+      settle(() => chain.settle?.());
+      return;
+    }
     if (!handled) {
       crossfade();
-      settle(release);
+      settle(() => {
+        release();
+        done();
+      });
     } else if (widths?.after === 2) {
       // Mono to stereo: the sound moves to the stereo path while the chains cross; the strip's own input is let go once it is silent.
       path.busy = true;
@@ -1406,6 +1516,7 @@ export class Workspace {
         release();
         path.pinInput(false);
         path.busy = false;
+        done();
       });
     } else {
       // Stereo to mono: first the sound moves to the stereo path (the same law, so nothing changes), then the strip's own input is made mono while silent,
@@ -1417,6 +1528,7 @@ export class Workspace {
         settle(() => {
           release();
           path.busy = false;
+          done();
           // The old stereo chain's edges may leave a render quantum after `release`; the strip's input stays mono, which is what it carries, until they are gone.
           this.afterAudio(0.06, () => {
             if (!path.busy && path.mode === "natural") path.pinInput(false);
@@ -1428,6 +1540,16 @@ export class Workspace {
         settle(back);
       } else back();
     }
+  }
+
+  /**
+   * Resolves when the change of the track's chain that is under way has ended, so the next one starts from a chain at rest: half-faded gains would
+   * jump. It takes about 0.2 s at most. A clock that stands still ends no fade, so that is not waited for.
+   */
+  private async chainAtRest(runtime: TrackRuntime): Promise<void> {
+    const until = performance.now() + 1000;
+    while (runtime.chain?.changing && this.context.state === "running" && !this.disposed && performance.now() < until)
+      await new Promise<void>((resolve) => this.later(10, resolve));
   }
 
   /**
@@ -1473,7 +1595,8 @@ export class Workspace {
   }
 
   /**
-   * Where a MIDI track plays: its first loaded device; else, without devices, its `instruments` entry; else its saved sampler (`track.sampler`).
+   * Where a MIDI track plays: its first loaded instrument plug-in; else, when it has none, its `instruments` entry; else its patch; else its saved sampler (`track.sampler`).
+   * Those three play into the track's input, so their sound passes the effect plug-ins, and a change of the chain does not interrupt them.
    * A sampler built from `instruments` is kept once built; one built from the saved sampler is rebuilt when the track's sampler changes.
    */
   private pointMidi(runtime: TrackRuntime, track: ProjectTrack, instruments: WorkspaceOptions["instruments"], fade = false): void {
@@ -1493,16 +1616,21 @@ export class Workspace {
       }
     };
     if (track.kind !== "midi") return;
-    const first = runtime.hosts.values().next().value;
+    const playing = track.devices.filter((device) => {
+      const host = runtime.hosts.get(device.id);
+      return ((host && pluginRole(host)) ?? device.role) !== "effect";
+    });
+    const plugged = playing.length > 0;
+    const first = playing.map((device) => runtime.hosts.get(device.id)).find((host) => host !== undefined);
     if (first) {
       release();
       runtime.midi = first;
       return;
     }
     if (runtime.midi && !runtime.sampler && !runtime.patch) runtime.midi = undefined;
-    const instrument = track.devices.length ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
-    const patched = instrument || track.devices.length ? undefined : (track.patch ?? undefined);
-    const stored = instrument || patched || track.devices.length ? undefined : (track.sampler ?? undefined);
+    const instrument = plugged ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
+    const patched = instrument || plugged ? undefined : (track.patch ?? undefined);
+    const stored = instrument || patched || plugged ? undefined : (track.sampler ?? undefined);
     if (!instrument && !patched && !stored) {
       if (runtime.sampler || runtime.patch) {
         release();
@@ -1514,7 +1642,7 @@ export class Workspace {
       if (runtime.sampler && !(runtime.sampler instanceof StoredSampler)) return;
       release();
       const sampler = new Sampler(this.context, instrument);
-      sampler.connect(runtime.chain!.gate);
+      sampler.connect(runtime.input);
       runtime.sampler = sampler;
       runtime.midi = new SamplerSink(sampler, this.context);
       return;
@@ -1522,7 +1650,7 @@ export class Workspace {
     if (patched) {
       if (runtime.patch && runtime.patchVoices === patched.voices) return;
       release();
-      const built = new PatchInstrument(this.context, runtime.chain!.gate, {
+      const built = new PatchInstrument(this.context, runtime.input, {
         catalog: this.catalogOf(this.options.modules),
         patch: patched.patch,
         voices: patched.voices,
@@ -1537,7 +1665,7 @@ export class Workspace {
     if (runtime.sampler instanceof StoredSampler && runtime.sampler.source === stored) return;
     release();
     const built = new StoredSampler(this.context, stored!);
-    built.output.connect(runtime.chain!.gate);
+    built.output.connect(runtime.input);
     runtime.sampler = built;
     runtime.midi = built;
   }
@@ -1656,9 +1784,9 @@ export class Workspace {
           this.linkDevice(runtime, stage.project, device.id, host);
         }
       }
-      this.watchLatency(track.id, runtime);
       this.wireDevices(runtime);
       this.pointMidi(runtime, track, stage.options.instruments);
+      this.watchLatency(track.id, runtime);
       this.mixer.connectReceive(strip, runtime.input);
       if (track.kind !== "bus") runtime.session = new AudioTrackSession(this.context, runtime.input);
       this.updateAutomation(runtime, track);
@@ -1701,8 +1829,10 @@ export class Workspace {
       for (const host of loaded.values()) host.dispose();
       return;
     }
+    await this.chainAtRest(runtime);
     // A track whose sources the project does not describe (an instrument sound, a bus) is asked what it carries before the swap, while the old chain still plays.
-    if (track.kind !== "audio" && runtime.hosts.size === 0) {
+    // The input of a built-in instrument's track holds that sound alone, also in front of effect plug-ins.
+    if (track.kind !== "audio" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
       const measured = await probeWidth(this.context, runtime.sampler?.output ?? runtime.input);
       if (measured) runtime.sourceWidth = measured;
     }
@@ -1718,9 +1848,6 @@ export class Workspace {
       host.allNotesOff();
       runtime.links.get(id)?.dispose();
       runtime.links.delete(id);
-      // The old chain keeps running while the new one fades in; the device is disposed once the old chain is gone.
-      if (fade) this.afterAudio(chainLead + chainFadeSeconds + 0.06, () => host.dispose());
-      else host.dispose();
       runtime.hosts.delete(id);
       runtime.deviceStates.delete(id);
     }
@@ -1735,10 +1862,15 @@ export class Workspace {
       }
     }
     runtime.hosts = hosts;
-    this.watchLatency(track.id, runtime);
     runtime.deviceKeys = keys;
-    this.wireDevices(runtime, fade, { before: widthBefore, after: this.channelWidth(runtime, track) });
+    this.wireDevices(
+      runtime,
+      fade,
+      { before: widthBefore, after: this.channelWidth(runtime, track) },
+      leaving.map(([, host]) => host),
+    );
     this.pointMidi(runtime, track, this.options.instruments, fade);
+    this.watchLatency(track.id, runtime);
     if (runtime.midi !== midi) {
       // The track plays into another device now: sounding notes end, and its Session clips are rebuilt for the new one.
       midi?.allNotesOff();
@@ -1749,8 +1881,8 @@ export class Workspace {
   }
 
   /**
-   * Apply light Project edits in place; clips, routing and empty-bus edits keep every loaded device alive.
-   * A track or device topology change sets `cells.needsSync` and applies nothing until the caller runs `sync()`.
+   * Apply Project edits in place: the tracks that stay play on, a new track joins at the playhead and a removed one fades out.
+   * After a failed `sync()` nothing is applied until the caller runs `sync()` again (`cells.needsSync`).
    */
   private async applyLight(): Promise<void> {
     if (this.disposed) throw new Error("Workspace is disposed.");
@@ -1764,31 +1896,17 @@ export class Workspace {
       if (runtime && effectsNeedPrepare(track.effects)) await runtime.effects.prepare(track.effects);
       if (this.disposed) return;
     }
-    const ids = new Set(tracks.map(({ id }) => id));
-    const removed = [...this.tracks].filter(([id]) => !ids.has(id));
-    const compatible =
-      removed.every(([, runtime]) => runtime.kind === "bus") &&
-      tracks.every((track) => {
-        const runtime = this.tracks.get(track.id);
-        if (!runtime) return track.kind === "bus" && !track.devices.length;
-        return runtime.kind === track.kind;
-      });
-    if (!compatible) {
-      // A track-list change waits for sync(), but the mixer and effects of the tracks that are live keep following the Project, as a fader should.
-      this.mixer.applyMixer();
-      for (const track of tracks) {
-        const runtime = this.tracks.get(track.id);
-        if (runtime?.kind === track.kind) updateEffects(runtime, track);
-      }
-      this.mixer.applySidechains(tracks);
-      this.applyDeviceParameters(tracks);
+    // A track that came back under its ID with another kind is another track.
+    const kinds = new Map(tracks.map(({ id, kind }) => [id, kind]));
+    const removed = [...this.tracks].filter(([id, runtime]) => kinds.get(id) !== runtime.kind);
+    if (this.rebuildFailure) {
       this.topologyPending.value = true;
-      return;
+      throw this.rebuildFailure.cause;
     }
     // Devices added, removed or moved on a track that stays are spliced into that track's chain; the other tracks play on.
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (!runtime) continue;
+      if (runtime?.kind !== track.kind) continue;
       const keys = deviceKeys(track);
       if (runtime.deviceKeys.length === keys.length && runtime.deviceKeys.every((key, index) => key === keys[index])) continue;
       await this.applyDevices(project, track, runtime);
@@ -1797,7 +1915,7 @@ export class Workspace {
 
     for (const track of tracks) {
       const runtime = this.tracks.get(track.id);
-      if (!runtime) continue;
+      if (runtime?.kind !== track.kind) continue;
       for (const device of track.devices) {
         if (runtime.deviceStates.get(device.id) === device.state) continue;
         const host = runtime.hosts.get(device.id);
@@ -1816,34 +1934,54 @@ export class Workspace {
     }
     this.applyDeviceParameters(tracks);
 
+    // Undo of a removal brings a plug-in back as it was last heard.
+    for (const [, runtime] of removed) await this.keepDeviceStates(project, runtime);
+    for (const id of this.unbuilt.keys()) if (!kinds.has(id)) this.unbuilt.delete(id);
+    for (const [id, build] of this.building) {
+      const track = tracks.find((item) => item.id === id);
+      if (!track || !sameBuild(build.track, track)) this.dropBuild(id);
+    }
     const created = new Map<string, TrackRuntime>();
-    try {
-      for (const track of tracks) {
-        if (!this.tracks.has(track.id)) created.set(track.id, await this.createTrack(track));
+    for (const track of tracks) {
+      if (this.disposed) break;
+      const { id } = track;
+      if (this.tracks.get(id)?.kind === track.kind || this.building.has(id) || this.unbuilt.get(id)?.track === track) continue;
+      this.unbuilt.delete(id);
+      try {
+        const early = await this.earlyBuild(track);
+        if (early) created.set(id, early);
+        // A plug-in can take seconds to load: the other edits do not wait for it.
+        else if (track.devices.length && !isOfflineContext(this.context)) this.buildAside(project, track);
+        else created.set(id, await this.createTrack(track));
+      } catch (cause) {
+        // The song plays on without the track that could not be built.
+        this.missing(track, cause);
       }
-    } catch (error) {
-      for (const runtime of created.values()) this.disposeTrack(runtime);
-      throw error;
     }
     if (this.disposed || this.project !== project || project.tracks !== tracks) {
-      for (const runtime of created.values()) this.disposeTrack(runtime);
-      if (!this.disposed) return this.applyLight();
-      return;
+      for (const [id, runtime] of created) this.joining.set(id, runtime);
+      if (this.disposed || this.project !== project) this.dropJoining();
+      return this.disposed ? undefined : this.applyLight();
     }
+    this.dropJoining(kinds);
+    // From here no await: the tracks leave and join in one step.
+    for (const [id, runtime] of removed) if (this.tracks.get(id) === runtime) this.retireTrack(runtime);
     for (const [id, runtime] of created) this.tracks.set(id, runtime);
-    for (const [id, runtime] of removed) {
-      if (this.tracks.get(id) !== runtime) continue;
-      this.tracks.delete(id);
-      this.disposeTrack(runtime);
-    }
+    // A parameter may have moved while the plug-in loaded.
+    if (created.size) this.applyDeviceParameters(tracks);
+    if (created.size || removed.length) this.audition.stopStale();
+    this.joinTracks([...created.values()]);
+    const present = tracks.filter((track) => this.tracks.has(track.id));
     const position = this.position;
     const tempoChanged = this.activeTempoMap !== project.tempoMap;
     const meterChanged = this.syncMeter(project);
-    let clipsChanged = false;
-    let refreshClips = false;
+    // A new track enters like new clips on a track that plays: the look-ahead is filled again from the playhead.
+    const entered = [...created.values()].some((runtime) => runtime.kind !== "bus");
+    let clipsChanged = entered || removed.some(([, runtime]) => runtime.kind !== "bus");
+    let refreshClips = entered;
     const invalidatedAudio = new Set<string>();
     const gainEdits = new Map<string, AudioClipGainAutomation | undefined>();
-    for (const track of tracks) {
+    for (const track of present) {
       const runtime = this.tracks.get(track.id)!;
       if (runtime.clips !== track.clips && track.kind !== "bus") {
         clipsChanged = true;
@@ -1906,7 +2044,7 @@ export class Workspace {
         refreshClips = true;
       }
     }
-    this.mixer.applyRouting(tracks);
+    this.mixer.applyRouting(present.map((track) => this.reachable(track)));
     this.mixer.applySidechains(tracks);
     this.refreshLanes();
     this.mixer.applyLatency();
@@ -1936,7 +2074,170 @@ export class Workspace {
     // A signature edit that reaches the look-ahead re-queues what schedulers placed on the old bar lines (a metronome, the song clock's bar pulse).
     if (meterChanged && this.clock.state.value === "playing" && !this.resumingSeek && !refreshClips && !(live && !deferred))
       void this.clock.refresh();
+    // A track that left no longer listens to the notes it shared with a linked clip.
+    if (removed.length) this.bindNotes();
     this.topologyPending.value = false;
+  }
+
+  private missing(track: ProjectTrack, cause: unknown, version = untracked(() => this.project.cells.version.value)): void {
+    this.unbuilt.set(track.id, { track, cause, version });
+  }
+
+  /** Throws for a new track of the latest edit that could not be built. Later edits have their own outcome; `cells.error` keeps naming the track. */
+  private assertBuilt(): void {
+    const version = untracked(() => this.project.cells.version.value);
+    for (const missing of this.unbuilt.values()) if (missing.version === version) throw missing.cause;
+  }
+
+  /** The runtime that was built for `track` before another edit overtook it, when it can still join as it is. */
+  private async earlyBuild(track: ProjectTrack): Promise<TrackRuntime | undefined> {
+    const early = this.joining.get(track.id);
+    if (!early) return;
+    this.joining.delete(track.id);
+    // An insert that does not load is reported by the build that follows.
+    const fits = await this.fitsStill(early, track).catch(() => false);
+    if (fits) return early;
+    this.disposeTrack(early);
+  }
+
+  /** Builds a new track next to the running song; when it is ready, an application of its own lets it join. */
+  private buildAside(project: Project, track: ProjectTrack): void {
+    const { id } = track;
+    const version = untracked(() => project.cells.version.value);
+    let finish!: () => void;
+    const done = new Promise<void>((resolve) => (finish = resolve));
+    const build: AsideBuild = { track, done, finish };
+    const warnings: WorkspaceWarning[] = [];
+    const land = (arrive: () => void): boolean => {
+      if (this.building.get(id) !== build) return false;
+      arrive();
+      if (warnings.length) this.commitWarnings([...untracked(() => this.warningStore.value), ...warnings]);
+      this.building.delete(id);
+      // Its failure is in cells.error, and flush() rejects with it.
+      void this.serialize(() => this.applyProjectEdit(() => this.applyLight())).catch(() => {});
+      finish();
+      return true;
+    };
+    this.building.set(id, build);
+    this.createTrack(track, { ...this.liveStage(), warn: (message, code) => void warnings.push(makeWarning(message, code)) }).then(
+      (runtime) => {
+        if (!land(() => this.joining.set(id, runtime))) this.disposeTrack(runtime);
+      },
+      (cause: unknown) => {
+        land(() => {
+          // A track that was changed meanwhile is built again by the application that follows.
+          const now = project.tracks.find((item) => item.id === id);
+          if (now && sameBuild(track, now) && now.effects === track.effects && now.patch === track.patch && now.modulation === track.modulation)
+            this.missing(now, cause, version);
+        });
+      },
+    );
+  }
+
+  /** Nobody waits for this build any more; it disposes itself when it lands. */
+  private dropBuild(id: string): void {
+    const build = this.building.get(id);
+    this.building.delete(id);
+    build?.finish();
+  }
+
+  /** `track` with the routes that lead somewhere: one to a bus that could not be built keeps the output it has, or goes to the master when that is gone too. */
+  private reachable(track: ProjectTrack): ProjectTrack {
+    const { outputBusId, sends } = track.routing;
+    const live = (id: string) => this.tracks.has(id);
+    if ((outputBusId === null || live(outputBusId)) && sends.every(({ busId }) => live(busId))) return track;
+    const present = this.tracks.get(track.id)?.outputDestination;
+    const kept = [...this.tracks.values()].find(({ input }) => input === present)?.id ?? null;
+    return {
+      ...track,
+      routing: { outputBusId: outputBusId === null || live(outputBusId) ? outputBusId : kept, sends: sends.filter(({ busId }) => live(busId)) },
+    };
+  }
+
+  /** Stores the state of a leaving track's plug-ins in the history steps that can bring the track back. */
+  private async keepDeviceStates(project: Project, runtime: TrackRuntime): Promise<void> {
+    for (const [id, host] of runtime.hosts) {
+      try {
+        const state = await host.saveState();
+        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []));
+      } catch {
+        // The device then comes back with the state its step recorded.
+      }
+    }
+  }
+
+  /** Whether a track built before another edit arrived can still join as it is; brings in what its effects need to load. */
+  private async fitsStill(runtime: TrackRuntime, track: ProjectTrack): Promise<boolean> {
+    const keys = deviceKeys(track);
+    if (runtime.kind !== track.kind || runtime.deviceKeys.length !== keys.length || runtime.deviceKeys.some((key, index) => key !== keys[index]))
+      return false;
+    if (track.devices.some((device) => runtime.deviceStates.get(device.id) !== device.state)) return false;
+    if (runtime.savedSampler !== track.sampler || runtime.patchVoices !== (track.patch?.voices ?? 0)) return false;
+    const modules = this.loadModules(track, this.options);
+    if (modules) await modules;
+    if (effectsNeedPrepare(track.effects)) await runtime.effects.prepare(track.effects);
+    return true;
+  }
+
+  /** Starts new tracks where the song is now: a Session column, their curves and controllers at the playhead, and a short fade in for a clip that is already under it. */
+  private joinTracks(runtimes: readonly TrackRuntime[]): void {
+    const playing = this.clock.state.value === "playing" && !this.resumingSeek;
+    for (const runtime of runtimes) {
+      if (runtime.session && this.sessionLauncher) {
+        // A track that was removed and came back within its fade still has its old column.
+        this.sessionLauncher.removeTrack(runtime.id);
+        this.sessionLauncher.addTrack(runtime.id).connect(runtime.input);
+      }
+      // The playhead moved, or stopped, while the track was built. In a count-in the curves wait for the start as everything does.
+      const start = playing
+        ? Math.max(this.context.currentTime, this.timeline.beatToTime(this.timeline.timeToBeat(this.context.currentTime)))
+        : undefined;
+      this.positionAutomation(this.position, playing, start, [runtime]);
+      if (!playing) continue;
+      // A bus that takes over a track's output sounds at once, or that track would dip.
+      if (isOfflineContext(this.context) || this.project.tracks.some(({ routing }) => routing.outputBusId === runtime.id)) continue;
+      const now = this.context.currentTime;
+      if (runtime.midi && untracked(() => this.arrangement.value))
+        this.scheduler.handBack(runtime, now, this.fold.toBeat(this.timeline.timeToBeat(now)));
+      const { gain } = runtime.chain!.gate;
+      gain.setValueAtTime(0, now);
+      gain.setValueAtTime(0, now + chainLead);
+      gain.linearRampToValueAtTime(1, now + chainLead + chainFadeSeconds);
+    }
+  }
+
+  /** Takes a track out of the running graph: it fades out, then its Session column, nodes and devices go. The other tracks play on. */
+  private retireTrack(runtime: TrackRuntime): void {
+    const { id } = runtime;
+    this.liveNotes.release(id);
+    const launcher = this.sessionLauncher;
+    const column = launcher?.tracks[id];
+    this.tracks.delete(id);
+    const clips = new Set(runtime.clips.map((clip) => clip.id));
+    if (clips.size) this.scheduler.retireAudio(clips);
+    runtime.midi?.allNotesOff();
+    // What still sends to a leaving bus feeds it until it has faded.
+    const sends = [...this.tracks.values()].flatMap((source) => {
+      const entry = source.sends.get(id);
+      if (entry?.target !== runtime) return [];
+      source.sends.delete(id);
+      return [entry.send];
+    });
+    const release = () => {
+      for (const send of sends) send.dispose();
+      // The same track may be back (Undo) in a column of its own by now.
+      if (launcher && column && launcher.tracks[id] === column) launcher.removeTrack(id);
+      this.disposeTrack(runtime);
+    };
+    if (isOfflineContext(this.context) || this.clock.state.value !== "playing") return release();
+    const { gain } = runtime.automationGain;
+    runtime.automationBinding?.dispose();
+    runtime.automationBinding = undefined;
+    const at = this.context.currentTime + chainLead;
+    gain.cancelScheduledValues(at);
+    gain.setValueAtTime(gain.value, at);
+    gain.linearRampToValueAtTime(0, at + chainFadeSeconds);
+    this.afterAudio(chainLead + chainFadeSeconds + 0.04, release);
   }
 
   /** Makes a live patch instrument follow the track's saved patch, except the params a lane drives. */
@@ -1944,6 +2245,12 @@ export class Workspace {
     if (!runtime.patch || !track.patch) return;
     const device = patchDeviceId(track.id);
     runtime.patch.drive(track.patch.patch, (ref) => runtime.automated.has(laneId(device, ref)));
+  }
+
+  /** When a curve started now has to begin: now, or in a count-in when the transport starts. */
+  private curveStart(): number {
+    const now = this.context.currentTime;
+    return Math.max(now, this.timeline.beatToTime(this.timeline.timeToBeat(now)));
   }
 
   private updateAutomation(runtime: TrackRuntime, track: ProjectTrack): void {
@@ -1964,13 +2271,13 @@ export class Workspace {
       runtime.automationCurve.value = points;
       // The binding's own clock runs straight past a wrap, so re-anchor it and let the refill program the next wrap.
       if (this.fold.region && this.clock.state.value === "playing") {
-        runtime.automationBinding?.start({ from: this.position });
+        runtime.automationBinding?.start({ from: this.position, when: this.curveStart() });
         void this.clock.refresh();
       }
     } else {
       runtime.automationCurve = new AutomationCurve(points);
       runtime.automationBinding = new AutomationBinding(this.context, runtime.automationCurve, audioParamTarget(runtime.automationGain.gain));
-      if (this.clock.state.value === "playing") runtime.automationBinding.start({ from: this.position });
+      if (this.clock.state.value === "playing") runtime.automationBinding.start({ from: this.position, when: this.curveStart() });
     }
     if (this.clock.state.value !== "playing")
       runtime.automationGain.gain.setValueAtTime(runtime.automationCurve.valueAt(this.position), this.context.currentTime);
@@ -2065,7 +2372,7 @@ export class Workspace {
         current = live;
         // The binding's own clock runs straight past a wrap, so re-anchor it and let the refill program the next wrap.
         if (this.fold.region && playing) {
-          live.binding.start({ from: this.position });
+          live.binding.start({ from: this.position, when: this.curveStart() });
           void this.clock.refresh();
         }
       } else {
@@ -2073,7 +2380,7 @@ export class Workspace {
         const curve = new AutomationCurve(lane.points);
         current = { points: lane.points, curve, binding: new AutomationBinding(this.context, curve, drives.target), drives };
         runtime.lanes.set(key, current);
-        if (playing) current.binding.start({ from: this.position });
+        if (playing) current.binding.start({ from: this.position, when: this.curveStart() });
       }
       if (!playing) current.drives.set(current.curve.valueAt(this.position));
     }
@@ -2090,8 +2397,8 @@ export class Workspace {
     }
   }
 
-  private positionAutomation(seconds: number, playing: boolean, when?: number): void {
-    for (const runtime of this.tracks.values()) {
+  private positionAutomation(seconds: number, playing: boolean, when?: number, runtimes: Iterable<TrackRuntime> = this.tracks.values()): void {
+    for (const runtime of runtimes) {
       if (runtime.automationCurve && runtime.automationBinding) {
         if (playing) runtime.automationBinding.start({ from: seconds, when });
         else {
@@ -2112,7 +2419,7 @@ export class Workspace {
   /**
    * The launcher clip of a Session slot clip, found by its id: `session.value.tracks[trackId].clips[i]` for the clip's scene, or null when the
    * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`), except a warped clip, which follows the song tempo with its warp mode (`warp` is `"stretch"` or `"repitch"`, `bpm` its overall source tempo); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
-   * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
+   * A MIDI Session clip loops over its length through the track's instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
    * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
    * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
    * The Session launches a looped audio clip as a launcher buffer clip over the whole recording, looping the clip's loop; one beat equals one second there. A clip shorter than its first pass loops only up to where the Arrangement stops, and the same holds for a MIDI loop that ends after the clip.
@@ -2184,12 +2491,12 @@ export class Workspace {
     if (clip instanceof MidiClip) {
       const host = this.tracks.get(trackId)?.midi;
       if (!host || !(clip.duration > 0)) return null;
-      // The project's note model is itself a clock scheduler; it plays into the track's first device and loops over the clip's length.
+      // The project's note model is itself a clock scheduler; it plays into the track's instrument and loops over the clip's length.
       const scheduler = sessionNotes(this.project, clip, trackId, host, (pitch) => this.pitchAudible(trackId, pitch));
-      const [numerator, denominator] = this.project.signature;
       // Every pass plays one stretch of the content: the clip's window, or its loop (the lead-in before a loop is arrangement-only).
       const beats = sessionWindow(clip).length;
-      return { scheduler, loop: true, length: `${beats / ((numerator * 4) / denominator)}m`, name: clip.id };
+      // In note values, because a length in bars would change with the time signature where the clip is launched.
+      return { scheduler, loop: true, length: `${4 / beats}n`, name: clip.id };
     }
     if (clip.kind !== "audio") return null;
     // A file-backed clip plays from a copy of its audio read into memory: null until it has been read, then the launcher clip arrives.
@@ -2337,10 +2644,13 @@ export class Workspace {
     if (untracked(() => this.clock.state.value === "playing")) return this.seekResume;
     const request = ++this.playRequest;
     const fresh = untracked(() => this.clock.state.value === "stopped");
-    await this.settleEdits();
+    // The song plays without a track that still loads.
+    await this.settleEdits(false);
     if (request !== this.playRequest) return;
     // An offline render is started by its owner; its context cannot be resumed before then.
     if (!isOfflineContext(this.context)) await this.context.resume();
+    // A track that makes way for a new order of its plug-ins would miss the start.
+    for (const runtime of this.tracks.values()) if (runtime.chain?.changing === "order") await this.chainAtRest(runtime);
     const position = this.position;
     this.scheduler.retryFailures();
     await this.prefetchMediaAt(position);
@@ -2699,9 +3009,9 @@ export class Workspace {
   }
 
   /**
-   * The live rack of a patch: a rack insert (`{ trackId, slotId }`) or a MIDI track's patch instrument (`{ trackId }`), or `undefined` when the track has none running (before `sync()`). It is a hosted rack:
+   * The live rack of a patch: a rack insert (`{ trackId, slotId }`) or a MIDI track's patch instrument (`{ trackId }`), or `undefined` when the track has none running. It is a hosted rack:
    * its verbs (`add`, `connect`, `setParam`...) check the edit and hand it to the Project (`project.editPatch`), so each is one Undo step, and a refusal answers as the verb's verdict. A rack is rebuilt when its
-   * insert is added again or its track's instrument changes its voices, so read it again after a `sync()` or a structure edit instead of keeping it.
+   * insert is added again or its track's instrument changes its voices, so read it again after a `sync()` or an edit of the track list or devices instead of keeping it.
    */
   patchRack(target: Readonly<{ trackId: string; slotId?: string }>): Rack | undefined {
     const runtime = this.tracks.get(target.trackId);
@@ -2710,7 +3020,7 @@ export class Workspace {
   }
 
   /**
-   * The live rack of a track's modulators, or `undefined` when the track is not running (before `sync()`) or the Workspace has no module catalog for it. It is a hosted rack, made on the first call: its verbs
+   * The live rack of a track's modulators, or `undefined` when the track is not running or the Workspace has no module catalog for it. It is a hosted rack, made on the first call: its verbs
    * (`add("lfo")`, `connect`, `setParam`, `remove`) check the edit against the module catalog (a delay-free loop between modulators is refused with `check`) and hand it to the Project (`project.editModulation`), so each is
    * one Undo step. The modulators are modules of `WorkspaceOptions.modules`, and the Workspace's own `song-clock`. Route a modulator's output to an insert's parameter with `project.addTrackModulationRoute`.
    */
@@ -2801,7 +3111,7 @@ export class Workspace {
     this.project.edit(`Expose ${ref}`, () => this.project.editPatch(target, patch, [...parameters, row]));
   }
 
-  /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (before `sync()`, after removal). */
+  /** The plug-in host of a WebCLAP device by its device ID, or `undefined` when no running track has it (while its track is still loading, after removal). */
   host(deviceId: string): WebClapHost | undefined {
     for (const track of this.tracks.values()) {
       const host = track.hosts.get(deviceId);
@@ -2874,9 +3184,20 @@ export class Workspace {
    */
   async checkpoint(): Promise<Project> {
     if (this.disposed) throw new Error("Workspace is disposed.");
-    await this.flush();
+    // An edit that could not be applied is in cells.error; it is in the Project all the same.
+    // A plug-in that still loads has no state to fold in.
+    await this.settleEdits(false).catch(() => {});
+    await this.pitchRenders.settled();
+    await this.settleEdits(false).catch(() => {});
+    if (this.disposed) throw new Error("Workspace is disposed.");
     await this.serialize(() => this.captureStates());
     return this.project;
+  }
+
+  /** @internal `checkpoint()` for a render, which also waits for the plug-ins of new tracks: it needs their latency. */
+  async renderCheckpoint(): Promise<Project> {
+    await this.settleEdits().catch(() => {});
+    return this.checkpoint();
   }
 
   /** @internal Makes the stretch nodes warped clips need before an offline render starts. Await it after `play()` and before `startRendering()`. */
@@ -2998,7 +3319,19 @@ export class Workspace {
     this.sessionLauncher = undefined;
     for (const runtime of this.tracks.values()) this.disposeTrack(runtime);
     this.tracks.clear();
+    this.dropJoining();
+    for (const id of [...this.building.keys()]) this.dropBuild(id);
+    this.unbuilt.clear();
     this.scheduler.forget();
+  }
+
+  /** Disposes the built tracks nobody will join any more: all, or those that are not in `wanted`. */
+  private dropJoining(wanted?: ReadonlyMap<string, unknown>): void {
+    for (const [id, runtime] of this.joining) {
+      if (wanted?.has(id)) continue;
+      this.joining.delete(id);
+      this.disposeTrack(runtime);
+    }
   }
 
   dispose(): void {
@@ -3023,6 +3356,13 @@ export class Workspace {
     this.ownedProject?.dispose();
     this.ownedProject = undefined;
   }
+}
+
+/** What a loaded plug-in says it is, or undefined when its features do not tell. One that is both (a vocoder with keys) plays notes. */
+function pluginRole(host: WebClapHost): DeviceRole | undefined {
+  const features = host.descriptor?.features ?? [];
+  if (features.includes("instrument")) return "instrument";
+  return features.includes("audio-effect") || features.includes("analyzer") ? "effect" : undefined;
 }
 
 /** A device's parameter table from a running plug-in's report: ranges and defaults from the plug-in, values from `stored` where it still has the parameter (and the value is inside the range), else the plug-in's own. */

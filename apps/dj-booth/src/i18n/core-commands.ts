@@ -74,6 +74,9 @@ export const strings: StringTable = {
     "notice.sync.clampedWider": "Deck {deck} needs {need}% for {master} BPM, past ±{range}%: click ±{range}% under its pitch fader for ±16%.",
     "notice.sync.clampedFar": "Deck {deck} needs {need}% for {master} BPM, past ±{range}%: too far to sync; pick a track with a closer tempo.",
     "notice.files.bothOnAir": "Added {n} to the list. Both decks are on air, so nothing was loaded.",
+    "notice.mix.track": "The planned mix ended: deck {deck} has another track now.",
+    "notice.mix.hand": "The planned mix ended: you have deck {deck} now.",
+    "notice.mix.skipped": "The planned mix ended: deck {deck} went past its next move.",
   },
   "zh-Hant": {
     "cmd.play": "Deck {deck} 播放／暫停",
@@ -149,5 +152,8 @@ export const strings: StringTable = {
       "Deck {deck} 要調整 {need}% 才能對到 {master} BPM，超過 ±{range}% 的範圍。按速度推桿下方的 ±{range}%，把範圍放寬到 ±16%。",
     "notice.sync.clampedFar": "Deck {deck} 要調整 {need}% 才能對到 {master} BPM，超過 ±{range}% 的範圍。請換一首速度接近的歌。",
     "notice.files.bothOnAir": "已加入 {n} 首歌。兩台 Deck 都在播放，先放在清單裡。",
+    "notice.mix.track": "排好的接歌已結束：Deck {deck} 換了一首歌。",
+    "notice.mix.hand": "排好的接歌已結束：Deck {deck} 現在由你操作。",
+    "notice.mix.skipped": "排好的接歌已結束：Deck {deck} 已經跳過下一個動作。",
   },
 };

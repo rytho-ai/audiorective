@@ -2,7 +2,7 @@
 //  - UI: File > Share notes lists what another DAW keeps / loses (and names a plug-in the other side must install)
 //  - library: the fallback ZIP has mix + stem entries with CRCs and audible PCM, renders offline (not on the live context), cancels on
 //    abort, renders a reopened Filter -> Delay chain and a WebCLAP instrument, and leaves the stems out of a very wide project
-import { assert, fileMenu, newEmptySong, run } from "./lib.mjs";
+import { assert, fileMenu, newEmptySong, openPluginPicker, run } from "./lib.mjs";
 
 await run(
   "export",
@@ -61,7 +61,7 @@ await run(
     await page.locator('[data-role="add-midi"]').click();
     await page.waitForFunction(() => window.app.project.tracks.length === 1);
     await page.locator('[data-dock-tab="devices"]').click();
-    await page.locator('[data-role="plugin-open-picker"]').click();
+    await openPluginPicker(page);
     await page.locator('[data-role="plugin-add-oxo"]').click();
     await page.waitForFunction(
       () => {
@@ -71,6 +71,7 @@ await run(
       null,
       { timeout: 30_000 },
     );
+    await page.locator('[data-role="plugin-window-close"]').click(); // adding a plug-in opens its window over the page
     await page.locator('[data-dock-tab="devices"]').click();
     await fileMenu(page, "share.open");
     const pluginNotes = await page.locator(".modal").innerText();

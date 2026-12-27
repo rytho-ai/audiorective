@@ -215,8 +215,12 @@ const EXPRESSION_POINTS = (what: string) => ({
 });
 const EXPRESSION = {
   type: "object",
-  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune) and gain as a linear multiplier (0 or more).",
-  properties: { pitch: EXPRESSION_POINTS("Pitch in cents"), gain: EXPRESSION_POINTS("Level multiplier") },
+  description: "Per-note curves: pitch in cents (-4800 to 4800, on top of detune), gain as a linear multiplier (0 or more) and timbre (0 to 1).",
+  properties: {
+    pitch: EXPRESSION_POINTS("Pitch in cents"),
+    gain: EXPRESSION_POINTS("Level multiplier"),
+    timbre: EXPRESSION_POINTS("Timbre, 0 to 1"),
+  },
   additionalProperties: false,
 };
 const NOTE_PROPS = {
@@ -624,7 +628,7 @@ export const EDIT_OP_SPECS: Readonly<Record<ProjectEditOperation["type"], OpSpec
   },
   setTrackSampler: {
     summary:
-      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity?, tune? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1; chokeGroup optional string of 1-64 letters, digits, - or _: a new note on a zone releases the sounding voices of the other zones with the same chokeGroup, as a drum kit's open and closed hat do). A note sounds every zone whose lowNote..highNote holds its key and whose lowVelocity..highVelocity (0-1, default 0 and 1, ends included) holds its velocity, layered; a note that matches no zone is silent. loopStart and loopEnd together (seconds into the sample at its natural pitch, 0 <= loopStart < loopEnd <= the sample length) make a zone hold for the whole note by repeating that region, then fade over release; without them it plays once. tune (cents, -100 to 100, default 0) tunes the zone finely on top of its transposition from rootNote, and shortens or lengthens the sample with the pitch. Velocity layers switch at the boundary, with no crossfade; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first WebCLAP device, else the page's instruments entry for it, else this sampler. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
+      "Give a MIDI track a sampler saved in the song, or null to remove it. sampler = { zones: [{ id?, name?, audio: { sampleRate, channels: number[][] }, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity?, tune? }] }, 1 to 128 zones (rootNote, lowNote, highNote integers 0-127, defaults 60, 0, 127; release seconds 0-30, default 0.005; volume 0-1, default 1; chokeGroup optional string of 1-64 letters, digits, - or _: a new note on a zone releases the sounding voices of the other zones with the same chokeGroup, as a drum kit's open and closed hat do). A note sounds every zone whose lowNote..highNote holds its key and whose lowVelocity..highVelocity (0-1, default 0 and 1, ends included) holds its velocity, layered; a note that matches no zone is silent. loopStart and loopEnd together (seconds into the sample at its natural pitch, 0 <= loopStart < loopEnd <= the sample length) make a zone hold for the whole note by repeating that region, then fade over release; without them it plays once. tune (cents, -100 to 100, default 0) tunes the zone finely on top of its transposition from rootNote, and shortens or lengthens the sample with the pitch. Velocity layers switch at the boundary, with no crossfade; a drum kit is one zone per key (lowNote = highNote, rootNote defaults to that key). The track plays its first instrument plug-in, else the page's instruments entry for it, else its patch, else this sampler; effect plug-ins (role effect in read_project devices) work on that sound. A zone whose id the track already has may leave audio out and keeps its sample, so a key range or level changes without sending samples again; read_project lists each zone's keys and length under the track's sampler, never the samples. Inline samples are for short sounds (planar floats -1..1, 8000-192000 Hz, 1-2 channels, up to 60 s); an app sets longer ones with project.setTrackSampler. Other DAWs do not hear the sampler.",
     properties: { trackId: TRACK, sampler: { type: ["object", "null"], description: "{ zones } as described, or null." } },
     required: ["trackId", "sampler"],
   },
@@ -884,6 +888,7 @@ function projectView(workspace: Workspace, author?: string) {
         index,
         name: device.name,
         pluginId: device.pluginId,
+        ...(device.role ? { role: device.role } : {}),
         parameters: device.parameters.length,
       })),
     );
@@ -1220,7 +1225,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
       name: "read_notes",
       category: "read",
       description:
-        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
+        "List the notes of one MIDI clip as TOON rows `id,pitch,start,duration,velocity,hidden`, with `detune,expression` before `hidden` when a listed note has them. `pitch` is the 12-TET semitone; `detune` is cents on top of it (empty for none); `expression` is a JSON string of the note's `{ pitch?, gain?, timbre? }` curves (points `{ time, value }`, time from the note's start; empty for none), sent back as an object to addNotes or editNotes. `window.timeBase` is `beats` or `seconds`: in a seconds clip start, duration and the window are seconds and do not move with the tempo. Pass `range` (content beats) when you only need part of a long clip. start and duration are CONTENT beats (the beats addNotes, editNotes and setClipSourceRange use; the clip plays the window starting at `window.sourceOffset`, so a note at start 0 is not at the clip's start when sourceOffset is not 0). `hidden` is true for a note the clip's window or loop does not play. Optional `range` { startBeat, endBeat } (content beats, half-open) keeps only notes that overlap it. Works for timeline and Session clips; linked clips share notes.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1463,7 +1468,7 @@ export function mcpTools(workspace: Workspace, options: McpToolsOptions = {}): r
         `Operations (fields ending in ? are optional):`,
         ...PROJECT_EDIT_TYPES.map((type) => opLine(type, EDIT_OP_SPECS[type])),
         `Unknown fields are rejected with the allowed list.`,
-        `The receipt says whether playback already has the edit (a structural change such as adding or removing a track needs the person's sync), or status "noop" when nothing changed.`,
+        `The receipt says whether playback already has the edit (adding or removing a track reaches a playing song like any other edit), or status "noop" when nothing changed. playback.status "failed" means part of it could not be applied (see playback.error); "needs-sync" only follows a sync of the page that failed, and waits for another one.`,
       ].join("\n"),
       inputSchema: {
         type: "object",

@@ -275,8 +275,8 @@ export function layoutDrumStaff(
 export const VEX_NOTEHEAD: Readonly<Record<Notehead, string>> = { normal: "", x: "x", diamond: "di", triangle: "tu" };
 /** The VexFlow key of a drum key on the percussion clef: position and notehead, `"g/5/x"`. */
 export const vexKey = (k: Pick<DrumKey, "key" | "notehead">): string => (k.notehead === "normal" ? k.key : `${k.key}/${VEX_NOTEHEAD[k.notehead]}`);
-/** Where a rest is drawn: high in the staff for the up voice, low for the down voice, the middle line for a whole-bar rest. */
-export const REST_POSITION = { up: "d/5", down: "g/4", bar: "b/4" } as const;
+/** Where a rest is drawn: high in the staff for the up voice, low for the down voice, a whole-bar rest hangs from the fourth line. */
+export const REST_POSITION = { up: "d/5", down: "g/4", bar: "d/5" } as const;
 
 /** What the renderer needs to draw one drum event; a plain description with no VexFlow object. */
 export type DrumDraw = Readonly<{

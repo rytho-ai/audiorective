@@ -1,3 +1,4 @@
+import { albumAnalysis } from "../../state/album";
 import { starterScore } from "../../state/starter";
 // features/library/controller.ts: the library as the app lives with it. It owns what `App.library` is made of and keeps it in
 // IndexedDB: imported files, beat analyses, crates, title / artist edits, per-track grid fixes and hot cues. It also runs the background
@@ -106,7 +107,8 @@ export class LibraryController {
 
   // ---------- the cache the analysis service uses
   readonly cache: AnalysisCache = {
-    get: (key, variant) => starterScore(key) ?? (this.analyses.get(key, variant) as unknown as CachedAnalysis | undefined),
+    get: (key, variant) =>
+      starterScore(key) ?? (this.analyses.get(key, variant) as unknown as CachedAnalysis | undefined) ?? albumAnalysis(key, variant),
     set: (key, value, variant) => {
       const raw = JSON.stringify(value.raw);
       const rec: AnalysisRecord = {

@@ -1,0 +1,7 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import Faces from "../../demos/faces/Faces";
+---
+<BaseLayout title="One Engine, Four Faces" description="Edit one 16-step beat through four different interfaces." footer={false}>
+  <Faces client:only="react" />
+</BaseLayout>

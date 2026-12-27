@@ -14,7 +14,7 @@ import {
   type ReadonlyCell,
 } from "@audiorective/core";
 import { noteBeats, normalizeNotes, type HitExpression, type NoteDraft, type Instrument, type MidiNote, type NoteInit } from "./midi-data";
-import { mpeNoteVoice, mpeState } from "./mpe";
+import { expectTimbre, mpeNoteVoice, mpeState } from "./mpe";
 import { chaseMessages, controllerStateKey, restOf } from "./midi-rest";
 
 /** A clip length in beats, or a note value of the clock's meter: "2m" two bars (counted from beat 0 through the clock's signature changes), "4n" one beat. */
@@ -374,6 +374,8 @@ export class MidiClip {
       this.continueRests(timing.beatToTime(window.beat.end));
       // Messages go out in time order, a note-off before a note-on at the same time (MIDI convention): an abutting same-pitch note must not be released by its predecessor.
       const starts: Sent[] = [];
+      let timbre: boolean | undefined;
+      const hasTimbre = () => (timbre ??= notes.some((note) => note.expression?.timbre?.length));
       const play = (note: MidiNote, onBeat: number, offBeat: number, pass: number, end: number) => {
         if (!(offBeat > onBeat) || onBeat < from || onBeat >= to) return;
         if (this.pitchFilter && !this.pitchFilter(note.pitch)) return;
@@ -427,7 +429,9 @@ export class MidiClip {
           const schedule = instrument.scheduleMidi.bind(instrument);
           sent.sendOn = () => {
             sent.sendOn = undefined;
-            const voice = mpeNoteVoice(mpeState(instrument), {
+            const state = mpeState(instrument);
+            if (hasTimbre()) expectTimbre(state);
+            const voice = mpeNoteVoice(state, {
               pitch: note.pitch,
               velocity: Math.max(1, Math.min(127, Math.round(velocity * 127))),
               start: on,
@@ -439,7 +443,7 @@ export class MidiClip {
             const bends: Array<(() => void) | undefined> = [];
             for (const message of voice.messages) {
               const cancel = cancelOf(schedule(message.data, message.time));
-              (message.kind === "on" ? cancels : message.kind === "bend" ? bends : cancels).push(cancel);
+              (message.kind === "bend" || message.kind === "timbre" ? bends : cancels).push(cancel);
             }
             sent.cancelOn = () => {
               for (const cancel of cancels) cancel?.();
@@ -806,8 +810,9 @@ function secondsExpression(note: MidiNote, beat: number, timing: BeatTiming): Hi
   const convert = (points: NonNullable<MidiNote["expression"]>["pitch"]) =>
     points?.map((point) => ({ time: timing.beatToTime(beat + point.time) - origin, value: point.value }));
   const pitch = convert(expression.pitch),
-    gain = convert(expression.gain);
-  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}) };
+    gain = convert(expression.gain),
+    timbre = convert(expression.timbre);
+  return { ...(pitch ? { pitch } : {}), ...(gain ? { gain } : {}), ...(timbre ? { timbre } : {}) };
 }
 
 function normalizeMessages(messages: readonly ClipMessage[]): readonly ClipMessage[] {

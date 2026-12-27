@@ -6,7 +6,7 @@
 // Uses the bundled public/plugin/signalsmith-basics.wclap; DAW_WEBCLAP_EFFECT_WASM=/path/to/module.wasm overrides its module.wasm.
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
-import { assert, run, waitToast } from "./lib.mjs";
+import { assert, openPluginPicker, run, waitToast } from "./lib.mjs";
 
 const input = process.env.DAW_WEBCLAP_EFFECT_WASM;
 const wasm = input ? resolve(input) : undefined;
@@ -19,7 +19,7 @@ await run("webclap", async ({ newStudio }) => {
   const uiTrack = await page.evaluate(() => window.app.project.tracks.find(({ kind }) => kind === "audio").id);
   await page.locator(`.arr-row[data-track-row="${uiTrack}"] .arr-clip`).first().click();
   await page.locator('[data-dock-tab="devices"]').click();
-  await page.locator('[data-role="plugin-open-picker"]').click();
+  await openPluginPicker(page);
   await page.getByLabel("Bundle URL", { exact: true }).fill(BUNDLE);
   const idField = page.getByLabel("CLAP ID", { exact: true });
   const submit = page.locator('[data-role="plugin-add"]');
@@ -46,6 +46,7 @@ await run("webclap", async ({ newStudio }) => {
   }, uiTrack);
   const card = page.locator(".dv-plugin").filter({ hasText: /Frequency Shifter/i });
   await card.waitFor();
+  await page.locator('[data-role="plugin-window-close"]').click(); // adding a plug-in opens its window over the dock
   // the parameters tab shows the mix knob; End puts a slider at its maximum
   const mix = card.getByRole("slider", { name: "mix", exact: true });
   await mix.focus();

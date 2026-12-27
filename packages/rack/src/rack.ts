@@ -2,7 +2,9 @@ import {
   AudioEngine,
   cell,
   computed,
+  defineModule,
   effect,
+  jack,
   readonlyCell,
   untracked,
   type AudioProcessor,
@@ -10,6 +12,8 @@ import {
   type Cell,
   type GraphEdge,
   type GraphHandle,
+  type GraphSink,
+  type GraphSource,
   type Keyed,
   type Module,
   type ReadonlyCell,
@@ -122,6 +126,17 @@ export interface Rack {
   /** Disposes the modules, the cables and what the rack made. A hosted rack leaves the host's context and destination alone. */
   dispose(): void;
 }
+
+/** The depth of a cable that carries voices: a gain of as many channels behind jacks, so that the graph knows what goes through it. */
+const VoicesDepth = defineModule({
+  type: "cable-depth",
+  title: "Cable depth",
+  params: {},
+  jacks: { in: jack.controlIn({ voices: true }), out: jack.controlOut({ voices: true }) },
+  paths: [{ from: "in", to: "out" }],
+  // the rack puts its gain between them
+  build: () => {},
+});
 
 const cableKey = (c: Cable) => `${c.from}>${c.to}`;
 const sameParam = (a: unknown, b: unknown) => Object.is(a, b);
@@ -245,18 +260,21 @@ export function createRack(options: RackOptions): Rack {
   }
 
   // cables: the patch's cable list is the edge list; a cable with a depth runs through a gain
-  const gains = new Map<string, GainNode>();
-  const refreshGain = (key: string, source: { voices: boolean }, depth: number): GainNode => {
+  const gains = new Map<string, { gain: GainNode; in: GraphSink; out: GraphSource; dispose: () => void }>();
+  const refreshGain = (key: string, voiced: boolean, depth: number) => {
     let g = gains.get(key);
     if (!g) {
-      g = new GainNode(
-        context,
-        source.voices && voices > 1
-          ? { gain: depth, channelCount: voices, channelCountMode: "explicit", channelInterpretation: "discrete" }
-          : { gain: depth },
-      );
+      if (voiced) {
+        const gain = new GainNode(context, { gain: depth, channelCount: voices, channelCountMode: "explicit", channelInterpretation: "discrete" });
+        const cable = new VoicesDepth(context, { id: key, voices });
+        cable.jacks.in.node.connect(gain).connect(cable.jacks.out.node);
+        g = { gain, in: cable.jacks.in, out: cable.jacks.out, dispose: () => (gain.disconnect(), cable.dispose()) };
+      } else {
+        const gain = new GainNode(context, { gain: depth });
+        g = { gain, in: gain, out: gain, dispose: () => gain.disconnect() };
+      }
       gains.set(key, g);
-    } else if (g.gain.value !== depth) g.gain.setTargetAtTime(depth, context.currentTime, 0.004);
+    } else if (g.gain.gain.value !== depth) g.gain.gain.setTargetAtTime(depth, context.currentTime, 0.004);
     return g;
   };
   // the graph follows the cable list alone: a host that changes a param and keeps the same `cables` array does not make it solve again
@@ -275,17 +293,19 @@ export function createRack(options: RackOptions): Rack {
         const key = cableKey(c);
         // a cable carries its signal at the time it leaves: no compensating delay, since a delay would shift control against the audio it moves
         const edge = { label: key, compensate: false };
-        if (c.depth === undefined || c.depth === 1) edges.push([from, to, edge]);
+        // a cable that cannot be is refused as it is, not as the two halves around its gain
+        const possible = from.direction === "out" && to.direction === "in" && (!from.voices || to.voices);
+        if (c.depth === undefined || c.depth === 1 || !possible) edges.push([from, to, edge]);
         else {
           used.add(key);
-          const g = refreshGain(key, from, c.depth);
-          edges.push([from, g, edge], [g, to, edge]);
+          const g = refreshGain(key, from.voices, c.depth);
+          edges.push([from, g.in, edge] as GraphEdge, [g.out, to, edge] as GraphEdge);
         }
       }
       for (const [key, g] of gains)
         if (!used.has(key)) {
           gains.delete(key);
-          setTimeout(() => g.disconnect(), (fade + 0.1) * 1000);
+          setTimeout(g.dispose, (fade + 0.1) * 1000);
         }
       for (const m of mods.values()) if (outputs.has(m.type) && m.output) edges.push([m, destination]);
       if (hostInput) for (const m of mods.values()) if (inputs.has(m.type) && m.input) edges.push([hostInput, m]);
@@ -357,7 +377,7 @@ export function createRack(options: RackOptions): Rack {
       for (const stop of stops.splice(0)) stop();
       graph.dispose();
       live.dispose();
-      for (const g of gains.values()) g.disconnect();
+      for (const g of gains.values()) g.dispose();
       gains.clear();
       if (hosted) engine.dispose();
     },

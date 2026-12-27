@@ -31,15 +31,14 @@ const TOGETHER = 3;
 const RINGS = 0.1;
 
 /**
- * What each inconvenience costs; only the ratios matter. The balance starts from the strings that six guitarists chose in GuitarSet (recorded
- * solos and accompaniments). Staying low and off the thick strings high up the neck count for more than there, for simple tunes and for solos
- * above the twelfth fret, which those acoustic recordings hardly have.
+ * What each inconvenience costs; only the ratios matter. Fitted to the strings that six guitarists chose in GuitarSet (recorded solos and
+ * accompaniments), on the condition that common chords, first scales and known solo phrases come out as players know them.
  */
 const COST = {
   /** Each fret up the neck. */
-  low: 0.03,
+  low: 0.02,
   /** Each fret past the twelfth, for each string the note is away from the first: the thick strings are hard to reach and dull up there. */
-  thickHigh: 0.1,
+  thickHigh: 0.4,
   /** Stretching past the hand's reach. */
   stretch: 1.2,
   /** The little finger on a single note, three frets up: a beginner's scale stays where the open strings are. */
@@ -53,12 +52,12 @@ const COST = {
   /** Each fret a bend is below the fifth, for each semitone it goes up: near the nut a string hardly gives. */
   lowBend: 0.5,
   /** An open string while the hand is up the neck. */
-  open: 1.5,
+  open: 2.5,
   /** Moving the hand at all, and each fret it moves; less when there is time for it. */
   move: 0.3,
-  moveFret: 0.6,
+  moveFret: 2,
   /** Each string between one note and the next. */
-  string: 0.5,
+  string: 0.4,
   /** Cutting off a note that should still ring. */
   cut: 6,
   /** Something the technique on the note does not allow; more than any sum of the others. */
@@ -178,20 +177,20 @@ export function fingerNotes(notes: readonly FingerNote[], tuning: readonly numbe
   groups.forEach((group, g) => {
     const before = groups[g - 1];
     // How much of a move is felt: all of it between fast notes, little of it after a long note or a rest.
-    const hurry = before ? 1 / (1 + 0.4 * (group.start - before.start) + 0.5 * Math.max(0, group.start - before.end)) : 0;
+    const hurry = before ? 1 / (1 + 0.15 * (group.start - before.start) + 0.7 * Math.max(0, group.start - before.end)) : 0;
     const moving = (from: Step, to: Shape) => {
       let cost = 0;
-      if (to.at) {
-        const far = Math.abs(from.hand - to.at);
-        if (far) cost += (COST.move + far * COST.moveFret) * hurry;
-      } else cost += 0.25 * COST.open * Math.max(0, from.at - REACH);
+      let far = Math.abs(from.hand - to.at);
       if (from.string !== undefined && to.string !== undefined) cost += Math.abs(from.string - to.string) * COST.string;
-      // A slide or a hammer-on that ends here goes on on its string, and a slide not to the open string.
+      // A slide or a hammer-on that ends here goes on on its string, and a slide not to the open string. A slide can take the hand along for free.
       for (const [string, r] of from.ringing) {
         if (!r.into || r.end > group.start + RINGS) continue;
         const landing = to.places.find((f) => f?.string === string);
         if (!landing || (r.into === "slide" && !landing.fret)) cost += COST.mark;
+        else if (r.into === "slide") far = Math.min(far, Math.abs(from.hand + landing.fret - r.fret - to.at));
       }
+      if (!to.at) cost += 0.25 * COST.open * Math.max(0, from.at - REACH);
+      else if (far) cost += (COST.move + far * COST.moveFret) * hurry;
       for (const f of to.places) {
         const rings = f && from.ringing.get(f.string);
         if (rings && rings.end > group.start + RINGS && rings.fret !== f.fret) cost += COST.cut;

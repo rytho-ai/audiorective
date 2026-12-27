@@ -1,11 +1,13 @@
 // features/mcp: lets an AI agent drive the booth through `@audiorective/mcp`. The page connects out to a server on 127.0.0.1 (the agent
 // starts it); the agent's tools are generated from the command registry (tools.ts). Off until the person turns it on in Settings > AI agent
 // (or opens the page with ?mcp[=port]). While on, a chip at the bottom right says whether an AI is connected and has a Disconnect button.
+// While the booth performs a mix the agent planned, a line in its place says what the agent thinks as each move comes up, and stops the mix.
+import type { App } from "../../core/app";
 import type { Feature } from "../../core/features";
 import { t } from "../../i18n";
 import { settings } from "../../core/settings";
 import { Scope } from "../../core/scope";
-import { h } from "../../ui/dom";
+import { fmtTime, h, setText } from "../../ui/dom";
 import { segmented } from "../../ui/widgets";
 import { group, infoRow, toggleRow } from "../../ui/rows";
 import { cell } from "@audiorective/core";
@@ -16,6 +18,7 @@ import { buildTools } from "./tools";
 import "./mcp.css";
 
 let link: McpLink | null = null;
+let booth: App | null = null;
 /** which agent the line to copy starts */
 const agent = cell<"claude" | "codex">("claude");
 
@@ -73,6 +76,7 @@ export const feature: Feature = {
     },
   ],
   install(app) {
+    booth = app;
     const built = buildTools(app, (tool) => {
       if (link) link.last.value = { tool, at: Date.now() };
     });
@@ -80,23 +84,29 @@ export const feature: Feature = {
     const override = urlOverride();
     const apply = () => {
       if (override || mcpEnabled.value) l.open(override?.port ?? mcpPort.value);
-      else l.close();
+      else {
+        app.mix.cancel(); // access withdrawn: the plan it left ends too
+        l.close();
+      }
     };
     mcpEnabled.subscribe(apply, { immediate: false });
     mcpPort.subscribe(apply, { immediate: false });
     apply();
-    const stopChip = mountChip(l);
+    const stopDock = mountDock(app, l);
     return () => {
-      stopChip();
+      stopDock();
+      app.mix.cancel();
       l.dispose();
       built.dispose();
       link = null;
+      booth = null;
     };
   },
 };
 
-/** turn the setting off and close the socket now (also ends a ?mcp session, which the setting does not control) */
+/** turn the setting off, close the socket now (also ends a ?mcp session, which the setting does not control) and end a mix the agent left */
 function disconnect() {
+  booth?.mix.cancel();
   mcpEnabled.value = false;
   link?.close();
 }
@@ -191,13 +201,15 @@ function commandsRow(scope: Scope) {
   );
 }
 
-/** the "AI connected" chip: fixed bottom right, outside the layouts so it stays through layout, route and language switches */
-function mountChip(l: McpLink): () => void {
+/** the "AI connected" chip, or the thought while a mix is performed: fixed bottom right, outside the layouts so they stay through layout, route and language switches */
+function mountDock(app: App, l: McpLink): () => void {
   const text = h("span", { class: "mcp-text" });
   const act = h("button", { class: "btn mcp-act", type: "button" });
   const dot = h("span", { class: "mcp-dot", "aria-hidden": "true" });
   const chip = h("div", { class: "mcp-chip", role: "status", "data-role": "mcp-chip", hidden: true }, dot, text, act);
-  document.body.append(chip);
+  const thought = mountThought(app);
+  const dock = h("div", { class: "mcp-dock" }, thought.el, chip);
+  document.body.append(dock);
   const render = () => {
     const s: McpStatus = l.status.value;
     chip.hidden = s === "off";
@@ -229,8 +241,47 @@ function mountChip(l: McpLink): () => void {
   ];
   return () => {
     subs.forEach((u) => u());
-    chip.remove();
+    thought.dispose();
+    dock.remove();
   };
+}
+
+/** what the agent thinks as the next move of its mix comes up; before that, when it comes. It stays without a connection: the plan does too. */
+function mountThought(app: App) {
+  const { mix } = app;
+  const deck = h("span", { class: "mcp-deck" });
+  const text = h("span", { class: "mcp-why", role: "status", "data-role": "mcp-thought" });
+  const when = h("span", { class: "mcp-when" });
+  const stop = h("button", { class: "btn mcp-act", type: "button", "data-role": "mcp-mix-stop" });
+  const el = h("div", { class: "mcp-chip mcp-think", hidden: true }, deck, text, when, stop);
+  stop.addEventListener("click", () => mix.cancel());
+  const render = () => {
+    const said = mix.thought.value;
+    el.hidden = !mix.running.value && !said;
+    if (el.hidden) return;
+    deck.hidden = !said?.deck;
+    if (said?.deck) deck.dataset.deck = deck.textContent = said.deck;
+    text.classList.toggle("said", !!said);
+    setText(text, said?.why ?? t("mcp.mix.planned"));
+    setText(stop, t("mcp.mix.stop"));
+    stop.hidden = !mix.running.value;
+    tick();
+  };
+  const tick = () => {
+    if (el.hidden) return;
+    const next = mix.thought.value ? null : mix.next();
+    when.hidden = !next;
+    if (!next) return;
+    const s = next.inSeconds;
+    setText(when, s === null ? t("mcp.mix.waiting", { deck: mix.clockDeck ?? "" }) : t("mcp.mix.next", { time: fmtTime(Math.ceil(s), false) }));
+  };
+  const subs = [
+    mix.running.subscribe(render, { immediate: true }),
+    mix.thought.subscribe(render, { immediate: false }),
+    settings.lang.subscribe(render, { immediate: false }),
+    app.onFrame(tick),
+  ];
+  return { el, dispose: () => subs.forEach((u) => u()) };
 }
 
 export { DEFAULT_PORT };

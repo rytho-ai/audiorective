@@ -1,6 +1,16 @@
 import { unzipSync } from "fflate";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { AudioMedia, Project, Workspace, exportAudioFallbackTo, openWorkspace, renderMixRange, saveWorkspace, saveWorkspaceTo } from "../src";
+import {
+  AudioMedia,
+  Project,
+  Workspace,
+  exportAudioFallbackTo,
+  openWorkspace,
+  renderMixRange,
+  saveWorkspace,
+  saveWorkspaceTo,
+  type WorkspaceOptions,
+} from "../src";
 
 const RATE = 48_000;
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -146,9 +156,9 @@ describe("project edits through the audio graph", () => {
     workspace.stop();
   }, 20_000);
 
-  async function workspaceFor(project: Project) {
+  async function workspaceFor(project: Project, options?: WorkspaceOptions) {
     const context = new AudioContext({ sampleRate: RATE });
-    const workspace = await Workspace.create(context, project);
+    const workspace = await Workspace.create(context, project, options);
     cleanups.push(async () => {
       workspace.dispose();
       project.dispose();
@@ -219,11 +229,17 @@ describe("project edits through the audio graph", () => {
     expect((await renderMixRange(workspace, { expectedVersion, range: { startBeat: 0, endBeat: 1 } })).status).toBe("conflict");
   }, 30_000);
 
-  test("editStatus reports applied, needs-sync and superseded", async () => {
+  test("editStatus reports applied, superseded, failed and, after a failed sync(), needs-sync", async () => {
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("Bed", "audio");
     const clip = project.addAudioClip(track.id, { sampleRate: RATE, channels: [pattern(RATE, 8)] }, 0);
-    const workspace = await workspaceFor(project);
+    let broken = false;
+    const workspace = await workspaceFor(project, {
+      instruments: () => {
+        if (broken) throw new Error("no sound");
+        return undefined;
+      },
+    });
     const receipt = project.applyEdits({
       expectedVersion: project.cells.version.value,
       label: "Name",
@@ -233,9 +249,19 @@ describe("project edits through the audio graph", () => {
     expect(await workspace.editStatus(receipt.version)).toBe("applied");
     project.addTrack("New", "midi");
     expect(await workspace.editStatus(receipt.version)).toBe("superseded");
+    // A new track joins the running Workspace like any other edit.
+    expect(await workspace.editStatus(project.cells.version.value)).toBe("applied");
+    broken = true;
+    project.addTrack("Broken", "midi");
+    expect(await workspace.editStatus(project.cells.version.value)).toBe("failed");
+    expect(workspace.cells.needsSync.value).toBe(false);
+    await expect(workspace.sync()).rejects.toThrow("no sound");
+    project.setTrackVolume(track.id, 0.5);
     expect(await workspace.editStatus(project.cells.version.value)).toBe("needs-sync");
+    broken = false;
     await workspace.sync();
     expect(await workspace.editStatus(project.cells.version.value)).toBe("applied");
+    expect(workspace.cells.needsSync.value).toBe(false);
   }, 20_000);
 
   test("renaming an audio clip does not change the render", async () => {

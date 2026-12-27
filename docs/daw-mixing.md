@@ -415,9 +415,9 @@ A track's **volume** needs one more step, as `keepVolumeGesture` above shows, be
 
 A WebCLAP device or an effect can delay its own signal, for example with plug-in lookahead, a convolver or a declared `latency`. The Workspace lines the tracks up so they still play together. A track's latency is the sum of its devices' and effects' latency, bypassed or not. Every path that meets another (a track into a bus or the master, a send into a bus) gets a delay so it arrives with the slowest one. This follows buses, sends and added or removed devices. Solo, mute and `outputEnabled` do not change it.
 
-- **Mixer strips.** Read `workspace.cells.trackProcessingLatency.value.get(trackId)` inside an effect for the live track’s own plug-in and effect delay in samples. A direct track can report zero even when compensation delays its output. A missing track returns `undefined`. Call `await workspace.sync()` after adding or removing tracks to rebuild the live graph.
+- **Mixer strips.** Read `workspace.cells.trackProcessingLatency.value.get(trackId)` inside an effect for the live track’s own plug-in and effect delay in samples. A direct track can report zero even when compensation delays its output. A missing track returns `undefined`. Added and removed tracks appear and leave by themselves. A new track that raises the song's latency delays every other path more at that moment, so they shift by the difference with a gap or jump of that length, and removing the slowest track shifts them back.
 - **Playhead.** To draw a playhead against the sound, subtract `workspace.cells.latency.value / context.sampleRate` seconds from `position`.
-- **Offline renders stay on the timeline.** They render `cells.latency` extra frames and drop them from the front. If the song reports more latency than the live Workspace did, call `sync()` first, or the render stops.
+- **Offline renders stay on the timeline.** They render `cells.latency` extra frames and drop them from the front. If an edit raises the latency while a render reads the song, the render stops with an error: await `flush()` and render again.
 - **Meters and taps** (`cells.levels`, `trackMixerOutput`, `trackEffectOutput`) read before the delays, so a meter follows the track's own sound.
 - **Limit.** One edge compensates up to 1 second. A track that needs more is clamped, with a line in `cells.warnings`, and an offline render stops on that warning.
 - **Not compensated.** The live playhead and widgets, recording-take placement (`takePosition` has its own correction), per-clip alignment, and latency from outside the Workspace.
@@ -495,7 +495,7 @@ project.setControllerLane(track.id, {
 });
 ```
 
-- **Playback and files.** A running Workspace sends each lane to the track's first device or `instruments` sampler, and offline renders send the same messages. A lane replaces the clips' own events for the same controller. See `setControllerLane` in the Reference for chasing, rest values, the MIDI file and `.dawproject` rules, and [Notes, instruments and clips](./midi.md#notes-instruments-and-clips) for the messages.
+- **Playback and files.** A running Workspace sends each lane to whatever plays the track's notes (its first instrument plug-in, else its built-in instrument), and offline renders send the same messages. A lane replaces the clips' own events for the same controller. See `setControllerLane` in the Reference for chasing, rest values, the MIDI file and `.dawproject` rules, and [Notes, instruments and clips](./midi.md#notes-instruments-and-clips) for the messages.
 
 ### Generated tracks
 

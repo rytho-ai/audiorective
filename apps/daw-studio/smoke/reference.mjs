@@ -2,7 +2,19 @@
 // bundled Oxo Synth2 (WebCLAP), an audio take from Chromium's fake microphone, note edit, clip split, mixer, volume
 // automation, undo / redo, save .dawproject, reopen in a fresh browser context, export mix + stems and check audio.
 import { readFile } from "node:fs/promises";
-import { assert, fileMenu, settledBox, installVirtualMidi, midiSend, newEmptySong, run, waitToast, wavPeak, zipEntries } from "./lib.mjs";
+import {
+  assert,
+  fileMenu,
+  installVirtualMidi,
+  midiSend,
+  newEmptySong,
+  openPluginPicker,
+  run,
+  settledBox,
+  waitToast,
+  wavPeak,
+  zipEntries,
+} from "./lib.mjs";
 
 const SNAPSHOT = () => ({
   title: window.app.project.title,
@@ -43,7 +55,7 @@ await run("reference", async ({ newStudio }) => {
   await page.locator('[data-role="add-midi"]').click();
   await page.waitForFunction(() => window.app.project.tracks.length === 1);
   await page.locator('[data-dock-tab="devices"]').click();
-  await page.locator('[data-role="plugin-open-picker"]').click();
+  await openPluginPicker(page);
   await page.locator('[data-role="plugin-add-oxo"]').click();
   await page.waitForFunction(
     () => {
@@ -53,6 +65,7 @@ await run("reference", async ({ newStudio }) => {
     null,
     { timeout: 30_000 },
   );
+  await page.locator('[data-role="plugin-window-close"]').click(); // adding a plug-in opens its window over the page
   assert.equal(await page.locator('[data-role="sampler-replaced"]').count(), 0, "no sampler card note on a sampler-less track");
   await page.locator('[data-dock-tab="devices"]').click(); // close the dock again
 

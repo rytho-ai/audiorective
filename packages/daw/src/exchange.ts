@@ -5,7 +5,7 @@ import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
 import { mergeWarningEntries, RenderControl, renderSnapshotFrames } from "./offline-render";
 import { makeWarning, type WorkspaceWarning } from "./workspace-warning";
-import { renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
+import { instrumentDevice, renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
 import type { ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
 import type { Workspace } from "./runtime";
@@ -54,7 +54,7 @@ async function decode(workspace: Workspace, bytes: Uint8Array, label: string): P
  * Adds one audio track and one clip per file to the Workspace's project, named after the file without its extension, all starting at `atBeat`, as one undoable edit.
  * WAV files (8/16/24/32-bit integer, 32/64-bit float) are read directly and resampled to the Workspace's sample rate with core's `resamplePCM` (a Kaiser-windowed sinc), frame 0 to frame 0, so files that start together stay together and their leading silence is kept.
  * Other formats go through the browser's decoder, which already resamples to the Workspace's rate.
- * Adding tracks sets `workspace.cells.needsSync`; the caller runs `await workspace.sync()` before playing. The edit is labelled `Import audio files`. Entries are `Blob`, `File` or `{ name, bytes }`, and the result is `{ tracks, sampleRate }`.
+ * The new tracks join the running Workspace by themselves, without stopping playback; `await workspace.flush()` waits until they are in it. The edit is labelled `Import audio files`. Entries are `Blob`, `File` or `{ name, bytes }`, and the result is `{ tracks, sampleRate }`.
  * A 44.1 kHz and a 48 kHz file of the same length end up with the same number of frames, so nothing drifts over a long song. `resamplePCM` is a deterministic Kaiser-windowed sinc (about -90 dB aliasing), so a 4-minute stereo file takes a couple of seconds on the main thread; open the Workspace at the file's rate to skip resampling.
  */
 export async function importAudioFiles(
@@ -120,7 +120,7 @@ export type StemsResult = Readonly<
       version: ProjectVersion;
       /** Sample rate in hertz shared by every returned stem and the optional mix. */
       sampleRate: number;
-      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no device, no `instruments` entry and no saved sampler, has a silent stem. */
+      /** One entry per audio and MIDI track, in track order. A muted track, or a MIDI track with no instrument plug-in, `instruments` entry, patch or saved sampler, has a silent stem. */
       stems: readonly Readonly<{
         /** Opaque ID of the source audio or MIDI track. */
         trackId: string;
@@ -157,7 +157,7 @@ export type StemsResult = Readonly<
  * so a submix bus's processing and the master volume are in it. Its sends are not: send returns (effect buses) are only in `mix`. Mute applies (a muted track has a silent stem), solo is ignored.
  * Because buses and sends are shared, the stems add up to the mix only when no send, effect bus or non-linear master or bus processing is involved.
  * The result's `audio` is stereo PCM; save it with `encodeWav`. Every stem carries `loudness` and the result carries `mixLoudness` (absent without the mix): `{ integratedLUFS, truePeakDbTP, samplePeakDbFS }` of that PCM (`null` where a level does not exist: a silent stem, or under 0.4 seconds for loudness).
- * All stems and the mix start at the same frame and have the same length. Bus tracks have no stem. A muted track, or a MIDI track with no device and no `instruments` entry, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each (`warningEntries` the same list with codes `stem.muted` and `stem.no-instrument`), followed by one for each custom insert that passed dry in the render.
+ * All stems and the mix start at the same frame and have the same length. Bus tracks have no stem. A muted track, or a MIDI track with nothing to play its notes, has a silent stem of the same length (it is listed, so the file set is complete); `result.warnings` holds one sentence for each (`warningEntries` the same list with codes `stem.muted` and `stem.no-instrument`), followed by one for each custom insert that passed dry in the render.
  * A muted track is not rendered, so it adds no time. A 3-minute song with several tracks takes minutes, so pass `onProgress` and `signal` to a progress bar with a Cancel button.
  */
 export async function renderStems(workspace: Workspace, options: RenderStemsOptions = {}): Promise<StemsResult> {
@@ -172,7 +172,7 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
   const snapshots: Project[] = [];
   try {
     checkAbort();
-    const live = await workspace.checkpoint();
+    const live = await workspace.renderCheckpoint();
     checkAbort();
     const version = live.cells.version.value;
     if (expectedVersion !== undefined && version !== expectedVersion)
@@ -228,8 +228,9 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       if (track.muted) warnings.push(makeWarning(`Track "${track.name}" is muted, so its stem is silent.`, "stem.muted"));
       else if (
         track.kind === "midi" &&
-        !track.devices.length &&
+        !instrumentDevice(track) &&
         !track.sampler &&
+        !track.patch &&
         !(typeof instruments === "function" ? instruments(track) : instruments?.[track.id])
       )
         warnings.push(makeWarning(`Track "${track.name}" has no instrument or plug-in, so its stem is silent.`, "stem.no-instrument"));

@@ -24,6 +24,7 @@ export const settings = {
   "settings.theme.slate": "青石",
   "settings.theme.canvas": "畫布",
   "settings.theme.orchid": "蘭紫",
+  "settings.theme.gold": "黑金",
   "settings.theme.system": "跟隨系統",
   "settings.theme.note": "每款外觀都有固定的配色與波形樣式，選擇會記在這個瀏覽器。「跟隨系統」在淺色時用畫布、深色時用午夜。",
   "settings.reduceMotion": "減少動態",
@@ -219,7 +220,7 @@ export const settings = {
   "settings.mcp.start.prompt": "用 daw-studio 工具讀我瀏覽器裡開著的歌曲，再簡單告訴我裡面有什麼。",
   "settings.mcp.enable": "允許外部 agent 連線",
   "settings.mcp.enable.note":
-    "開啟後，這個頁面會連到本機的 relay（127.0.0.1），讓 Claude Code、Codex 這類 agent 讀取並編輯目前的歌曲。它的編輯以紫色標示、算在「助理」名下，每一筆都能復原，也會記在活動紀錄。預設關閉；關閉或離開頁面就會斷線。",
+    "開啟後，這個頁面會連到本機的 relay（127.0.0.1），讓 Claude Code、Codex 這類 agent 讀取並編輯目前的歌曲、播放和停止歌曲、更換外觀。它的編輯以 agent 代表色標示、算在「助理」名下，每一筆都能復原，也會記在活動紀錄。預設關閉；關閉或離開頁面就會斷線。",
   "settings.mcp.port": "埠號",
   "settings.mcp.port.note": "填入 relay 使用的連接埠，需和這裡指令的 --port 一致。",
   "settings.mcp.status.off": "未連線",
@@ -242,5 +243,5 @@ export const settings = {
   "settings.mcp.copied": "已複製",
   "settings.mcp.copyFailed": "無法複製，請手動選取",
   "mcp.chip": "外部 agent",
-  "mcp.chip.tip": "外部 agent 已連線，它的編輯會以助理身分記錄；點一下打開設定",
+  "mcp.chip.tip": "外部 agent 已連線，可以編輯、播放和更換外觀，編輯會以助理身分記錄；點一下打開設定",
 } as const;
