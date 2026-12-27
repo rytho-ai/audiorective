@@ -3,6 +3,7 @@ import { MidiInputs, type MidiInputMessageEvent } from "@audiorective/midi/web";
 import { attach } from "@audiorective/threejs";
 import * as THREE from "three";
 import { LOOKS } from "../../glass-kit/src/glass";
+import { pictureButton } from "../../glass-kit/src/picture";
 import { Human } from "../../glass-kit/src/human";
 import man from "../../glass-kit/assets/man.bin?url";
 import { serveAgent } from "../../glass-kit/src/agent";
@@ -145,6 +146,7 @@ tempo.oninput = () => {
 };
 $<HTMLSelectElement>("camera").onchange = (e) =>
   stage.view((["Wide", "Hands", "Feet", "Overhead"] as View[])[(e.target as HTMLSelectElement).selectedIndex]!);
+pictureButton($<HTMLButtonElement>("hd"), (p) => stage.picture(p));
 $("film").onclick = () => document.querySelector("main")!.classList.add("clean");
 $("exit").onclick = () => document.querySelector("main")!.classList.remove("clean");
 

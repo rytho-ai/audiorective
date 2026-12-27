@@ -23,6 +23,7 @@ export const t = instrumentLanguage({
     "Got it": "知道了",
     "Play melody": "播放旋律",
     Restore: "還原",
+    "High picture quality": "高畫質",
     "Clean view": "專注模式",
     Camera: "視角",
     Wide: "全景",

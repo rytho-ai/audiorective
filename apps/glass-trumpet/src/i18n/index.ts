@@ -26,6 +26,7 @@ export const t = instrumentLanguage({
     Valves: "活塞",
     Bell: "喇叭口",
     "Air path": "氣流",
+    "High picture quality": "高畫質",
     "Clean view": "專注模式",
     "B♭ / Three-valve trumpet": "降 B 調／三活塞小號",
     "Choose Continuous, slide Breath, then hold a valve to change the note.": "按「持續吹奏」，拉動「氣量」滑桿，再按住活塞換音。",

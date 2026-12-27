@@ -4,9 +4,10 @@ import { createRack, emptyPatch, type Patch } from "../src";
 import { rackTools } from "../src/mcp";
 import { catalog } from "./fixtures";
 
-const open: Array<() => void> = [];
-afterEach(() => {
-  while (open.length) open.pop()!();
+// every context is closed before the page goes: Chromium can stall for good when a page is removed while its audio still runs
+const open: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (open.length) await open.pop()!();
 });
 
 async function setup(options: Parameters<typeof rackTools>[1] = {}, initial: Patch = emptyPatch()) {
@@ -18,6 +19,7 @@ async function setup(options: Parameters<typeof rackTools>[1] = {}, initial: Pat
   open.push(() => {
     rack.dispose();
     engine.dispose();
+    return context.close();
   });
   const tools = rackTools(rack, options);
   const call = async (name: string, args?: unknown) => tools.find((t) => t.name === name)!.call(args);

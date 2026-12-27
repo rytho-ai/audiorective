@@ -4,9 +4,10 @@ import { checkPatch, createRack, rackEdits, validatePatch, type Patch, type Rack
 import { rackTools } from "../src/mcp";
 import { catalog } from "./fixtures";
 
-const open: Array<() => void> = [];
-afterEach(() => {
-  while (open.length) open.pop()!();
+// every context is closed before the page goes: Chromium can stall for good when a page is removed while its audio still runs
+const open: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (open.length) await open.pop()!();
 });
 
 // the data an editor keeps with a patch: a title, a colour per cable, a nickname per module
@@ -29,6 +30,7 @@ async function standalone(initial: Patch) {
   open.push(() => {
     rack.dispose();
     engine.dispose();
+    return context.close();
   });
   return { rack, patch, engine };
 }
@@ -169,6 +171,7 @@ describe("app data on a patch", () => {
     open.push(() => {
       rack.dispose();
       engine.dispose();
+      return context.close();
     });
     const read = rackTools(rack).find((t) => t.name === "read_patch")!;
     const view = (await read.call({})).data as { app?: unknown; modules: Array<{ id: string; app?: unknown }>; cables: Array<{ app?: unknown }> };

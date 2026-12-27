@@ -32,6 +32,12 @@ Store the voice returned by `playSound` for each strike. Glass Piano defers rele
 
 [Voice control](../../core-playback.md#voices) · [`release()`](./src/main.js)
 
+### Draw what the listener hears
+
+While a piece plays, the picture reads the clock's timeline at `engine.time.heard`, the audio time that is leaving the speakers now. The hands come down on a key when its note is heard, not when it was scheduled.
+
+[Time](../../core-time.md) · [`frame()`](./src/main.js)
+
 ### Keep a duet in time across slow frames
 
 A `Clock` with a look-ahead of 2.5 seconds hands out the notes of the score. It takes back the ones still waiting when the song moves, stops or changes tempo. Both hands can play a chord together even if the next frame arrives late.

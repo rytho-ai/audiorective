@@ -93,6 +93,25 @@ const PARTS: Record<string, Partial<Record<"frost" | "bend" | "body" | "sheen" |
   eyes: { body: 2.4, sheen: 1.5, frost: 0.4 },
 };
 
+const EIGHT = ["A", "B"].flatMap((half) => [..."xyzw"].map((c) => `skinEight += kitWeight${half}.${c} * getBoneMatrix(kitIndex${half}.${c});`)).join(" "); // prettier-ignore
+
+/**
+ * Makes a glass material move with the eight bones of `kitIndexA`, `kitIndexB` and their weights. It works on the shader as it is when
+ * compiled: a material whose skinning an app has already rewritten is left alone.
+ */
+export function eightBones(material: THREE.Material): void {
+  material.onBeforeCompile = (shader) => {
+    const chunks = ["#include <skinbase_vertex>", "#include <skinnormal_vertex>", "#include <skinning_vertex>"] as const;
+    if (!chunks.every((c) => shader.vertexShader.includes(c))) return;
+    shader.vertexShader =
+      "attribute vec4 kitIndexA, kitWeightA, kitIndexB, kitWeightB;\n" +
+      shader.vertexShader
+        .replace(chunks[0], `mat4 skinEight = mat4(0.0); ${EIGHT} skinEight = bindMatrixInverse * skinEight * bindMatrix;`)
+        .replace(chunks[1], "objectNormal = (skinEight * vec4(objectNormal, 0.0)).xyz;")
+        .replace(chunks[2], "transformed = (skinEight * vec4(transformed, 1.0)).xyz;");
+  };
+}
+
 /** `eye` is where the left eye rests: the brows are drawn from there. */
 export function glassMaterial(part: string, look: GlassLook, eye?: THREE.Vector3): THREE.Material {
   // teeth and tongue are solid and drawn with the glass, so they show only in an open mouth
