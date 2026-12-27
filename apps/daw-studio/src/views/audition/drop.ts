@@ -1,12 +1,16 @@
-// Dragging items out of the browser panel onto a track: samples onto audio lanes (at the drop position), effects onto any
-// lane, track row or mixer strip. The browser sets `dragging` on dragstart; one document-level listener pair does the rest.
+// Dragging items out of the browser panel onto a track: samples onto audio lanes (at the drop position), effects and plug-ins onto any
+// lane, track row or mixer strip (an instrument plug-in onto a MIDI track). The browser sets `dragging` on dragstart; one document-level listener pair does the rest.
 import { t } from "../../i18n";
 import type { App } from "../../app";
 import { toast } from "../../io/toast";
+import { addFromCatalogue, adding, placeFor, type CataloguePlugin } from "../devices/catalogue";
 import { addEffect, effectLabel, type EffectType } from "../devices/effects";
 import { laneBeat, placeSample } from "./library";
 
-export type Dragging = { kind: "sample"; id: string; name: string } | { kind: "effect"; type: EffectType };
+export type Dragging =
+  | { kind: "sample"; id: string; name: string }
+  | { kind: "effect"; type: EffectType }
+  | { kind: "plugin"; plugin: CataloguePlugin };
 let dragging: Dragging | null = null;
 export const setDragging = (d: Dragging | null) => void (dragging = d);
 
@@ -30,6 +34,7 @@ export function installDrop(app: App, onDone: (msg: string, undo: () => void) =>
     const t = app.project.tracks.find((x) => x.id === trackIdOf(el));
     if (!t || !dragging) return false;
     if (dragging.kind === "sample") return t.kind === "audio" && el.classList.contains("arr-lane");
+    if (dragging.kind === "plugin") return !adding.value && placeFor(app, dragging.plugin, t) === "track";
     return true;
   };
   const over = (e: DragEvent) => {
@@ -60,6 +65,8 @@ export function installDrop(app: App, onDone: (msg: string, undo: () => void) =>
         return void toast(t("devices.audition.notAudio", { track: track.name }), "warn");
       if (placeSample(app, d.id, trackId, laneBeat(app, el, e.clientX)))
         onDone(t("devices.audition.placedSample", { name: d.name, track: track.name }), () => void app.project.undo());
+    } else if (d.kind === "plugin") {
+      if (accepts(el)) void addFromCatalogue(app, d.plugin, trackId);
     } else {
       addEffect(app, trackId, d.type);
       onDone(t("devices.audition.addedEffect", { effect: effectLabel(d.type), track: track.name }), () => void app.project.undo());

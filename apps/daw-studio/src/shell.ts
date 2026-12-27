@@ -128,22 +128,17 @@ export function mountShell(root: HTMLElement, app: App): () => void {
     "data-role": "dock-resize",
   });
   const dock = h("div", { class: "dock", "data-open": "false" }, resize, dockTabs, dockContent);
+  const center = h("div", { class: "shell-center" }, mainArea, dock);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
-  const shell = h(
-    "div",
-    { class: "shell" },
-    skinBar(d),
-    transport,
-    h("div", { class: "shell-body" }, h("div", { class: "shell-center" }, mainArea, dock), side),
-  );
+  const shell = h("div", { class: "shell" }, skinBar(d), transport, h("div", { class: "shell-body" }, center, side));
   root.append(shell);
 
   let stopTransport = mountTransport(transport, app);
   d.add(() => stopTransport());
   // session-wide: the other writers' pointers (any view, any side panel) and the arrangement's edit commands
   d.add(mountWriterPointers(app));
-  d.add(mountPluginWindows(app));
+  d.add(mountPluginWindows(app, center));
   registerEditCommands(app);
 
   d.add(

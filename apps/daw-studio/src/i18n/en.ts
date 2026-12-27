@@ -14,6 +14,7 @@ import { pads } from "./en/pads";
 import { activity } from "./en/activity";
 import { dock } from "./en/dock";
 import { comments } from "./en/comments";
+import { plugins } from "./en/plugins";
 import type { zh } from "./zh";
 import type { Message } from "./types";
 
@@ -35,4 +36,5 @@ export const en: Record<keyof typeof zh, Message> = {
   ...activity,
   ...dock,
   ...comments,
+  ...plugins,
 };

@@ -42,6 +42,8 @@ Each smoke starts its own Vite server on a free port and drives the real UI in C
 - `rhythm`: the Pads tab as a track's saved sampler: kit creation, assigning a sample and a choke group (one Undo step each), pattern notes in a clip, pads by click / key / MIDI, choke live and in an offline render, save and reopen.
 - `export`: the sharing notes dialog, the stems export's progress bar and Cancel, the audio-fallback ZIP (entries, CRCs, cancellation, effect and WebCLAP audio, many-track omission).
 - `editor`: the plug-in's own editor, parameter read-back, a changed patch saved and reopened, pause, file-backed playback.
+- `plugin-window`: the floating windows of the plug-ins' own editors: size, drag, front and back, a small page, Undo, another song.
+- `catalogue`: the browser's Plug-ins tab: every plug-in has a picture, a group and a text in both languages; adding by button and by drag, swapping an instrument, Undo, search, the licence page, save and reopen. Adding needs the files of `mno`, `tapa` and `signalsmith-basics` and prints a SKIP line without them. `node smoke/catalogue.mjs all 1/4` adds every installed plug-in once (here the first quarter) and checks its window at 1440 x 900 and 1280 x 720; `SHOTS_DIR` keeps screenshots.
 - `dock` (also in English): the dock's resize handle (mouse, keys, limits, remembered) and the status line / activity log.
 - `warp-auto` (run in Chinese and English): a rendered 100 BPM loop is analysed and the clip becomes warped on the song's bars, a tempo edit from the transport's tempo field keeps it warped on the same beats while the transport plays, the Warp toggle and its Stretch or Repitch mode go off and on, a marker dragged in the Waveform tab moves as one undo step, in both themes (`SHOTS_DIR` keeps screenshots; without the model file the clip is warped with the toggle and the analysis step is skipped).
 - `warp`: warp markers and clip stretch on the built-in Signalsmith engine, no setup: markers added and dragged by pointer, clicks in an offline render land within 5 ms of their anchors, undo / redo, save and reopen, a sine's pitch through a ratio stretch and an Alt-drag.
@@ -88,6 +90,27 @@ The studio ships a locally bundled MIT-licensed Oxo Synth2 WebCLAP instrument ba
 The studio also ships the MIT-licensed [Signalsmith Basics](https://github.com/Signalsmith-Audio/basics) WebCLAP effects (Chorus, Frequency Shifter, ...; copyright Signalsmith Audio / Geraint Luff) as an unmodified `module.wasm` from the [WebCLAP examples](https://github.com/WebCLAP/examples/tree/main/signalsmith-basics) build, in `public/plugin/signalsmith-basics.wclap/` with its `LICENSE` and `NOTICES.md` (source, sha256, what was omitted). It is not in the device picker; the `webclap` smoke loads it by URL (`/plugin/signalsmith-basics.wclap`, CLAP ID `uk.co.signalsmith.basics.freq-shifter`), and `DAW_WEBCLAP_EFFECT_WASM` can point the smoke at another `module.wasm`. The host worklet in `packages/host/` is an adapted copy of the open-webclap MIT test host.
 
 The `.dawproject` file stores CLAP identity, device state and a bundle URL; it does not embed the WebCLAP bundle. A project that names another bundle loads it only after the person approves that URL in the settings.
+
+## Plug-in catalogue
+
+The browser's **Plug-ins** tab offers 48 WebCLAP plug-ins from 42 bundles. The files are not in Git (358 MB). One command downloads them to `public/plugin-catalogue/`:
+
+```sh
+pnpm --filter @audiorective/daw-studio plugins            # all, about 200 MB to download
+pnpm --filter @audiorective/daw-studio plugins mno dexed  # only these, next to the ones already there
+```
+
+Without the files the tab says how to get them, and the rest of the studio works as before. The deploy workflow downloads all of them, and a pull request's preview gets five small bundles.
+
+- `plugins/catalog.json` pins each bundle by address and sha256 and names its author, licence and source. `plugins/fetch.mjs` checks the hash, refuses a file over 25 MiB (Cloudflare serves no larger static file) and writes `licences.html` with every licence, notice and source.
+- `plugins/shots/` holds a picture of each plug-in's own window. The texts are in `src/i18n/*/plugins.ts`.
+- To add a plug-in: add its bundle and its entry to `catalog.json`, a picture and the text in both languages, then run `plugins` and the `catalogue` smoke.
+- An effect goes onto an audio track, a bus, or a MIDI track that a plug-in instrument plays. On a MIDI track with a built-in instrument it is refused: as soon as a MIDI track has a plug-in, the engine plays the notes into the first one and leaves the built-in instrument out, so the track would be silent.
+- A listed plug-in loads its files from the studio's own address, so a saved song opens again without asking.
+
+**Licences.** The plug-ins are not covered by this repository's MIT licence. Most are GPL or AGPL, and most are unofficial ports. Whoever serves the files also has to offer their licence texts and exact source; the licence page links to them. Read [the licences](./plugins/catalog.json) before using the catalogue in a product of your own.
+
+Still open: the files and their source stay on their publishers' GitHub pages, and we keep no copy. When a source link stops working, take the plug-in out of the catalogue until we host its source ourselves.
 
 ## Beat analysis
 

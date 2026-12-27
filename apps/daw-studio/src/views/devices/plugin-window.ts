@@ -29,8 +29,11 @@ const FIRST_SIZE = { width: 480, height: 320 };
 type PluginWindow = { el: HTMLElement; close: () => void };
 type Host = NonNullable<ReturnType<App["ws"]["host"]>>;
 
-/** Mounted once with the shell. Windows close with their device: a removed plug-in or track, or another song. */
-export function mountPluginWindows(app: App): () => void {
+/**
+ * Mounted once with the shell. Windows close with their device: a removed plug-in or track, or another song.
+ * They open over `area`, the part of the page between the transport and the side panel.
+ */
+export function mountPluginWindows(app: App, area: HTMLElement): () => void {
   const windows = new Map<string, PluginWindow>();
   const deviceIds = () => new Set(app.project.tracks.flatMap((track) => track.devices.map((device) => device.id)));
 
@@ -48,7 +51,7 @@ export function mountPluginWindows(app: App): () => void {
       }
       ids.forEach((id, i) => {
         let win = windows.get(id);
-        if (!win) windows.set(id, (win = createWindow(app, id, windows.size)));
+        if (!win) windows.set(id, (win = createWindow(app, area, id, windows.size)));
         win.el.style.zIndex = String(BASE_Z + Math.min(i, 8));
       });
     });
@@ -61,7 +64,7 @@ export function mountPluginWindows(app: App): () => void {
   };
 }
 
-function createWindow(app: App, deviceId: string, order: number): PluginWindow {
+function createWindow(app: App, area: HTMLElement, deviceId: string, order: number): PluginWindow {
   const d = disposer();
   const dot = h("span", { class: "pw-dot" });
   const name = h("strong");
@@ -79,7 +82,7 @@ function createWindow(app: App, deviceId: string, order: number): PluginWindow {
   // ---- place and size: the plug-in's own size, made smaller only when the page has no room for it
   let size = FIRST_SIZE;
   let at = { x: 0, y: 0 };
-  let placed = false; // in the middle of the page until it is shown; after that only the person moves it
+  let placed = false; // in the middle of the area until it is shown; after that only the person moves it
   const layout = () => {
     const room = { width: innerWidth - 2 * EDGE, height: innerHeight - 2 * EDGE - bar.offsetHeight };
     const scale = Math.min(1, room.width / size.width, room.height / size.height);
@@ -92,7 +95,14 @@ function createWindow(app: App, deviceId: string, order: number): PluginWindow {
     body.style.height = `${height}px`;
     zoom.textContent = scale < 1 ? `${Math.floor(scale * 100)}%` : "";
     const outer = { width: el.offsetWidth, height: el.offsetHeight };
-    if (!placed) at = { x: (innerWidth - outer.width) / 2 + order * 28, y: (innerHeight - outer.height) / 2 + order * 28 };
+    if (!placed) {
+      // a window too big for the area starts at its corner, so it covers the side panel before the transport's buttons
+      const free = area.getBoundingClientRect();
+      at = {
+        x: free.left + Math.max(EDGE, (free.width - outer.width) / 2) + order * 28,
+        y: free.top + Math.max(EDGE, (free.height - outer.height) / 2) + order * 28,
+      };
+    }
     at = {
       x: Math.max(EDGE, Math.min(at.x, innerWidth - outer.width - EDGE)),
       y: Math.max(EDGE, Math.min(at.y, innerHeight - outer.height - EDGE)),

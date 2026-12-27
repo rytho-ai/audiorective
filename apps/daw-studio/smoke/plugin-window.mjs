@@ -16,7 +16,8 @@ const add = async (page, name) => {
     window.app.ui.selectedTrackId.value = track.id;
     window.app.ui.dock.value = "devices";
   }, name);
-  await page.evaluate(() => document.querySelector('[data-role="plugin-open-picker"]').click());
+  for (const role of ["plugin-browse", "plugin-open-picker"])
+    await page.evaluate((role) => document.querySelector(`[data-role="${role}"]`).click(), role);
   await page.evaluate(() => document.querySelector('[data-role="plugin-add-oxo"]').click());
 };
 const settled = (page) => page.waitForTimeout(250); // page time: the window's own 150 ms motion

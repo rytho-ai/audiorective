@@ -14,6 +14,7 @@ import { pads } from "./zh/pads";
 import { activity } from "./zh/activity";
 import { dock } from "./zh/dock";
 import { comments } from "./zh/comments";
+import { plugins } from "./zh/plugins";
 
 /** Every Traditional Chinese message, keyed by stable id. */
 export const zh = {
@@ -33,4 +34,5 @@ export const zh = {
   ...activity,
   ...dock,
   ...comments,
+  ...plugins,
 } as const;

@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["packages/analysis/src/vendor", "skills/audiorective/references/apps/**"],
+  "ignorePatterns": ["packages/analysis/src/vendor", "skills/audiorective/references/apps/**", "apps/daw-studio/public/plugin-catalogue"],
   "plugins": ["import"],
   "overrides": [
     {
