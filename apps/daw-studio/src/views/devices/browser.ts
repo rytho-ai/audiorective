@@ -344,7 +344,12 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
         "data-title":
           bad ??
           tl(newTrack ? "plugins.newTrackTitle" : instrument ? "plugins.swapTitle" : "plugins.addTitle", { name: p.name, track: t?.name ?? "" }),
-        onclick: (e: Event) => (e.stopPropagation(), adding.value?.slug === p.slug ? stopAdding() : void addFromCatalogue(app, p, t?.id)),
+        onclick: (e: MouseEvent) => {
+          e.stopPropagation();
+          if (e.detail > 1) return; // the second press of a double click would stop it, or add another
+          if (adding.value?.slug === p.slug) stopAdding();
+          else void addFromCatalogue(app, p, t?.id);
+        },
       }),
     );
     return row;

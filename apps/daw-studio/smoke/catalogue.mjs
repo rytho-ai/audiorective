@@ -253,7 +253,7 @@ async function catalogue({ newStudio, server, url }) {
   await page.route("**/mno.wclap/module.wasm", async (route) => (await held, route.continue()));
   const button = await row(page, "mno").locator('[data-role="add-plugin"]').elementHandle();
   const label = await button.textContent();
-  await button.click();
+  await button.dblclick(); // counts as one press
   await page.waitForFunction((el) => el.isConnected && el.textContent === "0% ×", button);
   await button.click();
   await page.waitForFunction(([el, label]) => el.isConnected && el.textContent === label && document.activeElement === el, [button, label]);
