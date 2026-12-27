@@ -218,6 +218,39 @@ describe("an instrument plug-in on a MIDI track", () => {
   });
 });
 
+describe("quick changes of the chain while the song plays", () => {
+  test("leave each effect wired once, in the order of the song", async () => {
+    // Every effect that is wired adds 50 Hz, so the pitch counts them; the level shows one that is fed twice or not at all.
+    const { project, workspace, context, trackId } = await song("instruments", [shifter, shifter, shifter]);
+    await context.resume();
+    const analyser = new AnalyserNode(context, { fftSize: 16384 });
+    workspace.output.connect(analyser);
+    const heard = (frequency: number) => {
+      const wave = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(wave);
+      return level(wave, frequency, 0, wave.length / RATE);
+    };
+    const note = workspace.playNote(trackId, { pitch: 69, velocity: 1 });
+    await played(context, 700);
+    const before = heard(590);
+    expect(before).toBeGreaterThan(0.05);
+    const devices = () => project.tracks[0].devices;
+    const move = () => project.edit("Move", () => project.moveDevice(devices().at(-1)!.id, 0));
+    const remove = () => project.edit("Remove", () => project.removeDevice(devices()[0].id));
+    // Each change lands while the one before still fades, and a change of order also while the sound makes way for another.
+    for (const change of [move, move, remove, () => project.undo(), move, remove, move, () => project.undo(), () => project.undo(), move]) {
+      change();
+      await played(context, 15);
+    }
+    await workspace.flush();
+    await played(context, 900);
+    expect(devices()).toHaveLength(3);
+    expect(heard(590) / before).toBeCloseTo(1, 1);
+    for (const fewer of [440, 490, 540]) expect(heard(fewer)).toBeLessThan(before / 20);
+    note.noteOff();
+  });
+});
+
 describe("what a plug-in says it is", () => {
   test("is written into the song when it loads, without an Undo step or a new version, over what the song said", async () => {
     // Songs saved before roles existed call every plug-in of a MIDI track an instrument.
