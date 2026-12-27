@@ -34,7 +34,7 @@ export function installDrop(app: App, onDone: (msg: string, undo: () => void) =>
     const t = app.project.tracks.find((x) => x.id === trackIdOf(el));
     if (!t || !dragging) return false;
     if (dragging.kind === "sample") return t.kind === "audio" && el.classList.contains("arr-lane");
-    if (dragging.kind === "plugin") return !adding.value && placeFor(app, dragging.plugin, t) === "track";
+    if (dragging.kind === "plugin") return !adding.value && placeFor(dragging.plugin, t) === "track";
     return true;
   };
   const over = (e: DragEvent) => {

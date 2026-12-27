@@ -17,6 +17,16 @@ const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
 const oxo = "/@fs" + new URL("../../../apps/daw-studio/public/plugin/oxo-synth2.wclap", import.meta.url).pathname.replace(/^\/@fs/, "");
+/** An effect whose `mix` at 0 hands the sound on unchanged. */
+const shifter = {
+  kind: "webclap",
+  pluginId: "uk.co.signalsmith.basics.freq-shifter",
+  name: "Shifter",
+  vendor: "",
+  version: "",
+  bundleUrl: "/@fs" + new URL("../../../apps/daw-studio/public/plugin/signalsmith-basics.wclap", import.meta.url).pathname.replace(/^\/@fs/, ""),
+} as const;
+const MIX = "1223226259";
 
 /** First difference may be this many times the steady signal's own largest slope; second difference likewise. */
 const JUMP1_LIMIT = 3;
@@ -875,6 +885,27 @@ register([
         limit2: 10,
         quiet: true,
         act: async (rig) => void (await rig.workspace.addWebClapDevice(rig.ids.stereo, oxo)),
+      },
+    ],
+  },
+  {
+    name: "WebCLAP effect on the sound of a built-in instrument",
+    setup: () => midiSong(),
+    edits: [
+      {
+        // Without a mix the plug-in hands the sound on as it is, so the note must go on as if nothing had happened.
+        name: "add then remove an effect under a held note",
+        expect: "clean",
+        judge: ["master"],
+        reps: 2,
+        steps: 2,
+        interval: 300,
+        act: async (rig, _rep, step) => {
+          if (step === 1) return removeDevice(rig);
+          const table = [{ id: MIX, name: "mix", min: 0, max: 1, default: 1, value: 0 }];
+          rig.memory.device = rig.project.edit("Add effect", () => rig.project.addDevice(rig.ids.m, { ...shifter, parameters: table }));
+          await rig.workspace.flush();
+        },
       },
     ],
   },

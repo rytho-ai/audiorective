@@ -495,7 +495,7 @@ project.setControllerLane(track.id, {
 });
 ```
 
-- **Playback and files.** A running Workspace sends each lane to the track's first device or `instruments` sampler, and offline renders send the same messages. A lane replaces the clips' own events for the same controller. See `setControllerLane` in the Reference for chasing, rest values, the MIDI file and `.dawproject` rules, and [Notes, instruments and clips](./midi.md#notes-instruments-and-clips) for the messages.
+- **Playback and files.** A running Workspace sends each lane to whatever plays the track's notes (its first instrument plug-in, else its built-in instrument), and offline renders send the same messages. A lane replaces the clips' own events for the same controller. See `setControllerLane` in the Reference for chasing, rest values, the MIDI file and `.dawproject` rules, and [Notes, instruments and clips](./midi.md#notes-instruments-and-clips) for the messages.
 
 ### Generated tracks
 

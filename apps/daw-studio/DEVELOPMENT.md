@@ -105,7 +105,7 @@ Without the files the tab says how to get them, and the rest of the studio works
 - `plugins/catalog.json` pins each bundle by address and sha256 and names its author, licence and source. `plugins/fetch.mjs` checks the hash, refuses a file over 25 MiB (Cloudflare serves no larger static file) and writes `licences.html` with every licence, notice and source.
 - `plugins/shots/` holds a picture of each plug-in's own window. The texts are in `src/i18n/*/plugins.ts`.
 - To add a plug-in: add its bundle and its entry to `catalog.json`, a picture and the text in both languages, then run `plugins` and the `catalogue` smoke.
-- An effect goes onto an audio track, a bus, or a MIDI track that a plug-in instrument plays. On a MIDI track with a built-in instrument it is refused: as soon as a MIDI track has a plug-in, the engine plays the notes into the first one and leaves the built-in instrument out, so the track would be silent.
+- An instrument takes the place of a MIDI track's sound. An effect goes onto any track, and on a MIDI track it works on whatever plays the notes, built-in or plug-in.
 - A listed plug-in loads its files from the studio's own address, so a saved song opens again without asking.
 
 **Licences.** The plug-ins are not covered by this repository's MIT licence. Most are GPL or AGPL, and most are unofficial ports. Whoever serves the files also has to offer their licence texts and exact source; the licence page links to them. Read [the licences](./plugins/catalog.json) before using the catalogue in a product of your own.

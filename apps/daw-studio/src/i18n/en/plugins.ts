@@ -15,7 +15,6 @@ export const plugins: Messages<typeof zh> = {
   "plugins.starting": "Starting…",
   "plugins.stop": "Stop the download of {name}",
   "plugins.downloadFailed": "{name} did not download. Check the connection and try again.",
-  "plugins.needInstrument": "Effects need a plug-in instrument on this track. Add one first.",
   "plugins.trackGone": "The track was removed.",
   "plugins.unreachable": "The plug-in list did not load. Check the connection, then open Plug-ins again.",
   "plugins.none": "No plug-in matches.",

@@ -314,7 +314,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
   };
   const pluginRow = (p: CataloguePlugin, t: ReturnType<typeof selTrack>): HTMLElement => {
     const instrument = p.kind === "instrument";
-    const place = placeFor(app, p, t);
+    const place = placeFor(p, t);
     const newTrack = place === "new";
     const bad = typeof place === "object" ? tl(place.refused) : null;
     const label = tl(newTrack ? "plugins.newTrack" : instrument ? "browser.inst.swap" : "plugins.add");
@@ -433,7 +433,7 @@ export function mountBrowser(root: HTMLElement, app: App): () => void {
       const all = offered.value;
       const rows = (all?.plugins ?? []).filter((p) => (group === "all" || p.group === group) && match(`${p.name} ${p.author} ${about(p)}`));
       list.append(...rows.map((p) => pluginRow(p, t)));
-      const refused = rows.map((p) => placeFor(app, p, t)).find((place) => typeof place === "object");
+      const refused = rows.map((p) => placeFor(p, t)).find((place) => typeof place === "object");
       why.textContent = refused ? tl(refused.refused) : "";
       if (all && !rows.length) list.append(h("div", { class: "br-empty", "data-role": "empty", text: tl(all.problem ?? "plugins.none") }));
       list.scrollTop = top; // the list is drawn again when the track changes

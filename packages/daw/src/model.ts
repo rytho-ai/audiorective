@@ -657,6 +657,8 @@ export class MidiClip {
 }
 
 export type ProjectClip = AudioClip | MidiClip;
+/** What a plug-in is to its track: `"instrument"` plays the notes, `"effect"` works on the sound that reaches it. */
+export type DeviceRole = "instrument" | "effect";
 export type WebClapDevice = Readonly<{
   kind: "webclap";
   id: string;
@@ -669,6 +671,11 @@ export type WebClapDevice = Readonly<{
   version: string;
   /** Bundle location hint resolved when opening; an empty hint needs an app-supplied resolver. */
   bundleUrl: string;
+  /**
+   * What the plug-in says it is. A MIDI track plays its notes into its first device that is not an `"effect"`; when all of them are effects, they work on the sound of the track's built-in instrument.
+   * Optional in `addDevice`: a Workspace writes it when it loads the plug-in (no Undo step, no new version), from the plug-in's own CLAP features. Until then a device without a role counts as an instrument.
+   */
+  role?: DeviceRole;
   /** Opaque plug-in state bytes; an empty array uses the plug-in initial state. */
   state: Uint8Array;
   /**
@@ -739,13 +746,13 @@ export type ProjectTrack = Readonly<{
   /** This track's own tuning table, or `null` when it follows the song's (`project.tuning`; with neither, 12-TET). Set with `setTrackTuning`. Tracked. */
   tuning: Tuning | null;
   /**
-   * The samples this MIDI track plays, saved in the song (`null` for none; always `null` on other tracks). Set with `setTrackSampler`. The track plays its first WebCLAP device;
+   * The samples this MIDI track plays, saved in the song (`null` for none; always `null` on other tracks). Set with `setTrackSampler`. The track plays its first instrument plug-in (`instrumentDevice`);
    * without one, a `WorkspaceOptions.instruments` entry for the track; without that, this sampler. Tracked.
    */
   sampler: TrackSampler | null;
   /**
    * The patch this MIDI track plays as its instrument, or `null` for none (always `null` on other tracks): modules wired in a rack, with the params it exposes as device parameters
-   * (`patchDeviceId(trackId)`). Set with `setTrackPatch`, edit with `editPatch`. The track plays its first WebCLAP device; without one, a `WorkspaceOptions.instruments` entry for it; without that, this patch; without that, its sampler. Tracked.
+   * (`patchDeviceId(trackId)`). Set with `setTrackPatch`, edit with `editPatch`. The track plays its first instrument plug-in (`instrumentDevice`); without one, a `WorkspaceOptions.instruments` entry for it; without that, this patch; without that, its sampler. Tracked.
    */
   patch: TrackPatch | null;
   /** Ordered WebCLAP device chain; empty when no plug-ins are assigned. */
@@ -1506,7 +1513,7 @@ function checkedParameters(table: readonly DeviceParameterRecord[] | undefined):
 let captureDeviceHook: (
   project: Project,
   deviceId: string,
-  capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[] }>,
+  capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
 ) => void;
 let borrowSnapshotHook: (project: Project) => Project;
 let extensionRecordsHook: (project: Project, records?: ReadonlyMap<string, ExtensionRecord>) => ReadonlyMap<string, ExtensionRecord>;
@@ -3412,7 +3419,7 @@ export class Project {
 
   /**
    * Give a MIDI track a sampler saved in the song, or remove it (`null`). `sampler` is `{ zones }`, 1 to 128 zones, each `{ id?, name?, audio, rootNote?, lowNote?, highNote?, release?, volume?, chokeGroup?, loopStart?, loopEnd?, lowVelocity?, highVelocity?, tune? }`
-   * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without a WebCLAP device and without a `WorkspaceOptions.instruments` entry for the
+   * (see `SamplerZoneInput`); a drum kit is one zone per key (`lowNote` equal to `highNote`). The audio is copied. Without an instrument plug-in and without a `WorkspaceOptions.instruments` entry for the
    * track, a note sounds every zone whose `lowNote`..`highNote` holds its key and whose `lowVelocity`..`highVelocity` holds its velocity (ends included), layered; each zone plays like a core `Sampler` with those options, repeating `loopStart`..`loopEnd` for the note's whole length when the zone has them. The samples are saved in the `.dawproject` as WAV entries.
    * A zone whose `id` the track already has may leave `audio` out and keeps its sample, so a range or level changes without sending the audio again. An unknown or non-MIDI track, or an invalid
    * zone (the message names the zone and the field), throws and changes nothing. Writing what the track already has changes nothing, so it makes no version and no history entry. It replaces the whole sampler: a zone you leave out is removed, and a zone you give takes defaults for the fields you omit.
@@ -3434,11 +3441,11 @@ export class Project {
 
   /**
    * Give a MIDI track a patch as its instrument, or remove it (`null`). `patch` is a `Patch` of `@audiorective/rack` (a `midi-to-cv` module plays the track's notes, an `audio-out` module sends the sound to the track's inserts),
-   * `parameters` the params it exposes as device parameters (`patchDeviceId(trackId)`; omitted for none) and `voices` how many voices its modules carry (1 to 16, default 8). Without a WebCLAP device and without a
+   * `parameters` the params it exposes as device parameters (`patchDeviceId(trackId)`; omitted for none) and `voices` how many voices its modules carry (1 to 16, default 8). Without an instrument plug-in and without a
    * `WorkspaceOptions.instruments` entry for the track, the track plays this patch. A lane on an exposed parameter that is no longer exposed goes in the same edit. An unknown or non-MIDI track or an invalid patch
    * throws and changes nothing; writing what the track already has changes nothing. Like any song edit it is part of the surrounding `project.edit`; to change the patch of a track that has one, use `editPatch`.
    * A `midi-to-cv` module takes the track's notes (clips, a generator, `workspace.playNote` and Session clips all play into it: note on and off, pitch bend, the mod wheel, two controllers, the sustain pedal and all-notes-off) and an `audio-out` module sends the sound into the track's inserts (its `voices` jack sums the voices).
-   * The track plays its first WebCLAP device, else its `WorkspaceOptions.instruments` entry, else its patch, else its saved sampler. A note's detune and expression curves (pitch, velocity gain and timbre) move only the `midi-to-cv` voice that plays it, and the patch's own latency is not added to the track's.
+   * The track plays its first instrument plug-in, else its `WorkspaceOptions.instruments` entry, else its patch, else its saved sampler. A note's detune and expression curves (pitch, velocity gain and timbre) move only the `midi-to-cv` voice that plays it, and the patch's own latency is not added to the track's.
    */
   setTrackPatch(trackId: string, patch: TrackPatchInput | null): void {
     assertProjectActive(this);
@@ -3695,6 +3702,8 @@ export class Project {
     if (details?.kind !== "webclap") throw new Error('Project device needs a kind of "webclap".');
     if (!details.pluginId || !details.name || typeof details.bundleUrl !== "string" || (details.state && !(details.state instanceof Uint8Array)))
       throw new Error("Project WebCLAP device needs an ID, name, bundle URL and byte state.");
+    if (details.role !== undefined && details.role !== "instrument" && details.role !== "effect")
+      throw new Error('Project device role must be "instrument" or "effect".');
     for (const value of [details.pluginId, details.name, details.vendor ?? "", details.version ?? ""]) validateXmlText(value);
     const id = this.reserve(details.id, "device");
     importedBundles.get(this)?.delete(id);
@@ -3706,6 +3715,7 @@ export class Project {
       vendor: details.vendor,
       version: details.version,
       bundleUrl: details.bundleUrl,
+      ...(details.role ? { role: details.role } : {}),
       state: new Uint8Array(details.state ?? []),
       parameters: checkedParameters(details.parameters),
     });
@@ -3731,14 +3741,18 @@ export class Project {
   }
 
   /**
-   * Fold a running plug-in's state and parameter table into the Project. It is not an edit: the version and undo history ignore it. Reached through `captureDeviceState`.
-   * A `parameters` table replaces the stored one only when its parameters (IDs, names, ranges) differ or a value differs; `state` is optional.
+   * Fold a running plug-in's state, parameter table and role into the Project. It is not an edit: the version and undo history ignore it. Reached through `captureDeviceState`.
+   * A `parameters` table replaces the stored one only when its parameters (IDs, names, ranges) differ or a value differs; every part is optional.
    */
-  private captureDevice(deviceId: string, capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[] }>): void {
+  private captureDevice(
+    deviceId: string,
+    capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
+  ): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.devices.some((device) => device.id === deviceId));
     const state = capture.state && new Uint8Array(capture.state);
     const parameters = capture.parameters && checkedParameters(capture.parameters);
+    const known = { ...(state ? { state } : {}), ...(parameters ? { parameters } : {}), ...(capture.role ? { role: capture.role } : {}) };
     if (!track) {
       // A device Undo or an edit just took away: its last state and parameters go into the history steps that bring it back.
       for (const entry of [...this.undoStack, ...this.redoStack])
@@ -3747,23 +3761,15 @@ export class Project {
             if (list.some((device) => device.id === deviceId))
               (side.devices as Map<string, readonly ProjectDevice[]>).set(
                 trackId,
-                Object.freeze(
-                  list.map((device) =>
-                    device.id === deviceId
-                      ? Object.freeze({ ...device, ...(state ? { state } : {}), ...(parameters ? { parameters } : {}) })
-                      : device,
-                  ),
-                ),
+                Object.freeze(list.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known }) : device))),
               );
       return;
     }
-    if (parameters && !state) {
+    if (!state) {
       const current = track.devices.find((device) => device.id === deviceId)!;
-      if (sameParameterTables(current.parameters, parameters)) return;
+      if ((!parameters || sameParameterTables(current.parameters, parameters)) && (!capture.role || current.role === capture.role)) return;
     }
-    const devices = track.devices.map((device) =>
-      device.id === deviceId ? Object.freeze({ ...device, ...(state ? { state } : {}), ...(parameters ? { parameters } : {}) }) : device,
-    );
+    const devices = track.devices.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known }) : device));
     this.commit(
       { tracks: Object.freeze(this.s.tracks.map((item) => (item === track ? Object.freeze({ ...item, devices: Object.freeze(devices) }) : item))) },
       false,
@@ -5310,4 +5316,17 @@ export function captureDeviceState(project: Project, deviceId: string, bytes: Ui
 /** Runtime-only: store a running plug-in's parameter table (metadata and the values it reports now) without counting it as an edit. */
 export function captureDeviceParameters(project: Project, deviceId: string, parameters: readonly DeviceParameterRecord[]): void {
   captureDeviceHook(project, deviceId, { parameters });
+}
+
+/** Runtime-only: store what a loaded plug-in says it is, without counting it as an edit. */
+export function captureDeviceRole(project: Project, deviceId: string, role: DeviceRole): void {
+  captureDeviceHook(project, deviceId, { role });
+}
+
+/**
+ * The WebCLAP device that plays a MIDI track's notes: its first one whose `role` is not `"effect"`. `undefined` when there is none, so the track plays its `WorkspaceOptions.instruments` entry, its patch or its
+ * saved sampler through its effects, and on a track of another kind.
+ */
+export function instrumentDevice(track: Readonly<{ kind: ProjectTrack["kind"]; devices: readonly ProjectDevice[] }>): ProjectDevice | undefined {
+  return track.kind === "midi" ? track.devices.find((device) => device.role !== "effect") : undefined;
 }

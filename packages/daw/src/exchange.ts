@@ -5,7 +5,7 @@ import { decodeWav } from "./internal/wav";
 import { xmlSafeName } from "./midi-file";
 import { mergeWarningEntries, RenderControl, renderSnapshotFrames } from "./offline-render";
 import { makeWarning, type WorkspaceWarning } from "./workspace-warning";
-import { renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
+import { instrumentDevice, renderSnapshot, type Project, type ProjectAudio, type ProjectTrack } from "./model";
 import type { ProjectVersion, TimeRange } from "./project-edits";
 import { timeRangeKind } from "./ripple-delete";
 import type { Workspace } from "./runtime";
@@ -228,8 +228,9 @@ export async function renderStems(workspace: Workspace, options: RenderStemsOpti
       if (track.muted) warnings.push(makeWarning(`Track "${track.name}" is muted, so its stem is silent.`, "stem.muted"));
       else if (
         track.kind === "midi" &&
-        !track.devices.length &&
+        !instrumentDevice(track) &&
         !track.sampler &&
+        !track.patch &&
         !(typeof instruments === "function" ? instruments(track) : instruments?.[track.id])
       )
         warnings.push(makeWarning(`Track "${track.name}" has no instrument or plug-in, so its stem is silent.`, "stem.no-instrument"));

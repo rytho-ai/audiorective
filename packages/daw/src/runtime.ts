@@ -43,7 +43,7 @@ import { createWorkspaceLoop, LoopFold, type WorkspaceLoop } from "./arrangement
 import { ClipScheduler, warpStartLead } from "./clip-scheduler";
 import { Mixer, ownLatency, type MixerStrip, type SidechainProblem } from "./mixer";
 import { LevelMeters, type WorkspaceLevels } from "./level-meters";
-import { audioChannelCount, captureDeviceParameters, captureDeviceState, MidiClip, Project } from "./model";
+import { audioChannelCount, captureDeviceParameters, captureDeviceRole, captureDeviceState, MidiClip, Project, type DeviceRole } from "./model";
 import { DeviceParameterLink } from "./device-parameter-link";
 import {
   generatorParameters,
@@ -122,7 +122,7 @@ export type WorkspaceOptions = {
   /** Resolve bundle hints from opened files: bundle URLs from project files are hints, and an app approves a URL by returning it, or returns undefined to decline. It applies to both workspace open functions and to `Workspace.create` with a project read by the codec. */
   resolveBundle?: (device: WebClapDevice) => string | Promise<string | undefined> | undefined;
   /**
-   * Sound for MIDI tracks without a plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
+   * Sound for MIDI tracks without an instrument plug-in, keyed by track id: each entry takes core `Sampler` options (`sound`, `rootNote`, `release`, `polyphony`, `volume`) and becomes a `Sampler` playing that track's notes into its mixer channel, so volume, pan, mute, solo, sends and inserts apply, in Arrangement,
    * Session and offline renders. `sound` may be a buffer or a `SoundFactory` for page-made sounds. Not saved in the file: pass it again when opening. A track with a WebCLAP device ignores its entry.
    * A function `(track) => TrackInstrument | undefined` picks by the track's `id`, `name` or `kind` instead, so a reopened file needs no id lookup; it runs for every MIDI track without a device,
    * including tracks added later.
@@ -244,7 +244,7 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
  * A media read that fails is reported once in `cells.error` and its clip is skipped for the rest of that playback run; the next `play()` or `seek()` reads it again, and a successful read clears the error (a replaced or removed clip never inherits it).
  * A missing or mismatched bundle yields a warning and leaves that track's device silent.
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
- * A device change on a playing track crossfades from the old chain to the new over 25 ms, and sounding notes on a MIDI track whose first device changed are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
+ * A device change on a playing track crossfades from the old chain to the new over 25 ms, and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
  * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
  * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
  * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
@@ -660,7 +660,7 @@ export class Workspace {
   }
 
   /**
-   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first WebCLAP device, else its `instruments` entry, else its patch instrument, else its saved sampler, the order
+   * Play one note by hand into a MIDI track: it sounds on whatever the track plays (its first instrument plug-in, else its `instruments` entry, else its patch instrument, else its saved sampler, the order
    * playback uses) and so passes the track's inserts, pan, sends, group, mute and solo and shows on `cells.levels.tracks[trackId]`, while stopped or playing. The track's tuning
    * table is applied as playback applies it, a saved sampler's `chokeGroup` is honoured, and a pitch the track's `setPitchMute` / `setPitchSolo` silences makes no sound (the
    * returned note is then inert). Nothing is recorded or saved: recording is the app's job. `when` is an audio-context time (default now). Returns the note: `noteOff(when?)` releases it.
@@ -1067,7 +1067,7 @@ export class Workspace {
    * `project.addDevice` (`bundleUrl` is stored as given) as one Undo step named `Add <name>`, and resolves once the running track has it. Playback does not stop: the plug-in is spliced into the running track.
    * Only after a failed `sync()` (`cells.needsSync`) does it run `sync()` first, which stops playback.
    * `options.pluginId` picks one plug-in of a bundle that holds several.
-   * The new plug-in is loaded off to the side and spliced into that track's chain, and the other tracks play on; the edited track may glitch for a moment while its chain is rewired, and a MIDI track now plays through the plug-in (the track's `instruments` entry is used again when its last device goes).
+   * The new plug-in is loaded off to the side and spliced into that track's chain, and the other tracks play on; the edited track may glitch for a moment while its chain is rewired, and an instrument plug-in on a MIDI track plays its notes from then on (the track's `instruments` entry, patch or sampler is used again when its last instrument plug-in goes). An effect plug-in works on the sound the track already has.
    * Undo and Redo of a device step, `project.moveDevice` and `project.removeDevice` inside `project.edit` all apply the same way, and the plug-in's last state goes into the step, so Redo brings it back as it was. Use `project.addWebClapDevice` directly only when the Project is built without a browser (a server, a test) and the identity is known.
    * A bundle that cannot load rejects with its error and leaves the Project unchanged; if the rebuild fails, only this device is removed again (as Undo when nothing was edited since, else as a new edit), and any other edit stays. If the device is gone from the Project when loading ends (Undo, a removal, a replaced song), it rejects with `Workspace device was removed before it finished loading.`
    */
@@ -1077,10 +1077,13 @@ export class Workspace {
     if (typeof bundleUrl !== "string" || !bundleUrl) throw new Error("Workspace device needs a bundle URL.");
     const host = await WebClapHost.load(this.context, { url: bundleUrl, pluginId: options.pluginId, workletUrl: this.options.workletUrl });
     const { id, name, vendor, version } = host.descriptor;
+    const role = pluginRole(host);
     host.dispose();
     if (this.disposed) throw new Error("Workspace is disposed.");
     const project = this.project;
-    const device = project.edit(`Add ${name}`, () => project.addDevice(trackId, { kind: "webclap", pluginId: id, name, vendor, version, bundleUrl }));
+    const device = project.edit(`Add ${name}`, () =>
+      project.addDevice(trackId, { kind: "webclap", pluginId: id, name, vendor, version, bundleUrl, ...(role ? { role } : {}) }),
+    );
     const added = untracked(() => project.cells.version.value);
     const present = () =>
       !this.disposed && this.project === project && project.tracks.some((track) => track.devices.some((item) => item.id === device.id));
@@ -1311,6 +1314,8 @@ export class Workspace {
       stage.loaded.get(device.pluginId)!.add(bundleUrl);
       if (device.state.length) await host.loadState(device.state);
       this.reconcileParameters(stage.project, device, host);
+      const role = pluginRole(host);
+      if (role && role !== device.role) this.capture(stage.project, () => captureDeviceRole(stage.project, device.id, role));
       return host;
     } catch (error) {
       host?.dispose();
@@ -1358,6 +1363,11 @@ export class Workspace {
         this.warn(`Device parameters of ${deviceId} could not be stored: ${String(error)}`, "device.state-not-stored");
       }
     };
+    this.capture(project, store);
+  }
+
+  /** Writes what a plug-in reports into the Project; the running tracks already have it. */
+  private capture(project: Project, store: () => void): void {
     if (project === this.project) this.reflectProjectEdit(store);
     else store();
   }
@@ -1525,7 +1535,8 @@ export class Workspace {
   }
 
   /**
-   * Where a MIDI track plays: its first loaded device; else, without devices, its `instruments` entry; else its saved sampler (`track.sampler`).
+   * Where a MIDI track plays: its first loaded instrument plug-in; else, when it has none, its `instruments` entry; else its patch; else its saved sampler (`track.sampler`).
+   * Those three play into the track's input, so their sound passes the effect plug-ins, and a change of the chain does not interrupt them.
    * A sampler built from `instruments` is kept once built; one built from the saved sampler is rebuilt when the track's sampler changes.
    */
   private pointMidi(runtime: TrackRuntime, track: ProjectTrack, instruments: WorkspaceOptions["instruments"], fade = false): void {
@@ -1545,16 +1556,21 @@ export class Workspace {
       }
     };
     if (track.kind !== "midi") return;
-    const first = runtime.hosts.values().next().value;
+    const playing = track.devices.filter((device) => {
+      const host = runtime.hosts.get(device.id);
+      return ((host && pluginRole(host)) ?? device.role) !== "effect";
+    });
+    const plugged = playing.length > 0;
+    const first = playing.map((device) => runtime.hosts.get(device.id)).find((host) => host !== undefined);
     if (first) {
       release();
       runtime.midi = first;
       return;
     }
     if (runtime.midi && !runtime.sampler && !runtime.patch) runtime.midi = undefined;
-    const instrument = track.devices.length ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
-    const patched = instrument || track.devices.length ? undefined : (track.patch ?? undefined);
-    const stored = instrument || patched || track.devices.length ? undefined : (track.sampler ?? undefined);
+    const instrument = plugged ? undefined : typeof instruments === "function" ? instruments(track) : instruments?.[track.id];
+    const patched = instrument || plugged ? undefined : (track.patch ?? undefined);
+    const stored = instrument || patched || plugged ? undefined : (track.sampler ?? undefined);
     if (!instrument && !patched && !stored) {
       if (runtime.sampler || runtime.patch) {
         release();
@@ -1566,7 +1582,7 @@ export class Workspace {
       if (runtime.sampler && !(runtime.sampler instanceof StoredSampler)) return;
       release();
       const sampler = new Sampler(this.context, instrument);
-      sampler.connect(runtime.chain!.gate);
+      sampler.connect(runtime.input);
       runtime.sampler = sampler;
       runtime.midi = new SamplerSink(sampler, this.context);
       return;
@@ -1574,7 +1590,7 @@ export class Workspace {
     if (patched) {
       if (runtime.patch && runtime.patchVoices === patched.voices) return;
       release();
-      const built = new PatchInstrument(this.context, runtime.chain!.gate, {
+      const built = new PatchInstrument(this.context, runtime.input, {
         catalog: this.catalogOf(this.options.modules),
         patch: patched.patch,
         voices: patched.voices,
@@ -1589,7 +1605,7 @@ export class Workspace {
     if (runtime.sampler instanceof StoredSampler && runtime.sampler.source === stored) return;
     release();
     const built = new StoredSampler(this.context, stored!);
-    built.output.connect(runtime.chain!.gate);
+    built.output.connect(runtime.input);
     runtime.sampler = built;
     runtime.midi = built;
   }
@@ -2339,7 +2355,7 @@ export class Workspace {
   /**
    * The launcher clip of a Session slot clip, found by its id: `session.value.tracks[trackId].clips[i]` for the clip's scene, or null when the
    * clip is not a slot clip of that track, file-backed audio, or MIDI on a track without a device or instrument (a timeline clip has none). Audio Session clips loop at their original sample rate and length and keep their recorded speed (`warp: false`), except a warped clip, which follows the song tempo with its warp mode (`warp` is `"stretch"` or `"repitch"`, `bpm` its overall source tempo); `clip.configure({ loop: false })` makes one a one-shot that returns the track to Arrangement at its exact audio end.
-   * A MIDI Session clip loops over its length through the track's first device or its instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
+   * A MIDI Session clip loops over its length through the track's instrument; notes still sounding are released when the track changes clip, stops or returns to Arrangement, and that track's Arrangement MIDI is not sent while a Session clip holds it. Non-note MIDI events in a clip are not sent from Session.
    * It sends its controllers, pitch bend, program changes and pressure as the Arrangement does for the same content: the values before the clip's window (its loop, for a looped clip) are carried to the start of every pass, and a pedal still down at a pass end is released there.
    * When the clip stops, is replaced, or the transport stops or pauses, each performance controller it moved goes back to rest (pedal up, bend centre), unless a later clip took it over; a seek chases the new position instead, so a pedal held on both sides is not lifted.
    * The Session launches a looped audio clip as a launcher buffer clip over the whole recording, looping the clip's loop; one beat equals one second there. A clip shorter than its first pass loops only up to where the Arrangement stops, and the same holds for a MIDI loop that ends after the clip.
@@ -2411,7 +2427,7 @@ export class Workspace {
     if (clip instanceof MidiClip) {
       const host = this.tracks.get(trackId)?.midi;
       if (!host || !(clip.duration > 0)) return null;
-      // The project's note model is itself a clock scheduler; it plays into the track's first device and loops over the clip's length.
+      // The project's note model is itself a clock scheduler; it plays into the track's instrument and loops over the clip's length.
       const scheduler = sessionNotes(this.project, clip, trackId, host, (pitch) => this.pitchAudible(trackId, pitch));
       // Every pass plays one stretch of the content: the clip's window, or its loop (the lead-in before a loop is arrangement-only).
       const beats = sessionWindow(clip).length;
@@ -3274,6 +3290,13 @@ export class Workspace {
     this.ownedProject?.dispose();
     this.ownedProject = undefined;
   }
+}
+
+/** What a loaded plug-in says it is, or undefined when its features do not tell. One that is both (a vocoder with keys) plays notes. */
+function pluginRole(host: WebClapHost): DeviceRole | undefined {
+  const features = host.descriptor?.features ?? [];
+  if (features.includes("instrument")) return "instrument";
+  return features.includes("audio-effect") || features.includes("analyzer") ? "effect" : undefined;
 }
 
 /** A device's parameter table from a running plug-in's report: ranges and defaults from the plug-in, values from `stored` where it still has the parameter (and the value is inside the range), else the plug-in's own. */
