@@ -32,6 +32,7 @@ export const t = instrumentLanguage({
     "Got it": "知道了",
     "Play the duet": "播放二重唱",
     Restore: "還原",
+    "High picture quality": "高畫質",
     "Clean view": "專注模式",
     Breath: "氣流",
     Camera: "視角",

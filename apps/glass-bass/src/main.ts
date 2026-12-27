@@ -2,6 +2,7 @@ import "./i18n";
 import "./guide";
 import { attach } from "@audiorective/threejs";
 import { Human } from "../../glass-kit/src/human";
+import { pictureButton } from "../../glass-kit/src/picture";
 import { LOOKS } from "../../glass-kit/src/glass";
 import woman from "../../glass-kit/assets/woman.bin?url";
 import { createBassist } from "./bassist";
@@ -197,6 +198,7 @@ midiButton.onclick = async () => {
   }
 };
 
+pictureButton($<HTMLButtonElement>("hd"), (p) => stage.picture(p));
 $("film").onclick = () => document.querySelector("main")!.classList.add("clean");
 $("exit").onclick = () => document.querySelector("main")!.classList.remove("clean");
 

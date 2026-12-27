@@ -1,172 +1,113 @@
-// One watertight skin per hand. Blend the volumes of the palm, bent fingers
-// and forearm in a scalar field and extract the surface once at startup.
-export function buildHand(T, side) {
-  const step = 0.105,
-    nx = 69,
-    ny = 46,
-    nz = 148,
-    S = nx * ny;
-  const data = new Float32Array(S * nz).fill(20),
-    base = [-3.57, -1.47, -1.05];
-  const fingers = [
-    [-2.28, 1.23],
-    [-1.02, 0.07],
-    [-0.09, -0.19],
-    [0.82, 0.04],
-    [1.73, 0.52],
-  ];
-  function field(lo, hi, fn, k) {
-    const a = lo.map((v, i) => Math.max(0, Math.floor((v - base[i]) / step))),
-      b = hi.map((v, i) => Math.min([nx, ny, nz][i], Math.ceil((v - base[i]) / step)));
-    for (let z = a[2]; z < b[2]; z++)
-      for (let y = a[1]; y < b[1]; y++)
-        for (let x = a[0]; x < b[0]; x++) {
-          const i = x + nx * y + S * z,
-            d = fn(base[0] + x * step, base[1] + y * step, base[2] + z * step);
-          data[i] = Math.min(data[i], d) - Math.max(0, k - Math.abs(d - data[i])) ** 2 / (4 * k);
-        }
-  }
-  function link(A, B, r, R, k = 0.18) {
-    let m = Math.max(r, R) + k + 0.2;
-    const [x, y, z] = A,
-      [u, v, w] = B.map((a, i) => a - A[i]),
-      l = u * u + v * v + w * w;
-    field(
-      A.map((a, i) => Math.min(a, B[i]) - m),
-      A.map((a, i) => Math.max(a, B[i]) + m),
-      (a, b, c) => {
-        a -= x;
-        b -= y;
-        c -= z;
-        const f = Math.min(1, Math.max(0, (a * u + b * v + c * w) / l));
-        return Math.sqrt((a - u * f) ** 2 + (b - v * f) ** 2 + (c - w * f) ** 2) - r - (R - r) * f;
-      },
-      k,
-    );
-  }
-  function palm(x, y, z, a, b, c) {
-    field([-3, -1, 1], [3, 3, 8], (u, v, w) => (Math.sqrt(((u - x) / a) ** 2 + ((v - y) / b) ** 2 + ((w - z) / c) ** 2) - 1) * b, 0.29);
-  }
-  palm(0, 1.22, 4.13, 1.63, 0.54, 1.99);
-  palm(-0.58, 1.02, 4.52, 0.98, 0.6, 1.52);
-  link([0, 1.09, 5.15], [0.12, 0.87, 6.8], 0.83, 0.76, 0.45);
-  link([0.12, 0.87, 6.5], [1.05, 0.26, 13], 0.77, 1.22, 0.31);
-  fingers.forEach(([x, z], i) => {
-    const r = [0.39, 0.338, 0.35, 0.332, 0.29][i];
-    const points =
-      i === 0
-        ? [
-            [x, 0.405, z],
-            [-2.04, 0.55, 2.05],
-            [-1.49, 0.76, 2.94],
-            [-0.72, 1, 4.45],
-          ]
-        : [
-            [x, r + 0.01, z],
-            [x * 0.997, 0.96, z + 0.34],
-            [x * 0.94, 1.48, z + 1.21],
-            [x * 0.79, 1.39, 2.94],
-            [x * 0.61, 1.25, 4.17],
-          ];
-    for (let j = 1; j < points.length; j++)
-      link(points[j - 1], points[j], r * (j === 1 ? 0.93 : 1), r * (j === points.length - 1 ? 1.25 : 1), j === points.length - 1 ? 0.32 : 0.14);
-  });
-  const vertices = [],
-    faces = [],
-    ids = new Int32Array(data.length).fill(-1),
-    strides = [1, nx, S];
-  for (let z = 0; z < nz - 1; z++)
-    for (let y = 0; y < ny - 1; y++)
-      for (let x = 0; x < nx - 1; x++) {
-        let p = x + y * nx + z * S,
-          inside = data[p] < 0;
-        if ([1, nx, nx + 1, S, S + 1, S + nx, S + nx + 1].every((d) => data[p + d] < 0 === inside)) continue;
-        let sum = [0, 0, 0],
-          n = 0;
-        for (let j = 0; j < 3; j++)
-          for (let a = 0; a < 2; a++)
-            for (let b = 0; b < 2; b++) {
-              let k = (j + 1) % 3,
-                l = (j + 2) % 3,
-                i = p + a * strides[k] + b * strides[l],
-                v = data[i],
-                w = data[i + strides[j]];
-              if (v < 0 === w < 0) continue;
-              sum[j] += v / (v - w);
-              sum[k] += a;
-              sum[l] += b;
-              n++;
-            }
-        ids[p] = vertices.length / 3;
-        vertices.push(...[x, y, z].map((v, i) => base[i] + (v + sum[i] / n) * step));
-        for (let j = 0; j < 3; j++) {
-          if (data[p + strides[j]] < 0 === inside) continue;
-          const u = strides[(j + 1) % 3],
-            v = strides[(j + 2) % 3],
-            a = ids[p],
-            b = ids[p - u],
-            d = ids[p - v],
-            e = ids[p - u - v];
-          if (Math.min(a, b, d, e) < 0) continue;
-          if (inside === (side === 1)) faces.push(a, b, e, a, e, d);
-          else faces.push(a, e, b, a, d, e);
-        }
-      }
-  const geo = new T.BufferGeometry(),
-    pos = new T.Float32BufferAttribute(vertices, 3);
-  geo.setAttribute("position", pos);
-  geo.setIndex(faces);
-  const weight = vertices.map((_, i) => {
-    if (i % 3) return null;
-    const x = vertices[i],
-      z = vertices[i + 2];
-    let j = 0,
-      best = 100;
-    fingers.forEach(([u, v], k) => {
-      const d = Math.abs(x - u) + Math.max(0, v - z) * 0.65;
-      if (d < best) {
-        best = d;
-        j = k;
-      }
-    });
-    const q = Math.min(1, Math.max(0, (z - fingers[j][1] - 0.22) / (j ? 2.72 : 2.1)));
-    const tip = 1 - q * q * (3 - 2 * q);
-    return [j, tip, Math.min(1, Math.max(0, (z - 2) / 3))];
-  });
-  function deform(offsets, lift) {
-    const a = pos.array;
-    for (let i = 0; i < a.length; i += 3) {
-      const [j, w, h] = weight[i],
-        d = offsets[j];
-      a[i] = side * vertices[i] + d.x * w;
-      a[i + 1] = vertices[i + 1] + d.y * w + h * lift;
-      a[i + 2] = vertices[i + 2] + d.z * w;
-    }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-  }
-  return { geo, deform, fingers };
+// What this app adds to the kit's glass: hands that keep their shape over lit ivory, a warm left and a cool right hand in the close views,
+// where only the arms are drawn, and the glow of the room behind the pianist.
+import * as THREE from "three";
+import { COLLAR } from "./shoes.js";
+
+/** Along the resting arm, from the middle of the body: the forearm starts to show, is whole, and becomes the hand. */
+const ARM = [0.385, 0.45],
+  HAND = [0.46, 0.54],
+  DENSE = [0.36, 0.56];
+
+/** Changes the skin of a `Human`. Returns the switch between the whole person and the arms alone. */
+export function dressSkin(skin) {
+  const m = skin.material,
+    armsOnly = { value: 0 };
+  m.uniforms.armsOnly = armsOnly;
+  const change = (from, to) => {
+    if (!m.fragmentShader.includes(from)) throw new Error(`The kit's glass has changed: "${from}" is gone.`);
+    m.fragmentShader = m.fragmentShader.replace(from, to);
+  };
+  change(
+    "void main() {",
+    /* glsl */ `uniform float armsOnly;
+void main() {
+  if (armsOnly > 0.5 && abs(vRest.x) < ${ARM[0]}) discard;
+  // what is in the shoe
+  if (vRest.y < ${COLLAR - 0.004}) discard;
+  float hand = smoothstep(${HAND[0]}, ${HAND[1]}, abs(vRest.x));
+  // light from the keys fills the left hand warm and the right hand cool, as the keys themselves glow
+  // seen whole, his glass is of one colour and grows denser from the elbow to the fingers, or they are lost over the ivory
+  float dense = smoothstep(${DENSE[0]}, ${DENSE[1]}, abs(vRest.x)) * (1.0 - armsOnly);
+  vec3 own = mix(tint, vRest.x > 0.0 ? vec3(1.0, 0.80, 0.60) : vec3(0.58, 0.81, 1.0), armsOnly);`,
+  );
+  // lit ivory is brighter than white: pressed into range smoothly, so that the lines of the keys still show through a finger
+  // before something bright the edge of glass is dark, before something dark it is light
+  change(
+    "vec3 through = behind * mix(vec3(1.0), tint, 0.75)",
+    `float bright = dense * smoothstep(0.1, 0.8, max(behind.r, max(behind.g, behind.b)));
+  vec3 through = behind / (1.0 + behind * mix(0.6, 1.5, max(hand, dense))) * mix(vec3(1.0), own, 0.75) * mix(1.0, 0.62 + 0.38 * c, hand * armsOnly) * mix(vec3(1.0), vec3(0.63, 0.64, 0.68) * (0.08 + 0.92 * smoothstep(0.05, 0.9, c)), bright)`,
+  );
+  change("vec3 inside = tint * mix(tint, vec3(1.0), 0.15)", "vec3 inside = own * mix(own, vec3(1.0), 0.15)");
+  change("* 0.10 * tint;", "* 0.10 * own;");
+  change(
+    "vec3 glow = mix(rim2, rim, side)",
+    "inside *= 1.0 - 0.75 * bright; back *= 1.0 - 0.6 * bright;\n  vec3 glow = (1.0 - 0.9 * bright) * mix(mix(rim2, rim, side), own, 0.75 * armsOnly)",
+  );
+  // the long lights of a studio on every finger, which the soft boxes alone are too small to give
+  change(
+    "gl_FragColor = vec4(through + inside + back + spark + glow, 1.0);",
+    /* glsl */ `vec3 m = reflect(vec3(0.0, 0.0, -1.0), n);
+  float line = exp(-abs(m.x + 0.47 * m.y - 0.43) * 40.0) + 0.6 * exp(-abs(m.x + 0.47 * m.y - 0.56) * 80.0);
+  spark += own * mix(0.6 * dense, hand, armsOnly) * (0.30 * line + 0.10 * smoothstep(0.80, 0.90, m.y)) + hand * armsOnly * 0.9 * pow(max(dot(m, normalize(vec3(-0.6, 0.52, 0.48))), 0.0), 52.0);
+  gl_FragColor = vec4(through + inside + back + spark + glow, armsOnly > 0.5 ? smoothstep(${ARM[0]}, ${ARM[1]}, abs(vRest.x)) : 1.0);`,
+  );
+  return (on) => {
+    armsOnly.value = +on;
+    m.transparent = on;
+    // (blended, the inner side would show through in pieces)
+    m.side = on ? THREE.FrontSide : THREE.DoubleSide;
+  };
 }
-export function glassMaterial(T, texture, side) {
-  return new T.ShaderMaterial({
-    uniforms: { plate: { value: texture }, tint: { value: new T.Vector3(...(side === 1 ? [0.52, 0.77, 1] : [1, 0.75, 0.52])) } },
-    vertexShader: `
-   varying vec3 N; varying vec4 clip;
-   void main(){N=normalize(normalMatrix*normal);clip=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=clip;}`,
-    fragmentShader: `
-   varying vec3 N; varying vec4 clip;uniform sampler2D plate;uniform vec3 tint;
-   void main(){
-    vec3 n=normalize(N); vec3 r=reflect(vec3(0.,0.,-1.),n);
-    vec2 uv=clip.xy/clip.w*.5+.5;
-    float edge=pow(1.-abs(n.z),2.);
-    vec3 col=texture2D(plate,uv-n.xy*(.017+.035*edge)).rgb;
-    col=col*.46+tint*(.065+.11*max(n.y,0.)) + vec3(.028,.058,.114);
-    float panel=smoothstep(.82,.87,r.y)+.54*smoothstep(.82,.98,-r.x);
-    float strip=exp(-abs(r.x+.47*r.y-.43)*46.)+.7*exp(-abs(r.x+.47*r.y-.54)*96.);
-    col+=tint*(.16*panel+.49*strip+.74*edge)+1.3*pow(max(dot(r,normalize(vec3(-.6,.52,.48))),0.),52.);
-    col+=vec3(.33,.56,1.)*pow(max(r.x,0.),9.);
-    gl_FragColor=vec4(col,1.);
-    #include <colorspace_fragment>
-   }`,
-  });
+
+/**
+ * Three changes to what the kit draws. The inner side of cloth and skin does not shine, or slivers of it would stand as bright dots along
+ * every fold; cloth keeps its own colour there, or the slivers would be dark instead. A small bright light behind frosted glass is dimmed
+ * before it is spread, or it would show once for every sample. And a studio light shines through cloth only faintly, or its square shape
+ * would stand on the shirt.
+ */
+export function calmFolds(human) {
+  for (const [part, { material: m }] of Object.entries(human.meshes)) {
+    if (!m.isShaderMaterial) continue;
+    const cloth = part === "shirt" || part === "trousers";
+    m.fragmentShader = m.fragmentShader
+      .replace("vec3 spark = ", `if (!gl_FrontFacing) { edge = ${cloth ? "0.45" : "0.0"}; f = 0.0; }\n  vec3 spark = `)
+      .replace("2.5 + frost * 3.0) * 0.10", cloth ? "3.6 + frost * 3.0) * 0.04" : "2.5 + frost * 3.0) * 0.10")
+      .replace(/(sum \+= |vec3 sum = )seen\((uv.*?), (lod - [\d.]+)\) \*/g, "$1softly($2, $3) *")
+      .replace("// frosted glass spreads", "vec3 softly(vec2 uv, float lod) { vec3 c = seen(uv, lod); return c / (1.0 + 0.9 * max(0.0, max(c.r, max(c.g, c.b)) - 0.25)); }\n// frosted glass spreads"); // prettier-ignore
+  }
+}
+
+/**
+ * What is behind everything. Dark for the close views; for the view of the whole grand (`glow` 1) a lit hall, blue-green with a warm light
+ * behind the pianist, bright enough for glass to show what it bends.
+ */
+export function createBackdrop() {
+  const glow = { value: 0 };
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(20, 48, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: { glow, dark: { value: new THREE.Color(0x060a13) } },
+      vertexShader: "varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: /* glsl */ `uniform float glow; uniform vec3 dark; varying vec3 p;
+        float spot(vec3 d, vec3 at, float wide, float high) { vec3 a = normalize(at); vec3 x = normalize(cross(vec3(0.0, 1.0, 0.0), a)); vec3 y = cross(a, x); return step(0.0, dot(d, a)) * exp(-pow(dot(d, x) / wide, 2.0) - pow(dot(d, y) / high, 2.0)); }
+        void main() {
+          // (seen from where the cameras stand, not from the middle of the sphere)
+          vec3 d = normalize(p - cameraPosition);
+          vec3 c = dark;
+          vec3 hall = mix(vec3(0.010, 0.016, 0.026), vec3(0.030, 0.066, 0.078), smoothstep(-0.42, -0.02, d.y));
+          hall = mix(hall, vec3(0.008, 0.014, 0.028), smoothstep(0.02, 0.45, d.y));
+          hall += vec3(0.105, 0.052, 0.022) * spot(d, vec3(-0.93, -0.20, 0.36), 0.34, 0.20);
+          hall += vec3(0.022, 0.066, 0.105) * spot(d, vec3(-0.92, -0.02, -0.12), 0.52, 0.27);
+          hall += vec3(0.050, 0.040, 0.030) * spot(d, vec3(-0.6, -0.1, 0.8), 0.45, 0.3);
+          c = mix(c, hall, glow);
+          // (a little grain, so that the soft light does not fall into bands)
+          c *= 1.0 + 0.05 * (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    }),
+  );
+  mesh.renderOrder = -10;
+  return { mesh, glow };
 }

@@ -17,6 +17,7 @@ export const t = instrumentLanguage({
     Feet: "雙腳",
     Overhead: "俯瞰",
     "MIDI pad": "MIDI 打擊板",
+    "High picture quality": "高畫質",
     "Clean view": "專注模式",
     Restore: "還原",
     "▶ Play": "▶ 播放",

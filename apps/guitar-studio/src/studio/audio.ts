@@ -1,5 +1,5 @@
 import { createMeter, type Meter, defineGraph, type GraphHandle, timeMapOf } from "@audiorective/core";
-import { Chorus, Effect, EffectChain, FeedbackDelay, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
+import { Chorus, Effect, EffectChain, FeedbackDelay, Limiter, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
 import { Amp } from "../engine/Amp";
 import { Cab } from "../engine/Cab";
 import { Fuzz, Overdrive } from "../engine/pedals";
@@ -16,6 +16,8 @@ class StudioEffect extends Effect<{}, {}> {
 const IDS = ["overdrive", "distortion", "chorus", "phaser", "delay", "reverb"];
 const OPEN = [82.4069, 110, 146.8324, 195.9977, 246.9417, 329.6276];
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
+/** What brings the recorded rig up to the level of other apps. A clean amp is far quieter than a driven one, so each tone (clean, crunch, high gain) has its own; pedals still push it. */
+const loudness = (mode: number) => (mode < 0.25 ? 10 : mode < 0.75 ? 3.2 : 2.8);
 
 /** Public consumer boundary: controls are normalized; frets are absolute semitones. */
 export class StudioAudio {
@@ -33,6 +35,8 @@ export class StudioAudio {
   private presence!: BiquadFilterNode;
   private micFilter!: BiquadFilterNode;
   private micGain!: GainNode;
+  private loud!: GainNode;
+  private limiter!: Limiter;
   private room!: Reverb;
   private distortion!: Fuzz;
   private distortionTone!: BiquadFilterNode;
@@ -81,6 +85,8 @@ export class StudioAudio {
     this.micFilter = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 16000 });
     this.micGain = new GainNode(ctx, { gain: 0.8 });
     this.room = new Reverb(ctx, { decay: 0.6, wet: 0.08 });
+    this.loud = new GainNode(ctx, { gain: loudness(0) });
+    this.limiter = new Limiter(ctx, { threshold: -1.5, release: 0.12 });
     const pickup = new GainNode(ctx, { gain: 0.7 });
     this.graph = defineGraph(
       () => [
@@ -92,7 +98,9 @@ export class StudioAudio {
         [this.cab, this.micFilter],
         [this.micFilter, this.room],
         [this.room, this.micGain],
-        [this.micGain, ctx.destination],
+        [this.micGain, this.loud],
+        [this.loud, this.limiter],
+        [this.limiter, ctx.destination],
       ],
       { context: ctx },
     );
@@ -107,6 +115,7 @@ export class StudioAudio {
       ...[...this.taps.values()].map((m) => m.ready),
       ...list.map((fx) => fx.ready),
       this.room.ready,
+      this.limiter.ready,
       this.strings.settled(),
       this.amp.settled(),
     ]);
@@ -173,6 +182,7 @@ export class StudioAudio {
       this.room.params.wet.value = 0.04 + 0.6 * d;
       return;
     }
+    if (key === "mode") this.loud.gain.setTargetAtTime(loudness(v), t, 0.02);
     if (key === "amp:gain" || key === "mode") {
       this.amp.params.gain.value = Math.min(10, (this.values["amp:gain"] ?? 0.35) * 4 + (this.values.mode ?? 0) * 6);
       return;
@@ -231,6 +241,7 @@ export class StudioAudio {
     this.taps.clear();
     this.graph?.dispose();
     this.room?.dispose();
+    this.limiter?.dispose();
     this.verb?.dispose();
     this.distortion?.dispose();
     this.strings?.dispose();

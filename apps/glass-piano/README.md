@@ -1,10 +1,10 @@
 # Glass Piano
 
-Play a sampled piano under a pair of transparent hands. Choose **Play duet** to watch a score unfold, then switch to free play. Press **A W S E D** for five neighboring notes and hold **Space** to sustain them.
+A glass pianist sits at a black grand piano with its lid open and plays it. Choose **Play duet** to watch a score unfold, then switch to free play. Press **A W S E D** for five neighboring notes and hold **Space** to sustain them: his right foot takes the pedal down. The page on the music desk shows the piece you chose. Open **View** to look at his hands from the player's side, from above, or with the hammers showing.
 
 [Open Glass Piano](https://audiorective.rytho.ai/showroom/apps/glass-piano/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
-![Transparent hands playing a piano keyboard](../web/public/showroom/thumbs/app-glass-piano.jpg)
+![A glass pianist playing a black grand piano](../web/public/showroom/thumbs/app-glass-piano.jpg)
 
 ## Built with Audiorective
 
@@ -35,6 +35,12 @@ Load each root with core’s `loadAudioBuffer`. Glass Piano spaces roots three s
 Store the voice returned by `playSound` for each strike. Glass Piano defers releases while the pedal is down, then fades only those voices with `express`. A second strike on the same key can still ring.
 
 [Voice control](../../docs/core-playback.md#voices) · [`release()`](./src/main.js)
+
+### Draw what the listener hears
+
+While a piece plays, the picture reads the clock's timeline at `engine.time.heard`, the audio time that is leaving the speakers now. The hands come down on a key when its note is heard, not when it was scheduled.
+
+[Time](../../docs/core-time.md) · [`frame()`](./src/main.js)
 
 ### Keep a duet in time across slow frames
 

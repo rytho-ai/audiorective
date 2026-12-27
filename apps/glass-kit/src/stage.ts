@@ -2,6 +2,7 @@
  * A room for the glass people: camera views that glide, a floor with a pool of light, a dark backdrop, a key light with soft shadows.
  */
 import * as THREE from "three";
+import { RESOLUTION, type Picture } from "./picture";
 import { GlassPass, studioLights, type StudioColors } from "./pass";
 import type { Human } from "./human";
 
@@ -39,10 +40,7 @@ export class Stage {
   private readonly orbitTo = new THREE.Vector2();
   private view?: View;
   private lastRatio = 0;
-  private slow = 0;
   private quality = 1;
-  private smooth = 0;
-  private retries = 2;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -168,26 +166,19 @@ export class Stage {
     this.pass.render();
   }
 
-  /**
-   * Calls `draw(seconds since the last picture)` for every picture. The resolution goes down while the machine cannot keep up and is tried again, twice, after five
-   * smooth seconds: a busy start should not leave the picture coarse. Returns a stop function.
-   */
+  /** High or low picture quality, see `pictureButton`. */
+  picture(picture: Picture): void {
+    this.quality = RESOLUTION[picture];
+    this.pass.picture(picture);
+  }
+
+  /** Calls `draw(seconds since the last picture)` for every picture. Returns a stop function. */
   run(draw: (dt: number) => void): () => void {
     let last = performance.now(), id = 0; // prettier-ignore
     const tick = (now: number) => {
       id = requestAnimationFrame(tick);
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      this.slow = dt > 0.04 ? this.slow + 1 : Math.max(0, this.slow - 0.25);
-      this.smooth = dt < 0.025 ? this.smooth + dt : 0;
-      if (this.slow > 14 && this.quality > 0.5) {
-        this.quality *= 0.75;
-        this.slow = 0;
-      } else if (this.quality < 1 && this.smooth > 5 && this.retries > 0) {
-        this.quality = 1;
-        this.retries--;
-        this.smooth = 0;
-      }
       draw(dt);
       this.render(dt);
     };

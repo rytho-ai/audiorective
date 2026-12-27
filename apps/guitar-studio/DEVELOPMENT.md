@@ -10,6 +10,19 @@ Play the six strings with the mouse or keys 1–6, press Space to strum, or choo
 
 For live input, open **How to play** and choose **Classic Rig**, or append `?classic` to the studio URL. The agent bridge (`?mcp`) also opens Classic Rig.
 
+## The glass guitarist
+
+`src/studio/` draws the player with the [glass kit](../glass-kit/README.md):
+
+- `score.ts` turns notes into a fingering, the grips and the pick's path, and gives the hands at any second.
+- `hand.ts` finds how the fretting hand holds some strings: pads on the strings, the wrist near straight, nothing in the neck or the body, open strings left free. From fret 12 the hand comes over the body from the front, the thumb below the strings; on the way there and back it goes round the end of the neck.
+- `grips.json` keeps the grips of the demo, the rhythm round and every high fret, so that every browser shows the same hand and a high note needs no search. After a change to the guitar, the search or the pieces, write it again: `BAKE=1 pnpm vitest run --project player -u tests/grips.test.ts`, then `pnpm prettier --write src/studio/grips.json`.
+- `guitarist.ts` poses the whole man and the guitar on him, and `stagehand.ts` chooses between the demo, the rhythm round, a loop and playing by hand. `glide.ts` joins one to the next without a jump.
+- `neck.ts` holds the measures of the guitar. `guitar.ts` draws it, each string held down where a finger is and swinging from that fret to the bridge.
+- The app's chords (Em, C, G, D, Am) need no barre, so he has none.
+
+`window.people` lets a film or a test drive the page: `ready`, `views`, `show(view)`, `pieces` (the demo riff and the rhythm round), `at(seconds, camera?, piece?)` to draw and hold one instant, `release()`, and `song()`, the second of the piece that belongs to an AudioContext time. A `camera` is `{ from: [x, y, z], to: [x, y, z], fov }` in metres.
+
 ## Classic Rig
 
 Plug a guitar or microphone into the page and play through a pedalboard (compressor, overdrive, fuzz, chorus, echo, reverb, tremolo, auto wah, vibrato, bit crusher), a three-stage
@@ -64,7 +77,7 @@ recording of the live output. How to connect and every tool: [MCP.md](MCP.md). `
 
 ## Tests
 
-`pnpm --filter @audiorective/guitar-studio test` runs the browser tests (Chromium via Playwright): each processor's declared latency against its impulse, aliasing at full gain,
+`pnpm --filter @audiorective/guitar-studio test` runs two sets. `--project player` needs no browser: it poses the real body on the real guitar and measures every fret and string, slides, the chords, both pieces, jumps between pictures, playing by hand, Play and Stop. `--project browser` runs in Chromium via Playwright: each processor's declared latency against its impulse, aliasing at full gain,
 the cab against a direct convolution, input gain and gate in dB, no click on a mic move, a bypass, a reorder, a removal or a reverb decay change while the riff plays,
 the fuzz against a native `WaveShaperNode`, and the tuner on each string of the test guitar.
 
@@ -74,4 +87,4 @@ the fuzz against a native `WaveShaperNode`, and the tuner on each string of the 
 - `src/engine/`: the sound. `rig.ts` (the processors and their wiring), `Amp.ts`, `Cab.ts`, `InputStage.ts`, `LiveInput.ts`, `TestGuitar.ts`, `pedals.ts`, `board.ts` (shell ids to
   effects in one chain), `worklets.ts` (gate and preamp), `presets.ts`, `live.ts` (the engine), and `measure.ts`, `measure-agent.ts`, `analyse.ts` (the offline renders and numbers behind the MCP tools).
 - `src/main.ts` wires them; `src/presets-ui.ts` enables the preset and scene controls; `src/mcp.ts` is the agent tools.
-- `tests/`: the browser tests.
+- `tests/`: the player's tests in Node and the browser tests.

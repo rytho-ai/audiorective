@@ -15,6 +15,9 @@ window.addEventListener("pagehide", (event) => {
   if (!event.persisted) closeAudio();
 });
 
+/** The audio-context time of what the listener hears now: behind the clock by the output's latency. */
+export const heard = () => engine.time.heard;
+
 export function attachRenderer(renderer, attach) {
   const detach = attach(engine, renderer);
   window.addEventListener("pagehide", detach, { once: true });

@@ -4,9 +4,10 @@ import { createRack, emptyPatch, type Patch, type Rack, type RackEdit } from "..
 import { Amp, catalog, Dly, Src } from "./fixtures";
 
 const RATE = 48000;
-const open: Array<() => void> = [];
-afterEach(() => {
-  while (open.length) open.pop()!();
+// every context is closed before the page goes: Chromium can stall for good when a page is removed while its audio still runs
+const open: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  while (open.length) await open.pop()!();
 });
 
 /** A standalone rack on a live context (silent: nothing is routed to the speakers). */
@@ -19,6 +20,7 @@ async function standalone(initial: Patch = emptyPatch(), options: { voices?: num
   open.push(() => {
     rack.dispose();
     engine.dispose();
+    return context.close();
   });
   return { rack, patch, engine, context };
 }

@@ -20,6 +20,8 @@ try {
   page.on("console", (m) => {
     if (m.type() === "error") issues.push(m.text().slice(0, 120));
   });
+  // drawn without a graphics card: the glass apps get the low quality their HD button gives
+  await page.addInitScript(() => localStorage.setItem("audiorective.glass.picture", "low"));
   await page.addInitScript(() => {
     const connect = AudioNode.prototype.connect;
     window.peakLevel = 0;
