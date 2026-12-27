@@ -28,6 +28,9 @@ const dry = {
   parameters: [{ id: "1223226259", name: "mix", min: 0, max: 1, default: 1, value: 0 }],
 } as const;
 
+/** Looks 20 ms ahead and leaves a sound below its limit as it is. */
+const limiter = { ...dry, pluginId: "uk.co.signalsmith.basics.limiter", name: "Limiter", parameters: [] };
+
 /** First difference may be this many times the steady signal's own largest slope; second difference likewise. */
 const JUMP1_LIMIT = 3;
 const JUMP2_LIMIT = 6;
@@ -987,13 +990,93 @@ register([
           quiet: true,
           reps: 2,
           act: async (rig) => {
-            rig.project.edit("Move", () => rig.project.moveDevice(devicesOf(rig, track)[1].id, 0));
+            moveLast(rig, track);
             await rig.workspace.flush();
           },
+        },
+        {
+          name: "change their order twice, 20 ms apart",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.1,
+          quiet: true,
+          reps: 2,
+          steps: 2,
+          interval: 20,
+          act: (rig) => moveLast(rig, track),
+          hold: 0.5,
         },
       ],
     }),
   ),
+  ...[
+    { on: "a mono audio track", song: () => audioSong(), track: "a" },
+    { on: "a mono built-in sound", song: () => midiSong(), track: "m" },
+  ].map(
+    ({ on, song, track }): Group => ({
+      name: `the only WebCLAP effect of ${on}`,
+      setup: () => {
+        const made = song();
+        made.project.addDevice(made.ids[track], dry);
+        return made;
+      },
+      edits: [
+        {
+          // The track becomes mono in two steps, and the plug-in sounds until the second one is over.
+          name: "remove it",
+          expect: "clean",
+          judge: ["master"],
+          act: async (rig) => {
+            rig.project.edit("Remove", () => rig.project.removeDevice(devicesOf(rig, track)[0].id));
+            await rig.workspace.flush();
+          },
+          hold: 0.3,
+        },
+        {
+          // At the centre the same sound is 1.41 times louder with the stereo law, which the plug-in brings.
+          name: "remove it and undo at once",
+          expect: "clean",
+          judge: ["master"],
+          loudest: 1.45,
+          before: async (rig) => {
+            rig.project.undo();
+            await rig.workspace.flush();
+          },
+          reps: 2,
+          steps: 2,
+          interval: 5,
+          act: (rig, _rep, step) => {
+            if (step === 0) rig.project.edit("Remove", () => rig.project.removeDevice(devicesOf(rig, track)[0].id));
+            else rig.project.undo();
+          },
+          hold: 0.6,
+        },
+      ],
+    }),
+  ),
+  {
+    name: "WebCLAP effects with latency",
+    setup: () => {
+      const song = midiSong();
+      for (const device of [{ ...dry, parameters: [] }, limiter, limiter]) song.project.addDevice(song.ids.m, device);
+      return song;
+    },
+    edits: [
+      {
+        // What goes into a limiter comes out 20 ms later: a hard switch at its input would be heard when the track is back. The first plug-in moves the pitch, so its place matters.
+        name: "change their order",
+        expect: "clean",
+        judge: ["master"],
+        quiet: true,
+        reps: 3,
+        act: async (rig) => {
+          moveLast(rig, "m");
+          await rig.workspace.flush();
+        },
+        hold: 0.3,
+      },
+    ],
+  },
   {
     name: "WebCLAP instrument: device added and removed on the playing track",
     setup: () => oxoSong(),
@@ -1022,6 +1105,9 @@ function trimmed(rig: Rig, step: number) {
   rig.project.resizeClip(clip.id, { end: end - (step % 2 === 0 ? 1 : 2) });
 }
 const devicesOf = (rig: Rig, track: string) => rig.project.tracks.find(({ id }) => id === rig.ids[track])!.devices;
+const moveLast = (rig: Rig, track: string) => {
+  rig.project.edit("Move", () => rig.project.moveDevice(devicesOf(rig, track).at(-1)!.id, 0));
+};
 async function addDevice(rig: Rig, trackId: string) {
   rig.memory.device = await rig.workspace.addWebClapDevice(trackId, oxo);
 }

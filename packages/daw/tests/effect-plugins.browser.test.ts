@@ -16,7 +16,7 @@ import {
   type DeviceRole,
   type WorkspaceOptions,
 } from "../src";
-import { played } from "./helpers/live-capture";
+import { LiveCapture, played } from "./helpers/live-capture";
 import { fillSession } from "./session-slots";
 
 // An effect plug-in on a MIDI track works on the sound of the track's built-in instrument; the notes go to the first instrument plug-in.
@@ -215,6 +215,36 @@ describe("an instrument plug-in on a MIDI track", () => {
     await workspace.flush();
     expect(instrumentDevice(project.tracks[0])).toBeUndefined();
     expect((await rendered(workspace)).shifted).toBeGreaterThan(0.05);
+  });
+});
+
+describe("a change of the order right before the start", () => {
+  test.each(["suspended", "running"] as const)("does not take the first notes of the song, with a %s context", async (state) => {
+    const project = new Project({ bpm: 120 });
+    const sound = { sampleRate: RATE, channels: [Float32Array.from({ length: RATE * 2 }, (_, i) => 0.3 * Math.cos((2 * Math.PI * 440 * i) / RATE))] };
+    // The same clip on two sides: the right one has no plug-ins and shows where the song starts.
+    const [left, right] = [-1, 1].map((pan) => {
+      const track = project.addTrack(pan < 0 ? "Left" : "Right", "audio");
+      project.setTrackPan(track.id, pan);
+      project.addAudioClip(track.id, sound, 0);
+      return track;
+    });
+    for (let i = 0; i < 2; i++) project.addDevice(left.id, { kind: "webclap", ...shifter, name: "Shifter", vendor: "", version: "", role: "effect" });
+    cleanups.push(() => project.dispose());
+    const { workspace, context } = await open(project, { workletUrl });
+    const capture = await LiveCapture.on(context, workspace.output);
+    if (state === "suspended") await context.suspend();
+    else await context.resume();
+    project.edit("Move", () => project.moveDevice(project.tracks[0].devices[1].id, 0));
+    if (state === "suspended") await workspace.flush();
+    await workspace.play();
+    await played(context, 700);
+    const [l, r] = (await capture.stop()).data as [Float32Array, Float32Array];
+    const start = r.findIndex((v) => Math.abs(v) > 0.01);
+    const peak = (x: Float32Array, from: number, ms: number) =>
+      x.slice(from, from + (ms * RATE) / 1000).reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+    expect(peak(l, start, 20) / peak(l, start + RATE / 4, 100)).toBeGreaterThan(0.9);
+    expect(right.id).not.toBe(left.id);
   });
 });
 

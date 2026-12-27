@@ -137,6 +137,8 @@ export type TrackRuntime = {
     edges: ReadonlyArray<readonly [AudioNode, AudioNode]>;
     /** What each device is fed by, through a gain of its own, by the device's input and in chain order: a device that stays in a changed chain crosses from its old source to its new one. */
     feeds: ReadonlyMap<AudioNode, Readonly<{ from: AudioNode; gain: GainNode }>>;
+    /** Set while this chain takes over from the one before: `"cross"` when both sound meanwhile, `"order"` when the track makes way for a moment. */
+    changing?: "cross" | "order";
     /** Completes a change of order that still waits for the old chain to fade out. */
     settle?: () => void;
   };
