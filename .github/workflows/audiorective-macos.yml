@@ -11,13 +11,13 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         if: hashFiles('pnpm-lock.yaml') != ''
       - name: Compile and package the requested instrument
         run: |
@@ -58,7 +58,7 @@ jobs:
             lipo "$bundle/Contents/MacOS/${name%.*}" -verify_arch arm64 x86_64
             codesign --verify --strict "$bundle"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macos-installer
           path: ${{ runner.temp }}/audiorective-out/*-macOS.pkg

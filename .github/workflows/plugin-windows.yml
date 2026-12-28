@@ -28,11 +28,11 @@ jobs:
     env:
       AUDIORECTIVE_PLUGIN_SDKS: D:\sdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -80,7 +80,7 @@ jobs:
             if (Test-Path "$env:CommonProgramFiles\$format\$id") { throw 'Leftover plugin files' }
           }
           Move-Item $installer .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: draw-synth-installer
           path: Draw Synth-*-Windows-x64.exe
@@ -116,7 +116,7 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           cl /std:c++17 /EHsc /I"%AUDIORECTIVE_PLUGIN_SDKS%\vst3sdk" /I"%AUDIORECTIVE_PLUGIN_SDKS%\clap\include" packages\plugin\tests\native\windows.cpp user32.lib ole32.lib || exit /b 1
           node packages/plugin/tests/native/windows.mjs "%CommonProgramFiles%" || exit /b 1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: playback-evidence
@@ -156,12 +156,12 @@ jobs:
               if (Test-Path "$dir\$name.$format*") { throw "Leftover file: $name.$format" }
             }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-installer
           path: Audiorective-Windows-x64.exe
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-x64
           path: out/

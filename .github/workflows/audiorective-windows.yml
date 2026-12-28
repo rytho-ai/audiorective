@@ -13,13 +13,13 @@ jobs:
     env:
       AUDIORECTIVE_PLUGIN_SDKS: D:\sdk
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v5
         if: hashFiles('pnpm-lock.yaml') != ''
       - name: Install dependencies
         run: |
@@ -68,7 +68,7 @@ jobs:
               if ((Get-FileHash -LiteralPath ($installed.FullName + $suffix)).Hash -ne (Get-FileHash -LiteralPath ($binary.FullName + $suffix)).Hash) { throw "Unexpected $format content" }
             }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-installer
           path: ${{ runner.temp }}/audiorective-out/*-Windows-x64.exe
