@@ -1,8 +1,12 @@
 # @audiorective/plugin
 
-Describe an instrument once and it plays in a web page and builds as a VST3, an AU and a WebCLAP. The sound is `dsp()` modules, which the build turns into C; the window is your web page.
+Describe an instrument once and it plays in a web page and builds as VST3, AU, CLAP and WebCLAP. The sound is `dsp()` modules, which the build turns into C; the window is your web page.
 
-Experimental and not on npm yet.
+Experimental. Install the prerelease and the packages used in the example.
+
+```sh
+npm install @audiorective/plugin@next @audiorective/core@next @audiorective/synth@next
+```
 
 ## Example
 
@@ -48,6 +52,7 @@ button.onpointerup = button.onpointercancel = () => beep.noteOff(60);
 audiorective-plugin check plugin.ts                          # can it become a plugin? needs no compiler
 audiorective-plugin build plugin.ts                          # VST3, and an AU too on a Mac
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
+# WebCLAP uses Zig 0.17.1. Serve the entire .wclap folder, including ui/ when present.
 audiorective-plugin build plugin.ts --formats vst3,clap --installer --out release
 ```
 

@@ -148,9 +148,11 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     if ((await readFile(file, "utf8").catch(() => undefined)) !== text) await writeFile(file, text);
   };
   await put(join(gen, "synth.h"), generateSynth(plugin));
+  let webPage: string | undefined;
   let inPage: [string, string][] = [];
   if (plugin.window) {
     const page = await bundlePage(join(dirname(resolve(entry)), plugin.window.page));
+    webPage = page.html;
     inPage = await licensesOf(page.files);
     const html = Buffer.from(page.html);
     await put(
@@ -217,12 +219,18 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     log("compiling webclap");
     const [command, first] = zig();
     const dir = join(work, `${plugin.name}.wclap`);
+    await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true });
+    if (webPage !== undefined) {
+      await mkdir(join(dir, "ui"));
+      await put(join(dir, "ui", "index.html"), webPage.replace(/^(\s*<!doctype[^>]*>)?/i, '$1<meta name="audiorective-webclap">'));
+    }
     const flags = [
       "--target=wasm32-wasi",
       "-O3",
       "-ffp-contract=off",
       "-msimd128",
+      ...(plugin.window ? ["-DHAS_UI", "-DAR_WEBCLAP"] : []),
       "-w",
       `-I${native}`,
       `-I${gen}`,
