@@ -53,6 +53,8 @@ audiorective-plugin build plugin.ts --formats vst3,clap --installer --out releas
 
 Add `--installer` to build an unsigned installer alongside your plugin on macOS or Windows x64 (requires NSIS 3 on Windows).
 
+On a Mac, run `audiorective-plugin setup-windows` once, then commit and push the workflow with your project. Run `audiorective-plugin build plugin.ts --installer --target all` to download the Windows installer beside the Mac package. This uses your GitHub repository’s Actions minutes. See [setup and requirements](https://audiorective.rytho.ai/docs/plugin/#build-both-installers-from-a-mac).
+
 The [guide](https://audiorective.rytho.ai/docs/plugin/) says what the player sends, what a project keeps, what a build needs and what to give along with a plugin. How the C side works is in [native/README.md](native/README.md). [Mochi](https://github.com/rytho-ai/audiorective/tree/main/apps/mochi) is an app and a plugin from one definition.
 
 Part of [audiorective](https://github.com/rytho-ai/audiorective).

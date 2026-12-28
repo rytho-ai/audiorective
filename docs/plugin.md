@@ -108,6 +108,22 @@ Add `--installer` to the build command above. From Node, use `await buildPlugin(
 
 Keep the plugin ID stable across releases. It identifies the macOS receipt and Windows uninstall entry. Both installers are unsigned. Authors handle signing and notarization for distribution with their own credentials.
 
+### Build both installers from a Mac
+
+Use GitHub Actions to compile and test the Windows installer in your own repository. Install GitHub CLI, sign in with `gh auth login` and make sure you can push branches to `origin` on github.com and read Actions runs. The Windows runner uses your repository’s minutes. In a public repository, builds and artifacts are public.
+
+1. Install `@audiorective/plugin` in the project root. Commit your npm lockfile or a pnpm lockfile with a pinned pnpm version in `package.json`’s `packageManager` field.
+2. Run `audiorective-plugin setup-windows` once. Review and commit `.github/workflows/audiorective-windows.yml` with all your sources and assets. Push the branch to GitHub. This repository already includes the workflow.
+3. After pushing each revision, run the following command from your Mac.
+
+```sh
+audiorective-plugin build plugin.ts --installer --target all
+```
+
+The Mac builds VST3 and adds AU when the plugin defines AU codes. Windows builds VST3. Pass `--formats vst3,clap,au` to include CLAP on both systems. AU and WebCLAP stay on the Mac. Both installers land in the same output folder.
+
+The command pushes a temporary branch under `audiorective-windows/` pointing at the same commit. Other workflows listening to all pushes may also run. Untracked files stay local. The runner installs the package and compares the plugins and notices with its build before upload. The command prints the run URL, downloads the installer and deletes the temporary branch. If interrupted, check the run URL and remove the printed branch if it remains. GitHub keeps the installer for seven days.
+
 ## Install Mochi and Draw Synth
 
 Close audio applications first. These are unsigned test installers. They can trigger operating system warnings. There is no notarization or publisher signature.
@@ -328,6 +344,11 @@ A definition with faults throws one `PluginDefinitionError` that lists them all,
 | `…: its default export is not a plugin; write "export default definePlugin({ ... })"`       | The file has no default export, or another one                                  | Export the definition as the default                                                                         |
 | `audiorective-plugin check <plugin.ts> …`                                                   | The command got no file, or a word other than `check` and `build`               | Run one of the two lines it prints                                                                           |
 | `Unknown or empty option …`                                                                 | Unknown flag or missing value                                                   | Give `--formats` and `--out` a value. Use `--installer` alone on build.                                      |
+| `Use build --installer --target all on a Mac`                                               | Unsupported target or missing installer flag                                    | Use both flags together on macOS                                                                             |
+| `Windows build needs …`                                                                     | Missing format, project setup or pushed sources                                 | Include VST3 or CLAP, run setup-windows once, then commit and push all inputs to origin                      |
+| `Windows build failed at …`                                                                 | The runner did not succeed                                                      | Open the printed run and inspect the failed step                                                             |
+| `Windows build timed out. Check GitHub Actions …`                                           | The workflow did not start or finish in time                                    | Check Actions permissions and the run before retrying                                                        |
+| `Windows build returned an invalid installer`                                               | The artifact is not a Windows executable                                        | Check the workflow and its output                                                                            |
 | `An installer needs at least one desktop format`                                            | No desktop format selected                                                      | Include VST3, AU or CLAP                                                                                     |
 | `Installers require macOS or Windows`                                                       | Unsupported build system                                                        | Build on macOS or Windows x64                                                                                |
 | `The installer needs a reverse-domain plugin id and a numeric x.y.z version`                | Invalid receipt details                                                         | Use e.g. `com.example.beep` and `1.0.0`                                                                      |
