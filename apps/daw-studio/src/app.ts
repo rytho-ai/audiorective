@@ -8,6 +8,8 @@ export interface UiState {
   view: Cell<"arrange" | "session" | "mixer">;
   dock: Cell<"none" | "piano" | "steps" | "pads" | "devices" | "wave">;
   side: Cell<"none" | "assistant" | "browser" | "settings">;
+  /** A request to scroll the settings panel to one section: a new object each time. The panel clears it when it closes. */
+  settingsSection: Cell<{ id: string } | null>;
   /** Horizontal zoom of the arrangement, pixels per quarter-note beat. */
   pxPerBeat: Cell<number>;
   /** Snap grid in beats; 0 = off. */
@@ -45,6 +47,7 @@ export function createApp(ctx: AudioContext, ws: Workspace): App {
       view: cell<"arrange" | "session" | "mixer">("arrange"),
       dock: cell<"none" | "piano" | "steps" | "pads" | "devices" | "wave">("none"),
       side: cell<"none" | "assistant" | "browser" | "settings">("none"),
+      settingsSection: cell<{ id: string } | null>(null),
       pxPerBeat: cell(9),
       snap: settings.defaultSnap, // one cell with 設定 > 編輯 > 預設吸附: the snap pill and the setting never drift apart
       tool: cell<"select" | "draw" | "erase">("select"),

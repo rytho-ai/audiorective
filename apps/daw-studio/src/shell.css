@@ -163,6 +163,11 @@
   gap: var(--sp-2);
   border-bottom: 1px solid var(--border);
 }
+.skins {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
 .skin-bar strong {
   position: absolute;
   left: 16px;
@@ -189,8 +194,44 @@
   background: transparent;
   border-color: transparent;
 }
+/* connect an external agent: a plug; once one is connected, a dot in the agent colour takes its place */
+.skin-bar .mcp-chip {
+  position: absolute;
+  right: 12px;
+  gap: 6px;
+}
+.skin-bar .mcp-chip:not(:hover) {
+  background: var(--panel-2);
+  border-color: var(--border);
+}
+.mcp-chip svg {
+  width: 16px;
+}
+.mcp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--agent);
+  flex: none;
+}
+.mcp-chip[data-connected="true"] > svg,
+.mcp-chip[data-connected="false"] > .mcp-dot {
+  display: none;
+}
 @media (max-width: 880px) {
   .skin-bar strong {
+    display: none;
+  }
+}
+@media (min-width: 661px) and (max-width: 880px) {
+  .skin-bar {
+    justify-content: flex-start;
+    padding-left: var(--sp-2);
+  }
+}
+/* no room beside the skins: Settings > External agent is still there */
+@media (max-width: 660px) {
+  .skin-bar .mcp-chip {
     display: none;
   }
 }

@@ -100,6 +100,16 @@ export function mountSettings(root: HTMLElement, app: App): () => void {
   spy();
   d.add(() => body.removeEventListener("scroll", spy));
 
+  // another part of the app asked for one section. Only the body scrolls: scrollIntoView would also move the panel while it slides in
+  d.add(
+    effect(() => {
+      const wanted = app.ui.settingsSection.value;
+      const section = wanted && body.querySelector(`[data-section="${wanted.id}"]`);
+      if (section) body.scrollTop += section.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    }),
+  );
+  d.add(() => (app.ui.settingsSection.value = null));
+
   return () => {
     d.run();
     el.remove();
