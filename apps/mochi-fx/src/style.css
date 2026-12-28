@@ -1,25 +1,106 @@
 @import "../../mochi/src/style.css";
-:root {
-  --jelly: 255 181 92;
+/* Keep the scenery pinned to the same horizon as the rabbit's feet. */
+#stage {
+  isolation: isolate;
+  --table: 392px;
 }
-:root.play {
-  --jelly: 190 151 242;
-}
-body {
-  background: radial-gradient(ellipse 320px 310px at 48% 49%, rgb(var(--jelly) / 0.26), transparent), var(--paper);
-}
-#stage:before {
-  content: "";
+#stage::before,
+.sky {
   position: absolute;
   pointer-events: none;
   left: 50%;
   transform: translateX(-50%);
-  top: 392px;
-  width: max(2300px, 230vw);
-  height: 1450px;
-  border-radius: 50%;
-  background: linear-gradient(color-mix(in srgb, rgb(var(--jelly)) 48%, white), color-mix(in srgb, rgb(var(--jelly)) 78%, white) 215px);
-  border-top: 2px solid #fff7;
+  width: max(2600px, 250vw);
+}
+.sky {
+  z-index: -2;
+  bottom: calc(100% - var(--table));
+  height: max(1350px, 160vh);
+  background: var(--sky);
+}
+.sky::before,
+.sky::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--landscape);
+}
+.sky::after {
+  background: var(--art) center bottom/auto 100% repeat-x;
+}
+#stage::before {
+  content: "";
+  top: calc(var(--table) - 1px);
+  height: max(1000px, 150vh);
+  z-index: -1;
+  background: var(--surface);
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  background: var(--texture);
+  opacity: var(--grain);
+  mix-blend-mode: var(--blending, soft-light);
+}
+#stage {
+  --landscape: 400px;
+}
+.phone #stage {
+  --landscape: min(var(--table), 114vw);
+}
+.phone .sky,
+.phone #stage::before {
+  width: 100%;
+}
+
+#stage #snacks,
+#stage #flavour,
+#stage #shaker button,
+#stage > #knobs,
+#stage > #source,
+.phone #stage > #knobs,
+.phone #stage > #source {
+  background-color: var(--panel);
+}
+.phone #stage #knobs[aria-expanded="true"],
+.phone #stage #source[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+
+#stage #snacks .snack[aria-pressed="true"] {
+  background: var(--selected);
+}
+.phone #stage #snacks {
+  background: var(--cream);
+}
+#stage #room::before {
+  background: radial-gradient(ellipse, var(--shadow), transparent 70%);
+}
+html:not(.phone) #grains::before {
+  content: "";
+  position: absolute;
+  inset: -8px -5px auto;
+  border-radius: 24px;
+  height: 256px;
+  pointer-events: none;
+  z-index: -1;
+  background: var(--rack);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 7px 16px #35203621;
+}
+#stage #name,
+#stage #prev,
+#stage #next {
+  color: var(--ink);
+}
+#stage #keys button:not(#run):is([aria-pressed="true"], :active) {
+  background: var(--key-active);
+  color: var(--key-ink);
 }
 h1 small {
   margin-left: 8px;
@@ -29,22 +110,6 @@ h1 small {
 #more {
   z-index: 3;
   left: 255px;
-}
-#more button {
-  padding: 0 9px;
-}
-#more button svg {
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  width: 17px;
-  height: 17px;
-}
-#more #help {
-  font-size: 17px;
-}
-#more #bypass[aria-pressed="true"] {
-  background: var(--ink);
-  color: white;
 }
 #keys {
   width: 598px;
@@ -235,7 +300,6 @@ h1 small {
 .tempo:hover {
   filter: brightness(0.97);
 }
-#more button:active,
 .snack:active {
   transform: scale(0.96);
 }
@@ -245,12 +309,7 @@ h1 small {
 #keys button:disabled {
   opacity: 0.6;
 }
-#more #lang {
-  font-size: 13px;
-}
-.phone #more {
-  align-items: center;
-}
+
 .phone #room {
   position: relative;
   inset: auto;
@@ -268,12 +327,7 @@ h1 small {
 .phone #room:before {
   display: none;
 }
-.phone #stage:before {
-  top: calc(100% - 255px);
-  height: 560px;
-  width: 200%;
-  z-index: -1;
-}
+
 .phone #stage {
   isolation: isolate;
   overflow: hidden;
@@ -323,11 +377,35 @@ h1 small {
   flex-wrap: wrap;
   gap: 6px;
 }
-.phone #more #timing {
+.phone #timing {
   display: flex;
-  background: none;
-  box-shadow: none;
-  gap: 4px;
+  align-items: center;
+  border-radius: 23px;
+  padding: 2px;
+  height: 46px;
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.phone #timing .choice {
+  border-radius: 20px;
+  gap: 1px;
+}
+.phone #timing .choice + .tempo {
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  height: 30px;
+  margin-left: 2px;
+}
+.phone #timing .tempo input {
+  border-bottom: 0;
+}
+.phone #timing .tempo small {
+  opacity: 0.78;
+}
+@media (max-width: 360px) {
+  .phone #timing {
+    height: 40px;
+  }
 }
 .phone #timing:has(> .tempo[hidden]) {
   display: none !important;
@@ -336,10 +414,9 @@ h1 small {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--cream);
-  box-shadow: 0 0 0 1px var(--line);
+  background: transparent;
   width: 44px;
-  height: 40px;
+  height: 100%;
   border-radius: 16px;
   flex: none;
   flex-direction: column;
@@ -364,15 +441,12 @@ h1 small {
   .phone #more {
     gap: 4px;
   }
-  .phone #more > button {
-    padding: 0 6px;
-    min-width: 36px;
-  }
+
   .phone #timing > * {
-    width: 36px;
+    width: 35px;
   }
   .phone #timing .tempo {
-    width: 44px;
+    width: 42px;
   }
   .phone #stage > h1 {
     font-size: clamp(20px, 6vw, 24px);
@@ -414,11 +488,7 @@ h1 small {
   transform-origin: 50% 100%;
   transform: scale(var(--scale, 1));
 }
-.phone #stage:before {
-  top: var(--table, 60%);
-  height: 1300px;
-  width: 320%;
-}
+
 .phone #room:before {
   display: block;
   bottom: calc(var(--lift) + 1%);

@@ -64,56 +64,111 @@ h1 {
 #room {
   display: none;
 }
-/* what only the app has: language, MIDI, help */
+/* One segmented strip for language, the page's MIDI or power switch, and help. */
 #more {
   position: absolute;
   left: 164px;
-  top: 28px;
+  top: 25px;
   display: flex;
   gap: 6px;
 }
-#more > *,
-#more > .fp-open {
-  position: static;
-  box-sizing: border-box;
-  height: 32px;
-  min-width: 32px;
-  min-height: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 16px;
-  color: var(--ink);
-  background: rgb(255 252 246 / 0.82);
+#utilities {
+  --unit: 36px;
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--unit) + 2px);
+  padding: 1px 2px;
+  border-radius: 24px;
+  background: var(--panel, var(--cream));
   box-shadow:
     0 0 0 1px var(--line),
-    0 6px 16px rgb(90 55 40 / 0.07);
+    0 4px 12px #412a2112;
+}
+#utilities > :is(button, .instrument-language) {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  height: var(--unit);
+  min-width: var(--unit);
+  padding: 0;
+  border: none;
+  border-radius: calc(var(--unit) / 2);
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
   font:
     600 14px/1 Fredoka,
     ui-rounded,
     system-ui,
     sans-serif;
+  transition:
+    background 0.14s,
+    color 0.14s;
 }
-#more > [hidden] {
+#utilities > .instrument-language {
+  padding-inline: 11px;
+  gap: 5px;
+}
+#utilities > [hidden] {
   display: none;
 }
-#more > .instrument-language {
-  position: relative; /* its button covers it, and no more than it */
-  display: inline-flex;
-  padding: 0 11px;
+#utilities > button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 43%;
+  border-left: 1px solid var(--line);
 }
-#more > button:hover,
-#more > button[aria-pressed="true"] {
-  background: color-mix(in srgb, rgb(var(--jelly)) 34%, var(--cream));
-}
-#more svg {
-  width: 16px;
-  height: 16px;
+#utilities svg {
+  height: 19px;
+  width: 19px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
+  stroke-width: 2.15;
+  stroke-linecap: round;
   stroke-linejoin: round;
+}
+#utilities > :is(button, .instrument-language):is(:hover, :has([aria-expanded="true"])) {
+  background: color-mix(in srgb, rgb(var(--jelly)) 26%, transparent);
+}
+#utilities > button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+#utilities > button:active svg {
+  transform: scale(0.88);
+}
+#utilities > :is(button, .instrument-language):focus-visible,
+#utilities .instrument-language:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.phone #utilities {
+  --unit: 42px;
+}
+@media (max-width: 360px) {
+  .phone #utilities {
+    --unit: 38px;
+  }
+  .phone #utilities > .instrument-language {
+    padding-inline: 8px;
+  }
+}
+body .instrument-menu {
+  --menu-accent: var(--ink);
+  color: var(--ink);
+  background: var(--cream);
+  border: 1px solid var(--line);
+  font-family: Fredoka, ui-rounded, system-ui, sans-serif;
+  box-shadow: 0 7px 20px #221c3830;
+  border-radius: 17px;
+}
+body .instrument-menu [role="option"]:is(:focus-visible, :hover, [aria-selected="true"]) {
+  background: color-mix(in srgb, rgb(var(--jelly)) 24%, transparent);
+  color: var(--ink);
 }
 .first-play[data-app="mochi"] {
   font-family: Fredoka, ui-rounded, system-ui, sans-serif;
@@ -526,11 +581,7 @@ button {
   justify-self: center;
   align-items: center;
 }
-.phone #more > * {
-  height: 40px;
-  min-width: 40px;
-  border-radius: 20px;
-}
+
 .phone #flavour {
   grid-area: flavour;
   align-self: center;

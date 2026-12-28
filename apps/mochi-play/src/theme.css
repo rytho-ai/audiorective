@@ -1,0 +1,145 @@
+/* The night sky and the backlit pads share the colors of the three time gestures. */
+:root.play {
+  --paper: #1b1941;
+  --cream: #34305b;
+  --panel: #35305aec;
+  --selected: #7862b1;
+  --rack: linear-gradient(#2c255c8f, #312757b8);
+  --freeze: #90eeff;
+  --repeat: #ffd1f0;
+  --reverse: #ffcc86;
+  --ink: #fff7ff;
+  --quiet: #e9e2fd;
+  --line: #c5bfff47;
+  --jelly: 176 139 255;
+  --mint: #88ffeb;
+  --key-active: var(--mint);
+  --key-ink: #212047;
+  --shadow: #120732cc;
+  --art: url("./night.svg");
+
+  --surface: radial-gradient(ellipse 330px 130px at 50% 0%, #af6afaab, transparent), linear-gradient(#463b87, #2d275e 95px, #1a193f 330px);
+  --texture: repeating-linear-gradient(transparent 0 3px, #c7acff42 3px 4px);
+  --grain: 0.26;
+}
+.play .sky {
+  --sky:
+    radial-gradient(ellipse 420px 195px at 49% 99%, #ffaaea82, transparent),
+    linear-gradient(to top, #da89cd 0, #8056af calc(var(--landscape) * 0.33), #443b87 calc(var(--landscape) * 0.66), #1b1941 var(--landscape));
+}
+.play .sky::before {
+  background:
+    repeating-linear-gradient(90deg, #e1adff0a 0 1px, transparent 1px 40px), repeating-linear-gradient(0deg, #e1adff0a 0 1px, transparent 1px 40px);
+}
+.play h1 small {
+  color: var(--mint);
+}
+.play #stage::before {
+  border-top: 2px solid #c9a9fe;
+}
+.play .knob .d {
+  fill: #312055;
+}
+.play .knob .v {
+  stroke: var(--mint);
+}
+.play .knob .bead {
+  stroke: #ebe3ff96;
+  stroke-width: 1;
+}
+.play #stage #keys button,
+.play #stage #keys .tempo {
+  background: linear-gradient(#53488a, #3c346b);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 0 0 1.5px #b091ff88,
+    0 4px 0 #160f35,
+    0 7px 15px #130f304d;
+}
+.play #stage #keys #run {
+  background: var(--mint);
+  color: var(--key-ink);
+  box-shadow:
+    inset 0 2px 1px #fff9,
+    0 4px 0 #389caa;
+}
+.play .pad[data-gesture="freeze"] {
+  --pad: var(--freeze);
+}
+.play .pad[data-gesture="repeat"] {
+  --pad: var(--repeat);
+}
+.play .pad[data-gesture="reverse"] {
+  --pad: var(--reverse);
+}
+.play #stage #keys .pad {
+  --key-active: var(--pad);
+}
+.play #stage #keys .pad:not([aria-pressed="true"]) svg {
+  color: var(--pad);
+}
+.play #stage #keys button:is([aria-pressed="true"], :active):not(#run) {
+  background: var(--key-active);
+  color: var(--key-ink);
+  box-shadow:
+    0 0 18px color-mix(in srgb, var(--key-active) 38%, transparent),
+    inset 0 3px #180e4826;
+}
+.play #stage #timing button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--key-ink);
+}
+.play #menu button[aria-checked="true"],
+.play #flavour button:hover {
+  background: #625295;
+}
+.play #stage #source[aria-expanded="true"],
+.play #stage #knobs[aria-expanded="true"] {
+  background: var(--mint);
+  color: var(--key-ink);
+}
+.play #rec .ring {
+  fill: var(--ink);
+}
+.play #rec rect {
+  fill: #fb4f89;
+}
+.play #guide {
+  color: var(--ink);
+}
+.play #tip {
+  color: var(--key-ink);
+}
+.play #stage #room::before {
+  background: radial-gradient(ellipse, #150a3a 5%, #35164d80, transparent 70%);
+}
+.play .stage {
+  --light: var(--mint);
+}
+.play .stage[data-effect="freeze"] {
+  --light: var(--freeze);
+}
+.play .stage[data-effect="repeat"] {
+  --light: var(--repeat);
+}
+.play .stage[data-effect="reverse"] {
+  --light: var(--reverse);
+}
+.play .orbit {
+  filter: drop-shadow(0 0 5px var(--light));
+}
+.play .jelly {
+  filter: drop-shadow(0 0 13px #d7b1ff62);
+}
+.play .stage:not([data-effect="live"]) .jelly {
+  filter: drop-shadow(0 0 13px color-mix(in srgb, var(--light) 75%, transparent));
+}
+.play .trace {
+  filter: drop-shadow(0 0 4px var(--light));
+}
+.play #guide button {
+  color: var(--key-ink);
+}
+.play .stage[data-effect="freeze"] .body {
+  fill: #b1e6ff;
+}

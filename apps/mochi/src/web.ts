@@ -39,7 +39,7 @@ export function asApp({ noteOn, noteOff, say, body, did }: Page) {
 function midiButton(to: Pick<Page, "noteOn" | "noteOff">, say: Page["say"]) {
   const button = document.createElement("button");
   button.id = "midi";
-  button.innerHTML = `<svg viewBox="0 0 16 16"><path d="M2 3.5h12v9H2zM6 3.5v5M10 3.5v5M6 8.5v4M10 8.5v4"/></svg>`;
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M9 5v14m6-14v14M7.6 6v6h2.8V6m3.2 0v6h2.8V6"/></svg>`;
   let keyboard: MidiKeyboard | undefined;
   const show = (n?: number) => {
     button.setAttribute("aria-pressed", String(n !== undefined));

@@ -5,7 +5,7 @@ import { language } from "./i18n";
 import plugin from "./plugin";
 import { FLAVOURS, shake, type Flavour } from "./presets";
 import { FEET, Rabbit, SNACK_COLORS, TALL, WIDE } from "./rabbit";
-import { phoneControls } from "./controls";
+import { phoneControls, utilityBar } from "./controls";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, peaksOf, readSound, readTake, type Own } from "./sound";
 import { asApp, type Did } from "./web";
@@ -494,5 +494,6 @@ mochi.notes.subscribe((list) => {
 if (app) {
   upright.addEventListener("change", phoneControls());
   asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
+  utilityBar();
   Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
 }

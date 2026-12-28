@@ -2,6 +2,7 @@
 import { mount } from "@audiorective/mochi-fx";
 import url from "./processor.js?worker&url";
 import { labels } from "./i18n";
+import "./theme.css";
 
 mount({
   kind: "play",

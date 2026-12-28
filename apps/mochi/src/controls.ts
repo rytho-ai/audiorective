@@ -50,3 +50,18 @@ export function phoneControls() {
   };
   return () => show(false);
 }
+
+// Keep the app callbacks, including the instrument's guided first play.
+export function utilityBar() {
+  const host = document.getElementById("more")!;
+  const strip = document.createElement("div");
+  strip.id = "utilities";
+  strip.append(...host.children);
+  host.append(strip);
+  function glyph(selector: string, path: string) {
+    const button = strip.querySelector(selector);
+    if (button) button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+  }
+  glyph("#help,.fp-open", "M7.3 8a4.65 4.65 0 0 1 9.3 0c0 3.8-4.6 3.6-4.6 7m0 4.5v.1");
+  glyph("#bypass", "M12 3v9M6.3 6.4a8.5 8.5 0 1 0 11.4 0");
+}

@@ -1,5 +1,7 @@
 // The two effect pages share the instrument frame, transport, gesture bindings and preset history.
-import { phoneControls } from "../../mochi/src/controls";
+import { menusSupported, toggleMenu } from "../../instrument-menu";
+import "../../instrument-language.css";
+import { phoneControls, utilityBar } from "../../mochi/src/controls";
 import { drawSnack } from "../../mochi/src/snacks";
 import { clamp, icon, rabbit } from "./rabbit";
 import { deck } from "./audio";
@@ -153,6 +155,10 @@ export function mount({ kind, url, labels, presets }: App) {
     warm: knobs[0],
     wobble: knobs[1],
     activeFX,
+    choice,
+    mix: knobs[5],
+    wear: knobs[4],
+    playing,
     bpm,
     beats: scale[choice],
   }));
@@ -276,9 +282,22 @@ export function mount({ kind, url, labels, presets }: App) {
     void room.offsetWidth;
     $("#room").classList.add("shaking");
   };
-  $("#lang").onclick = () => {
-    lang = lang ? 0 : 1;
-    paint();
+  utilityBar();
+  const language = $("#lang");
+  if (menusSupported) {
+    language.setAttribute("aria-haspopup", "listbox");
+    language.setAttribute("aria-expanded", "false");
+  }
+  language.onclick = () => {
+    const choose = () => {
+      lang = lang ? 0 : 1;
+      paint();
+    };
+    if (!menusSupported) return choose();
+    toggleMenu(language, copy.languageName[lang], [
+      { label: copy.other[1], selected: !lang, choose },
+      { label: copy.other[0], selected: !!lang, choose },
+    ]);
   };
   $("#help").onclick = () => {
     $("#guide h2").textContent = color ? "Mochi Color" : "Mochi Play";
@@ -286,7 +305,6 @@ export function mount({ kind, url, labels, presets }: App) {
     $<HTMLDialogElement>("#guide").showModal();
   };
   $("#guide button").onclick = () => $<HTMLDialogElement>("#guide").close();
-  $("#bypass").innerHTML = icon("M16 3V16 M10 6A12 12 0 1 0 22 6", 3);
   $("#bypass").onclick = () => {
     enabled = !enabled;
     clearPlay();
@@ -524,7 +542,9 @@ export function mount({ kind, url, labels, presets }: App) {
   function paint() {
     document.documentElement.lang = copy.en[lang];
     $("#lang").textContent = copy.language[lang];
-    $("#lang").title = copy.other[lang];
+    language.title = copy.languageName[lang];
+    language.setAttribute("aria-label", language.title + " " + copy.language[lang]);
+    $("#help").setAttribute("aria-label", copy.howToPlay[lang]);
     $("#help").title = copy.howToPlay[lang];
     $("#bypass").setAttribute("aria-pressed", String(!enabled));
     $("#bypass").title = enabled ? copy.bypass[lang] : copy.enableEffect[lang];
@@ -545,6 +565,7 @@ export function mount({ kind, url, labels, presets }: App) {
     });
     $$(".pad").forEach((p, i) => {
       p.innerHTML = icon(designs[i], 2.4) + labels.choices[lang].split(" ")[i];
+      p.dataset.gesture = pads[i].toLowerCase();
       p.title = copy.holdToPlay[lang] + (i + 1);
     });
     knobEls.forEach((_, i) => paintKnob(i));

@@ -1,0 +1,105 @@
+/* Faded print, evening light and a bank of mechanical tape keys. */
+:root {
+  --paper: #ffe7b7;
+  --cream: #fff2d5;
+  --panel: #fff2d5ee;
+  --selected: #f5c18e;
+  --rack: linear-gradient(#fff1d0de, #ffedcbef);
+  --ink: #502f2a;
+  --quiet: #644132;
+  --line: #66391d30;
+  --jelly: 242 143 80;
+  --key-active: #ce5635;
+  --key-ink: #fff9e8;
+  --shadow: #6730229c;
+  --art: url("./dusk.svg");
+
+  --surface:
+    repeating-linear-gradient(0deg, #77331a0c 0 1px, transparent 1px 7px, #fff4b417 7px 8px, transparent 8px 16px),
+    radial-gradient(ellipse 390px 135px at 44% 0%, #ffde8faa, transparent), linear-gradient(#d07549 0, #f2a665 5px, #dd8451 88px, #b86645 310px);
+  --texture: url("./paper.svg");
+  --grain: 0.23;
+  --blending: multiply;
+}
+.color .sky::before {
+  background: radial-gradient(
+    circle at calc(50% - var(--landscape) * 0.33) 44%,
+    #fffce1 0 calc(var(--landscape) * 0.12),
+    #fff5af95 calc(var(--landscape) * 0.125),
+    transparent calc(var(--landscape) * 0.38)
+  );
+}
+.color h1 small {
+  color: #ae4732;
+}
+.color #stage::before {
+  border-top: 3px solid #ffdfa1;
+}
+.color .knob .v {
+  stroke: #bc4e2b;
+}
+.color .knob .t {
+  stroke: #7d442852;
+}
+.color .knob .bead {
+  stroke: #ffedb6;
+  stroke-width: 0.8;
+}
+.color #keys button,
+.color #keys .tempo {
+  border-radius: 8px 8px 13px 13px;
+  background: linear-gradient(#ffedd1, #ffedcb 70%, #ffdfad);
+  box-shadow:
+    inset 0 2px #fff7df,
+    0 4px #a05232,
+    0 7px 6px #62312139;
+}
+.color #keys #run {
+  background: var(--ink);
+  box-shadow:
+    inset 0 2px #703b2c,
+    0 4px #773822;
+}
+.color #keys #run[aria-pressed="true"] {
+  background: #355954;
+}
+.color #keys .choice[aria-pressed="true"] {
+  box-shadow:
+    inset 0 2px #943e24,
+    0 2px #87341e;
+}
+
+.color #master .knob,
+.color #rec {
+  color: #49251e;
+}
+.color #keys .tempo input {
+  color: var(--ink);
+}
+.color.phone .knob {
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .color #room.shaking .bunny {
+    animation: none;
+  }
+}
+.color .sky {
+  --sky: linear-gradient(to top, #d97d6a, #ffad71 calc(var(--landscape) * 0.34), #ffda9e calc(var(--landscape) * 0.68), #f9dfbd var(--landscape));
+}
+
+.color .stage:not([data-effect="tape"]) .tape,
+.color .stage:not([data-effect="vinyl"]) .vinyl,
+.color .stage:not([data-effect="dust"]) .dust {
+  display: none;
+}
+.color .bunny {
+  filter: saturate(calc(0.9 + var(--warmth) * 0.7)) sepia(calc(var(--wear) * 0.35));
+}
+.color .stage[data-effect="dust"] .bunny {
+  filter: sepia(calc(0.18 + var(--wear) * 0.48)) contrast(1.1);
+}
+.color #stage[data-bypassed="true"] .bunny {
+  filter: grayscale(0.84);
+}

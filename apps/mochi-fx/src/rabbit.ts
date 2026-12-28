@@ -8,8 +8,8 @@ const line = (d: string, w = 7, c = "#442720") =>
   path(d, 'stroke="' + c + '" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="' + w + '"');
 export const icon = (a: string, w = 2) => '<svg viewBox="0 0 32 32">' + line(a, w, "currentColor") + "</svg>";
 const colors = [
-  ["#ffdf9c", "#ffc365", "#ffa43a", "#e9892a"],
-  ["#eedcff", "#d6b2ff", "#bc89ee", "#975ddb"],
+  ["#fff0b5", "#ffc271", "#ee824c", "#c05634"],
+  ["#f2faff", "#d8b1ff", "#af7af2", "#8951db"],
 ];
 function ear(side: number, k: number) {
   const dots = Array.from({ length: 7 }, (_, i) => circle(5 * (i % 2 ? 1 : -1), -119 + i * 15, 4.6, "#fff5e9")).join("");
@@ -20,25 +20,46 @@ function ear(side: number, k: number) {
     "</g>"
   );
 }
-function tape() {
-  let reels = "";
-  for (const x of [-62, 62]) {
-    reels +=
-      '<g transform="translate(' +
-      x +
-      ' 0)"><g class="spool">' +
-      circle(0, 0, 27, "none").replace("/>", ' stroke="currentColor" stroke-width="4"/>') +
-      circle(0, 0, 9, "currentColor");
-    for (let i = 0; i < 3; i++) reels += path("M-4 4L-10 25H10L4 4Z", 'fill="currentColor" transform="rotate(' + i * 120 + ')"');
-    reels += "</g></g>";
-  }
-  return (
-    '<g transform="translate(310 261)" style="color:#e58b32" opacity=".82"><rect x="-112" y="-42" width="224" height="84" rx="9" stroke="currentColor" stroke-width="5" fill="#ffe4b45c"/>' +
-    reels +
-    [-101, 101].map((x) => circle(x, -31, 4, "currentColor") + circle(x, 31, 4, "currentColor")).join("") +
-    '<rect x="-18" y="-10" width="36" height="20" fill="none" stroke="currentColor" stroke-width="4"/></g>'
-  );
+// The same window on Color changes its mechanism with the selected medium.
+function media() {
+  const reel = (x: number) => `<g transform="translate(${x} 1)">
+    <circle r="25" fill="#654037"/><circle r="19" fill="#ffdfa6"/>
+    <g class="spool" fill="#684239">${[0, 90, 180, 270].map((angle) => `<rect x="-4" y="-16" width="8" height="9" rx="3" transform="rotate(${angle})"/>`).join("")}
+    <circle r="5"/></g></g>`;
+  const grooves = [21, 27, 30, 34].map((r) => `<circle r="${r}" stroke="#927063" stroke-width="1.2" fill="none"/>`).join("");
+  const bits = [-4, -2, 0, 2, 4]
+    .map(
+      (i, j) =>
+        `<path class="bit" transform="translate(${i * 16} 19)" d="M0 0v-6" stroke-width="14" stroke="${["#df6b50", "#ef9561", "#fbc169", "#6aab92", "#569797"][j]}"/>`,
+    )
+    .join("");
+  return `<g transform="translate(310 257)">
+    <rect x="-110" y="-42" width="220" height="86" rx="17" fill="#ad4e2d" opacity=".55"/>
+    <rect x="-110" y="-44" width="220" height="84" rx="16" fill="#fff0cb" stroke="#d0794b" stroke-width="3"/>
+    <path stroke="#f2b854" stroke-width="9" d="M-108-12H108"/><path stroke="#dc724a" stroke-width="9" d="M-108-3H108"/><path stroke="#548e80" stroke-width="9" d="M-108 6H108"/>
+    <g fill="#af6c4f">${[-95, 95].map((x) => circle(x, -30, 3, "currentColor") + circle(x, 26, 3, "currentColor")).join("")}</g>
+    <g class="tape"><rect x="-79" y="-26" width="158" height="54" fill="#654037" rx="27"/>
+    ${reel(-52)}${reel(52)}<rect x="-19" y="-7" width="38" height="16" rx="5" fill="#fff2c9"/>
+    <path stroke="#a66149" stroke-width="2" d="M-10-7v7M0-7v10M10-7v7"/></g>
+    <g class="vinyl"><circle r="39" fill="#523736"/>${grooves}<g class="spool"><circle r="16" fill="#f08a5f"/><circle r="4" fill="#fffadc"/><path d="M-33 -10l7 -11 12 11 -1 4zM33 10l-7 11 -12 -11 1 -4z" fill="#fff4ce" opacity=".5"/></g>
+    <path d="M64 -26V0L33 20" fill="none" stroke="#402b2a" stroke-linecap="round" stroke-width="5"/><circle cx="64" cy="-26" r="9" fill="#ad664b"/></g>
+    <g class="dust"><rect x="-87" y="-32" width="174" height="61" fill="#553830" rx="10"/>${bits}</g>
+  </g>`;
 }
+function display() {
+  return `<g transform="translate(310 223)">
+    <rect x="-76" y="-24" width="152" height="48" rx="24" fill="#654ba3" stroke="#faf1ff" stroke-width="3"/>
+    <rect x="-71" y="-19" width="142" height="38" rx="19" fill="#30285b"/>
+    <path class="trace" stroke="var(--light)" stroke-width="2.5" stroke-linecap="round"/>
+  </g>`;
+}
+function orbit() {
+  return `<g class="orbit" fill="none" stroke="var(--light)">
+   <ellipse cx="310" cy="417" rx="247" ry="35" stroke-width="2.8" opacity=".82"/>
+   <ellipse cx="310" cy="417" rx="274" ry="47" opacity=".44" stroke-dasharray="24 11 4 8" stroke-width="2"/>
+   <g class="playhead" fill="var(--light)"><circle r="14" opacity=".35"/><circle r="7" fill="white"/></g></g>`;
+}
+
 function face(k: number) {
   const y = [288, 348, 310][k],
     x = k === 2 ? 313 : 310;
@@ -94,17 +115,19 @@ function bunny(k: number) {
     c[3] +
     '" stop-opacity="0"/></radialGradient></defs>' +
     ellipse(310, 439, k === 1 ? 276 : 211, 19, "url(#shade" + k + ")") +
+    (k === 2 ? orbit() : "") +
     '<g class="jelly">' +
     ear(0, k) +
     ear(1, k) +
     path(body, 'class="body" fill="url(#body' + k + ')"') +
     path(body, 'class="rim" fill="none" stroke="#fff" stroke-opacity=".25" stroke-width="5" transform="translate(4.65 4) scale(.985 .984)"') +
     (k === 1
-      ? tape()
+      ? media()
       : k === 2
         ? '<g class="freckles">' + Array.from({ length: 7 }, (_, i) => circle(5 * (i % 2 ? 1 : -1), i * 14, 4.3, "#fffb")).join("") + "</g>"
         : "") +
-    shine([238, 151, 207][k], [181, 256, 251][k]) +
+    (k === 1 ? shine(151, 256) : shine(189, 251)) +
+    (k === 2 ? display() : "") +
     face(k) +
     [238, 382].map((x) => ellipse(x, 435, 32, 19, "url(#body" + k + ")", 'stroke="#fff9" stroke-width="2"')).join("") +
     "</g></svg>"
@@ -114,7 +137,19 @@ function bunny(k: number) {
 export function rabbit(
   el: HTMLElement,
   color: boolean,
-  read: () => { analyser?: AnalyserNode; enabled: boolean; warm: number; wobble: number; activeFX: string; bpm: number; beats: number },
+  read: () => {
+    analyser?: AnalyserNode;
+    enabled: boolean;
+    warm: number;
+    wobble: number;
+    mix: number;
+    wear: number;
+    playing: boolean;
+    choice: number;
+    activeFX: string;
+    bpm: number;
+    beats: number;
+  },
 ) {
   const i = color ? 1 : 2;
   el.innerHTML = bunny(i);
@@ -122,6 +157,9 @@ export function rabbit(
     box: el.querySelector(".jelly")!,
     ears: el.querySelectorAll<SVGGElement>(".ear"),
     reels: el.querySelectorAll(".spool"),
+    trace: el.querySelector(".trace"),
+    bits: el.querySelectorAll(".bit"),
+    head: el.querySelector(".playhead"),
     freckles: el.querySelector(".freckles")!,
     body: el.querySelector(".body")!,
     rim: el.querySelector(".rim")!,
@@ -131,9 +169,26 @@ export function rabbit(
   let previous = 0,
     energy = 0,
     spin = 0;
+  let phase = 0,
+    lastFx = "";
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const samples = new Float32Array(1024);
+  const bins = new Uint8Array(512);
+  const bands = [1, 3, 8, 24, 75, 240];
+  const peak = (from: number, to: number) => {
+    let high = 0;
+    for (let j = from; j < to; j++) high = Math.max(high, bins[j]);
+    return high / 255;
+  };
   function updateArt(now: number) {
-    const { analyser, enabled, warm, wobble, activeFX, bpm, beats } = read();
+    const { analyser, enabled, warm, wobble, activeFX, bpm, beats, choice, mix, wear, playing } = read();
+    const effect = color ? ["tape", "vinyl", "dust"][choice] : activeFX || "live";
+    if (el.dataset.effect !== effect) el.dataset.effect = effect;
+    if (color) {
+      const strength = enabled ? mix : 0;
+      el.style.setProperty("--warmth", String(warm * strength));
+      el.style.setProperty("--wear", String(wear * strength));
+    }
     const dt = clamp((now - previous) / 1000, 0, 0.04);
     previous = now;
     let sum = 0;
@@ -143,7 +198,6 @@ export function rabbit(
     }
     energy += (Math.min(1, Math.sqrt(sum / 1024) * 7) - energy) * 0.33;
 
-    spin += dt * energy * 200;
     for (const key of ["x", "y"] as const) {
       const v = key === "x" ? "vx" : "vy";
       m[v] += ((p[key] - m[key]) * 310 - m[v] * 21) * dt;
@@ -158,8 +212,37 @@ export function rabbit(
       sx = 0.88 + 0.22 * warm;
       sy = 1.23 - 0.54 * warm - 0.03 * e;
       skew = Math.sin(now / 244) * wobble * e * 9;
+      if (choice === 2 && analyser) {
+        analyser.getByteFrequencyData(bins);
+        a.bits.forEach((bit, j) => {
+          const level = playing && !reduced.matches ? peak(bands[j], bands[j + 1]) : 0;
+          bit.setAttribute("d", "M0 0v-" + (6 + Math.round(level * 7) * 5));
+        });
+      }
+      if (playing && enabled && !reduced.matches) spin = (spin + dt * (58 + e * 155)) % 360;
       a.reels.forEach((r) => r.setAttribute("transform", "rotate(" + spin + ")"));
     } else {
+      // A live scope on the forehead. Hold its last frame during Freeze.
+      if (lastFx !== activeFX) {
+        lastFx = activeFX;
+        if (activeFX) phase = 0;
+      }
+      if (playing && enabled && activeFX !== "freeze" && !reduced.matches) {
+        const speed = activeFX === "reverse" ? -1 : activeFX === "repeat" ? 1 : 1 - 0.8 * clamp(Math.hypot(x, y));
+        phase = (1 + phase + (speed * dt * bpm) / (60 * beats)) % 1;
+      }
+      if (activeFX !== "freeze" || !playing) {
+        let d = "";
+        for (let j = 0; j < 32; j++) {
+          let peak = 0;
+          for (let n = j * 32; n < (j + 1) * 32; n++) peak = Math.max(peak, Math.abs(samples[n]));
+          const height = 1 + (playing && !reduced.matches ? Math.min(13, peak * 45) : 0);
+          d += "M" + (j * 3.8 - 59).toFixed(1) + " " + (-height).toFixed(1) + "v" + (2 * height).toFixed(1);
+        }
+        a.trace?.setAttribute("d", d);
+      }
+      const angle = phase * 2 * Math.PI;
+      a.head?.setAttribute("transform", "translate(" + (310 + 247 * Math.cos(angle)) + " " + (417 + 35 * Math.sin(angle)) + ")");
       skew = -2 * x;
       sy = 1 - y * 0.15 + (activeFX === "repeat" ? Math.sin((now * 2 * Math.PI * bpm) / 60000 / beats) * 0.065 : 0);
       if (activeFX === "freeze") sy *= 0.84;
