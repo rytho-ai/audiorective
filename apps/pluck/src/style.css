@@ -546,3 +546,86 @@ button#track {
     top: 3vh;
   }
 }
+#loading {
+  font-size: 13px;
+  color: #bdccd7;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#loading [hidden],
+#instructions:has(#loading button:not([hidden])) .first-sound {
+  display: none;
+}
+#instructions #loading {
+  margin: 0 0 16px;
+}
+section #loading {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(370px, 86vw);
+}
+.loadInfo {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.loadInfo strong {
+  font-size: 13px;
+  color: #edf6ff;
+  text-align: left;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin-right: auto;
+}
+.loadInfo span {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.loadInfo output {
+  flex: none;
+  color: var(--ink);
+}
+#loading progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  margin-top: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #34434f;
+  accent-color: var(--ink);
+}
+#loading progress::-webkit-progress-bar {
+  background: transparent;
+}
+#loading progress::-webkit-progress-value {
+  background: var(--ink);
+}
+#loading progress::-moz-progress-bar {
+  background: var(--ink);
+}
+#loading progress:indeterminate {
+  background: linear-gradient(90deg, #34434f 22%, var(--ink), #34434f 78%) 0/200% 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #loading progress:indeterminate {
+    animation: scan 1.3s ease-in-out infinite alternate;
+  }
+}
+@keyframes scan {
+  to {
+    background-position: 100%;
+  }
+}
+#loading button {
+  margin: 8px auto 0;
+  border: 1px solid #ffffff50;
+  border-radius: 20px;
+  color: var(--ink);
+  padding: 7px 16px;
+}

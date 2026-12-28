@@ -1,16 +1,10 @@
-export async function library(select, upload) {
-  const local = import.meta.env.DEV || import.meta.env.VITE_PLUCK_ALBUM === "1";
-  const list = local
-    ? (await import("./album")).tracks
-    : [{ title: "Stems Groove", artist: "audiorective", cue: 71, file: (await import("../../dj-booth/public/demo/stems-groove.mp3?url")).default }];
+import { tracks as list } from "./album";
+
+export function library(select, upload) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", "Choose track");
   dialog.innerHTML =
     '<header><strong>THE BEST HIPHOP ALBUM</strong><button aria-label="Close">✕</button></header><p>DJ Booth · First 60 seconds of each track</p><button class="local">＋ Open your own song</button><div class="songs"></div>';
-  if (!local) {
-    dialog.querySelector("strong").textContent = "Music playground";
-    dialog.querySelector("p").textContent = "Local files stay in your browser.";
-  }
   document.body.append(dialog);
   const songs = dialog.querySelector(".songs");
   const open = () => {

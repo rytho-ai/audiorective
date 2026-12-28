@@ -10,12 +10,12 @@ Pull up to speed up, pull down to slow down and release to bounce back. Hold sti
 
 ## Built with Audiorective
 
-| Package   | Role in PLUCK                                                  |
-| --------- | -------------------------------------------------------------- |
-| `core`    | Own the audio graph and decode bundled tracks.                 |
-| `player`  | Loop a recording, change speed and scratch in both directions. |
-| `effects` | Filter, echo, distort and crossfade the five liquids.          |
-| `synth`   | Modulate delay time with sine waves.                           |
+| Package   | Role in PLUCK                                         |
+| --------- | ----------------------------------------------------- |
+| `core`    | Own the audio graph and observe loading progress.     |
+| `player`  | Load and decode tracks, loop, bend pitch and scratch. |
+| `effects` | Filter, echo, distort and crossfade the five liquids. |
+| `synth`   | Modulate delay time with sine waves.                  |
 
 ## How it works
 
@@ -43,10 +43,12 @@ From the repository root after installing dependencies:
 pnpm --filter '@audiorective/pluck^...' build
 pnpm --filter @audiorective/pluck dev
 pnpm --filter @audiorective/pluck test
+pnpm --filter @audiorective/pluck build
+pnpm --filter @audiorective/pluck exec node --test test/loading.browser.mjs
 ```
 
 [Open locally](http://127.0.0.1:5441/). Press H for instructions. Switch between English and Traditional Chinese in the guide or toolbar.
 
 Bundled tracks start at a vocal phrase each time you select them. The full recording remains available for scratching and looping. Your own files start at 0:00.
 
-Development opens at 0:28 in Sample This and uses all eleven local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build opens Stems Groove at 1:11. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
+PLUCK opens Sample This at 0:28. Press **Play track** while loading to start as soon as the audio is ready. Press pause to cancel that request. Only the selected [DJ Booth excerpt](../dj-booth/public/album/NOTICE.md) downloads. WavePlayer reports the transfer and decode stages while the existing track keeps playing. LivePlayer takes over once the new buffer is ready for two-way scratching. Selecting another track cancels the pending download. Local files stay in the browser.

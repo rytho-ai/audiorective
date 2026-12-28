@@ -4,12 +4,12 @@
 
 ## Built with Audiorective
 
-| Package   | Role in PLUCK                                                  |
-| --------- | -------------------------------------------------------------- |
-| `core`    | Own the audio graph and decode bundled tracks.                 |
-| `player`  | Loop a recording, change speed and scratch in both directions. |
-| `effects` | Filter, echo, distort and crossfade the five liquids.          |
-| `synth`   | Modulate delay time with sine waves.                           |
+| Package   | Role in PLUCK                                         |
+| --------- | ----------------------------------------------------- |
+| `core`    | Own the audio graph and observe loading progress.     |
+| `player`  | Load and decode tracks, loop, bend pitch and scratch. |
+| `effects` | Filter, echo, distort and crossfade the five liquids. |
+| `synth`   | Modulate delay time with sine waves.                  |
 
 ## How it works
 

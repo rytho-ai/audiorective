@@ -61,6 +61,7 @@ const DEMOS = {
 const APPS = {
   pluck: async (page) => {
     await page.locator(".first-sound").click();
+    await page.locator("#seek:enabled").waitFor();
     const box = await page.locator("section canvas").first().boundingBox();
     await page.mouse.move(box.x + box.width * 0.38, box.y + box.height / 2);
     await page.mouse.down();
