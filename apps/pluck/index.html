@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" translate="no">
+<html data-style="pixel" lang="en" translate="no">
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>PLUCK · audiorective</title>
   <link rel="stylesheet" href="./src/style.css" />
   <div id="sky"></div>
@@ -23,6 +23,9 @@
     </header>
     <section>
       <canvas aria-label="Drag the tube to change pitch and speed"></canvas>
+      <div class="styles" role="group" aria-label="Visual style">
+        <button data-view="pixel">Pixel</button><button data-view="glass">Glass</button><button data-view="pure">Pure glass</button>
+      </div>
       <div id="hint">Loading audio…</div>
     </section>
     <nav aria-label="Liquids"></nav>

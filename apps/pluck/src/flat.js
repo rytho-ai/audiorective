@@ -8,7 +8,10 @@ export function stage(canvas) {
       canvas.height = h * d;
       g.setTransform(d, 0, 0, d, 0, 0);
     },
-    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide }) {
+    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide, style }) {
+      const pure = style === "pure",
+        pixel = style === "pixel",
+        scale = pixel ? 1 : 10;
       const clamp = (x, l, h) => Math.max(l, Math.min(h, x));
       const grad = (a, b, stops) => {
         let f = g.createLinearGradient(0, a, 0, b);
@@ -47,7 +50,7 @@ export function stage(canvas) {
         g.restore();
       }
 
-      const pet = animate(t, id, hand, y, mix, D, R, power, playing, rate),
+      const pet = animate(t, id, hand, y, mix, D, R, power, playing, rate, pixel),
         flow = pet.flow;
       canvas.dataset.mood = pet.mood;
       g.clearRect(0, 0, W, H);
@@ -66,7 +69,7 @@ export function stage(canvas) {
         const swirl = 0.105 * Math.sin(u * 18 - flow * 2) + 0.062 * Math.sin(u * 33 + flow * 2.6);
         const raw = clamp(0.25 - w * (0.79 + power * 0.5) + swirl + Math.tanh((mix(water, u) - h * 0.35) / R) * 0.49, -0.88, 0.84);
         const dist = (Math.abs(u - pet.x) * D) / R,
-          level = raw + (-pet.arc + 0.18 * dist * dist - raw) * Math.exp(-((dist / 1.24) ** 6));
+          level = pure ? raw : raw + (-pet.arc + 0.18 * dist * dist - raw) * Math.exp(-((dist / 1.24) ** 6));
         points.push({ x, y: H / 2 + h, r, level });
       }
       function line(f, c, width, blur = 0) {
@@ -153,10 +156,10 @@ export function stage(canvas) {
       g.arc(a.x, a.y + a.level * a.r, 4, 0, 7);
       g.fill();
       g.shadowBlur = 0;
-      g.imageSmoothingEnabled = false;
+      g.imageSmoothingEnabled = !pixel;
       for (let i = 0; i < 26; i++) {
         const q = points[Math.round(n * (pet.x + ((i - 12.5) * R * 0.067) / D))];
-        if (q) g.drawImage(pet.face, i, 0, 1, 12, q.x - R * 0.034, q.y - 0.29 * q.r, R * 0.067 + 1, 0.87 * q.r);
+        if (q && !pure) g.drawImage(pet.face, i * scale, 0, scale, pet.face.height, q.x - R * 0.034, q.y - 0.29 * q.r, R * 0.067 + 1, 0.87 * q.r);
       }
       cap(L, 1);
       cap(W - L, -1);

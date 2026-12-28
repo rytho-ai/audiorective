@@ -1,16 +1,4 @@
-export function spirit() {
-  const face = document.createElement("canvas");
-  face.width = 26;
-  face.height = 12;
-  const g = face.getContext("2d");
-  let x = 0.5,
-    v = 0,
-    prev = 0,
-    held = false,
-    release = -10,
-    strain = 0,
-    flow = 0,
-    key = "";
+function pixelPortrait(g) {
   const eyes = {
     happy: ["01110", "11011", "10001"],
     open: ["0110", "1111", "1111", "1111", "0110"],
@@ -36,7 +24,95 @@ export function spirit() {
       }),
     );
   }
-  return function (t, id, hand, y, mix, D, R, power, playing, rate) {
+  return (eye, mouth, look) => {
+    g.clearRect(0, 0, 26, 12);
+    g.fillStyle = "#ff749d";
+    g.fillRect(0, 7, 5, 2);
+    g.fillRect(21, 7, 5, 2);
+    g.fillStyle = "#23143e";
+    const e = eyes[eye],
+      a = mouths[mouth];
+    stamp(e, 3 + look, eye === "sleep" ? 5 : 2);
+    stamp(e, 23 - e[0].length + look, eye === "sleep" ? 5 : 2, true);
+    if (eye === "shades") g.fillRect(8, 2, 10, 1);
+    stamp(a, Math.floor((26 - a[0].length) / 2), 6);
+  };
+}
+function glassPortrait(g) {
+  g.scale(10, 10);
+  function oval(x, y, w, h, color) {
+    g.fillStyle = color;
+    g.beginPath();
+    g.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  function portrait(eye, mouth, look) {
+    const ink = "#071422";
+    g.clearRect(0, 0, 26, 12);
+    g.lineWidth = 0.97;
+    g.strokeStyle = ink;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    for (const side of [-1, 1]) {
+      g.save();
+      g.translate(13 + side * 6.7 + look * 0.87, 5);
+      g.scale(-side, 1);
+      const cheek = g.createRadialGradient(-1, 2.8, 0, -1, 2.8, 2.9);
+      cheek.addColorStop(0, "#ff9e9ac9");
+      cheek.addColorStop(1, "#ff849000");
+      oval(-1, 2.8, 3, 1.23, cheek);
+      if (eye === "tight" || eye === "sleep" || eye === "happy" || eye === "angry") {
+        const dy = eye === "happy" ? -2 : eye === "sleep" ? 1 : 0;
+        g.beginPath();
+        g.moveTo(-1.8, eye === "tight" ? -1.7 : eye === "angry" ? -1 : 0);
+        g.quadraticCurveTo(0, dy, 1.8, eye === "angry" ? 1 : 0);
+        if (eye === "tight") g.lineTo(-1.8, 1.5);
+        g.stroke();
+      } else if (eye === "dizzy") {
+        g.beginPath();
+        for (let a = 0; a < 11; a += 0.08) g.lineTo(0.18 * a * Math.cos(a), 0.18 * a * Math.sin(a));
+        g.stroke();
+      } else {
+        const w = eye === "wide" ? 2.35 : eye === "shades" ? 3.5 : 1.56;
+        oval(0, 0, w, 2.25, ink);
+        oval(-w * 0.27, -1, 0.54, 0.46, "white");
+        oval(0.4, 1, 0.31, 0.27, "#7fa4be");
+      }
+      g.restore();
+    }
+    if (eye === "shades") g.fillRect(7, 4, 12, 1);
+    if (mouth === "o") oval(13, 8, 1.1, 1.35, ink);
+    else {
+      g.beginPath();
+      g.moveTo(10.9, 7.4);
+      if (mouth === "wave") g.bezierCurveTo(12, 4.3, 14, 10.4, 15.1, 7.4);
+      else g.quadraticCurveTo(13, mouth === "flat" ? 7.4 : mouth === "frown" ? 4.8 : 10.6, 15.1, 7.4);
+      g.stroke();
+      if (mouth === "laugh") g.fill();
+    }
+  }
+  return portrait;
+}
+export function spirit() {
+  const pixelFace = document.createElement("canvas"),
+    glassFace = document.createElement("canvas");
+  pixelFace.width = 26;
+  pixelFace.height = 12;
+  glassFace.width = 260;
+  glassFace.height = 120;
+  const paintPixel = pixelPortrait(pixelFace.getContext("2d")),
+    paintGlass = glassPortrait(glassFace.getContext("2d"));
+  let x = 0.5,
+    v = 0,
+    prev = 0,
+    held = false,
+    release = -10,
+    strain = 0,
+    flow = 0,
+    key = "";
+  return function (t, id, hand, y, mix, D, R, power, playing, rate, pixel) {
+    const face = pixel ? pixelFace : glassFace;
+    const portrait = pixel ? paintPixel : paintGlass;
     const dt = Math.min(0.09, t - prev);
     prev = t;
     const k = [1, 0.45, 1.34, 0.63, 1.6][id];
@@ -79,21 +155,11 @@ export function spirit() {
       look = Math.sign(hand.spin);
       mood = "scratch";
     }
-    const state = [mood, id, eye, mouth, look].join();
+    const state = [pixel, mood, id, eye, mouth, look].join();
     const changed = key !== state;
     if (changed) {
       key = state;
-      g.clearRect(0, 0, 26, 12);
-      g.fillStyle = "#ff749d";
-      g.fillRect(0, 7, 5, 2);
-      g.fillRect(21, 7, 5, 2);
-      g.fillStyle = "#23143e";
-      const e = eyes[eye],
-        a = mouths[mouth];
-      stamp(e, 3 + look, eye === "sleep" ? 5 : 2);
-      stamp(e, 23 - e[0].length + look, eye === "sleep" ? 5 : 2, true);
-      if (eye === "shades") g.fillRect(8, 2, 10, 1);
-      stamp(a, Math.floor((26 - a[0].length) / 2), 6);
+      portrait(eye, mouth, look);
     }
     return { face, changed, x, flow, mood, arc: 0.53 + 0.06 * Math.sin(flow * 3) + power * 0.12 };
   };

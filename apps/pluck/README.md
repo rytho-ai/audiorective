@@ -2,6 +2,8 @@
 
 Pull up to raise the pitch, drag left to play backward and let go to bounce back. Choose a droplet for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
 
+Switch between **Pixel**, **Glass** and **Pure glass** (no face) during playback. PLUCK remembers your last look on this device.
+
 [Open PLUCK](https://audiorective.rytho.ai/showroom/apps/pluck/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A pixel face inside a bent tube filled with a song](../web/public/showroom/thumbs/app-pluck.jpg)

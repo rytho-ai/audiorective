@@ -5,6 +5,10 @@ export const t = instrumentLanguage({
   defaultLanguage: "en",
   labels: { en: "Language", zh: "語言", name: "繁體中文", short: "繁中" },
   messages: {
+    "Visual style": "視覺風格",
+    Pixel: "像素",
+    Glass: "玻璃",
+    "Pure glass": "純玻璃",
     Water: "清水",
     Honey: "蜂蜜",
     Mercury: "水銀",
