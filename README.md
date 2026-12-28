@@ -53,9 +53,21 @@ document.querySelector("button")!.onclick = async () => {
 
 ## Plugin
 
-[Mochi](./apps/mochi) uses the same instrument definition and interface in the browser and in a DAW. With [`@audiorective/plugin`](./packages/plugin), you can build your instrument as a VST3, AU or CLAP plugin for a DAW, or as a WebCLAP plugin for the browser.
+Write your instrument once. Play it in the browser or in your DAW with the same sound and interface.
 
-The package is experimental and available from this repository only. Follow the [plugin guide](./docs/plugin.md#build-both-installers) to build unsigned macOS and Windows installers from either platform using GitHub Actions.
+![Mochi playing the same notes in the browser and as an AU plugin in REAPER](./assets/plugin/mochi-browser-au.gif)
+
+[Mochi](./apps/mochi) uses a single TypeScript definition for both versions. With [`@audiorective/plugin`](./packages/plugin), you can build **VST3, AU and CLAP** plugins for DAWs and **WebCLAP** plugins for the browser.
+
+After [setting up GitHub Actions](./docs/plugin.md#build-both-installers), run one command on either platform to build unsigned installers for macOS and Windows.
+
+```sh
+audiorective-plugin build plugin.ts --installer --target all
+```
+
+[Plugin guide](./docs/plugin.md) · [View Mochi source](./apps/mochi/src/plugin.ts)
+
+_Experimental. Not yet published to npm._
 
 ## Packages
 
