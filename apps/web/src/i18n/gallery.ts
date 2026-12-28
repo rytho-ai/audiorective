@@ -55,6 +55,14 @@ export const appDescriptions: Record<string, Copy> = {
     en: "Feed a jelly rabbit a sound and play the grains it sings back.",
     zh: "餵果凍兔子吃一段聲音，牠會切成小顆粒唱回來。按住琴鍵，在肚子上繞圈，換個位置聽聽看。",
   },
+  "mochi-color": {
+    en: "Press a tape rabbit for warmth and slide sideways for wobble.",
+    zh: "往下壓兔子讓聲音變暖，左右拖讓音高搖晃。放手後保留音色。",
+  },
+  "mochi-play": {
+    en: "Pull an ear to slow a loop, or hold a pad to freeze, repeat or reverse it.",
+    zh: "拉耳朵讓音樂慢下來，按住按鈕凍結、重複或倒放，放開就回到原拍。",
+  },
   "draw-synth": {
     en: "Draw one cycle of a wave and hear it played from a step ring.",
     zh: "畫一段波形，按播放。旋律還在跑的時候，拉一拉金色曲線就能改音色。",

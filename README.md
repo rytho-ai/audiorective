@@ -175,6 +175,8 @@ All packages use the `@audiorective/` scope and are released together under one 
 | [Rhythm Game](./apps/rhythm-game)               | A rhythm game with latency calibration                               | clock, midi, sequencer                       |
 | [Auto Pitch](./apps/auto-pitch)                 | Live pitch correction of a voice                                     | analysis, effects, recorder                  |
 | [Mochi](./apps/mochi)                           | A rabbit that sings your sounds back in grains, also as a DAW plugin | plugin, synth, midi                          |
+| [Mochi Color](./apps/mochi-color)               | Squeeze a tape rabbit for warmth and pitch drift                     | core, recorder                               |
+| [Mochi Play](./apps/mochi-play)                 | Pull an ear to slow a loop, freeze it or play it in reverse          | core, recorder                               |
 | [Draw Synth](./apps/draw-synth)                 | A synth whose wave and harmonics you draw                            | synth, midi, clock                           |
 
 ## Agent skills

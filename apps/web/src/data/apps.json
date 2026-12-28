@@ -80,6 +80,18 @@
     "category": "Instruments"
   },
   {
+    "slug": "mochi-color",
+    "title": "Mochi Color",
+    "packages": ["core", "recorder"],
+    "category": "Studio"
+  },
+  {
+    "slug": "mochi-play",
+    "title": "Mochi Play",
+    "packages": ["core", "recorder"],
+    "category": "Studio"
+  },
+  {
     "slug": "draw-synth",
     "title": "Draw Synth",
     "packages": ["synth", "midi", "clock"],
