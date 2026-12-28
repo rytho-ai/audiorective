@@ -1,6 +1,6 @@
 {
   "name": "@audiorective/recorder",
-  "version": "3.0.0-beta.1",
+  "version": "3.0.0-beta.2",
   "description": "Headless AudioWorklet PCM take capture",
   "type": "module",
   "license": "MIT",

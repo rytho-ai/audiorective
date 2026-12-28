@@ -1,8 +1,12 @@
 # @audiorective/plugin
 
-Describe an instrument once and it plays in a web page and builds as a VST3, an AU and a WebCLAP. The sound is `dsp()` modules, which the build turns into C; the window is your web page.
+Describe an instrument once and it plays in a web page and builds as VST3, AU, CLAP and WebCLAP. The sound is `dsp()` modules, which the build turns into C; the window is your web page.
 
-Experimental and not on npm yet.
+Experimental. Install the prerelease and the packages used in the example.
+
+```sh
+npm install @audiorective/plugin@next @audiorective/core@next @audiorective/synth@next
+```
 
 ## Example
 

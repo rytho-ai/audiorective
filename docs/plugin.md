@@ -2,9 +2,9 @@
 title: DAW plugins
 ---
 
-`@audiorective/plugin` builds an instrument as a VST3, an AU and a WebCLAP from the definition that plays it in a web page. The sound is [`dsp()` modules](./modules.md), which the build turns into C, and the window is your web page. To run other people's plug-ins in a page, see the [WebCLAP host](./host.md).
+`@audiorective/plugin` builds an instrument as VST3, AU, CLAP and WebCLAP from the definition that plays it in a web page. The sound is [`dsp()` modules](./modules.md), which the build turns into C, and the window is your web page. To run other people's plug-ins in a page, see the [WebCLAP host](./host.md).
 
-The package is experimental and not on npm yet: use it from a checkout of the repository. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
+The package is experimental. Install it with `npm install @audiorective/plugin@next`. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
 
 ## Define an instrument
 
@@ -112,7 +112,7 @@ Keep the plugin ID stable across releases. It identifies the macOS receipt and W
 
 Use GitHub Actions to build the installer for the other operating system in your own repository. Install GitHub CLI, sign in with `gh auth login` and make sure you can push branches to `origin` on github.com and read Actions runs. The remote runner uses your repository’s minutes. In a public repository, builds and artifacts are public.
 
-1. Install `@audiorective/plugin` in the project root. Commit your npm lockfile or a pnpm lockfile with a pinned pnpm version in `package.json`’s `packageManager` field.
+1. Install `@audiorective/plugin@next` in the project root. Commit your npm lockfile or a pnpm lockfile with a pinned pnpm version in `package.json`’s `packageManager` field.
 2. On Windows run `audiorective-plugin setup-macos`. On Mac run `audiorective-plugin setup-windows`. Review and commit the generated file under `.github/workflows/` with all your sources and assets. Push the branch to GitHub. This repository already includes both workflows.
 3. After pushing each revision, run the following command on your computer.
 
