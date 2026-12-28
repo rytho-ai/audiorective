@@ -1,6 +1,6 @@
 # PLUCK
 
-Pull up to raise the pitch, drag left to play backward and let go to bounce back. Scratch back and forth quickly to spring a leak. Choose a droplet for a different sound or open your own audio file in **Tracks**.
+Pull up to raise the pitch, drag left to play backward and let go to bounce back. Scratch back and forth quickly to spring a leak. Choose a droplet for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
 
 [Open PLUCK](https://audiorective.rytho.ai/showroom/apps/pluck/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
@@ -51,4 +51,4 @@ pnpm --filter @audiorective/pluck test
 
 [Open locally](http://127.0.0.1:5441/). Press H for instructions. Switch between English and Traditional Chinese in the guide or toolbar.
 
-Development uses the first ten local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build ships Stems Groove instead. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
+Development opens on Sample This and uses the first ten local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build ships Stems Groove instead. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.

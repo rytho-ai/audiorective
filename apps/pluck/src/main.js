@@ -129,15 +129,28 @@ async function load(data, name, filename) {
 const select = ({ file, title }) => load(loadAudioBuffer(ctx, file), title, file);
 const catalog = await library(select, file);
 select(catalog.initial);
+function openLocalSong(song) {
+  if (!song) return;
+  load(
+    song.arrayBuffer().then((bytes) => ctx.decodeAudioData(bytes)),
+    song.name.replace(/\.[^.]*$/, ""),
+  );
+}
 file.onchange = () => {
-  const f = file.files[0];
-  if (f)
-    load(
-      f.arrayBuffer().then((bytes) => ctx.decodeAudioData(bytes)),
-      f.name.replace(/\.[^.]*$/, ""),
-    );
+  openLocalSong(file.files[0]);
   file.value = "";
 };
+window.addEventListener("dragover", (event) => {
+  if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+});
+window.addEventListener("drop", (event) => {
+  if (!event.dataTransfer.types.includes("Files")) return;
+  event.preventDefault();
+  const song = event.dataTransfer.files[0];
+  if (!song) return;
+  document.querySelector("dialog[open]")?.close();
+  openLocalSong(song);
+});
 const N = 96,
   arr = () => new Float64Array(N + 1),
   y = arr(),

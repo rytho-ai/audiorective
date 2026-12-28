@@ -26,7 +26,7 @@ export const t = instrumentLanguage({
     "THE BEST HIPHOP ALBUM": "最佳嘻哈專輯",
     Close: "關閉",
     "DJ Booth · First 60 seconds of each track": "DJ Booth　·　每首前 60 秒",
-    "＋ Open audio file": "＋ 載入自己的音檔",
+    "＋ Open your own song": "＋ 選擇自己的歌曲",
     Tracks: "換一首歌",
     "Drag the tube to change pitch and speed": "拖曳軟管改變音高和速度",
     Liquids: "液體",

@@ -6,7 +6,7 @@ export async function library(select, upload) {
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", "Choose track");
   dialog.innerHTML =
-    '<header><strong>THE BEST HIPHOP ALBUM</strong><button aria-label="Close">✕</button></header><p>DJ Booth · First 60 seconds of each track</p><div class="songs"></div><button class="local">＋ Open audio file</button>';
+    '<header><strong>THE BEST HIPHOP ALBUM</strong><button aria-label="Close">✕</button></header><p>DJ Booth · First 60 seconds of each track</p><button class="local">＋ Open your own song</button><div class="songs"></div>';
   if (!local) {
     dialog.querySelector("strong").textContent = "Music playground";
     dialog.querySelector("p").textContent = "Local files stay in your browser.";
@@ -44,7 +44,7 @@ export async function library(select, upload) {
     songs.append(b);
   });
   return {
-    initial: list[4] ?? list[0],
+    initial: list[0],
     mark(file) {
       list.forEach((item, i) => songs.children[i].setAttribute("aria-current", String(item.file === file)));
     },
