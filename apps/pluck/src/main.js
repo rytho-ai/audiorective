@@ -2,14 +2,13 @@ import { scratch } from "./scratch.js";
 import { library } from "./library.js";
 import { effects } from "./fx.js";
 import { materialIcon } from "./samples";
-import { t } from "./i18n";
+import { loadingStatus } from "./loading";
 
-import { AudioEngine, loadAudioBuffer } from "@audiorective/core";
-import { LivePlayer } from "@audiorective/player";
-const { stage } = await (document.createElement("canvas").getContext("webgl2") ? import("./stage") : import("./flat"));
+import { AudioEngine } from "@audiorective/core";
+import { LivePlayer, WavePlayer } from "@audiorective/player";
+const stageReady = document.createElement("canvas").getContext("webgl2") ? import("./stage") : import("./flat");
 const $ = (s) => document.querySelector(s),
-  canvas = $("canvas"),
-  view = stage(canvas);
+  canvas = $("canvas");
 const play = $("#play"),
   seek = $("#seek"),
   hint = $("#hint"),
@@ -34,35 +33,29 @@ materials.forEach((a, i) => {
     document.body.style.setProperty("--wash", a[1] + "24");
     document.body.style.setProperty("--ink", a[1]);
     for (const el of $("nav").children) el.setAttribute("aria-pressed", el === b);
-    if (buffer) hint.textContent = guide;
   };
 });
 
-const guide = "Hold to stop · Scratch sideways · Pull up or down";
 const engine = new AudioEngine(),
   ctx = engine.context;
 const player = engine.register(new LivePlayer(ctx, { keylock: false }));
 const jog = scratch(player, canvas, engine);
-const fx = await effects(ctx, (n) => engine.register(n)).catch((error) => {
-  hint.textContent = "Audio unavailable. Open over HTTPS or localhost.";
-  throw error;
-});
-player.connect(fx.bus);
-fx.master.connect(ctx.destination);
+const loader = engine.register(new WavePlayer(ctx));
+const status = loadingStatus(loader);
+const fxReady = effects(ctx, (n) => engine.register(n));
 window.addEventListener("pagehide", (e) => {
   if (!e.persisted) engine.dispose();
 });
-$("#vol").oninput = (e) => fx.master.params.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.02);
 let buffer,
   rate = 1,
   wave = [],
-  loading = 0;
-for (const b of $("nav").children) b.disabled = false;
-$("nav button").click();
+  loading = 0,
+  queued = false;
 const clock = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 function icon() {
-  play.setAttribute("aria-label", player.cells.playing.value ? "Pause" : "Play");
-  play.innerHTML = '<svg viewBox="0 0 20 20"><path d="' + (player.cells.playing.value ? "M4 2h4v16H4zM12 2h4v16h-4z" : "M5 2v16l13-8z") + '"/></svg>';
+  play.setAttribute("aria-label", queued ? "Cancel queued playback" : player.cells.playing.value ? "Pause" : "Play");
+  play.innerHTML =
+    '<svg viewBox="0 0 20 20"><path d="' + (queued || player.cells.playing.value ? "M4 2h4v16H4zM12 2h4v16h-4z" : "M5 2v16l13-8z") + '"/></svg>';
 }
 icon();
 function stop() {
@@ -76,7 +69,15 @@ async function start() {
   player.play();
   icon();
 }
-play.onclick = () => (player.cells.playing.value ? stop() : start());
+play.onclick = () => {
+  if (!buffer) {
+    queued = !queued;
+    if (queued) void engine.resume();
+    icon();
+    return;
+  }
+  return player.cells.playing.value ? stop() : start();
+};
 seek.oninput = () => {
   if (buffer) player.seek(+seek.value * player.duration);
 };
@@ -86,13 +87,18 @@ document.onkeydown = (e) => {
     play.click();
   }
 };
-async function load(data, name, filename, cue = 0) {
+async function select(track) {
+  const { file, title, cue = 0 } = track;
   const id = ++loading;
-  hint.style.opacity = 1;
-  hint.textContent = "Loading audio…";
+  status.begin(title);
+  if (!buffer) {
+    $("#track").textContent = title;
+    play.disabled = false;
+  }
   try {
-    const [audio] = await Promise.all([data, player.ready]);
+    await Promise.all([loader.load(file), ready]);
     if (id !== loading) return;
+    const audio = loader.buffer;
     const pcm = audio.getChannelData(0),
       peaks = [];
     for (let i = 0; i < 1800; i++) {
@@ -114,25 +120,25 @@ async function load(data, name, filename, cue = 0) {
     player.setLoop({ start: 0, end: audio.duration });
     if (cue > 0 && cue < audio.duration) player.seek(cue);
     buffer = audio;
-    play.disabled = false;
-    catalog.mark(filename);
-    if (resume) await start();
-    $("#track").textContent = name;
+    seek.disabled = false;
+    catalog.mark(file);
+    const shouldPlay = resume || queued;
+    queued = false;
+    if (shouldPlay) void start();
+    $("#track").textContent = title;
     $("#end").textContent = clock(audio.duration);
-    hint.textContent = guide;
+    status.done();
   } catch {
-    if (id === loading) hint.textContent = "Could not load audio. Try another track.";
+    if (id !== loading) return;
+    play.disabled = !buffer;
+    status.failed(() => select(track));
   }
 }
-const select = ({ file, title, cue }) => load(loadAudioBuffer(ctx, file), title, file, cue);
-const catalog = await library(select, file);
+const ready = Promise.all([stageReady, fxReady, player.ready]);
+const catalog = library(select, file);
 select(catalog.initial);
 function openLocalSong(song) {
-  if (!song) return;
-  load(
-    song.arrayBuffer().then((bytes) => ctx.decodeAudioData(bytes)),
-    song.name.replace(/\.[^.]*$/, ""),
-  );
+  if (song) select({ file: song, title: song.name.replace(/\.[^.]*$/, "") });
 }
 file.onchange = () => {
   openLocalSong(file.files[0]);
@@ -149,6 +155,14 @@ window.addEventListener("drop", (event) => {
   document.querySelector("dialog[open]")?.close();
   openLocalSong(song);
 });
+const [{ stage }, fx] = await ready;
+const view = stage(canvas);
+player.connect(fx.bus);
+fx.master.connect(ctx.destination);
+fx.master.params.gain.value = +$("#vol").value;
+$("#vol").oninput = (e) => fx.master.params.gain.setTargetAtTime(+e.target.value, ctx.currentTime, 0.02);
+for (const b of $("nav").children) b.disabled = false;
+$("nav button").click();
 const N = 96,
   arr = () => new Float64Array(N + 1),
   y = arr(),
@@ -254,7 +268,7 @@ function frame(ms) {
   const motion = jog.tick(ms, hand, rate, D);
   slide = motion.slide;
   if (player.cells.playing.value && !player.cells.scrubbing.value) player.params.rate.setTargetAtTime(rate, ctx.currentTime, 0.014);
-  if (buffer && hint.textContent === t(guide)) hint.style.opacity = hand ? 0 : 1;
+  if (buffer) hint.style.opacity = hand ? 0 : 1;
   const p = buffer ? position / buffer.duration : 0;
   seek.value = p;
   $("#now").textContent = clock(position);

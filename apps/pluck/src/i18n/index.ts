@@ -18,8 +18,13 @@ export const t = instrumentLanguage({
     "Hold to stop · Scratch sideways · Pull up or down": "按住停格　左右搓碟　上下拉音高",
     "Audio unavailable. Open over HTTPS or localhost.": "音效載入失敗，請用 localhost 重新整理",
     Paused: "Ⅱ 暫停",
+    "Cancel queued playback": "取消載入後播放",
     Pause: "暫停",
     Play: "播放",
+    "Downloading…": "下載中…",
+    "Reading file…": "讀取檔案中…",
+    "Decoding…": "解碼中…",
+    Retry: "重試",
     "Loading audio…": "正在讀取音訊…",
     "Could not load audio. Try another track.": "讀取失敗，請換一個音檔",
     "Choose track": "選歌",
@@ -47,7 +52,5 @@ export const t = instrumentLanguage({
     Switch: "換音色",
     "Pick a liquid to change the sound. Use Tracks to choose a song or open your own file.":
       "點下方的液體換音效。點「換一首歌」選歌或打開自己的音檔。",
-    "Music playground": "音樂試玩",
-    "Local files stay in your browser.": "本機音檔只在瀏覽器播放。",
   },
 });
