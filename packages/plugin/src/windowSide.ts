@@ -5,6 +5,7 @@ import { toPosition, type Heard, type Side } from "./openPlugin";
 export interface WindowPort {
   post(line: string): void;
   listen(on: (message: FromPlugin) => void): void;
+  dispose?(): void;
 }
 /** One message of the plugin; only what changed is there. */
 export interface FromPlugin {
@@ -32,6 +33,28 @@ interface PluginWindow {
 }
 export function windowPort(): WindowPort | undefined {
   const w = globalThis as unknown as PluginWindow;
+  if (typeof document !== "undefined" && document.querySelector('meta[name="audiorective-webclap"]') && window.parent !== window) {
+    const origin = document.referrer ? new URL(document.referrer).origin : location.origin;
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const post = (line: string) => window.parent.postMessage(encoder.encode(line), origin);
+    let receive: ((message: FromPlugin) => void) | undefined;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== origin || !(event.data instanceof ArrayBuffer)) return;
+      receive?.(JSON.parse(decoder.decode(event.data)));
+    };
+    window.addEventListener("message", onMessage);
+    // Ask for deltas outside process(), at the same cadence as the desktop webviews.
+    const timer = window.setInterval(() => post("?"), 33);
+    return {
+      post,
+      listen: (on) => void (receive = on),
+      dispose() {
+        window.removeEventListener("message", onMessage);
+        window.clearInterval(timer);
+      },
+    };
+  }
   const edge = w.chrome?.webview;
   if (edge && globalThis.location?.href === "https://audiorective.invalid/editor") {
     let receive: ((message: FromPlugin) => void) | undefined;
@@ -113,6 +136,9 @@ export function windowSide(plugin: Plugin, port: WindowPort, heard: Heard, value
     },
     record: (seconds) => port.post(`R ${seconds}`),
     start: async () => {},
-    dispose: () => port.listen(() => {}),
+    dispose: () => {
+      port.listen(() => {});
+      port.dispose?.();
+    },
   };
 }

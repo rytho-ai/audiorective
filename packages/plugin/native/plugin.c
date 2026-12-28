@@ -395,6 +395,9 @@ static const clap_plugin_state_t STATE = {st_save, st_load};
 
 /* ---- the window */
 #ifdef VIEW
+#ifdef AR_WEBCLAP
+#include "view_webclap.h"
+#endif
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static char *b64_put(char *w, const unsigned char *d, size_t n) {
   uint32_t acc = 0; int bits = 0;
@@ -504,7 +507,9 @@ static bool g_set(const clap_plugin_t *p, uint32_t w, uint32_t h) { (void)p; ret
 static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) {
   SELF;
   if (!w || !g_api(p, w->api, false)) return false;
-#ifdef __APPLE__
+#ifdef AR_WEBCLAP
+  const uintptr_t parent = 0;
+#elif defined(__APPLE__)
   const uintptr_t parent = (uintptr_t)w->cocoa;
 #elif defined(_WIN32)
   const uintptr_t parent = (uintptr_t)w->win32;
@@ -535,6 +540,9 @@ static const void *extension(const clap_plugin_t *p, const char *id) {
   if (!strcmp(id, CLAP_EXT_STATE)) return &STATE;
   if (!strcmp(id, CLAP_EXT_TAIL)) return &TAIL;
 #ifdef VIEW
+#ifdef AR_WEBCLAP
+  if (!strcmp(id, CLAP_EXT_WEBVIEW)) return &WEBVIEW;
+#endif
   if (!strcmp(id, CLAP_EXT_GUI)) return &GUI;
 #endif
   return NULL;

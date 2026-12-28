@@ -95,13 +95,13 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 ## What a build needs
 
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
-- WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
+- WebCLAP: use Zig 0.17.1. Zig 0.14.1 and 0.15.2 reject the required `--growable-table` linker flag. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
 - Windows x64: run the build in an x64 Native Tools Command Prompt for Visual Studio 2022 with the Windows SDK, Ninja, CMake and LLVM (clang-cl) on PATH. A window uses the Microsoft Edge WebView2 Runtime on the musician’s computer. The build fetches the pinned WebView2 SDK and links the loader statically.
 - A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
 
 ## Build an installer for your plugin
 
-Add `--installer` to the build command above. From Node, use `await buildPlugin({ entry: "plugin.ts", formats: ["vst3", "clap"], installer: true, outDir: "release" })`. The last returned path is the installer. Only this plugin’s selected desktop formats and notices go into it. WebCLAP stays separate.
+Add `--installer` to the build command above. From Node, use `await buildPlugin({ entry: "plugin.ts", formats: ["vst3", "clap"], installer: true, outDir: "release" })`. The last returned path is the installer. Only this plugin’s selected desktop formats and notices go into it. WebCLAP stays separate. Serve the whole `.wclap` directory, including `ui/index.html` when the instrument defines a window. A [WebCLAP host](./host.md) with `clap.webview/3` support can mount that page and exchange notes, levels and knob changes with the instrument.
 
 - On macOS, `<name>-<version>-macOS.pkg` installs in the current user’s `~/Library/Audio/Plug-Ins`. Include `au` in the formats if you have set the AU codes.
 - On Windows x64, install NSIS 3 in its default location or put `makensis.exe` on PATH. `<name>-<version>-Windows-x64.exe` installs for all users under Common Files in the VST3 and/or CLAP folders. A plugin with a window needs internet during packaging to fetch Microsoft’s WebView2 setup program. Setup also needs internet if the runtime is missing.
