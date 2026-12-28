@@ -277,19 +277,18 @@ h1 small {
 .phone #stage {
   isolation: isolate;
   overflow: hidden;
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto 96px;
+  grid-template-rows: 44px minmax(0, 1fr) 52px 96px;
 }
 .phone.out #stage {
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto auto 96px;
+  grid-template-rows: 44px minmax(0, 1fr) auto auto auto 52px 96px;
 }
 .phone #keys {
-  gap: 4px;
+  gap: 7px;
   width: 100%;
 }
-.phone #keys button,
-.phone .tempo {
+.phone #keys button {
   height: 81px;
-  font-size: clamp(10px, 3vw, 14px);
+  font-size: clamp(13px, 3.7vw, 16px);
   min-width: 0;
 }
 .phone #keys svg {
@@ -302,7 +301,8 @@ h1 small {
 }
 .phone #tip {
   left: 50%;
-  bottom: calc(178px + env(safe-area-inset-bottom));
+  grid-area: room;
+  bottom: 4px;
   max-width: 94%;
   width: max-content;
 }
@@ -317,10 +317,66 @@ h1 small {
 .phone #stage > h1 small {
   margin-left: 4px;
 }
-.phone #more > button {
-  height: 30px;
-  min-width: 30px;
-  padding: 0 8px;
+.phone #more {
+  width: 100%;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.phone #more #timing {
+  display: flex;
+  background: none;
+  box-shadow: none;
+  gap: 4px;
+}
+.phone #timing:has(> .tempo[hidden]) {
+  display: none !important;
+}
+.phone #timing > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cream);
+  box-shadow: 0 0 0 1px var(--line);
+  width: 44px;
+  height: 40px;
+  border-radius: 16px;
+  flex: none;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  font-size: 11px;
+}
+.phone #timing .pace {
+  font-size: 15px;
+}
+.phone #timing .tempo {
+  width: 55px;
+}
+.phone #timing .tempo small {
+  font-size: 10px;
+}
+.phone #timing button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+@media (max-width: 390px) {
+  .phone #more {
+    gap: 4px;
+  }
+  .phone #more > button {
+    padding: 0 6px;
+    min-width: 36px;
+  }
+  .phone #timing > * {
+    width: 36px;
+  }
+  .phone #timing .tempo {
+    width: 44px;
+  }
+  .phone #stage > h1 {
+    font-size: clamp(20px, 6vw, 24px);
+  }
 }
 .phone #snacks {
   padding: 3px;
@@ -330,10 +386,9 @@ h1 small {
 }
 @media (max-height: 620px) {
   .phone.out #stage {
-    grid-template-rows: 34px 38px minmax(0, 1fr) auto auto auto 72px;
+    grid-template-rows: 40px minmax(0, 1fr) auto auto auto 46px 72px;
   }
-  .phone #keys button,
-  .phone .tempo {
+  .phone #keys button {
     height: 64px;
   }
 }
@@ -345,7 +400,8 @@ h1 small {
 }
 .phone #room {
   align-items: flex-end;
-  padding-bottom: clamp(6px, 4vh, 48px);
+  --lift: clamp(6px, 4vh, 48px);
+  padding-bottom: var(--lift);
 }
 .phone .stage {
   width: 100%;
@@ -363,38 +419,22 @@ h1 small {
   height: 1300px;
   width: 320%;
 }
-.phone #tip {
-  bottom: calc(184px + env(safe-area-inset-bottom));
-}
-.phone.out #tip {
-  bottom: calc(332px + env(safe-area-inset-bottom));
-}
 .phone #room:before {
   display: block;
-  bottom: calc(clamp(6px, 4vh, 48px) + 1%);
+  bottom: calc(var(--lift) + 1%);
   height: 6%;
   width: 85%;
   left: 7.5%;
 }
-.phone #keys .pace {
-  font-size: clamp(13px, 4vw, 18px);
-}
+
 #bypass svg {
   fill: none;
 }
 .phone:not(.out) #room {
-  padding-bottom: clamp(18px, 10vh, 125px);
+  --lift: clamp(18px, calc((100dvh - 240px - 77vw) * 0.48), 25dvh);
 }
-.phone:not(.out) #room:before {
-  bottom: calc(clamp(18px, 10vh, 125px) + 1%);
-}
-@media (max-height: 680px) {
-  .phone:not(.out) #room {
-    padding-bottom: 3vh;
-  }
-  .phone:not(.out) #room:before {
-    bottom: 4vh;
-  }
+.phone.color:not(.out) #room {
+  --lift: clamp(18px, calc((100dvh - 240px - 58vw) * 0.48), 28dvh);
 }
 .phone #room {
   pointer-events: auto;

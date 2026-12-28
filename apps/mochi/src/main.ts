@@ -5,6 +5,7 @@ import { language } from "./i18n";
 import plugin from "./plugin";
 import { FLAVOURS, shake, type Flavour } from "./presets";
 import { FEET, Rabbit, SNACK_COLORS, TALL, WIDE } from "./rabbit";
+import { phoneControls } from "./controls";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, peaksOf, readSound, readTake, type Own } from "./sound";
 import { asApp, type Did } from "./web";
@@ -131,7 +132,6 @@ addEventListener("pointerup", (e) => {
 addEventListener("pointercancel", (e) => pressed.delete(e.pointerId));
 // its menu has nothing for an instrument, and takes away the end of the press
 stage.oncontextmenu = (e) => e.preventDefault();
-$("knobs").onclick = () => $("knobs").setAttribute("aria-expanded", String(document.documentElement.classList.toggle("out")));
 new ResizeObserver(fit).observe($("room"));
 addEventListener("resize", fit);
 fit();
@@ -492,6 +492,7 @@ mochi.notes.subscribe((list) => {
   rabbit.notes([...list]);
 });
 if (app) {
+  upright.addEventListener("change", phoneControls());
   asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
   Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
 }

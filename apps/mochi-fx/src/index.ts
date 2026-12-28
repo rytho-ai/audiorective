@@ -1,4 +1,5 @@
 // The two effect pages share the instrument frame, transport, gesture bindings and preset history.
+import { phoneControls } from "../../mochi/src/controls";
 import { drawSnack } from "../../mochi/src/snacks";
 import { clamp, icon, rabbit } from "./rabbit";
 import { deck } from "./audio";
@@ -275,7 +276,6 @@ export function mount({ kind, url, labels, presets }: App) {
     void room.offsetWidth;
     $("#room").classList.add("shaking");
   };
-  $("#knobs").onclick = () => $("#knobs").setAttribute("aria-expanded", String(document.documentElement.classList.toggle("out")));
   $("#lang").onclick = () => {
     lang = lang ? 0 : 1;
     paint();
@@ -418,6 +418,25 @@ export function mount({ kind, url, labels, presets }: App) {
     $("#run").setAttribute("aria-pressed", String(playing));
   }
   $("#run").onclick = () => transport(!playing);
+  // Reuse the actual controls, keeping the current tempo and bar length on rotation.
+  const closeSources = phoneControls();
+  const timing = document.createElement("div");
+  timing.id = "timing";
+  const lengthButtons = color ? [] : $$(".choice");
+  const tempoControl = $(".tempo");
+  function placeTiming() {
+    closeSources();
+    if (phone.matches) {
+      timing.append(...lengthButtons, tempoControl);
+      $("#more").prepend(timing);
+    } else {
+      $("#run").after(...lengthButtons);
+      $("#keys").append(tempoControl);
+      timing.remove();
+    }
+  }
+  phone.addEventListener("change", placeTiming);
+  placeTiming();
   const tempo = $<HTMLInputElement>(".tempo input");
   tempo.onchange = () => {
     bpm = Math.round(clamp(Number(tempo.value) || 88, 50, 190));
@@ -515,7 +534,8 @@ export function mount({ kind, url, labels, presets }: App) {
     $("#shape h2").textContent = labels.groups[lang].split(" ")[1];
     $("#shake span").textContent = copy.shake[lang];
     $<HTMLButtonElement>("#back").title = copy.undo[lang];
-    $("#knobs span").textContent = copy.knobs[lang];
+    $("#knobs span").textContent = copy.controls[lang];
+    $("#knobs .done").textContent = copy.done[lang];
     $(".tempo").hidden = color && part === 4;
     $$(".choice").forEach((el, i) => {
       el.innerHTML = color
@@ -539,7 +559,9 @@ export function mount({ kind, url, labels, presets }: App) {
   function table() {
     if (!phone.matches) return;
     const box = room.getBoundingClientRect();
-    const factor = Math.min(color ? 1.09 : 1.18, $("#room").clientHeight / box.height);
+    const available = box.bottom - $("#room").getBoundingClientRect().top;
+    if (!box.height) return;
+    const factor = Math.min(color ? 1.09 : 1.18, available / box.height);
     room.style.setProperty("--scale", String(factor));
     $stage.style.setProperty("--table", box.bottom - $stage.getBoundingClientRect().top - box.height * factor * 0.17 + "px");
   }

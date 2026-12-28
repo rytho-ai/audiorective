@@ -92,7 +92,8 @@ export const MESSAGES: Record<string, string> = {
   Flavour: "口味",
   "Previous flavour": "上一個口味",
   "Next flavour": "下一個口味",
-  Knobs: "旋鈕",
+  Controls: "調整",
+  Done: "完成",
   "Mochi the rabbit. Drag its body to pick a place in the sound; pull its ears to change the grains":
     "兔子 Mochi。在牠身上拖曳，選聲音的位置；拉耳朵，改變顆粒",
   "Fresh Mochi": "現做麻糬",

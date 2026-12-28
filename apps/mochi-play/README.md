@@ -4,6 +4,8 @@ Pull the long ear and let it spring back. Hold 1, 2 or 3 for Freeze, Repeat or R
 
 Start a built-in loop or drop an audio file onto the page. Tap the power button to hear the original. Press Record to start a take, then Save to download a stereo WAV. A take ends after two minutes.
 
+On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for the knobs, recording, loop length, tempo and other settings.
+
 [Open Mochi Play](https://audiorective.rytho.ai/showroom/apps/mochi-play/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Mochi Play with its effect controls](../web/public/showroom/thumbs/app-mochi-play.jpg)

@@ -4,6 +4,8 @@ Choose Tape, Vinyl or Dust, then drag the rabbit to adjust warmth and pitch drif
 
 Start a built-in loop or drop an audio file onto the page. Tap the power button to hear the original. Press Record to start a take, then Save to download a stereo WAV. A take ends after two minutes.
 
+On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for the knobs, recording, tempo and other settings.
+
 [Open Mochi Color](https://audiorective.rytho.ai/showroom/apps/mochi-color/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![Mochi Color with its effect controls](../web/public/showroom/thumbs/app-mochi-color.jpg)

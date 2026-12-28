@@ -5,7 +5,7 @@ export const copy = {
   recordError: ["Recording unavailable", "此瀏覽器無法錄音"],
   saved: ["WAV saved", "已匯出 WAV"],
   saving: ["Tap Record again to save · 2 min max", "再按一次儲存錄音，最長兩分鐘"],
-  intro: ["Choose a sound on the left, or drop in a file.\n\n", "選擇一個音源或直接拖入音檔。\n\n"],
+  intro: ["Choose a sound or drop in a file.\n\n", "選擇一個音源或直接拖入音檔。\n\n"],
   guide: [
     "\n\nDrag knobs vertically. Double-click to reset. Shake picks new settings. Tap the power icon to compare. Record again to save.",
     "\n\n上下拖旋鈕調整，雙擊還原。搖一搖隨機變化，電源鍵切換原音。再按一次錄音即可下載。",
@@ -24,7 +24,8 @@ export const copy = {
   enableEffect: ["Enable effect", "開啟效果"],
   shake: ["Shake", "搖一搖"],
   undo: ["Undo", "還原"],
-  knobs: ["Knobs", "旋鈕"],
+  controls: ["Controls", "調整"],
+  done: ["Done", "完成"],
   bar: ["bar", "小節"],
   holdToPlay: ["Hold to play · ", "按住使用 · "],
 } as const;

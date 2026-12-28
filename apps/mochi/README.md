@@ -4,6 +4,8 @@ A jelly rabbit that eats sounds and sings them back in grains. Hold a key, drag 
 
 The same instrument builds as a VST3, AU or WebCLAP plugin, with this page as its window.
 
+On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for the knobs, recording, language, help and MIDI when supported.
+
 [Open Mochi](https://audiorective.rytho.ai/showroom/apps/mochi/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
 ![A round pink rabbit with knobs beside it and a small piano below](../web/public/showroom/thumbs/app-mochi.jpg)
