@@ -51,6 +51,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **host:** A plug-in's editor can send the plug-in more than 1 MB in one message, such as a sound of 10 seconds or more. The host stopped the plug-in with `message too large`, and its track went silent.
 - **daw:** Removing, inserting or undoing a plug-in in front of another one no longer makes a playing track up to 6 dB louder for 0.1 s, with a click. The plug-in behind it got its sound from the old and the new place at once. It now crosses from one to the other.
 - **daw:** Changing the order of plug-ins on a playing track fades the track out and in, about 0.1 s together, instead of a burst. Several changes within 0.1 s, such as a quick Undo and Redo, could leave the track silent; the next change now waits until the one before it has ended, 0.2 s at most.
 - **daw:** Removing the only plug-in of a mono track no longer clicks. The plug-in was taken away before its fade was over.
