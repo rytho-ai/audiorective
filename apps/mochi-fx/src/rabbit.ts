@@ -139,6 +139,7 @@ export function rabbit(
   color: boolean,
   read: () => {
     analyser?: AnalyserNode;
+    meter?: number;
     enabled: boolean;
     warm: number;
     wobble: number;
@@ -181,7 +182,7 @@ export function rabbit(
     return high / 255;
   };
   function updateArt(now: number) {
-    const { analyser, enabled, warm, wobble, activeFX, bpm, beats, choice, mix, wear, playing } = read();
+    const { analyser, meter, enabled, warm, wobble, activeFX, bpm, beats, choice, mix, wear, playing } = read();
     const effect = color ? ["tape", "vinyl", "dust"][choice] : activeFX || "live";
     if (el.dataset.effect !== effect) el.dataset.effect = effect;
     if (color) {
@@ -192,6 +193,11 @@ export function rabbit(
     const dt = clamp((now - previous) / 1000, 0, 0.04);
     previous = now;
     let sum = 0;
+    if (meter !== undefined) {
+      samples.copyWithin(0, 32);
+      samples.fill(meter, 992);
+      sum = 1024 * meter * meter * 0.14;
+    }
     if (analyser) {
       analyser.getFloatTimeDomainData(samples);
       for (const x of samples) sum += x * x;
@@ -212,10 +218,11 @@ export function rabbit(
       sx = 0.88 + 0.22 * warm;
       sy = 1.23 - 0.54 * warm - 0.03 * e;
       skew = Math.sin(now / 244) * wobble * e * 9;
-      if (choice === 2 && analyser) {
-        analyser.getByteFrequencyData(bins);
+      if (choice === 2 && (analyser || meter !== undefined)) {
+        analyser?.getByteFrequencyData(bins);
         a.bits.forEach((bit, j) => {
-          const level = playing && !reduced.matches ? peak(bands[j], bands[j + 1]) : 0;
+          const level =
+            playing && !reduced.matches ? (meter === undefined ? peak(bands[j], bands[j + 1]) : Math.min(1, samples[992 - j * 96] * 2)) : 0;
           bit.setAttribute("d", "M0 0v-" + (6 + Math.round(level * 7) * 5));
         });
       }

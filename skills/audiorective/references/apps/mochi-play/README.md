@@ -8,7 +8,7 @@ The shared [loop deck](https://github.com/rytho-ai/audiorective/blob/main/apps/m
 
 ## How it works
 
-[The page](./src/main.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so both playheads can read a captured beat at the same offset.
+[The panel](./src/panel.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so both playheads can read a captured beat at the same offset.
 
 ## Patterns to Explore
 

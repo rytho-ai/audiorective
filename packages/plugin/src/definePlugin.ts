@@ -97,8 +97,8 @@ export interface PluginDefinition<
   M extends Record<string, AnyModuleType>,
   P extends Record<string, ParamPath<M> | PluginParamOptions<ParamPath<M>>>,
 > {
-  /** `"instrument"`: it is played with notes. */
-  kind: "instrument";
+  /** An instrument takes notes. An effect receives stereo audio from the track. */
+  kind: "instrument" | "effect";
   /** A name of your own in reverse-domain form, `"com.example.mochi"`. DAW projects point at it: never change it after a release. */
   id: string;
   /** What the DAW lists. */
@@ -115,8 +115,15 @@ export interface PluginDefinition<
   modules: M;
   /** Starting values that differ from a module's own. */
   settings?: { [K in keyof M]?: Partial<ValuesOf<ParamSpecs<M[K]>>> } & { keys?: Partial<Record<keyof KeyParamSpecs, number>> };
-  /** The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. */
-  cables: (jacks: { readonly [K in keyof M]: Jacks<M[K]> } & { readonly keys: KeyJacks; readonly out: OutJacks }) => readonly PluginCable[];
+  /** Effects receive stereo audio at input.left and input.right. input.tempo and input.beat carry host BPM and quarter notes modulo four.
+   * The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. */
+  cables: (
+    jacks: { readonly [K in keyof M]: Jacks<M[K]> } & {
+      readonly keys: KeyJacks;
+      readonly input: OutJacks & { tempo: JackRef; beat: JackRef };
+      readonly out: OutJacks;
+    },
+  ) => readonly PluginCable[];
   /** The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release. */
   params: P;
   /** Samples saved with the project. */
@@ -144,7 +151,7 @@ export interface PluginParamInfo {
 }
 /** A checked plugin: what `openPlugin` plays and the build tool turns into a file. */
 export interface Plugin<Params = unknown, Reports = unknown, Data extends string = string, Saved = unknown> {
-  readonly kind: "instrument";
+  readonly kind: "instrument" | "effect";
   readonly id: string;
   readonly name: string;
   readonly vendor: string;
@@ -221,6 +228,7 @@ export function definePlugin<
   if (!Number.isInteger(d.voices) || d.voices < 1 || d.voices > 16) bad(`voices: ${d.voices} is not a whole number from 1 to 16`);
   if (d.version !== undefined && !/^\d+\.\d+\.\d+$/.test(d.version)) bad(`version: "${d.version}" is not like "1.2.3"`);
   for (const k of Object.keys(modules)) {
+    if (k === "input" && d.kind === "effect") bad("modules: input is the track signal");
     if (k === "keys" || k === "out")
       bad(`modules: "${k}" is taken; it is ${k === "keys" ? "where notes arrive" : "the plugin's output"}. Use another name`);
     if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(k)) bad(`modules: "${k}" must be letters and digits, starting with a letter`);
@@ -258,6 +266,7 @@ export function definePlugin<
     });
   const known: Record<string, Record<string, JackRef>> = Object.fromEntries([
     ["keys", refs("keys", KEY_JACKS)],
+    ...(d.kind === "effect" ? [["input", refs("input", ["left", "right", "tempo", "beat"])]] : []),
     ["out", refs("out", OUT_JACKS)],
     ...Object.entries(about).map(([k, a]) => [k, refs(k, Object.keys(a.jacks))]),
   ]);
@@ -271,6 +280,7 @@ export function definePlugin<
   const before = problems.length;
   // a stereo cable is two cables from here on
   const sides = (module: string, direction: "in" | "out"): readonly [string, string] | undefined => {
+    if (module === "input" && d.kind === "effect") return direction === "out" ? OUT_JACKS : undefined;
     if (module === "out") return direction === "in" ? OUT_JACKS : undefined;
     const names: readonly (readonly [string, string])[] = [["left", "right"], direction === "in" ? ["inLeft", "inRight"] : ["outLeft", "outRight"]];
     return names.find((pair) => pair.every((j) => about[module]?.jacks[j]?.direction === direction));
@@ -309,14 +319,25 @@ export function definePlugin<
   if (problems.length === before) {
     const name = (r: JackRef) => `${r.module}.${r.jack}`;
     const voiced = (r: JackRef) =>
-      r.module === "keys" ? !KEY_MONO.includes(r.jack) : r.module === "out" ? false : about[r.module]!.jacks[r.jack]!.voices === true;
+      r.module === "keys"
+        ? !KEY_MONO.includes(r.jack)
+        : r.module === "out" || (d.kind === "effect" && r.module === "input")
+          ? false
+          : about[r.module]!.jacks[r.jack]!.voices === true;
     const into = new Set<string>();
     const seen = new Set<string>();
     for (const [a, b] of cables) {
       const line = `cables: ${name(a)} -> ${name(b)}`;
-      if (a.module === "out" || (a.module !== "keys" && about[a.module]!.jacks[a.jack]!.direction !== "out"))
+      if (d.kind === "effect" && (a.module === "keys" || b.module === "input")) bad(line + ": effects receive track input instead of notes");
+      if (
+        a.module === "out" ||
+        (!(d.kind === "effect" && a.module === "input") && a.module !== "keys" && about[a.module]!.jacks[a.jack]!.direction !== "out")
+      )
         bad(`${line}: a cable starts at an output, and ${name(a)} is an input`);
-      if (b.module === "keys" || (b.module !== "out" && about[b.module]!.jacks[b.jack]!.direction !== "in"))
+      if (
+        b.module === "keys" ||
+        (b.module !== "out" && !(d.kind === "effect" && b.module === "input") && about[b.module]!.jacks[b.jack]!.direction !== "in")
+      )
         bad(`${line}: a cable ends at an input, and ${name(b)} is an output`);
       if (voiced(a) && !voiced(b))
         bad(`${line}: ${name(a)} carries ${d.voices} voices and ${name(b)} takes one signal; mix them with a VoiceMix first`);

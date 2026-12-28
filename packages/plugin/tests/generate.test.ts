@@ -128,3 +128,20 @@ describe("generateSynth", () => {
     expect(() => generateSynth(plugin)).toThrow(/nat: Nat is not a dsp\(\) module/);
   });
 });
+
+it("routes a stereo effect from track input and rejects keyboard cables", () => {
+  const base = { kind: "effect", id: "test.example.track", name: "Track", voices: 1, modules: {}, params: {} } as const;
+  const code = generateSynth(definePlugin({ ...base, cables: ({ input, out }) => [[input, out]] }));
+  expect(code).toContain("#define TRACK_FX 1");
+  expect(code).toContain("s->host_input[0]");
+  expect(code).toContain("s->host_input[1]");
+  expect(() =>
+    definePlugin({
+      ...base,
+      cables: ({ keys, out }) => [
+        [keys.mod, out.left],
+        [keys.mod, out.right],
+      ],
+    }),
+  ).toThrow(/track input/);
+});

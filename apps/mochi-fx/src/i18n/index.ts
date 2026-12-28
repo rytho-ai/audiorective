@@ -1,4 +1,5 @@
 export const copy = {
+  track: ["Play the track in your DAW. Use power to compare. ", "在 DAW 播放音軌，按電源鍵比較原音。"],
   sources: ["Beat Keys Drums Bass Yours", "全曲 電鋼琴 鼓組 貝斯 自己的"],
   audioError: ["Open on localhost or HTTPS for audio", "請從 localhost 或 HTTPS 開啟"],
   fileError: ["Try a WAV or MP3 under 80 MB", "請試試 80 MB 以內的 WAV 或 MP3"],

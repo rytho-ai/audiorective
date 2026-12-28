@@ -1,4 +1,6 @@
 // The two effect pages share the instrument frame, transport, gesture bindings and preset history.
+import type { Plugin } from "@audiorective/plugin";
+import { track } from "./track";
 import { menusSupported, toggleMenu } from "../../instrument-menu";
 import "../../instrument-language.css";
 import { phoneControls, utilityBar } from "../../mochi/src/controls";
@@ -12,6 +14,7 @@ import "./style.css";
 type Pair = readonly [string, string];
 type Preset = [name: string, choice: number, number, number, number, number, number, number];
 interface App {
+  plugin?: Plugin;
   kind: "color" | "play";
   url: string;
   labels: Record<"knobs" | "groups" | "choices" | "note", Pair>;
@@ -22,7 +25,10 @@ const $$ = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s));
 const pct = (v: number) => Math.round(v * 100);
 const scale = [1, 2, 4];
 
-export function mount({ kind, url, labels, presets }: App) {
+export function mount({ kind, url, labels, presets, plugin }: App) {
+  const host = plugin ? track(plugin) : undefined;
+  let receiving = true;
+  document.documentElement.classList.toggle("track", !!host);
   document.documentElement.classList.add(kind);
   document.body.insertAdjacentHTML("afterbegin", panel);
   $("h1 small").textContent = kind;
@@ -50,6 +56,21 @@ export function mount({ kind, url, labels, presets }: App) {
     recording = false,
     enabled = true;
   function sync() {
+    if (host) {
+      if (!receiving)
+        host.write([
+          ...knobs,
+          choice,
+          volume,
+          Number(enabled),
+          bend,
+          ["", "freeze", "repeat", "reverse"].indexOf(activeFX),
+          Number(!!curves.time),
+          Number(!!curves.level),
+          bpm,
+        ]);
+      return;
+    }
     const [a, b, c, d, e, m] = knobs;
     audio.sync(
       volume,
@@ -71,6 +92,7 @@ export function mount({ kind, url, labels, presets }: App) {
     );
   }
   async function transport(go: boolean) {
+    if (host) return;
     playing = go;
     drawTransport();
     if (!go) {
@@ -102,7 +124,7 @@ export function mount({ kind, url, labels, presets }: App) {
     transport(true);
   }
   async function loadFile(input?: File) {
-    if (!input) return;
+    if (!input || host) return;
     const id = ++upload;
     try {
       if (input.size > 80 * 1024 * 1024) throw Error();
@@ -119,6 +141,7 @@ export function mount({ kind, url, labels, presets }: App) {
     }
   }
   async function record() {
+    if (host) return;
     const button = $<HTMLButtonElement>("#rec");
     button.disabled = true;
     if (recording) {
@@ -154,6 +177,7 @@ export function mount({ kind, url, labels, presets }: App) {
   fit();
   const pull = rabbit(room, color, () => ({
     analyser: audio.analyser,
+    meter: host?.level(),
     enabled,
     warm: knobs[0],
     wobble: knobs[1],
@@ -236,6 +260,7 @@ export function mount({ kind, url, labels, presets }: App) {
   function apply(n: number) {
     snapshot();
     flavor = (n + presets.length) % presets.length;
+    host?.saved.set(flavor);
     const p = presets[flavor];
     choice = p[1];
     knobs = p.slice(2) as number[];
@@ -304,7 +329,7 @@ export function mount({ kind, url, labels, presets }: App) {
   };
   $("#help").onclick = () => {
     $("#guide h2").textContent = color ? "Mochi Color" : "Mochi Play";
-    $("#guide p").textContent = copy.intro[lang] + labels.note[lang] + copy.guide[lang];
+    $("#guide p").textContent = host ? copy.track[lang] + labels.note[lang] : copy.intro[lang] + labels.note[lang] + copy.guide[lang];
     $<HTMLDialogElement>("#guide").showModal();
   };
   $("#guide button").onclick = () => $<HTMLDialogElement>("#guide").close();
@@ -493,7 +518,7 @@ export function mount({ kind, url, labels, presets }: App) {
     paint();
     $$(".pad")[i].setAttribute("aria-pressed", "true");
     await transport(true);
-    if (token !== key || !playing) return;
+    if (token !== key || (!host && !playing)) return;
     activeFX = pads[i].toLowerCase();
     pulse++;
     sync();
@@ -577,7 +602,36 @@ export function mount({ kind, url, labels, presets }: App) {
     paintRecord();
     sync();
   }
+  if (host) {
+    playing = true;
+    host.saved.subscribe((n) => {
+      if (Number.isInteger(n) && presets[n]) {
+        flavor = n;
+        showName();
+      }
+    });
+    host.watch((values) => {
+      receiving = true;
+      knobs = values.slice(0, 6);
+      choice = values[6];
+      volume = values[7];
+      enabled = !!values[8];
+      bend = values[9] || 0;
+      activeFX = ["", "freeze", "repeat", "reverse"][values[10]] || "";
+      if (!color) {
+        bpm = values[13];
+        curves = {
+          time: values[11] ? Array.from(host.data.time.value!.samples) : undefined,
+          level: values[12] ? Array.from(host.data.level.value!.samples) : undefined,
+        };
+        $$(".pad").forEach((button, j) => button.setAttribute("aria-pressed", String(values[10] === j + 1)));
+      }
+      paint();
+      receiving = false;
+    });
+  }
   paint();
+  receiving = false;
   // Pin the mobile table to the paws as the control drawer opens.
   function table() {
     if (!phone.matches) return;
@@ -595,6 +649,8 @@ export function mount({ kind, url, labels, presets }: App) {
   return {
     transport,
     elapsed: audio.elapsed,
+    host,
+    getCurves: () => curves,
     status: () => ({ lang, playing, bpm, choice, enabled }),
     selectChoice,
     onDisplay(fn: () => void) {
@@ -603,6 +659,12 @@ export function mount({ kind, url, labels, presets }: App) {
     },
     setCurves(next: typeof curves) {
       curves = next;
+      if (host) {
+        for (const lane of ["time", "level"] as const) {
+          const points = next[lane];
+          if (points && points.some((v, i) => Math.abs(v - (host.data[lane].value?.samples[i] ?? -1)) > 1e-6)) host.data[lane].set(points);
+        }
+      }
       if (enabled || !(next.time || next.level)) return sync();
       enabled = true;
       paint();

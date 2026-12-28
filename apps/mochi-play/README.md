@@ -19,13 +19,19 @@ Both curves share the length selected on the main panel. Switch each on or off s
 
 ![Mochi Play with its effect controls](../web/public/showroom/thumbs/app-mochi-play.jpg)
 
+## Build the VST3
+
+Run `pnpm --filter @audiorective/mochi-play... build`, then `pnpm --filter @audiorective/mochi-play build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-play/dist-plugin` into your VST3 folder.
+
+Insert Mochi Play after a stereo instrument or on an audio track. The DAW supplies the sound, playback and recording. The curves use the host tempo and quarter-note position when available. Without tempo, set Fallback BPM in the host parameter list. The tape stores up to 524288 frames per channel for a held slice.
+
 ## Built with Audiorective
 
 The shared [loop deck](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi-fx/src/audio.ts) uses BufferPlayer from @audiorective/core to loop a decoded buffer. AudioRecorder from @audiorective/recorder captures the output after the limiter. Pass the take to encodeWav from core to save it.
 
 ## How it works
 
-[The page](./src/main.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so both playheads can read a captured beat at the same offset.
+[The panel](./src/panel.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so both playheads can read a captured beat at the same offset.
 
 ## Patterns to Explore
 

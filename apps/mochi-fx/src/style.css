@@ -509,3 +509,23 @@ h1 small {
 .phone #room {
   pointer-events: auto;
 }
+
+/* In the plugin the source, transport and recording belong to the DAW. */
+.track #stage :is(#snacks, #source, #run, #rec, .tempo),
+.track #editor #curve-play {
+  display: none;
+}
+.track #keys {
+  left: 44px;
+  width: 672px;
+  transform: none;
+}
+.track #master {
+  right: 30px;
+}
+.track #room {
+  transform: translateX(-35px);
+}
+.track #stage #keys .choice {
+  flex: 1;
+}

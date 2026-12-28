@@ -10,13 +10,19 @@ On a phone in portrait orientation, tap the current sound to pick another one. O
 
 ![Mochi Color with its effect controls](../web/public/showroom/thumbs/app-mochi-color.jpg)
 
+## Build the VST3
+
+Run `pnpm --filter @audiorective/mochi-color... build`, then `pnpm --filter @audiorective/mochi-color build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-color/dist-plugin` into your VST3 folder.
+
+Insert Mochi Color after a stereo instrument or on an audio track. The DAW supplies the sound, playback and recording. Use the power button to compare with the original track.
+
 ## Built with Audiorective
 
 The shared [loop deck](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi-fx/src/audio.ts) uses BufferPlayer from @audiorective/core to loop a decoded buffer. AudioRecorder from @audiorective/recorder captures the output after the limiter. Pass the take to encodeWav from core to save it.
 
 ## How it works
 
-[The page](./src/main.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so pitch drift and vinyl clicks line up across the stereo image.
+[The panel](./src/panel.ts) supplies eight presets and its own [stereo worklet](./src/processor.js) to the shared panel. The worklet keeps the two channels on one sample counter so pitch drift and vinyl clicks line up across the stereo image.
 
 ## Patterns to Explore
 

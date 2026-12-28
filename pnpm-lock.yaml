@@ -592,9 +592,15 @@ importers:
 
   apps/mochi-color:
     dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
       '@audiorective/mochi-fx':
         specifier: workspace:*
         version: link:../mochi-fx
+      '@audiorective/plugin':
+        specifier: workspace:^
+        version: link:../../packages/plugin
     devDependencies:
       typescript:
         specifier: ^5.9.3
@@ -611,6 +617,9 @@ importers:
       '@audiorective/core':
         specifier: workspace:^
         version: link:../../packages/core
+      '@audiorective/plugin':
+        specifier: workspace:^
+        version: link:../../packages/plugin
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
@@ -627,9 +636,15 @@ importers:
 
   apps/mochi-play:
     dependencies:
+      '@audiorective/core':
+        specifier: workspace:^
+        version: link:../../packages/core
       '@audiorective/mochi-fx':
         specifier: workspace:*
         version: link:../mochi-fx
+      '@audiorective/plugin':
+        specifier: workspace:^
+        version: link:../../packages/plugin
     devDependencies:
       typescript:
         specifier: ^5.9.3

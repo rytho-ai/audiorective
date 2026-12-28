@@ -183,6 +183,14 @@ export function addCurves(app: ReturnType<typeof mount>) {
   function tick() {
     if (!dialog.open) return;
     const { playing, bpm, choice } = app.status();
+    if (app.host) {
+      const clock = app.host.clock();
+      cursor.hidden = clock?.pos === undefined;
+      cursor.style.left = Number(clock?.pos ?? 0) * 100 + "%";
+      get(".lengths span").textContent = edit.bars[app.status().lang] + " · " + Math.round(Number(clock?.bpm ?? bpm));
+      requestAnimationFrame(tick);
+      return;
+    }
     cursor.hidden = !playing;
     if (playing) cursor.style.left = (((app.elapsed() * bpm) / (60 * 2 ** choice)) % 1) * 100 + "%";
     requestAnimationFrame(tick);
@@ -192,5 +200,21 @@ export function addCurves(app: ReturnType<typeof mount>) {
     update();
     tick();
   };
-  app.onDisplay(update);
+  function restore() {
+    if (app.host) {
+      for (const key of ["time", "level"] as const) {
+        const data = app.host.data[key].value?.samples;
+        if (!data) continue;
+        lanes[key] = {
+          data: Array.from(data),
+          enabled: !!app.getCurves()[key],
+          preset: patterns[key].findIndex((set) => set.every((v, i) => Math.abs(v - data[i]) < 1e-6)),
+        };
+      }
+    }
+    update();
+  }
+  app.host?.data.time.subscribe(restore);
+  app.host?.data.level.subscribe(restore);
+  app.onDisplay(restore);
 }
