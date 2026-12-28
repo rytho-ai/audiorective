@@ -56,6 +56,7 @@ The command checks a definition and builds the files a DAW loads.
 audiorective-plugin check plugin.ts                          # can it become a plugin? needs no compiler
 audiorective-plugin build plugin.ts                          # VST3, and an AU too on a Mac
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
+audiorective-plugin build plugin.ts --formats vst3,clap --installer --out release
 ```
 
 `buildPlugin` and `checkPlugin` of `@audiorective/plugin/build` do the same from Node.
@@ -97,6 +98,15 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 - WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
 - Windows x64: run the build in an x64 Native Tools Command Prompt for Visual Studio 2022 with the Windows SDK, Ninja, CMake and LLVM (clang-cl) on PATH. A window uses the Microsoft Edge WebView2 Runtime on the musician’s computer. The build fetches the pinned WebView2 SDK and links the loader statically.
 - A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
+
+## Build an installer for your plugin
+
+Add `--installer` to the build command above. From Node, use `await buildPlugin({ entry: "plugin.ts", formats: ["vst3", "clap"], installer: true, outDir: "release" })`. The last returned path is the installer. Only this plugin’s selected desktop formats and notices go into it. WebCLAP stays separate.
+
+- On macOS, `<name>-<version>-macOS.pkg` installs in the current user’s `~/Library/Audio/Plug-Ins`. Include `au` in the formats if you have set the AU codes.
+- On Windows x64, install NSIS 3 in its default location or put `makensis.exe` on PATH. `<name>-<version>-Windows-x64.exe` installs for all users under Common Files in the VST3 and/or CLAP folders. A plugin with a window needs internet during packaging to fetch Microsoft’s WebView2 setup program. Setup also needs internet if the runtime is missing.
+
+Keep the plugin ID stable across releases. It identifies the macOS receipt and Windows uninstall entry. Both installers are unsigned. Authors handle signing and notarization for distribution with their own credentials.
 
 ## Install Mochi and Draw Synth
 
@@ -317,7 +327,11 @@ A definition with faults throws one `PluginDefinitionError` that lists them all,
 | `The plugin was closed.`                                                                    | An `AbortError`: `done` of a recording when `dispose()` came first              | Nothing to do; the page is gone                                                                              |
 | `…: its default export is not a plugin; write "export default definePlugin({ ... })"`       | The file has no default export, or another one                                  | Export the definition as the default                                                                         |
 | `audiorective-plugin check <plugin.ts> …`                                                   | The command got no file, or a word other than `check` and `build`               | Run one of the two lines it prints                                                                           |
-| `Unknown or empty option …`                                                                 | An option other than `--formats` and `--out`, or one without a value            | Give each its value: `--formats vst3,clap`                                                                   |
+| `Unknown or empty option …`                                                                 | Unknown flag or missing value                                                   | Give `--formats` and `--out` a value. Use `--installer` alone on build.                                      |
+| `An installer needs at least one desktop format`                                            | No desktop format selected                                                      | Include VST3, AU or CLAP                                                                                     |
+| `Installers require macOS or Windows`                                                       | Unsupported build system                                                        | Build on macOS or Windows x64                                                                                |
+| `The installer needs a reverse-domain plugin id and a numeric x.y.z version`                | Invalid receipt details                                                         | Use e.g. `com.example.beep` and `1.0.0`                                                                      |
+| `The plugin name or vendor contains unsupported installer characters`                       | Unsafe filename or installer text                                               | Remove path separators, double quotes, dollar signs, backticks and control characters                        |
 | `There is no format "…"; there is …`                                                        | A name `--formats` does not know                                                | Use `vst3`, `au`, `clap` or `webclap`, with commas and no spaces                                             |
 | `An AU can only be built on a Mac`                                                          | `au` on another system                                                          | Leave it out there                                                                                           |
 | `An AU needs its two codes: …`                                                              | The definition has no `au`                                                      | Add `au: { manufacturer: "Abcd", subtype: "Efgh" }` and never change them after a release                    |

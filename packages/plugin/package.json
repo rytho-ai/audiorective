@@ -13,6 +13,7 @@
   "files": [
     "dist",
     "native",
+    "installers",
     "cli.js",
     "README.md"
   ],

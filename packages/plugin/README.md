@@ -48,7 +48,10 @@ button.onpointerup = button.onpointercancel = () => beep.noteOff(60);
 audiorective-plugin check plugin.ts                          # can it become a plugin? needs no compiler
 audiorective-plugin build plugin.ts                          # VST3, and an AU too on a Mac
 audiorective-plugin build plugin.ts --formats vst3,webclap   # vst3, au, clap, webclap
+audiorective-plugin build plugin.ts --formats vst3,clap --installer --out release
 ```
+
+Add `--installer` to build an unsigned installer alongside your plugin on macOS or Windows x64 (requires NSIS 3 on Windows).
 
 The [guide](https://audiorective.rytho.ai/docs/plugin/) says what the player sends, what a project keeps, what a build needs and what to give along with a plugin. How the C side works is in [native/README.md](native/README.md). [Mochi](https://github.com/rytho-ai/audiorective/tree/main/apps/mochi) is an app and a plugin from one definition.
 

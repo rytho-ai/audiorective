@@ -38,6 +38,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter "@audiorective/plugin..." run build
+      - name: Prepare NSIS
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $compiler)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE) { throw 'Could not install NSIS' }
+          }
       - name: Build VST3 and CLAP
         shell: cmd
         run: |
@@ -47,14 +54,40 @@ jobs:
           set TEMP=D:\tmp
           set TMP=D:\tmp
           node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,clap --out out || exit /b 1
-          node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,clap --out out || exit /b 1
+          node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,clap --out out --installer || exit /b 1
+      - name: Verify a single-author installer independently of the collection
+        run: |
+          $id = 'ai.rytho.audiorective.draw-synth'
+          $installer = (Get-Item "out\Draw Synth-0.0.1-Windows-x64.exe").FullName
+          $setup = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode) { throw 'Single install failed' }
+          $key = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$id"
+          $registration = Get-ItemProperty $key
+          if ($registration.DisplayName -ne 'Draw Synth' -or $registration.Publisher -ne 'Rytho' -or $registration.DisplayVersion -ne '0.0.1') { throw 'Wrong plugin identity' }
+          foreach ($format in 'VST3','CLAP') {
+            $dir = "$env:CommonProgramFiles\$format\$id"
+            if ((Get-ChildItem $dir).Count -ne 2) { throw 'Unexpected file in single installer' }
+            foreach ($suffix in '', '.LICENSES.txt') {
+              $file = "Draw Synth.$format$suffix"
+              if ((Get-FileHash "$dir\$file").Hash -ne (Get-FileHash "out\$file").Hash) { throw "Mismatch: $file" }
+            }
+          }
+          $uninstall = "$env:ProgramFiles\$id\Uninstall.exe"
+          $remove = Start-Process $uninstall -ArgumentList '/S' -Wait -PassThru
+          for ($i=0; ($i -lt 30) -and (Test-Path $uninstall); $i++) { Start-Sleep 1 }
+          if ($remove.ExitCode -or (Test-Path $key) -or (Test-Path $uninstall)) { throw 'Single uninstall failed' }
+          foreach ($format in 'VST3','CLAP') {
+            if (Test-Path "$env:CommonProgramFiles\$format\$id") { throw 'Leftover plugin files' }
+          }
+          Move-Item $installer .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draw-synth-installer
+          path: Draw Synth-*-Windows-x64.exe
+          if-no-files-found: error
       - name: Build and install the Windows package twice
         run: |
           $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          if (!(Test-Path $compiler)) {
-            choco install nsis -y --no-progress
-            if ($LASTEXITCODE) { throw 'Could not install NSIS' }
-          }
           $bootstrapper = "$PWD\out\MicrosoftEdgeWebview2Setup.exe"
           Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrapper
           $signature = Get-AuthenticodeSignature $bootstrapper

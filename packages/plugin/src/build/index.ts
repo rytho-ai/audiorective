@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { build as bundle } from "esbuild";
+import { checkInstaller, makeInstaller } from "./installer";
 import type { Plugin } from "../definePlugin";
 import { generateSynth, noticesOf } from "./generate";
 import { bundlePage, inlinePage, licensesOf } from "./page";
@@ -27,6 +28,8 @@ export interface BuildPluginOptions {
   formats?: readonly PluginFormat[];
   /** Where compiled files are kept between builds. Default: a folder of the system's temporary one. */
   workDir?: string;
+  /** Also make an unsigned installer for the selected desktop formats on macOS or Windows x64. */
+  installer?: boolean;
   /** Told what happens, one line at a time. */
   log?: (line: string) => void;
 }
@@ -104,10 +107,10 @@ async function licenses(plugin: Plugin, root: string, names: readonly (keyof typ
   parts.push(...more);
   return `${plugin.name} contains the work of others. Keep this file with it when you give it to someone.\n${parts.map(([name, text]) => `\n${"-".repeat(80)}\n${name}\n\n${text.trim()}\n`).join("")}`;
 }
-async function run(command: string, args: readonly string[], what: string): Promise<void> {
+async function run(command: string, args: readonly string[], what: string, cwd?: string): Promise<void> {
   const out: string[] = [];
   const code = await new Promise<number | null>((done, fail) => {
-    const c = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const c = spawn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
     c.stdout.on("data", (d) => out.push(String(d)));
     c.stderr.on("data", (d) => out.push(String(d)));
     c.on("error", (e) => fail(new Error(`${what} needs ${command}, which did not start: ${e.message}`)));
@@ -133,6 +136,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   if (formats.includes("au") && !mac) throw new Error("An AU can only be built on a Mac");
   if (formats.includes("au") && !plugin.au)
     throw new Error(`An AU needs its two codes: add au: { manufacturer: "Abcd", subtype: "Efgh" } to the definition of "${plugin.name}"`);
+  if (options.installer) checkInstaller(plugin, formats);
   const outDir = resolve(options.outDir ?? join(dirname(entry), "dist"));
   // cmake keeps to the sources a folder was made for, so another copy of this package gets another one
   const work = resolve(options.workDir ?? join(tmpdir(), "audiorective-plugin", `${plugin.id}-${createHash("sha256").update(native).digest("hex").slice(0, 8)}`));
@@ -255,6 +259,10 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const library: [string, string] = ["The C library of the WebCLAP", await readFile(join(native, "LICENSES-webclap.txt"), "utf8")];
     await put(join(dir, "LICENSES.txt"), await licenses(plugin, root, ["clap"], [...inPage, library]));
     await place(dir);
+  }
+  if (options.installer) {
+    log("packaging installer");
+    made.push(await makeInstaller(plugin, desktop, home, outDir, run));
   }
   return made;
 }
