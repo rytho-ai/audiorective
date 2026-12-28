@@ -16,7 +16,8 @@ export const shell = {
   "agent.start.line": "複製的是這一行：",
   "agent.stop": "中斷",
   "agent.advanced": "進階",
-  "agent.start.prompt": "用 staffroom 工具讀我瀏覽器裡開著的樂譜，再簡單告訴我裡面有什麼。",
+  "agent.start.prompt":
+    "用 staffroom 工具讀我瀏覽器裡開著的樂譜，再簡單告訴我裡面有什麼。工具要等我在瀏覽器按允許後才會出現；如果還沒看到，請等 15 秒再找一次，最多一分鐘。",
   "settings.agent.origin": "目前的網址是 {origin}。relay 預設只接受 localhost 的連線。使用其他網址時，上方的指令會自動加上 --allow-origin。",
   "top.you": "你",
   "boot.app": "正在載入 Staffroom…",
