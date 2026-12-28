@@ -5,6 +5,8 @@ export const t = instrumentLanguage({
   defaultLanguage: "en",
   labels: { en: "Language", zh: "語言", name: "繁體中文", short: "繁中" },
   messages: {
+    "PLUCK · Switch to pixel art": "PLUCK · 切換到像素風格",
+    "PLUCK · Switch to glass": "PLUCK · 切換到玻璃風格",
     Water: "清水",
     Honey: "蜂蜜",
     Mercury: "水銀",

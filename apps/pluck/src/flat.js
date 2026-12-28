@@ -1,12 +1,13 @@
 export function stage(canvas) {
   const g = canvas.getContext("2d");
   return {
-    resize(w, h, d) {
+    resize(w, h, d, pixel) {
+      if (pixel) d = w < 600 ? 0.62 : 0.34;
       canvas.width = w * d;
       canvas.height = h * d;
       g.setTransform(d, 0, 0, d, 0, 0);
     },
-    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, flow, id, slide }) {
+    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, flow, id, slide, pet }) {
       const clamp = (x, l, h) => Math.max(l, Math.min(h, x));
       const grad = (a, b, stops) => {
         let f = g.createLinearGradient(0, a, 0, b);
@@ -17,18 +18,31 @@ export function stage(canvas) {
         g.save();
         g.translate(x, H / 2);
         g.scale(dir, 1);
-        const metal = grad(-R * 1.17, R * 1.17, [
-          [0, "#13171e"],
-          [0.035, "#a2abba"],
-          [0.09, "#303e4a"],
-          [0.19, "#828b96"],
-          [0.29, "#363c43"],
-          [0.49, "#181b21"],
-          [0.71, "#06090d"],
-          [0.88, "#333840"],
-          [0.96, "#626974"],
-          [1, "#11151c"],
-        ]);
+        const metal = grad(
+          -R * 1.17,
+          R * 1.17,
+          pet
+            ? [
+                [0, "#33205e"],
+                [0.18, "#fff2ca"],
+                [0.28, "#ffb6cb"],
+                [0.59, "#fc87b7"],
+                [0.78, "#c056a6"],
+                [1, "#342054"],
+              ]
+            : [
+                [0, "#13171e"],
+                [0.035, "#a2abba"],
+                [0.09, "#303e4a"],
+                [0.19, "#828b96"],
+                [0.29, "#363c43"],
+                [0.49, "#181b21"],
+                [0.71, "#06090d"],
+                [0.88, "#333840"],
+                [0.96, "#626974"],
+                [1, "#11151c"],
+              ],
+        );
         function ring(a, w, r, c) {
           g.fillStyle = c;
           g.beginPath();
@@ -60,7 +74,12 @@ export function stage(canvas) {
         const w = wave[Math.floor(((((u - slide) % 1) + 1) % 1) * (wave.length - 1))] || 0;
         const swirl = 0.105 * Math.sin(u * 18 - flow * 2) + 0.062 * Math.sin(u * 33 + flow * 2.6);
         const raw = clamp(0.25 - w * (0.79 + power * 0.5) + swirl + Math.tanh((mix(water, u) - h * 0.35) / R) * 0.49, -0.88, 0.84);
-        points.push({ x, y: H / 2 + h, r, level: raw });
+        let level = raw;
+        if (pet) {
+          const dist = (Math.abs(u - pet.x) * D) / R;
+          level += (-pet.arc + 0.18 * dist * dist - raw) * Math.exp(-((dist / 1.24) ** 6));
+        }
+        points.push({ x, y: H / 2 + h, r, level });
       }
       function line(f, c, width, blur = 0) {
         g.beginPath();
@@ -146,6 +165,13 @@ export function stage(canvas) {
       g.arc(a.x, a.y + a.level * a.r, 4, 0, 7);
       g.fill();
       g.shadowBlur = 0;
+      if (pet) {
+        g.imageSmoothingEnabled = false;
+        for (let i = 0; i < 26; i++) {
+          const q = points[Math.round(n * (pet.x + ((i - 12.5) * R * 0.067) / D))];
+          if (q) g.drawImage(pet.face, i, 0, 1, 12, q.x - R * 0.034, q.y - 0.29 * q.r, R * 0.067 + 1, 0.87 * q.r);
+        }
+      }
       cap(L, 1);
       cap(W - L, -1);
     },

@@ -1,3 +1,5 @@
+import { spirit } from "./spirit";
+import { pixelDrop, pixel, switchLook } from "./pixel";
 import { scratch } from "./scratch.js";
 import { library } from "./library.js";
 import { effects } from "./fx.js";
@@ -25,7 +27,17 @@ let m;
 materials.forEach((a, i) => {
   const b = document.createElement("button");
   b.disabled = true;
-  b.innerHTML = materialIcon(i) + a[0] + "<small>" + ["Clean", "Wobble", "Metallic", "Crunch", "Echo"][i] + "</small>";
+  b.innerHTML =
+    materialIcon(i) +
+    '<i aria-hidden="true" style="--c:' +
+    a[1] +
+    '">' +
+    pixelDrop(i) +
+    "</i>" +
+    a[0] +
+    "<small>" +
+    ["Clean", "Wobble", "Metallic", "Crunch", "Echo"][i] +
+    "</small>";
   $("nav").append(b);
   b.onclick = () => {
     fx.choose(i);
@@ -178,11 +190,18 @@ let slide = 0,
   hand = null,
   activeIndex = 48,
   power = 0;
+const toggle = $("#look");
+const animate = spirit();
+toggle.onclick = () => {
+  switchLook();
+  resize();
+};
+toggle.disabled = false;
 function resize() {
   W = canvas.clientWidth;
   H = canvas.clientHeight;
   const dpr = Math.min(2, devicePixelRatio);
-  view.resize(W, H, dpr);
+  view.resize(W, H, dpr, pixel);
   L = Math.min(W * 0.145, Math.max(70, W * 0.113));
   D = W - 2 * L;
   R = Math.min(H * 0.15, Math.max(23, W * 0.049));
@@ -275,7 +294,7 @@ function frame(ms) {
   $("#rate").textContent =
     motion.speed === 0 ? "Paused" : (motion.speed < 0 ? "◀ " : motion.mode === "scratch" ? "▶ " : "") + Math.abs(motion.speed).toFixed(2) + " ×";
   flow += Math.min(0.09, dt) * m[5] * (hand?.scratching ? hand.spin * 4 : (player.cells.playing.value ? 1.38 : 0.77) * rate);
-  view.draw({
+  const state = {
     t: ms / 1000,
     p,
     W,
@@ -292,7 +311,9 @@ function frame(ms) {
     flow,
     id: materials.indexOf(m),
     slide,
-  });
+  };
+  if (pixel) state.pet = animate(state, hand);
+  view.draw(state);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

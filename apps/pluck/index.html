@@ -2,13 +2,14 @@
 <html lang="en" translate="no">
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>PLUCK · audiorective</title>
   <link rel="stylesheet" href="./src/style.css" />
+  <div id="sky" aria-hidden="true"></div>
   <main>
     <header>
-      <div class="title">
+      <button type="button" id="look" class="title" aria-label="PLUCK · Switch to pixel art" disabled>
         <svg viewBox="0 0 36 36">
           <path d="M2 19Q6 3 10 18T18 18T26 18T34 17" fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" /></svg
         >PLUCK <small>by audiorective</small>
-      </div>
+      </button>
       <div id="rate"></div>
       <div class="tools">
         <button id="how" aria-haspopup="dialog">How to play</button

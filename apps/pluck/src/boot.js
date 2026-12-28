@@ -1,5 +1,7 @@
 import "./i18n";
+import { restoreLook } from "./pixel";
 import { installGuide } from "../../play-guide";
+restoreLook();
 installGuide("pluck", "#play", "Play track");
 const panel = document.querySelector("#instructions");
 const loading = document.querySelector("#loading");
