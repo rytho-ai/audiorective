@@ -12,7 +12,7 @@ const QUANTUM = 128;
 const PAGES_PER_MB = 16; // WebAssembly memory pages of 64 KiB
 const EVENT_SLOT = 48; // bytes per input event slot (the largest event we send, clap_event_param_value)
 const MAX_EVENTS = 512;
-const SCRATCH_BYTES = 1 << 20; // for page messages and state blobs
+const SCRATCH_BYTES = 1 << 20; // for page messages; a larger one, such as a sound the page imports, makes it grow
 
 const STATE_SETTLE_QUANTA = 1024;
 const RAMP_STEP = 32; // frames between the value events of a parameter ramp
@@ -258,6 +258,7 @@ class ClapHost extends AudioWorkletProcessor {
     this.noteEffect = false;
     this.notesOut = []; // the note effect's output of the current call, [{offset, on, channel, key, velocity} | {offset, midi}]
     this.sine = new SineVoices();
+    this.scratchBytes = SCRATCH_BYTES;
     this.playSine = true;
     this.port.onmessage = (event) => this.handle(event.data).catch((error) => this.fail(error));
   }
@@ -311,7 +312,14 @@ class ClapHost extends AudioWorkletProcessor {
     this.view.setUint32(ptr, index, true);
   }
   copyIn(bytes) {
-    if (bytes.byteLength > SCRATCH_BYTES) throw new Error(`message too large: ${bytes.byteLength}`);
+    const size = bytes.byteLength;
+    if (size > this.scratchBytes) {
+      const larger = this.alloc(size);
+      if (!larger) throw new Error(`message too large: ${size}`);
+      this.free?.(this.scratch);
+      this.scratch = larger;
+      this.scratchBytes = size;
+    }
     this.u8.set(new Uint8Array(bytes), this.scratch);
     return this.scratch;
   }
@@ -423,6 +431,7 @@ class ClapHost extends AudioWorkletProcessor {
     this.memory = memory;
     this.table = exports.__indirect_function_table;
     this.malloc = exports.malloc;
+    this.free = exports.free;
 
     const entry = exports.clap_entry.value;
     if (!this.fn(entry + 12)(this.allocString("/"))) throw new Error("clap_entry.init failed");
