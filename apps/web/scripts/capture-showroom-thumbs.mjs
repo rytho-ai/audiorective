@@ -59,6 +59,14 @@ const DEMOS = {
   livehouse: async () => wait(3000),
 };
 const APPS = {
+  pluck: async (page) => {
+    await page.locator(".first-sound").click();
+    const box = await page.locator("section canvas").first().boundingBox();
+    await page.mouse.move(box.x + box.width * 0.38, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.38, box.y + box.height * 0.22);
+    await wait(600);
+  },
   "daw-studio": async () => wait(5000), // opened on its demo song
   staffroom: async (page) => {
     // The guided first play starts on a first visit and would cover the score: mark it seen, then open the piece.

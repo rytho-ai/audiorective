@@ -127,5 +127,5 @@ export const language = () =>
     labels: { en: "Language", zh: "語言", name: "繁體中文", short: "繁中" },
     messages: MESSAGES,
     format: chinese,
-    followBrowser: false,
+    defaultLanguage: "en",
   });
