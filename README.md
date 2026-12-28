@@ -142,6 +142,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 | [Music Pinball](./apps/music-pinball)           | Build and play a musical pinball board                  | core, clock                                  |
 | [Light Table](./apps/light-table)               | Patch a tabletop instrument                             | core                                         |
 | [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                           | core                                         |
+| [PLUCK](./apps/pluck)                           | Bend pitch and scratch a song with a glass tube         | core, player, effects, synth                 |
 | [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                              | core, effects                                |
 | [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                       | core, clock, threejs                         |
 | [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                      | core, clock, threejs, effects                |
