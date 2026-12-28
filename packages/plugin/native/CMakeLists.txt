@@ -112,3 +112,24 @@ if(APPLE AND EXISTS "${GEN}/ui.h")
   endforeach()
   set_source_files_properties(view_mac.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
+
+if(WIN32 AND EXISTS "${GEN}/ui.h")
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$")
+    message(FATAL_ERROR "The Windows editor requires an x64 build")
+  endif()
+  set(webview "${CMAKE_BINARY_DIR}/webview2")
+  set(version 1.0.3537.50)
+  file(DOWNLOAD
+    "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/${version}/microsoft.web.webview2.${version}.nupkg"
+    "${webview}.zip" TLS_VERIFY ON
+    EXPECTED_HASH SHA256=5ea526bbd728adda0da4d31219267e96460494a427e4894c4e09d9f320f4b9aa)
+  if(NOT EXISTS "${webview}/.${version}")
+    file(ARCHIVE_EXTRACT INPUT "${webview}.zip" DESTINATION "${webview}")
+    file(TOUCH "${webview}/.${version}")
+  endif()
+  target_sources(plug-impl PRIVATE view_windows.c webview_windows.cpp)
+  target_include_directories(plug-impl PRIVATE "${webview}/build/native/include")
+  target_compile_definitions(plug-impl PRIVATE HAS_UI)
+  target_link_libraries(plug-impl PUBLIC "${webview}/build/native/x64/WebView2LoaderStatic.lib"
+    ole32 user32 shell32 shlwapi version advapi32)
+endif()

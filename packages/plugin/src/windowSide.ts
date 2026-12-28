@@ -23,12 +23,21 @@ export interface FromPlugin {
   /** A recording: sample rate, base64 of 16-bit samples. */
   r?: [number, string];
 }
-interface WebKitWindow {
+interface PluginWindow {
+  chrome?: {
+    webview?: { postMessage(line: string): void; addEventListener(type: "message", receive: (event: MessageEvent<FromPlugin>) => void): void };
+  };
   webkit?: { messageHandlers?: { plugin?: { postMessage(line: string): void } } };
   fromPlugin?: (message: FromPlugin) => void;
 }
 export function windowPort(): WindowPort | undefined {
-  const w = globalThis as unknown as WebKitWindow;
+  const w = globalThis as unknown as PluginWindow;
+  const edge = w.chrome?.webview;
+  if (edge && globalThis.location?.href === "about:blank") {
+    let receive: ((message: FromPlugin) => void) | undefined;
+    edge.addEventListener("message", (event) => receive?.(event.data));
+    return { post: (line) => edge.postMessage(line), listen: (on) => void (receive = on) };
+  }
   const handler = w.webkit?.messageHandlers?.plugin;
   return handler && { post: (line) => handler.postMessage(line), listen: (on) => void (w.fromPlugin = on) };
 }

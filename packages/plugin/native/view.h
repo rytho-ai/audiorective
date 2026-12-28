@@ -52,9 +52,11 @@ static inline void view_notes(View *v, const uint64_t on[2]) {
   atomic_store_explicit(&v->notes[0], on[0], memory_order_relaxed);
   atomic_store_explicit(&v->notes[1], on[1], memory_order_relaxed);
 }
-#if defined(HAS_UI) && (defined(__linux__) || defined(__APPLE__))
+#if defined(HAS_UI) && (defined(__linux__) || defined(__APPLE__) || defined(_WIN32))
 #ifdef __APPLE__
 #define VIEW CLAP_WINDOW_API_COCOA
+#elif defined(_WIN32)
+#define VIEW CLAP_WINDOW_API_WIN32
 #else
 #define VIEW CLAP_WINDOW_API_X11
 #endif

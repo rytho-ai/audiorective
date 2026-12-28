@@ -116,7 +116,7 @@ async function run(command: string, args: readonly string[], what: string): Prom
   if (code === 0) return;
   const text = out.join("");
   const errors = text.split("\n").filter((l) => /\berror\b/i.test(l));
-  throw new Error(`${what} failed:\n${(errors.length ? errors : text.trim().split("\n")).slice(-20).join("\n")}`);
+  throw new Error(`${what} failed:\n${(errors.length > 1 ? errors : text.trim().split("\n")).slice(-20).join("\n")}`);
 }
 /** A compiler that has WebAssembly's C library: `zig`, or what `AUDIORECTIVE_ZIG` names, such as "python3 -m ziglang". */
 const zig = (): [string, string[]] => {
@@ -149,6 +149,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const page = await bundlePage(join(dirname(resolve(entry)), plugin.window.page));
     inPage = await licensesOf(page.files);
     const html = Buffer.from(page.html);
+    if (process.platform === "win32" && formats.some(f => f !== "webclap") && html.length >= 2 * 1024 * 1024) throw new Error("WebView2 requires a bundled HTML page smaller than 2 MiB");
     await put(
       join(gen, "ui.h"),
       `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`,
@@ -166,7 +167,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
   if (desktop.length) {
     const parts = ["clap", "clap-wrapper", "vst3sdk", ...(mac ? (["AudioUnitSDK"] as const) : [])] as const;
     const root = await sdks(parts, log);
-    const notices = await licenses(plugin, root, parts, inPage);
+    let notices = await licenses(plugin, root, parts, inPage);
     log(`compiling ${desktop.join(", ")}`);
     const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
     const set = {
@@ -184,9 +185,10 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     };
     const cmake = join(work, "cmake");
     const windows = process.platform === "win32";
-    const toolchain = windows ? ["-G", "Ninja", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=cl"] : [];
+    const toolchain = windows ? ["-G", "Ninja", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl"] : [];
     await run("cmake", [...toolchain, "-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
     await run("cmake", ["--build", cmake, "--parallel", "8"], "Compiling");
+    if (windows && plugin.window) notices += "\n\nMicrosoft WebView2 SDK\n" + await readFile(join(cmake, "webview2", "LICENSE.txt"), "utf8");
     const out = join(cmake, "out");
     if (plugin.window && process.platform === "linux" && !existsSync(join(out, "plugin-webview")))
       log("without a window: WebKitGTK 4.1 is not on this computer, so the DAW will show its own sliders. Install it and build again");

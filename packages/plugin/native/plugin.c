@@ -506,6 +506,8 @@ static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) {
   if (!w || !g_api(p, w->api, false)) return false;
 #ifdef __APPLE__
   const uintptr_t parent = (uintptr_t)w->cocoa;
+#elif defined(_WIN32)
+  const uintptr_t parent = (uintptr_t)w->win32;
 #else
   const uintptr_t parent = w->x11;
 #endif
