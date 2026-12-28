@@ -1,0 +1,56 @@
+name: Windows plugins
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/plugin-windows.yml"
+      - "packages/**"
+      - "apps/mochi/**"
+      - "experiments/draw-synth/**"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      AUDIORECTIVE_PLUGIN_SDKS: D:\sdk
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter "@audiorective/plugin..." run build
+      - name: Build VST3 and CLAP
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "PATH=C:\Program Files\LLVM\bin;%PATH%"
+          mkdir D:\tmp
+          set TEMP=D:\tmp
+          set TMP=D:\tmp
+          node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,clap --out out || exit /b 1
+          node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,clap --out out || exit /b 1
+      - name: Validate both VST3s
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile validator.zip
+          if ((Get-FileHash validator.zip).Hash -ne 'c08e61ce3b96db41636f8ec7e76f4c7e2c13ebdac7fa1b5a1f52b4f32ec715ab') { throw 'Unexpected pluginval archive' }
+          Expand-Archive validator.zip validator
+          foreach ($name in 'Mochi', 'Draw Synth') {
+            $file = (Resolve-Path "out/$name.vst3").Path
+            & .\validator\pluginval.exe --strictness-level 10 --validate $file | Out-Host
+            if ($LASTEXITCODE -ne 0) { throw "pluginval failed for $name" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: out/
+          if-no-files-found: error

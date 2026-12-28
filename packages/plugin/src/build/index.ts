@@ -170,8 +170,8 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     log(`compiling ${desktop.join(", ")}`);
     const wanted = ["CLAP", ...(desktop.includes("vst3") ? ["VST3"] : []), ...(desktop.includes("au") ? ["AUV2"] : [])];
     const set = {
-      GEN: gen,
-      SDKS: root,
+      GEN: gen.replaceAll("\\", "/"),
+      SDKS: root.replaceAll("\\", "/"),
       ...(mac ? { WRAPPER_REVISION: SDKS["clap-wrapper"][1] } : {}),
       NAME: plugin.name,
       BUNDLE_ID: plugin.id,
@@ -183,7 +183,9 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
       CMAKE_BUILD_TYPE: "Release",
     };
     const cmake = join(work, "cmake");
-    await run("cmake", ["-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
+    const windows = process.platform === "win32";
+    const toolchain = windows ? ["-G", "Ninja", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=cl"] : [];
+    await run("cmake", [...toolchain, "-S", native, "-B", cmake, ...Object.entries(set).map(([k, v]) => `-D${k}=${v}`)], "Preparing the build");
     await run("cmake", ["--build", cmake, "--parallel", "8"], "Compiling");
     const out = join(cmake, "out");
     if (plugin.window && process.platform === "linux" && !existsSync(join(out, "plugin-webview")))
