@@ -83,6 +83,10 @@ export const appDescriptions: Record<string, Copy> = {
     en: "Explore a mixer feedback loop.",
     zh: "先把音量轉小。把混音器的輸出接回輸入，光靠回授就能發聲。按 Esc 可以切斷回授。",
   },
+  pluck: {
+    en: "Pull a song like a rubber tube, scratch it sideways and see what leaks out.",
+    zh: "把歌當成軟管拉扯，左右搓碟，看看搓太快會漏出什麼。",
+  },
   "tape-decay": {
     en: "Wear down a tape loop by fading its volume or its high frequencies.",
     zh: "讓同一段錄音帶一遍遍地播。試試讓音量逐漸變小，或讓高頻慢慢消失。",

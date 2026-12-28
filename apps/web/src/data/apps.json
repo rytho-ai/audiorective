@@ -123,6 +123,12 @@
     "category": "Studio"
   },
   {
+    "slug": "pluck",
+    "title": "PLUCK",
+    "packages": ["core", "player", "effects", "synth"],
+    "category": "Instruments"
+  },
+  {
     "slug": "tape-decay",
     "title": "Tape Decay",
     "packages": ["core", "effects"],
