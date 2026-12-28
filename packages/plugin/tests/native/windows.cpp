@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <clap/clap.h>
 #include <pluginterfaces/vst/ivstcomponent.h>
+#include <pluginterfaces/vst/ivstaudioprocessor.h>
 #include <pluginterfaces/vst/ivsteditcontroller.h>
 #include <pluginterfaces/gui/iplugview.h>
 #include <cstring>
@@ -76,6 +77,99 @@ static void render(const clap_plugin_t *p) {
   p->deactivate(p);
 }
 
+// No host notes in this pass. Only a pointer press in the embedded page can start a voice.
+static void waitForDriver(const char *signal) {
+  auto deadline = GetTickCount64() + 30000;
+  while (GetFileAttributesA(signal) == INVALID_FILE_ATTRIBUTES && GetTickCount64() < deadline) pump(20);
+  if (GetFileAttributesA(signal) == INVALID_FILE_ATTRIBUTES) {
+    fprintf(stderr, "Timed out waiting for %s\n", signal);
+    exit(1);
+  }
+  pump(100);
+}
+
+template<class Process>
+static void playFromPage(Process process) {
+  FILE *audio = fopen("audio.f32", "wb");
+  CHECK(audio);
+  float left[128], right[128], *channels[] = {left, right};
+  auto renderBlocks = [&](int count, bool silent) {
+    double peaks[2]{};
+    for (int i = 0; i < count; ++i) {
+      memset(left, 0, sizeof left);
+      memset(right, 0, sizeof right);
+      process(channels);
+      float samples[256];
+      for (int c = 0; c < 2; ++c) for (int j = 0; j < 128; ++j) {
+        float sample = channels[c][j];
+        CHECK(std::isfinite(sample));
+        samples[2*j+c] = sample;
+        peaks[c] = fmax(peaks[c], fabs(sample));
+      }
+      CHECK(fwrite(samples, sizeof(float), 256, audio) == 256);
+      if (i % 16 == 0) pump(10);
+    }
+    printf("Page playback peaks: %g / %g\n", peaks[0], peaks[1]);
+    if (silent) CHECK(peaks[0] < 0.00001 && peaks[1] < 0.00001);
+    else CHECK(peaks[0] > 0.001 && peaks[1] > 0.001);
+  };
+  renderBlocks(36, true);
+  FILE *ready = fopen("ready", "w");
+  CHECK(ready);
+  fclose(ready);
+  waitForDriver("pressed");
+  renderBlocks(375, false);
+  waitForDriver("released");
+  renderBlocks(375, false);
+  fclose(audio);
+}
+
+static void playVst(Steinberg::Vst::IComponent *component) {
+  using namespace Steinberg;
+  using namespace Steinberg::Vst;
+  IAudioProcessor *processor = nullptr;
+  CHECK(component->queryInterface(IAudioProcessor_iid, (void **)&processor) == kResultOk);
+  ProcessSetup setup{kRealtime, kSample32, 128, 48000};
+  CHECK(processor->setupProcessing(setup) == kResultOk);
+  CHECK(component->activateBus(kAudio, kOutput, 0, true) == kResultOk);
+  CHECK(component->setActive(true) == kResultOk);
+  CHECK(processor->setProcessing(true) == kResultOk);
+  playFromPage([&](float **channels) {
+    AudioBusBuffers stereo;
+    stereo.numChannels = 2;
+    stereo.channelBuffers32 = channels;
+    ProcessData block;
+    block.numSamples = 128;
+    block.numOutputs = 1;
+    block.outputs = &stereo;
+    CHECK(processor->process(block) == kResultOk);
+  });
+  processor->setProcessing(false);
+  component->setActive(false);
+  processor->release();
+}
+
+static void playClap(const clap_plugin_t *p) {
+  CHECK(p->activate(p, 48000, 128, 128) && p->start_processing(p));
+  clap_input_events_t empty = {nullptr,
+    [](const clap_input_events_t *) -> uint32_t { return 0; },
+    [](const clap_input_events_t *, uint32_t) -> const clap_event_header_t * { return nullptr; }};
+  clap_output_events_t output = {nullptr, [](const clap_output_events_t *, const clap_event_header_t *) { return true; }};
+  clap_process_t block{};
+  block.frames_count = 128;
+  block.audio_outputs_count = 1;
+  block.in_events = &empty;
+  block.out_events = &output;
+  playFromPage([&](float **channels) {
+    clap_audio_buffer_t stereo = {channels, nullptr, 2, 0, 0};
+    block.audio_outputs = &stereo;
+    CHECK(p->process(p, &block) != CLAP_PROCESS_ERROR);
+    block.steady_time += 128;
+  });
+  p->stop_processing(p);
+  p->deactivate(p);
+}
+
 static void waitForEditor(HWND window) {
   auto deadline = GetTickCount64() + 30000;
   while (!FindWindowExW(window, nullptr, L"STATIC", L"Audiorective") && GetTickCount64() < deadline) pump(30);
@@ -108,6 +202,7 @@ static void vst3(HMODULE dll, HWND window) {
     CHECK(view->attached(window, kPlatformTypeHWND) == kResultOk);
     waitForEditor(window);
     printf("%s VST3 editor ready, pass %d\n", info.name, i);
+    if (i == 2) playVst(component);
     CHECK(view->removed() == kResultOk);
     view->release();
     CHECK(!FindWindowExW(window, nullptr, L"STATIC", nullptr));
@@ -138,6 +233,7 @@ static void clapTest(HMODULE dll, HWND window, const char *path) {
       waitForEditor(window);
       printf("%s CLAP editor ready, pass %d\n", desc->name, i);
       if (i == 1) render(p);
+      else playClap(p);
     }
     CHECK(gui->hide(p));
     CHECK(!IsWindowVisible(FindWindowExW(window, nullptr, L"STATIC", nullptr)));
