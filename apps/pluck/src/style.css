@@ -594,9 +594,20 @@ button#track:after {
   }
 }
 
+.sample {
+  display: none;
+}
+@keyframes slosh {
+  from {
+    transform: translateX(-5px) rotate(-3deg);
+  }
+  to {
+    transform: translateX(5px) rotate(3deg);
+  }
+}
 html:not([data-style="pixel"]) {
   #sky,
-  nav i svg {
+  nav i {
     display: none;
   }
 
@@ -631,8 +642,10 @@ html:not([data-style="pixel"]) {
     gap: clamp(2px, 2vw, 32px);
   }
   nav button {
-    padding: 9px 0;
-    gap: 5px;
+    position: relative;
+    gap: 3px;
+    padding: 10px 0 14px;
+    transition: color 0.18s;
     width: clamp(56px, 16vw, 105px);
     font-size: 14px;
     color: #bbcad7;
@@ -641,36 +654,47 @@ html:not([data-style="pixel"]) {
   nav button small {
     font: 11px system-ui;
     letter-spacing: 0.02em;
-    opacity: 0.85;
+    color: #99acbc;
+    opacity: 1;
   }
-  nav i {
-    --d: clamp(36px, 4.25vw, 67px);
+  nav .sample {
     display: block;
-    width: var(--d);
-    height: var(--d);
-    border-radius: 50%;
-    margin-bottom: 12px;
-    box-shadow:
-      0 10px 10px -7px black,
-      inset 0 -1px 2px #fff8,
-      inset 1px 3px 5px #0008,
-      inset 0 0 0 1px #fff8;
-    background:
-      radial-gradient(ellipse 12% 5% at 28% 19%, white 25%, transparent 92%), radial-gradient(ellipse 32% 13% at 45% 18%, #fff9, transparent),
-      radial-gradient(ellipse 30% 11% at 54% 82%, #fff9, transparent), radial-gradient(ellipse at 52% 74%, var(--c) 5%, transparent 44%),
-      radial-gradient(circle at 48% 45%, #02070caf 18%, #02090f30 51%, var(--c) 67%, #06131b 71%), var(--c);
-    transition: transform 0.2s ease;
+    width: 90%;
+    height: auto;
+    margin-bottom: 9px;
+    filter: drop-shadow(0 4px 3px #0009);
+    transition:
+      transform 0.22s,
+      filter 0.22s;
   }
   nav button[aria-pressed="true"] {
     color: var(--ink);
   }
-  nav button[aria-pressed="true"] i {
-    outline: 1px solid var(--ink);
-    outline-offset: 5px;
-    filter: drop-shadow(0 2px 16px var(--wash));
+  nav button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    bottom: 1px;
+    width: 20px;
+    height: 2px;
+    border-radius: 4px;
+    background: var(--ink);
+    box-shadow: 0 0 9px var(--ink);
   }
-  nav button:hover i {
+  nav button[aria-pressed="true"] .sample {
+    filter: drop-shadow(0 2px 10px color-mix(in srgb, var(--ink) 34%, transparent));
     transform: translateY(-3px);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    nav button:is(:hover, [aria-pressed="true"]) .contents {
+      transform-origin: center;
+      animation: slosh 1.7s ease-in-out infinite alternate;
+    }
+    nav button:hover .sample {
+      transform: translateY(-3px) scale(1.06);
+    }
+    nav button:active .sample {
+      transform: translateY(1px) scale(0.96);
+    }
   }
   #how,
   .file,
@@ -752,8 +776,12 @@ html:not([data-style="pixel"]) {
     nav button small {
       display: none;
     }
-    nav i {
-      --d: 24px;
+    nav button {
+      flex-direction: column;
+      padding: 2px 0 8px;
+    }
+    nav .sample {
+      width: min(80%, 60px);
       margin: 0;
     }
     #rate {

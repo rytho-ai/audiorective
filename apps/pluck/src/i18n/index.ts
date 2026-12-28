@@ -49,8 +49,8 @@ export const t = instrumentLanguage({
     Scratch: "搓碟",
     "Hold still to stop. Drag left to rewind or right to play forward. Let go to resume.": "按住讓歌曲停下。往左倒放，往右正放，放手繼續播。",
     Switch: "換音色",
-    "Pick a droplet to change the sound. Use Tracks to choose a song or open your own file.":
-      "點下面的小水滴換音效。點「換一首歌」選歌或打開自己的音檔。",
+    "Pick a liquid to change the sound. Use Tracks to choose a song or open your own file.":
+      "點下方的液體換音效。點「換一首歌」選歌或打開自己的音檔。",
     "Music playground": "音樂試玩",
     "Local files stay in your browser.": "本機音檔只在瀏覽器播放。",
   },

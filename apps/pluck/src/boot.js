@@ -1,3 +1,4 @@
+import { sampleTube } from "./samples";
 import "./i18n";
 import { installGuide } from "../../play-guide";
 installGuide("pluck", "#play", "Play track");
@@ -21,6 +22,7 @@ export function paintDrops() {
         faces[i] +
         '"/><path fill="#ff819a" d="M3 10h2v1H3zm8 0h2v1h-2z"/>',
     );
+    el.insertAdjacentHTML("afterend", sampleTube(i));
   });
 }
 let sky = "";

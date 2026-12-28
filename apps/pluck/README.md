@@ -1,6 +1,6 @@
 # PLUCK
 
-Pull up to raise the pitch, drag left to play backward and let go to bounce back. Choose a droplet for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
+Pull up to raise the pitch, drag left to play backward and let go to bounce back. Choose a liquid for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
 
 Switch between **Pixel**, **Glass** and **Pure glass** (no face) during playback. PLUCK remembers your last look on this device.
 
