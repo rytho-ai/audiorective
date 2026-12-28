@@ -39,6 +39,22 @@ jobs:
           set TMP=D:\tmp
           node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,clap --out out || exit /b 1
           node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,clap --out out || exit /b 1
+      - name: Ensure WebView2 Runtime is installed
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile setup.exe
+            $signature = Get-AuthenticodeSignature .\setup.exe
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw 'Invalid WebView2 installer signature' }
+            $install = Start-Process .\setup.exe -ArgumentList '/silent','/install' -Wait -PassThru
+            if ($install.ExitCode) { throw "WebView2 install failed: $($install.ExitCode)" }
+          }
+      - name: Load CLAP editors and render notes
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cl /std:c++17 /EHsc /I"%AUDIORECTIVE_PLUGIN_SDKS%\clap\include" packages\plugin\tests\native\windows.cpp user32.lib ole32.lib || exit /b 1
+          windows.exe "%CD%\out\Mochi.clap" || exit /b 1
+          windows.exe "%CD%\out\Draw Synth.clap" || exit /b 1
       - name: Validate both VST3s
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -OutFile validator.zip

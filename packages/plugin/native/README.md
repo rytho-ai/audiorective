@@ -4,17 +4,17 @@
 
 - `plugin.c`: the CLAP plugin. clap-wrapper makes the VST3 and the AU of it; compiled to WebAssembly it is a WebCLAP.
 - `rt.h`, `keys.h`: JavaScript's arithmetic in C, and notes to voices: the rules of `keyRules.ts` of `@audiorective/midi`, generated, and the events and wheels that meet them.
-- `view.h` and `view_messages.h`: the queues and messages shared by both window implementations. Linux runs `webview_linux.c` as a child of `view_linux.c`. On macOS, `view_mac.m` embeds a WKWebView in the host’s NSView and sends changes on the main thread.
+- `view.h` and `view_messages.h`: the queues and messages shared by all window implementations. Linux runs `webview_linux.c` as a child of `view_linux.c`. On macOS, `view_mac.m` embeds a WKWebView in the host’s NSView and sends changes on the main thread. On Windows, `view_windows.c` owns the queues and `webview_windows.cpp` embeds WebView2 in a child HWND. Its callbacks hold weak references. The module stays loaded until host exit because pending callbacks can outlive the editor.
 - `LICENSES-webclap.txt`: the licenses of the C library that zig links into a WebCLAP, for its `LICENSES.txt`.
 
-On macOS, `host-edits.patch` applies to a private build copy of the pinned clap-wrapper. AU and VST3 hosts can ask for state between a controller edit and its audio event. The plugin saves that pending value without moving the sound ahead of the event. When updating clap-wrapper, check the patch and run both tests below.
+On macOS and Windows, `host-edits.patch` applies to a private build copy of the pinned clap-wrapper. AU and VST3 hosts can ask for state between a controller edit and its audio event. The plugin saves that pending value without moving the sound ahead of the event. When updating clap-wrapper, check the patch and run both tests below.
 
 - From the repository root, `TEST_NATIVE_AU=1 pnpm --filter @audiorective/plugin test` builds a real AU twice and checks registration on both builds.
 - With Mochi and Draw Synth installed as AU and VST3, run `tests/native/save-reopen.lua` in REAPER on a Mac. It opens a new tab and saves and reopens a temporary project immediately after each edit.
 
 ## What the page and the plugin say
 
-The page sends one line per thing, `window.webkit.messageHandlers.plugin.postMessage(line)`:
+The page sends one line per thing via `window.chrome.webview.postMessage(line)` on Windows or `window.webkit.messageHandlers.plugin.postMessage(line)`:
 
 | Line                          | Meaning                                                                                                              |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -26,4 +26,4 @@ The page sends one line per thing, `window.webkit.messageHandlers.plugin.postMes
 | `m base64`                    | JSON the page wants kept with the project, at most 1 MiB                                                             |
 | `R seconds`                   | record the output, at most that long; `R 0` stops                                                                    |
 
-The plugin calls `window.fromPlugin(message)`, about 30 times a second, with only what changed: `p` all knobs, `n` notes sounding, `g` reports as `[module, key, value]`, `l` the level, `d` data as `[entry, name, base64, bits]`, `m` what the page kept as base64 of its JSON, empty when the project has none, `r` a recording as `[rate, base64]`.
+The plugin sends a WebView2 message on Windows or calls `window.fromPlugin(message)` elsewhere, about 30 times a second, with only what changed: `p` all knobs, `n` notes sounding, `g` reports as `[module, key, value]`, `l` the level, `d` data as `[entry, name, base64, bits]`, `m` what the page kept as base64 of its JSON, empty when the project has none, `r` a recording as `[rate, base64]`.

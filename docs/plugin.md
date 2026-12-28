@@ -95,11 +95,12 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
 - WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
+- Windows x64: run the build in an x64 Native Tools Command Prompt for Visual Studio 2022 with the Windows SDK, Ninja, CMake and LLVM (clang-cl) on PATH. A window uses the Microsoft Edge WebView2 Runtime on the musician’s computer. The build fetches the pinned WebView2 SDK and links the loader statically.
 - A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
 
 ## When you give a plugin to others
 
-A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere; and `LICENSES.txt` in a WebCLAP. Leave it there.
+A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a bundled VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere, `<name>.vst3.LICENSES.txt` beside a Windows VST3; and `LICENSES.txt` in a WebCLAP. Leave it there.
 
 The build cannot know what else you took from others. Tell it, and it goes into the file too:
 
@@ -111,7 +112,7 @@ The build cannot know what else you took from others. Tell it, and it goes into 
 - Instruments only, no effects.
 - Every module is a `dsp()` module, except `VoiceMix`.
 - Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
-- The window works on Linux and macOS. On a Mac, the AU and VST3 use the built-in WKWebView to display the bundled page. Windows is untested.
+- On Windows the host must embed the editor on a Win32 UI thread with a message loop and single-threaded COM. The bundled HTML must be smaller than 2 MiB. After opening a WebView2 editor, restart the host to load an updated plugin binary.
 
 ## Reference
 

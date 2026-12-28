@@ -173,7 +173,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const set = {
       GEN: gen.replaceAll("\\", "/"),
       SDKS: root.replaceAll("\\", "/"),
-      ...(mac ? { WRAPPER_REVISION: SDKS["clap-wrapper"][1] } : {}),
+      ...(mac || process.platform === "win32" ? { WRAPPER_REVISION: SDKS["clap-wrapper"][1] } : {}),
       NAME: plugin.name,
       BUNDLE_ID: plugin.id,
       VERSION: plugin.version,

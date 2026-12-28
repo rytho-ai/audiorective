@@ -34,7 +34,7 @@ typedef struct {
 typedef struct {
   clap_plugin_t p; const clap_host_t *host; Synth s; double sr;
   _Atomic double want[KNOBS + 1];
-#ifdef MAC_HOST_EDITS
+#ifdef HOST_EDITS
   _Atomic double pending_edit[KNOBS + 1]; /* normalized, -1 once delivered to the processor */
 #endif
   uint32_t tell[KNOBS / 32 + 1]; int tell_in; _Atomic bool reread; /* knobs set at once, still to be told to the DAW, and in how many frames */
@@ -67,13 +67,13 @@ static double to_norm(int i, double v) {
 
 /* A host can save after editing its controller but before sending the next audio block.
    Only the saved state sees a pending edit. The audio still changes at the event's sample. */
-#ifdef MAC_HOST_EDITS
+#ifdef HOST_EDITS
 void plug_pending(const clap_plugin_t *p, uint32_t i, double value) {
   SELF; if (i < KNOBS && isfinite(value)) atomic_store(&x->pending_edit[i], fmin(1, fmax(0, value)));
 }
 #endif
 static double saved_value(Plug *x, int i) {
-#ifdef MAC_HOST_EDITS
+#ifdef HOST_EDITS
   const double edit = atomic_load(&x->pending_edit[i]);
   if (edit >= 0) return to_value(i, edit);
 #endif
@@ -81,7 +81,7 @@ static double saved_value(Plug *x, int i) {
 }
 static void set_value(Plug *x, int i, double value) {
   atomic_store(&x->want[i], value);
-#ifdef MAC_HOST_EDITS
+#ifdef HOST_EDITS
   atomic_store(&x->pending_edit[i], -1);
 #endif
 }
