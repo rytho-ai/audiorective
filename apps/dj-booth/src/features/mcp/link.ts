@@ -28,12 +28,7 @@ export class McpLink {
   readonly last = cell<{ tool: string; at: number } | null>(null);
   /** whether the browser holds the connection back: then "waiting" says nothing about the server */
   readonly access = cell<LocalAccess>(null);
-  private readonly stopAccess = watchLocalAccess((access) => {
-    const allowed = this.access.value && !access;
-    this.access.value = access;
-    // the person just allowed it: connect now instead of at the next retry
-    if (allowed && this.status.value === "waiting") this.bridge?.connect();
-  });
+  private readonly stopAccess = watchLocalAccess((access) => (this.access.value = access));
   private bridge: { close(): void; connect(): void } | null = null;
   private port = DEFAULT_PORT;
 

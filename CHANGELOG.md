@@ -49,6 +49,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **daw-studio, dj-booth, staffroom:** An agent started with Copy and connect waits for the person to allow the connection in the browser. It used to answer that it found no tools when that took longer than about 15 seconds.
+- **daw-studio, dj-booth, staffroom:** The page no longer connects a second time when the person allows the connection. That cut off the first one, and Codex then found no tools in Staffroom.
 - **daw:** Removing, inserting or undoing a plug-in in front of another one no longer makes a playing track up to 6 dB louder for 0.1 s, with a click. The plug-in behind it got its sound from the old and the new place at once. It now crosses from one to the other.
 - **daw:** Changing the order of plug-ins on a playing track fades the track out and in, about 0.1 s together, instead of a burst. Several changes within 0.1 s, such as a quick Undo and Redo, could leave the track silent; the next change now waits until the one before it has ended, 0.2 s at most.
 - **daw:** Removing the only plug-in of a mono track no longer clicks. The plug-in was taken away before its fade was over.

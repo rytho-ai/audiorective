@@ -217,7 +217,8 @@ export const settings = {
   "settings.mcp.start.line": "複製的是這一行",
   "settings.mcp.stop": "中斷",
   "settings.mcp.advanced": "進階",
-  "settings.mcp.start.prompt": "用 daw-studio 工具讀我瀏覽器裡開著的歌曲，再簡單告訴我裡面有什麼。",
+  "settings.mcp.start.prompt":
+    "用 daw-studio 工具讀我瀏覽器裡開著的歌曲，再簡單告訴我裡面有什麼。工具要等我在瀏覽器按允許後才會出現；如果還沒看到，請等 15 秒再找一次，最多一分鐘。",
   "settings.mcp.enable": "允許外部 agent 連線",
   "settings.mcp.enable.note":
     "開啟後，這個頁面會連到本機的 relay（127.0.0.1），讓 Claude Code、Codex 這類 agent 讀取並編輯目前的歌曲、播放和停止歌曲、更換外觀。它的編輯以 agent 代表色標示、算在「助理」名下，每一筆都能復原，也會記在活動紀錄。預設關閉；關閉或離開頁面就會斷線。",

@@ -230,7 +230,8 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.start.line": "The line that is copied",
   "settings.mcp.stop": "Disconnect",
   "settings.mcp.advanced": "Advanced",
-  "settings.mcp.start.prompt": "Use the daw-studio tools to read the song that is open in my browser, then tell me briefly what is in it.",
+  "settings.mcp.start.prompt":
+    "Use the daw-studio tools to read the song that is open in my browser, then tell me briefly what is in it. The tools appear once I allow the connection in the browser: if they are missing, wait 15 seconds and look again, for up to a minute.",
   "settings.mcp.enable": "Allow an external agent to connect",
   "settings.mcp.enable.note":
     "When on, this page connects to a relay on your own machine (127.0.0.1) so an agent such as Claude Code or Codex can read and edit the open song, play and stop it, and change the skin. Its edits are shown in the agent color, recorded as the assistant, undoable one by one and listed in the activity log. Off by default; turning it off or leaving the page disconnects.",

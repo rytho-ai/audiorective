@@ -33,7 +33,8 @@ export const strings: StringTable = {
     "mcp.set.advanced": "Advanced",
     "mcp.start.copy": "Copy and connect",
     "mcp.start.copied": "Copied. Paste it in a terminal",
-    "mcp.start.prompt": "Use the dj-booth tools to look at the DJ booth that is open in my browser, then tell me briefly what is on the decks.",
+    "mcp.start.prompt":
+      "Use the dj-booth tools to look at the DJ booth that is open in my browser, then tell me briefly what is on the decks. The tools appear once I allow the connection in the browser: if they are missing, wait 15 seconds and look again, for up to a minute.",
     "mcp.set.add": "Add it for good",
     "mcp.set.add.desc":
       '"Copy and connect" joins one session. To have the DJ booth in every session of your agent, run one of these once, turn the switch on and start a new session in the same folder.',
@@ -77,7 +78,8 @@ export const strings: StringTable = {
     "mcp.set.advanced": "進階",
     "mcp.start.copy": "複製並連線",
     "mcp.start.copied": "已複製，請貼到終端機",
-    "mcp.start.prompt": "用 dj-booth 工具看看我瀏覽器裡開著的 DJ 台，再簡單告訴我唱盤上有什麼。",
+    "mcp.start.prompt":
+      "用 dj-booth 工具看看我瀏覽器裡開著的 DJ 台，再簡單告訴我唱盤上有什麼。工具要等我在瀏覽器按允許後才會出現；如果還沒看到，請等 15 秒再找一次，最多一分鐘。",
     "mcp.set.add": "固定加入",
     "mcp.set.add.desc":
       "「複製並連線」只連這一次。如果想讓 AI 助手每次開啟都能用 DJ 台，請執行其中一行一次，打開開關，再到同一個資料夾重新開啟 AI 助手。",
