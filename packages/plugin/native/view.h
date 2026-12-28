@@ -57,6 +57,7 @@ static inline void view_notes(View *v, const uint64_t on[2]) {
 #define VIEW CLAP_WINDOW_API_COCOA
 #elif defined(_WIN32)
 #define VIEW CLAP_WINDOW_API_WIN32
+bool view_visible(View *v, bool visible);
 #else
 #define VIEW CLAP_WINDOW_API_X11
 #endif

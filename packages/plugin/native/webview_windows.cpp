@@ -39,7 +39,7 @@ struct Browser : std::enable_shared_from_this<Browser> {
     RECT bounds{};
     GetClientRect(window, &bounds);
     controller->put_Bounds(bounds);
-    controller->put_IsVisible(TRUE);
+    controller->put_IsVisible((GetWindowLongW(window, GWL_STYLE) & WS_VISIBLE) != 0);
     HRESULT hr = controller->get_CoreWebView2(&page);
     if (FAILED(hr)) return result(hr);
     EventRegistrationToken token{};
@@ -148,7 +148,7 @@ void *browser_open(uintptr_t parent, int width, int height, const unsigned char 
   auto &b = *handle;
   b->context = context;
   b->html = wide(reinterpret_cast<const char *>(html), (int)size);
-  b->window = CreateWindowExW(0, L"STATIC", L"Loading Audiorective...", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+  b->window = CreateWindowExW(0, L"STATIC", L"Loading Audiorective...", WS_CHILD | WS_CLIPCHILDREN,
                               0, 0, width, height, host, nullptr, module, nullptr);
   if (!b->window || !SetPropW(b->window, L"AudiorectiveBrowser", b.get())) {
     if (b->window) DestroyWindow(b->window);
@@ -160,4 +160,11 @@ void *browser_open(uintptr_t parent, int width, int height, const unsigned char 
     return nullptr;
   }
   return handle;
+}
+
+bool browser_visible(void *browser, bool visible) {
+  auto &b = *static_cast<Handle *>(browser);
+  if (GetPropW(b->window, L"AudiorectiveBrowser") != b.get()) return false;
+  ShowWindow(b->window, visible ? SW_SHOWNA : SW_HIDE);
+  return !b->controller || SUCCEEDED(b->controller->put_IsVisible(visible));
 }

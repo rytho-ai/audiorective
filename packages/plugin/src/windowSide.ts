@@ -35,7 +35,15 @@ export function windowPort(): WindowPort | undefined {
   const edge = w.chrome?.webview;
   if (edge && globalThis.location?.href === "about:blank") {
     let receive: ((message: FromPlugin) => void) | undefined;
-    edge.addEventListener("message", (event) => receive?.(event.data));
+    let initialized = false;
+    edge.addEventListener("message", (event) => {
+      if (!receive) return;
+      receive(event.data);
+      if (!initialized) {
+        initialized = true;
+        edge.postMessage("initialized");
+      }
+    });
     return { post: (line) => edge.postMessage(line), listen: (on) => void (receive = on) };
   }
   const handler = w.webkit?.messageHandlers?.plugin;

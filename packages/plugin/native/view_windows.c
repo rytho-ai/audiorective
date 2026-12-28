@@ -11,8 +11,10 @@ typedef struct {
 
 bool editor_receive(void *context, char *line) {
   Editor *e = context;
+  /* Wait for the page to consume the first state update before declaring it ready. */
+  if (!strcmp(line, "initialized")) return e->messages.ready;
   receive_line(&e->messages, e->view, line);
-  return e->messages.ready;
+  return false;
 }
 
 void editor_tick(void *context) {
@@ -55,4 +57,9 @@ void view_close(View *v) {
   messages_free(&e->messages);
   free(v->hand); v->hand = NULL;
   free(e);
+}
+
+bool view_visible(View *v, bool visible) {
+  Editor *e = v->thread;
+  return e && browser_visible(e->browser, visible);
 }

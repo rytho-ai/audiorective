@@ -26,4 +26,6 @@ The page sends one line per thing via `window.chrome.webview.postMessage(line)` 
 | `m base64`                    | JSON the page wants kept with the project, at most 1 MiB                                                             |
 | `R seconds`                   | record the output, at most that long; `R 0` stops                                                                    |
 
+On Windows the page acknowledges its first update with `initialized`. The Win32 test host waits for this round trip before closing and reopening the editor.
+
 The plugin sends a WebView2 message on Windows or calls `window.fromPlugin(message)` elsewhere, about 30 times a second, with only what changed: `p` all knobs, `n` notes sounding, `g` reports as `[module, key, value]`, `l` the level, `d` data as `[entry, name, base64, bits]`, `m` what the page kept as base64 of its JSON, empty when the project has none, `r` a recording as `[rate, base64]`.

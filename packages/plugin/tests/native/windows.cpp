@@ -1,6 +1,11 @@
-// Standalone Win32 host exercising the shipped CLAP file, including the actual page.
+// Standalone Win32 host exercising the shipped binaries, including the actual pages.
+#define NOMINMAX
 #include <windows.h>
 #include <clap/clap.h>
+#include <pluginterfaces/vst/ivstcomponent.h>
+#include <pluginterfaces/vst/ivsteditcontroller.h>
+#include <pluginterfaces/gui/iplugview.h>
+#include <cstring>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -71,13 +76,52 @@ static void render(const clap_plugin_t *p) {
   p->deactivate(p);
 }
 
-int main(int argc, char **argv) {
-  CHECK(argc == 2);
-  CHECK(SUCCEEDED(OleInitialize(nullptr)));
-  HMODULE dll = LoadLibraryA(argv[1]);
-  CHECK(dll);
+static void waitForEditor(HWND window) {
+  auto deadline = GetTickCount64() + 30000;
+  while (!FindWindowExW(window, nullptr, L"STATIC", L"Audiorective") && GetTickCount64() < deadline) pump(30);
+  HWND editor = FindWindowExW(window, nullptr, L"STATIC", L"Audiorective");
+  if (!editor) {
+    wchar_t text[256]{};
+    GetWindowTextW(FindWindowExW(window, nullptr, L"STATIC", nullptr), text, 256);
+    fprintf(stderr, "Last editor status: %ls\n", text);
+  }
+  CHECK(editor && IsWindowVisible(editor));
+}
+
+static void vst3(HMODULE dll, HWND window) {
+  using namespace Steinberg;
+  auto init = reinterpret_cast<bool (*)()>(GetProcAddress(dll, "InitDll"));
+  auto exitDll = reinterpret_cast<bool (*)()>(GetProcAddress(dll, "ExitDll"));
+  auto getFactory = reinterpret_cast<IPluginFactory *(PLUGIN_API *)()>(GetProcAddress(dll, "GetPluginFactory"));
+  CHECK(init && exitDll && getFactory && init());
+  auto factory = getFactory();
+  PClassInfo info{};
+  CHECK(factory && factory->getClassInfo(0, &info) == kResultOk);
+  Vst::IComponent *component = nullptr;
+  CHECK(factory->createInstance(info.cid, Vst::IComponent_iid, (void **)&component) == kResultOk);
+  CHECK(component->initialize(nullptr) == kResultOk);
+  Vst::IEditController *controller = nullptr;
+  CHECK(component->queryInterface(Vst::IEditController_iid, (void **)&controller) == kResultOk);
+  for (int i = 1; i <= 2; i++) {
+    auto view = controller->createView(Vst::ViewType::kEditor);
+    CHECK(view && view->isPlatformTypeSupported(kPlatformTypeHWND) == kResultOk);
+    CHECK(view->attached(window, kPlatformTypeHWND) == kResultOk);
+    waitForEditor(window);
+    printf("%s VST3 editor ready, pass %d\n", info.name, i);
+    CHECK(view->removed() == kResultOk);
+    view->release();
+    CHECK(!FindWindowExW(window, nullptr, L"STATIC", nullptr));
+  }
+  controller->release();
+  component->terminate();
+  component->release();
+  factory->release();
+  CHECK(exitDll());
+}
+
+static void clapTest(HMODULE dll, HWND window, const char *path) {
   auto entry = reinterpret_cast<const clap_plugin_entry_t *>(GetProcAddress(dll, "clap_entry"));
-  CHECK(entry && entry->init(argv[1]));
+  CHECK(entry && entry->init(path));
   auto factory = static_cast<const clap_plugin_factory_t *>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
   CHECK(factory && factory->get_plugin_count(factory) == 1);
   auto desc = factory->get_plugin_descriptor(factory, 0);
@@ -87,25 +131,34 @@ int main(int argc, char **argv) {
   CHECK(gui && gui->is_api_supported(p, CLAP_WINDOW_API_WIN32, false));
   clap_window_t parent{};
   parent.api = CLAP_WINDOW_API_WIN32;
-  HWND window = CreateWindowExW(0, L"STATIC", L"Test", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-    0, 0, 1200, 900, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   parent.win32 = window;
   for (int i = 0; i < 3; i++) {
     CHECK(gui->create(p, parent.api, false) && gui->set_parent(p, &parent) && gui->show(p));
     if (i) {
-      auto deadline = GetTickCount64() + 30000;
-      while (!FindWindowExW(window, nullptr, L"STATIC", L"Audiorective") && GetTickCount64() < deadline) pump(30);
-      CHECK(FindWindowExW(window, nullptr, L"STATIC", L"Audiorective"));
-      printf("%s editor ready, pass %d\n", desc->name, i);
+      waitForEditor(window);
+      printf("%s CLAP editor ready, pass %d\n", desc->name, i);
       if (i == 1) render(p);
     }
     CHECK(gui->hide(p));
+    CHECK(!IsWindowVisible(FindWindowExW(window, nullptr, L"STATIC", nullptr)));
     gui->destroy(p); // first pass intentionally closes during async startup
     CHECK(!FindWindowExW(window, nullptr, L"STATIC", nullptr));
   }
-  DestroyWindow(window);
   p->destroy(p);
   entry->deinit();
+}
+
+int main(int argc, char **argv) {
+  CHECK(argc == 2);
+  CHECK(SUCCEEDED(OleInitialize(nullptr)));
+  HMODULE dll = LoadLibraryA(argv[1]);
+  CHECK(dll);
+  HWND window = CreateWindowExW(0, L"STATIC", L"Test", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+    0, 0, 1200, 900, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+  CHECK(window);
+  if (strstr(argv[1], ".vst3")) vst3(dll, window);
+  else clapTest(dll, window, argv[1]);
+  DestroyWindow(window);
   FreeLibrary(dll);
   pump(200);
   OleUninitialize();

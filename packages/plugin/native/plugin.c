@@ -515,8 +515,14 @@ static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) {
 }
 static bool g_trans(const clap_plugin_t *p, const clap_window_t *w) { (void)p; (void)w; return false; }
 static void g_title(const clap_plugin_t *p, const char *t) { (void)p; (void)t; }
-static bool g_yes(const clap_plugin_t *p) { (void)p; return true; }
-static const clap_plugin_gui_t GUI = {g_api, g_pref, g_create, g_destroy, g_scale, g_size, g_no, g_hints, g_size, g_set, g_parent, g_trans, g_title, g_yes, g_yes};
+#ifdef _WIN32
+static bool g_show(const clap_plugin_t *p) { SELF; return view_visible(&x->view, true); }
+static bool g_hide(const clap_plugin_t *p) { SELF; return view_visible(&x->view, false); }
+#else
+static bool g_show(const clap_plugin_t *p) { (void)p; return true; }
+static bool g_hide(const clap_plugin_t *p) { (void)p; return true; }
+#endif
+static const clap_plugin_gui_t GUI = {g_api, g_pref, g_create, g_destroy, g_scale, g_size, g_no, g_hints, g_size, g_set, g_parent, g_trans, g_title, g_show, g_hide};
 #endif
 
 static uint32_t tail(const clap_plugin_t *p) { SELF; return (uint32_t)(3 * x->sr); }
