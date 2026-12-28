@@ -60,3 +60,35 @@ test("loading one song allows queued play, cancellation and retry", async (t) =>
     await browser.close();
   }
 });
+
+test("switching looks preserves playback and material, then restores the saved look", async (t) => {
+  const server = await preview({ preview: { host: "127.0.0.1", port: 0 } });
+  t.after(() => server.close());
+  const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(".flac")) requests.push(request.url());
+    });
+    await page.goto(server.resolvedUrls.local[0]);
+    await page.click(".first-sound");
+    await page.waitForSelector("#seek:enabled");
+    await page.tap("nav button:nth-child(2)");
+    const before = Number(await page.inputValue("#seek"));
+    for (const label of ["Pixel", "Glass", "Pixel"]) {
+      assert.equal(await page.innerText("#look"), label);
+      await page.tap("#look");
+      const icon = label === "Pixel" ? "i" : ".sample";
+      await page.waitForSelector('nav button:nth-child(2)[aria-pressed="true"] ' + icon);
+      assert.equal(await page.getAttribute("#play", "aria-label"), "Pause");
+    }
+    assert.ok(Number(await page.inputValue("#seek")) > before);
+    assert.equal(requests.length, 1);
+    await page.reload();
+    await page.waitForSelector("nav i:visible");
+    assert.equal(await page.innerText("#look"), "Glass");
+  } finally {
+    await browser.close();
+  }
+});
