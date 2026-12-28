@@ -2,7 +2,7 @@ export async function library(select, upload) {
   const local = import.meta.env.DEV || import.meta.env.VITE_PLUCK_ALBUM === "1";
   const list = local
     ? (await import("./album")).tracks
-    : [{ title: "Stems Groove", artist: "audiorective", file: (await import("../../dj-booth/public/demo/stems-groove.mp3?url")).default }];
+    : [{ title: "Stems Groove", artist: "audiorective", cue: 71, file: (await import("../../dj-booth/public/demo/stems-groove.mp3?url")).default }];
   const dialog = document.createElement("dialog");
   dialog.setAttribute("aria-label", "Choose track");
   dialog.innerHTML =
@@ -44,8 +44,7 @@ export async function library(select, upload) {
     songs.append(b);
   });
   return {
-    // Cue the vocal pickup only on first open. Manual selections keep the full intro.
-    initial: local && list[0].title === "Sample This" ? { ...list[0], cue: 28 } : list[0],
+    initial: list[0],
     mark(file) {
       list.forEach((item, i) => songs.children[i].setAttribute("aria-current", String(item.file === file)));
     },

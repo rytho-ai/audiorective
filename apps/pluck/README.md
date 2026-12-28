@@ -47,4 +47,6 @@ pnpm --filter @audiorective/pluck test
 
 [Open locally](http://127.0.0.1:5441/). Press H for instructions. Switch between English and Traditional Chinese in the guide or toolbar.
 
-Development opens at 0:28 in Sample This and uses all eleven local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build ships Stems Groove instead. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
+Bundled tracks start at a vocal phrase each time you select them. The full recording remains available for scratching and looping. Your own files start at 0:00.
+
+Development opens at 0:28 in Sample This and uses all eleven local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build opens Stems Groove at 1:11. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
