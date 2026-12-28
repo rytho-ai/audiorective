@@ -29,10 +29,10 @@ describe("startCommands", () => {
     expect(JSON.parse(options[3])).toEqual({ mcpServers: { staffroom: { command: "npx", args: relay } } });
   });
 
-  it("starts Codex with the relay, then the first message", () => {
+  it("starts Codex with a relay that waits for the page, then the first message", () => {
     const [command, flag, config, prompt] = words(startCommands("staffroom", 7790, "Read the score.", "https://example.com").codex);
     expect([command, flag, prompt]).toEqual(["codex", "-c", "Read the score."]);
-    expect(config).toBe(`mcp_servers.staffroom={command="npx",args=${JSON.stringify(relay)}}`);
+    expect(config).toBe(`mcp_servers.staffroom={command="npx",args=${JSON.stringify([...relay, "--wait-ms", "60000"])},startup_timeout_sec=70}`);
   });
 
   it("keeps a first message with an apostrophe in one piece", () => {

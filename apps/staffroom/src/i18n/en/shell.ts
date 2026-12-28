@@ -19,7 +19,8 @@ export const shell: Messages<typeof zh> = {
   "agent.start.line": "The line that is copied:",
   "agent.stop": "Disconnect",
   "agent.advanced": "Advanced",
-  "agent.start.prompt": "Use the staffroom tools to read the score that is open in my browser, then tell me briefly what is in it.",
+  "agent.start.prompt":
+    "Use the staffroom tools to read the score that is open in my browser, then tell me briefly what is in it. The tools appear once I allow the connection in the browser: if they are missing, wait 15 seconds and look again, for up to a minute.",
   "settings.agent.origin":
     "This page is served from {origin}. The relay accepts pages on localhost as they are; from any other address the command above adds --allow-origin for it.",
   "top.you": "You",
