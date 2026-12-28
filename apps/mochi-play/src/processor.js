@@ -1,5 +1,14 @@
 // Stereo insert. Keep the live signal running under each captured gesture.
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
+// Each segment has its own endpoints so a step can jump exactly on a beat.
+function at(curve, position) {
+  const k = Math.floor(position);
+  return curve[2 * k] + (position - k) * (curve[2 * k + 1] - curve[2 * k]);
+}
+function read(tape, mask, position) {
+  const i = Math.floor(position);
+  return tape[i & mask] + (position - i) * (tape[(i + 1) & mask] - tape[i & mask]);
+}
 class MochiFX extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -9,6 +18,8 @@ class MochiFX extends AudioWorkletProcessor {
     this.size = 2 ** Math.ceil(Math.log2(2 * this.history));
     this.lanes = [0, 1].map(() => ({ tape: new Float32Array(this.size), held: new Float32Array(this.history), lp: 0 }));
     this.n = 0;
+    this.origin = this.delay = this.previous = 0;
+    this.splice = this.level = 1;
     this.warp = 0;
     this.lag = 0;
     this.drag = 0;
@@ -25,6 +36,9 @@ class MochiFX extends AudioWorkletProcessor {
           for (let j = 1; j <= buf.length; j++) ring[(this.n - j) & (this.size - 1)] = buf[buf.length - j];
         }
         this.anchor = this.n;
+        this.origin = this.n + (e.data.startFrame === undefined ? 0 : e.data.startFrame - currentFrame);
+        this.delay = this.previous = 0;
+        this.splice = this.level = 1;
         this.warp = this.lag = this.drag = this.fade = 0;
         return;
       }
@@ -44,12 +58,25 @@ class MochiFX extends AudioWorkletProcessor {
       o = outputs[0],
       sr = sampleRate;
     const beat = (60 * sr) / p.bpm,
-      span = Math.floor(beat * p.beats),
+      cycle = beat * p.beats,
+      span = Math.floor(cycle),
       mask = this.size - 1;
     const smooth = 90 / sr,
       slew = 1 / (0.009 * sr);
     for (let f = 0; f < o[0].length; f++) {
       const n = this.n++;
+      // Index the source clock, independently of held pads or edits. A line
+      // descending by half a cycle reads the tape at half its normal speed.
+      const position = ((Math.max(0, n - this.origin) % cycle) / cycle) * 16;
+      const delay = p.time ? at(p.time, position) * cycle : 0;
+      if (Math.abs(delay - this.delay) > 17) {
+        this.previous = this.delay;
+        this.splice = 0;
+      }
+      this.delay = delay;
+      this.splice = Math.min(1, this.splice + 1 / (sr * 0.004));
+      const level = p.level ? at(p.level, position) : 1;
+      this.level += Math.min(1, 800 / sr) * (level - this.level);
       this.drag += (p.bend - this.drag) * smooth;
       if (p.fx) this.fade = Math.min(1, this.fade + slew);
       else this.fade = Math.max(0, this.fade - slew);
@@ -88,7 +115,9 @@ class MochiFX extends AudioWorkletProcessor {
         const x = i[c]?.[f] || 0;
         b[n & mask] = x;
         const bent = b[(n - whole) & mask] * (1 - frac) + b[(n - whole - 1) & mask] * frac;
-        const direct = x + (bent - x) * this.warp;
+        let shaped = delay ? read(b, mask, n - delay) : x;
+        if (this.splice < 1) shaped += (1 - this.splice) * (read(b, mask, n - this.previous) - shaped);
+        const direct = shaped + (bent - shaped) * this.warp;
         let captured = 0;
         if (this.fade > 0) {
           const first = this.anchor - this.history;
@@ -103,7 +132,7 @@ class MochiFX extends AudioWorkletProcessor {
         const fx = direct + this.fade * (captured - direct);
         lane.lp += (0.02 + 0.98 * p.tone) * (fx - lane.lp);
         const echo = b[(n - Math.floor(beat * 0.75)) & mask] * p.echo * 0.6;
-        o[c][f] = x + p.mix * (fx - x + amt * (lane.lp - fx + echo));
+        o[c][f] = x + p.mix * ((fx + amt * (lane.lp - fx + echo)) * this.level - x);
       }
     }
     return true;

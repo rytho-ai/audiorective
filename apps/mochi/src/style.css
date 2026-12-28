@@ -809,3 +809,50 @@ button {
     transform: none;
   }
 }
+
+/* The browser instrument keeps the grain ring and the moving table on canvas. */
+.synth body {
+  background:
+    url("./clouds.svg") center calc(50% - min(7.6vw, 11vh)) / auto min(83.333vh, 58.14vw) repeat-x,
+    linear-gradient(#ffeddf, #ffd1cc 52%, #fff3df 78%);
+}
+.synth #stage {
+  isolation: isolate;
+  --panel: #fffaf2ed;
+}
+.synth h1 small {
+  font-size: 0.63em;
+  font-weight: 550;
+  color: #c74f57;
+  margin-left: 8px;
+}
+.synth:not(.phone) #more {
+  left: 255px;
+}
+.synth:not(.phone) #grains::before {
+  content: "";
+  position: absolute;
+  inset: -8px -5px auto;
+  height: 256px;
+  z-index: -1;
+  background: #fff8efbf;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 7px 16px #65223018;
+  border-radius: 24px;
+}
+.phone.synth body {
+  background-size:
+    auto min(75vh, 140vw),
+    auto;
+  background-position:
+    center 18%,
+    center;
+}
+.phone.synth #stage > h1 {
+  font-size: clamp(19px, 6vw, 25px);
+  white-space: nowrap;
+}
+.phone.synth h1 small {
+  margin-left: 4px;
+}

@@ -4,7 +4,16 @@ Pull the long ear and let it spring back. Hold 1, 2 or 3 for Freeze, Repeat or R
 
 Start a built-in loop or drop an audio file onto the page. Tap the power button to hear the original. Press Record to start a take, then Save to download a stereo WAV. A take ends after two minutes.
 
-On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for the knobs, recording, loop length, tempo and other settings.
+On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for Curves, the knobs, recording, loop length and tempo.
+
+## Draw a rhythm
+
+Open Curves and choose a preset to start listening. Drag across the graph or use the arrow keys. Left and right select a point. Up and down move it.
+
+- Time reads further back in the sound as the line falls. Try Half speed, Stutter, Reverse (the second half plays backward) or Tape stop.
+- Volume turns the sound down as the line falls. Pick Pump and a quarter bar for a dip on every beat in 4/4. This follows BPM, so set it to match an imported loop.
+
+Both curves share the length selected on the main panel. Switch each on or off separately. Done keeps them running while you play. Release a pad to return to the current point in the pattern.
 
 [Open Mochi Play](https://audiorective.rytho.ai/showroom/apps/mochi-play/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 

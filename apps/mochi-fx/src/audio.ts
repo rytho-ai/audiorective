@@ -8,6 +8,7 @@ export function deck(kind: string, url: string) {
   let source: BufferPlayer | undefined, fileClip: AudioBuffer | undefined;
   let cache: { part: number; bpm: number; buffer: AudioBuffer } | undefined;
   let recorder: AudioRecorder | undefined;
+  let started = 0;
   async function boot() {
     if (!audio) {
       audio = new AudioContext({ latencyHint: "interactive" });
@@ -44,6 +45,10 @@ export function deck(kind: string, url: string) {
     if (part !== 4 && (!cache || cache.part !== part || cache.bpm !== bpm)) cache = { part, bpm, buffer: demo(audio, bpm, part) };
     const sample = part === 4 ? fileClip! : cache!.buffer;
     const level = part === 4 ? 0.78 : part === 1 ? 1.16 : part === 3 ? 1.3 : 0.95;
+    const player = new BufferPlayer(audio, { buffer: sample, loop: true, volume: 0 });
+    const gain = audio.createGain();
+    gain.gain.value = level;
+    player.connect(gain).connect(fx);
     if (kind === "play") {
       // Seed a full bar from the loop tail for a gesture on the very first beat.
       const length = Math.ceil((audio.sampleRate * 240) / bpm);
@@ -54,16 +59,13 @@ export function deck(kind: string, url: string) {
           arr[length - j] = data[data.length - 1 - ((Math.ceil((j * sample.sampleRate) / audio.sampleRate) - 1) % data.length)] * level;
         return arr;
       });
+      started = audio.currentTime;
       fx.port.postMessage(
-        { preroll },
+        { preroll, startFrame: Math.round(started * audio.sampleRate) },
         preroll.map((x) => x.buffer),
       );
     }
-    const player = new BufferPlayer(audio, { buffer: sample, loop: true, volume: 0 });
-    const gain = audio.createGain();
-    gain.gain.value = level;
-    player.connect(gain).connect(fx);
-    player.start();
+    player.start(kind === "play" ? started : audio.currentTime);
     player.params.volume.setTargetAtTime(1, audio.currentTime, 0.004);
     source = player;
   }
@@ -83,6 +85,7 @@ export function deck(kind: string, url: string) {
   return {
     boot,
     play,
+    elapsed: () => (source ? audio.currentTime - started : 0),
     stop,
     record,
     finish: () => recorder?.stop(),

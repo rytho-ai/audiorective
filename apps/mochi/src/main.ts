@@ -492,6 +492,10 @@ mochi.notes.subscribe((list) => {
   rabbit.notes([...list]);
 });
 if (app) {
+  document.documentElement.classList.add("synth");
+  const title = document.createElement("small");
+  title.textContent = "synth";
+  document.querySelector("h1")!.append(title);
   upright.addEventListener("change", phoneControls());
   asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
   utilityBar();

@@ -3,8 +3,9 @@ import { mount } from "@audiorective/mochi-fx";
 import url from "./processor.js?worker&url";
 import { labels } from "./i18n";
 import "./theme.css";
+import { addCurves } from "./curves";
 
-mount({
+const instrument = mount({
   kind: "play",
   url,
   labels,
@@ -19,3 +20,4 @@ mount({
     ["Slow Bounce", 2, 0.72, 0.95, 0.92, 0.67, 0.45, 0.86],
   ],
 });
+addCurves(instrument);

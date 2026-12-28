@@ -35,6 +35,8 @@ export function mount({ kind, url, labels, presets }: App) {
   let notice: number,
     token: object | null = null;
   const historyStack: number[][] = [];
+  let curves: { time?: number[]; level?: number[] } = {};
+  let onDisplay: (() => void) | undefined;
   const titles = () => labels.knobs[lang].split(" ");
   const snackLabels = () => copy.sources[lang].split(" ");
   let playing = false,
@@ -63,6 +65,7 @@ export function mount({ kind, url, labels, presets }: App) {
             echo: e,
             mix: enabled ? m : 0,
             fx: enabled ? activeFX : "",
+            ...(playing ? curves : {}),
             pulse,
           },
     );
@@ -434,6 +437,7 @@ export function mount({ kind, url, labels, presets }: App) {
   function drawTransport() {
     $("#run").innerHTML = icon(playing ? "M8 8H24V24H8Z" : "M9 5L26 16L9 27Z", 2) + (playing ? copy.stop[lang] : copy.play[lang]);
     $("#run").setAttribute("aria-pressed", String(playing));
+    onDisplay?.();
   }
   $("#run").onclick = () => transport(!playing);
   // Reuse the actual controls, keeping the current tempo and bar length on rotation.
@@ -466,16 +470,14 @@ export function mount({ kind, url, labels, presets }: App) {
     }
     sync();
   };
-  $$(".choice").forEach(
-    (el, i) =>
-      (el.onclick = () => {
-        snapshot();
-        choice = i;
-        enabled = true;
-        paint();
-        transport(true);
-      }),
-  );
+  function selectChoice(i: number) {
+    snapshot();
+    choice = i;
+    enabled = true;
+    paint();
+    transport(true);
+  }
+  $$(".choice").forEach((el, i) => (el.onclick = () => selectChoice(i)));
   function clearPlay() {
     activeFX = "";
     bend = 0;
@@ -519,7 +521,7 @@ export function mount({ kind, url, labels, presets }: App) {
   });
   addEventListener("blur", clearPlay);
   addEventListener("keydown", (e) => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).matches("input") || $<HTMLDialogElement>("#guide").open) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).matches("input") || document.querySelector("dialog[open]")) return;
     if (e.key === "Escape") {
       transport(false);
       $("#menu").hidden = true;
@@ -590,4 +592,20 @@ export function mount({ kind, url, labels, presets }: App) {
   layoutObserver.observe(room);
   layoutObserver.observe($("#room"));
   addEventListener("resize", table);
+  return {
+    transport,
+    elapsed: audio.elapsed,
+    status: () => ({ lang, playing, bpm, choice, enabled }),
+    selectChoice,
+    onDisplay(fn: () => void) {
+      onDisplay = fn;
+      fn();
+    },
+    setCurves(next: typeof curves) {
+      curves = next;
+      if (enabled || !(next.time || next.level)) return sync();
+      enabled = true;
+      paint();
+    },
+  };
 }
