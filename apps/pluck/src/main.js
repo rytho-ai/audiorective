@@ -87,7 +87,7 @@ document.onkeydown = (e) => {
     play.click();
   }
 };
-async function load(data, name, filename) {
+async function load(data, name, filename, cue = 0) {
   const id = ++loading;
   hint.style.opacity = 1;
   hint.textContent = "Loading audio…";
@@ -113,6 +113,7 @@ async function load(data, name, filename) {
     await player.load(audio);
     if (id !== loading) return;
     player.setLoop({ start: 0, end: audio.duration });
+    if (cue > 0 && cue < audio.duration) player.seek(cue);
     buffer = audio;
     play.disabled = false;
     catalog.mark(filename);
@@ -124,7 +125,7 @@ async function load(data, name, filename) {
     if (id === loading) hint.textContent = "Could not load audio. Try another track.";
   }
 }
-const select = ({ file, title }) => load(loadAudioBuffer(ctx, file), title, file);
+const select = ({ file, title, cue }) => load(loadAudioBuffer(ctx, file), title, file, cue);
 const catalog = await library(select, file);
 select(catalog.initial);
 function openLocalSong(song) {
