@@ -34,10 +34,25 @@ await run("mcp", async ({ newStudio, errors }) => {
   const waitState = (state, timeout = 20_000) =>
     page.waitForFunction((s) => document.querySelector('[data-role="mcp-status"]')?.dataset.state === s, state, { timeout });
 
+  // ---- the top bar's "connect agent" opens the settings at the agent section, also when they are open somewhere else
+  const chip = page.locator('[data-role="mcp-chip"]');
+  assert.equal(await chip.innerText(), "連接 agent");
+  const atSection = () =>
+    page.waitForFunction(() => {
+      const body = document.querySelector('[data-role="settings-body"]');
+      const start = document.querySelector('[data-role="mcp-start"]');
+      if (!body || !start) return false;
+      const [b, s] = [body.getBoundingClientRect(), start.getBoundingClientRect()];
+      return s.top >= b.top && s.bottom <= b.bottom && b.right <= innerWidth + 1;
+    });
+  await chip.click();
+  await atSection();
+  await page.locator('[data-nav="general"]').click();
+  await chip.click();
+  await atSection();
+  await shot(page, "00-connect");
+
   // ---- the settings section: off by default, commands follow the port, nothing connects
-  await page.locator('[data-side="settings"]').click();
-  await page.locator('[data-section="mcp"]').waitFor();
-  await page.locator('[data-section="mcp"]').scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => window.app.settings.mcpEnabled.value), false, "off by default");
   assert.equal(await page.evaluate(() => window.app.settings.mcpPort.value), 7777);
   assert.equal(await status(), "off");
@@ -60,7 +75,7 @@ await run("mcp", async ({ newStudio, errors }) => {
   await page.locator('[data-role="mcp-copy-claude"]').click();
   const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
   if (copied !== null) assert.match(copied, /^claude mcp add daw-studio -- npx /, "the copy button copies the exact command");
-  assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false, "no chip while off");
+  assert.equal(await chip.getAttribute("data-connected"), "false", "the top bar shows no agent while off");
 
   // ---- 複製並連線: one click copies the line that starts the agent and lets it in; with no relay yet the page waits, which is no failure
   await page.locator('[data-seg="mcp-agent"] [data-value="codex"]').click();
@@ -86,7 +101,8 @@ await run("mcp", async ({ newStudio, errors }) => {
     await waitState("connected", 30_000);
     assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "已連線");
     assert.equal(await page.locator('[data-role="mcp-start"]').isVisible(), false, "nothing left to paste once connected");
-    assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), true, "the top bar shows the connected agent");
+    assert.equal(await chip.innerText(), "外部 agent", "the top bar shows the connected agent");
+    assert.equal(await chip.getAttribute("data-connected"), "true");
     await shot(page, "02-connected");
 
     const names = (await client.listTools()).tools.map((t) => t.name);
@@ -359,10 +375,10 @@ await run("mcp", async ({ newStudio, errors }) => {
     console.log(`undo steps: ${undone.length}`);
     void song;
 
-    // ---- off: disconnects, the chip goes away
+    // ---- off: disconnects, the chip offers to connect again
     await page.locator('[data-role="mcp-stop"]').click();
     await waitState("off");
-    assert.equal(await page.locator('[data-role="mcp-chip"]').isVisible(), false);
+    assert.equal(await chip.innerText(), "連接 agent");
     assert.equal(await page.locator('[data-role="mcp-status"]').innerText(), "未連線");
     await page.waitForTimeout(800);
     const gone = await client.callTool({ name: "read_project", arguments: {} }).catch((e) => ({ isError: true, content: [{ text: String(e) }] }));

@@ -12,7 +12,7 @@ import { DeckCtl } from "../state/deckctl";
 import { MixPlayer } from "../state/mix";
 import { decodeTrack, loadDemoTracks, type TrackEntry } from "../state/tracks";
 import { Commands } from "./commands";
-import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection } from "./features";
+import type { IndicatorDef, LayoutDef, RouteDef, SettingsSection, SettingsTabId } from "./features";
 import { t } from "../i18n";
 import { applySkin } from "./skin";
 import { settings, type Settings } from "./settings";
@@ -54,6 +54,8 @@ export class App {
   browseList: () => TrackEntry[] = () => this.library.value;
   /** "perform" (the layout named by settings.layout), "settings", or a registered route id */
   readonly route = cell<RouteId>("perform");
+  /** the page the Settings route shows; null = the one this browser tab showed last */
+  readonly settingsTab = cell<SettingsTabId | null>(null);
   /** the `?` overlay */
   readonly shortcutsOpen = cell(false);
   /** short message in the top bar (a refusal, a result); clears itself after 5 s */

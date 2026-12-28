@@ -24,6 +24,33 @@ const agent = cell<"claude" | "codex">("claude");
 
 export const feature: Feature = {
   strings,
+  // the way to Settings > AI agent from every screen; the chip at the bottom right takes over once an agent is connected
+  indicators: [
+    {
+      id: "agent",
+      order: 20,
+      mount(root, app) {
+        const scope = new Scope();
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("viewBox", "0 0 24 24");
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>';
+        const button = h(
+          "button",
+          { class: "btn mcp-connect", type: "button", title: t("mcp.connect.tip"), "aria-label": t("mcp.connect"), "data-role": "mcp-connect" },
+          icon as unknown as Node,
+          h("span", {}, t("mcp.connect")),
+        );
+        scope.on(button, "click", () => {
+          app.settingsTab.value = "agent";
+          app.route.value = "settings";
+        });
+        root.append(button);
+        if (link) scope.sub(link.status, (s) => (root.hidden = s === "connected" || s === "replaced"));
+        return () => scope.dispose();
+      },
+    },
+  ],
   settings: [
     {
       id: "mcp.access",

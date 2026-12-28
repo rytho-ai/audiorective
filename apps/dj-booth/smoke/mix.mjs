@@ -74,14 +74,15 @@ async function session() {
     });
     await until(() => window.app?.decks.every((c) => c.track.value && !c.loading.value && c.grid && c.deck.cells.stretchReady.value));
     if (link === "switch") {
-      await at(() => (app.route.value = "settings"));
-      await page.locator('[data-tab="agent"]').click();
+      await page.locator('[data-role="mcp-connect"]').click(); // the top bar opens Settings > AI agent
+      assert.equal(await page.locator('[data-tab="agent"]').getAttribute("aria-current"), "true");
       await page.locator('[data-role="mcp-advanced"] summary').click();
       await page.locator('[data-role="mcp-port"]').fill(String(mcpPort));
       await page.locator('[data-role="mcp-port"]').blur();
       await page.locator('[data-setting="mcp.enabled"]').getByRole("switch").click();
     }
     await until(() => document.querySelector('[data-role="mcp-chip"]')?.dataset.state === "connected");
+    assert.equal(await page.locator('[data-role="mcp-connect"]').isVisible(), false, "nothing left to connect");
     await until(() => app.autoGainLog?.A && app.autoGainLog?.B); // auto gain sets TRIM once it has measured a track
     await at((from) => (app.A.deck.seek(from), app.A.deck.play()), from);
     const r = await tool("match_tempo", { deck: "B" });

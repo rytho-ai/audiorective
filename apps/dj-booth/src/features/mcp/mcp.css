@@ -1,5 +1,32 @@
 /* features/mcp: the "AI connected" chip, the thought that takes its place during a mix, and the port field. Tokens only; --playing says "connected" (a live state)
    and the deck colours name the deck a thought is about. */
+.mcp-connect {
+  height: 24px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.mcp-connect svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* a narrow bar keeps the plug and drops the words, so the master meter and the clock stay on screen */
+@media (max-width: 1200px) {
+  .mcp-connect span {
+    display: none;
+  }
+  .topbar {
+    gap: 10px;
+  }
+}
+.indicator[hidden] {
+  display: none;
+}
 .mcp-dock {
   position: fixed;
   right: 14px;

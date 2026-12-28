@@ -5,6 +5,7 @@ import { SETTINGS_TABS, type Dispose, type SettingsTabId } from "../core/feature
 import { t } from "../i18n";
 import { enter, swap } from "../core/motion";
 import { settings as stored } from "../core/settings";
+import { Scope } from "../core/scope";
 import { h } from "../ui/dom";
 
 const ICONS: Record<SettingsTabId, string> = {
@@ -22,7 +23,8 @@ const ICONS: Record<SettingsTabId, string> = {
 
 export function mountSettings(root: HTMLElement, app: App): Dispose {
   const tabId = (v: unknown): SettingsTabId => ((SETTINGS_TABS as readonly unknown[]).includes(v) ? (v as SettingsTabId) : "appearance");
-  let current = tabId(sessionStorage.getItem("dj-booth:settings-tab"));
+  let current = app.settingsTab.value ?? tabId(sessionStorage.getItem("dj-booth:settings-tab"));
+  const scope = new Scope();
   const disposers: Dispose[] = [];
   const nav = h("nav", { class: "set-nav", "aria-label": t("settings.categories") }, h("span", { class: "set-nav-title" }, t("settings.title")));
   const page = h("div", { class: "set-page" });
@@ -51,15 +53,7 @@ export function mountSettings(root: HTMLElement, app: App): Dispose {
         h("span", { class: "set-tab-hint" }, t(`settings.tab.${id}.hint`)),
       ),
     );
-    b.addEventListener("click", () => {
-      current = id;
-      try {
-        sessionStorage.setItem("dj-booth:settings-tab", id);
-      } catch {
-        /* the tab is not remembered */
-      }
-      if (!swap("tab", render)) enter(page);
-    });
+    b.addEventListener("click", () => (app.settingsTab.value = id));
     buttons.set(id, b);
     nav.append(b);
   }
@@ -85,8 +79,30 @@ export function mountSettings(root: HTMLElement, app: App): Dispose {
       disposers.push(s.mount(el, app));
     }
   }
+  const remember = () => {
+    try {
+      sessionStorage.setItem("dj-booth:settings-tab", current);
+    } catch {
+      /* the tab is not remembered */
+    }
+  };
   render();
+  remember();
+  // a click on the left, or another part of the app that opens one page
+  scope.sub(
+    app.settingsTab,
+    (id) => {
+      if (!id || id === current) return;
+      current = id;
+      remember();
+      if (!swap("tab", render)) enter(page);
+    },
+    false,
+  );
   root.append(h("div", { class: "settings" }, nav, page));
   void stored;
-  return () => disposers.splice(0).forEach((d) => d());
+  return () => {
+    scope.dispose();
+    disposers.splice(0).forEach((d) => d());
+  };
 }

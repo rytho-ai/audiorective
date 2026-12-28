@@ -8,6 +8,7 @@ import { attachSlider, crossfade, installPopupMotion, reduced } from "./motion";
 import { activeTheme, THEME_IDS, type ThemeId } from "./theme";
 import "./theme.css";
 import "./shell.css";
+import { mcpStatus } from "./views/mcp/bridge";
 import { mountTransport } from "./views/transport/transport";
 import { mountArrangement } from "./views/arrange/arrangement";
 import { mountPianoRoll } from "./views/editors/piano-roll";
@@ -89,8 +90,40 @@ const skinIcons: Record<ThemeId, string> = {
   gold: "M8 2h9v4a4.5 4.5 0 0 1-9 0ZM8 4H4.5c0 3 1.7 4 4 4M17 4h3.5c0 3-1.7 4-4 4M12.5 10.5V14M9 14h7",
 };
 
-function skinBar(d: ReturnType<typeof disposer>): HTMLElement {
-  const bar = h("div", { class: "skin-bar", role: "group" }, h("strong", {}, "Audiorective ", h("span", {}, "Studio")));
+/** The way to Settings > External agent: it offers to connect one, and once an agent is here it says so with a dot in the agent colour. */
+function agentChip(d: ReturnType<typeof disposer>, app: App): HTMLElement {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 16 16");
+  icon.setAttribute("aria-hidden", "true");
+  icon.innerHTML = '<path d="M6 1.5v3.5M10 1.5v3.5M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7v2.8"/>';
+  const label = h("span");
+  const chip = h(
+    "button",
+    {
+      class: "pill sm mcp-chip",
+      "data-role": "mcp-chip",
+      onclick: () => {
+        app.ui.settingsSection.value = { id: "mcp" };
+        app.ui.side.value = "settings";
+      },
+    },
+    icon,
+    h("span", { class: "mcp-dot" }),
+    label,
+  );
+  d.add(
+    effect(() => {
+      const on = mcpStatus.value.state === "connected";
+      chip.dataset.connected = String(on);
+      label.textContent = t(on ? "mcp.chip" : "mcp.chip.connect");
+      chip.title = t(on ? "mcp.chip.tip" : "mcp.chip.connect.tip");
+    }),
+  );
+  return chip;
+}
+
+function skinBar(d: ReturnType<typeof disposer>, app: App): HTMLElement {
+  const skins = h("div", { class: "skins", role: "group" });
   for (const id of THEME_IDS) {
     const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     icon.setAttribute("viewBox", "0 0 25 16");
@@ -98,7 +131,7 @@ function skinBar(d: ReturnType<typeof disposer>): HTMLElement {
     icon.innerHTML = `<path d="${skinIcons[id]}"/>`;
     const name = h("span");
     const button = h("button", { class: "pill sm", "data-skin": id, onclick: () => (settings.theme.value = id) }, icon, name);
-    bar.append(button);
+    skins.append(button);
     d.add(
       effect(() => {
         name.textContent = t(`settings.theme.${id}`);
@@ -106,8 +139,8 @@ function skinBar(d: ReturnType<typeof disposer>): HTMLElement {
       }),
     );
   }
-  d.add(effect(() => bar.setAttribute("aria-label", t("settings.theme"))));
-  return bar;
+  d.add(effect(() => skins.setAttribute("aria-label", t("settings.theme"))));
+  return h("div", { class: "skin-bar" }, h("strong", {}, "Audiorective ", h("span", {}, "Studio")), skins, agentChip(d, app));
 }
 
 export function mountShell(root: HTMLElement, app: App): () => void {
@@ -131,7 +164,7 @@ export function mountShell(root: HTMLElement, app: App): () => void {
   const center = h("div", { class: "shell-center" }, mainArea, dock);
   const sideInner = h("div", { class: "side-inner" });
   const side = h("div", { class: "side", "data-open": "false" }, sideInner);
-  const shell = h("div", { class: "shell" }, skinBar(d), transport, h("div", { class: "shell-body" }, center, side));
+  const shell = h("div", { class: "shell" }, skinBar(d, app), transport, h("div", { class: "shell-body" }, center, side));
   root.append(shell);
 
   let stopTransport = mountTransport(transport, app);

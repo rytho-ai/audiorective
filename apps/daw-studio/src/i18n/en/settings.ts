@@ -258,6 +258,8 @@ export const settings: Messages<typeof zh> = {
   "settings.mcp.copied": "Copied",
   "settings.mcp.copyFailed": "Could not copy; select the text by hand",
   "mcp.chip": "External agent",
+  "mcp.chip.connect": "Connect agent",
+  "mcp.chip.connect.tip": "Let your own agent (Claude Code, Codex) read, edit and play this song",
   "mcp.chip.tip":
     "An external agent is connected. It can edit, play and change the skin; its edits are recorded as the assistant. Click to open settings",
 };

@@ -2,6 +2,8 @@ import type { StringTable } from "./types";
 
 export const strings: StringTable = {
   en: {
+    "mcp.connect": "Connect agent",
+    "mcp.connect.tip": "Let your own agent (Claude Code, Codex) play the decks and the mixer",
     "mcp.chip.waiting": "Waiting for your agent (port {port})",
     "mcp.chip.connected": "AI connected",
     "mcp.chip.last": "last: {tool}",
@@ -45,6 +47,8 @@ export const strings: StringTable = {
       "Your browser is blocking this page from reaching your agent. Click the icon left of the address and allow access to apps on this device.",
   },
   "zh-Hant": {
+    "mcp.connect": "連接 AI 助手",
+    "mcp.connect.tip": "讓你自己的 AI 助手（Claude Code、Codex）操作唱盤和混音器",
     "mcp.chip.waiting": "等待你的 AI 助手（port {port}）",
     "mcp.chip.connected": "AI 已連線",
     "mcp.chip.last": "最近：{tool}",

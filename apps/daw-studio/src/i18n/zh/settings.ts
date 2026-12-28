@@ -243,5 +243,7 @@ export const settings = {
   "settings.mcp.copied": "已複製",
   "settings.mcp.copyFailed": "無法複製，請手動選取",
   "mcp.chip": "外部 agent",
+  "mcp.chip.connect": "連接 agent",
+  "mcp.chip.connect.tip": "讓你自己的 agent（Claude Code、Codex）讀取、編輯和播放這首歌",
   "mcp.chip.tip": "外部 agent 已連線，可以編輯、播放和更換外觀，編輯會以助理身分記錄；點一下打開設定",
 } as const;
