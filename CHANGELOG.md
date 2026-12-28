@@ -15,6 +15,8 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Added
 
+- **plugin (new, not on npm yet):** `definePlugin` describes an instrument once. `openPlugin` plays it in a page, and `audiorective-plugin build` makes a VST3, an AU and a WebCLAP of it, with the page as the window. See `plugin.md`.
+- **effects:** `@audiorective/effects/modules` holds effects as `dsp()` modules, which a plugin can use: `FilterModule`, `VoiceFilterModule`, `DistortionModule`, `FeedbackDelayModule`, `ChannelModule`, `VoicePanModule` and `DynamicsCompressorModule`, the browser's own compressor.
 - **daw-studio:** An agent plays the Session with a person: `session_status`, `session_launch`, `session_stop` and `transport` launch and stop clips on the beat through the same code as the grid, and report a conflict instead of dropping a launch that is waiting. `set_skin` changes the skin, with an Undo button for the person.
 - **daw-studio:** Clips on the timeline become Session scenes: a button next to Follow, or the agent's `timeline_to_scenes`, makes one scene per section, per 8 bars, from the loop region or from the whole song, in one Undo step.
 - **daw-studio:** A fifth skin, Gold.

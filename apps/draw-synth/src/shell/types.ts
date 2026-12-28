@@ -2,7 +2,7 @@
 export type Tool = "pencil" | "fuzz" | "smooth" | "eraser";
 export type Mode = "wave" | "harm";
 export type KnobName = "fuzz" | "smooth" | "morph" | "release";
-export type FaderName = "drive" | "volume" | "tempo";
+export type FaderName = "drive" | "volume" | "tempo" | "echo";
 export type StrokePhase = "begin" | "move" | "end";
 export type NoticeKind = "error" | "info";
 
@@ -42,6 +42,16 @@ export interface StepPress {
   secondary: boolean;
 }
 
+/** What a hand can hold: the arc knobs, the faders and the FM depth. */
+export type ControlName = KnobName | FaderName | "fmDepth";
+export interface ShellOptions {
+  /**
+   * `"app"` (default): the 16-step ring, a tempo fader, a margin and a help line round the chassis.
+   * `"plugin"`: the window of a plugin, where the DAW has the notes and the tempo. The ring is one octave of keys, an echo fader takes the tempo's place, and the chassis fills the window.
+   */
+  variant?: "app" | "plugin";
+}
+
 /** Event name -> payload. */
 export interface ShellEvents {
   /** The centre play button was pressed: the request is "flip it". The display flips only when the engine calls setPlaying. */
@@ -61,6 +71,11 @@ export interface ShellEvents {
   fmRatio: -1 | 1;
   /** 0..1 */
   fmDepth: number;
+  /** A hand took a control, and let it go. */
+  grab: ControlName;
+  drop: ControlName;
+  /** Plugin variant: a key of the ring, 0 = C to 11 = B, pressed or let go. */
+  key: { key: number; on: boolean };
 }
 export type EventName = keyof ShellEvents;
 
@@ -95,6 +110,8 @@ export interface Shell {
   setSidebands(amps: ArrayLike<number> | null): void;
   /** 16 steps and the step currently sounding (-1 = none). */
   setRing(steps: ReadonlyArray<StepState>, current: number): void;
+  /** Plugin variant: the keys that sound, 0 = C to 11 = B. */
+  setKeys(keys: ReadonlySet<number>): void;
   setPlaying(b: boolean): void;
   /** value 0..1 sets the knob; label replaces the number text until the user next moves it. */
   setKnob(name: KnobName, value: number, label?: string): void;

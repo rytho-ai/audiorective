@@ -15,7 +15,8 @@
   },
   "author": "Chriest Yu <jcppman@gmail.com>",
   "files": [
-    "dist"
+    "dist",
+    "NOTICE.md"
   ],
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -24,6 +25,7 @@
     ".": "./dist/index.js",
     "./time-stretch": "./dist/time-stretch.js",
     "./equalizer-bands": "./dist/equalizer-bands.js",
+    "./modules": "./dist/modules.js",
     "./package.json": "./package.json"
   },
   "scripts": {

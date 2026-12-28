@@ -1034,7 +1034,16 @@ export function defineModule<const P extends Record<string, ModuleParamSpec>, co
       internals.loaded.add(context);
     }
   }
+  // on the class under a registered symbol, not in a map of this file: a build tool and the module it reads may each have their own copy of core
+  if (internals.dspSpec) Object.defineProperty(Defined, DSP_SPEC, { value: internals.dspSpec });
   return Defined as unknown as ModuleType<P, J>;
+}
+
+const DSP_SPEC = Symbol.for("audiorective.dspSpec");
+
+/** What a `dsp` module's worklet is generated from: its kernel, ports and params. Undefined for a `build` or `worklet` module. */
+export function dspSpecOf(type: object): DspSpec | undefined {
+  return (type as { [DSP_SPEC]?: DspSpec })[DSP_SPEC];
 }
 
 /** The options a module class's constructor takes after the context: `ModuleOptions` for a defined module, its own extension (`MidiToCvOptions`) for a subclass. */

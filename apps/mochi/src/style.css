@@ -1,0 +1,681 @@
+@font-face {
+  font-family: Fredoka;
+  font-weight: 300 700;
+  src: url("./fredoka.woff2") format("woff2");
+}
+:root {
+  --ink: #43302b;
+  --quiet: rgb(67 48 43 / 0.66);
+  --line: rgb(67 48 43 / 0.13);
+  --cream: #fffcf6;
+  --paper: #f8f1e7;
+  --jelly: 255 158 138;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  overflow: hidden;
+  font:
+    500 13px/1.15 Fredoka,
+    ui-rounded,
+    system-ui,
+    sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* what lies outside the window does not widen the page, which a phone would then show smaller */
+body {
+  position: relative;
+}
+/* in the middle of the window whatever its size: fit() scales it from there */
+#stage {
+  position: absolute;
+  left: calc(50% - 430px);
+  top: calc(50% - 300px);
+  width: 860px;
+  height: 600px;
+  transform-origin: center;
+}
+#c {
+  position: absolute;
+  inset: 0;
+  width: 860px;
+  height: 600px;
+  touch-action: none;
+}
+h1 {
+  position: absolute;
+  left: 28px;
+  top: 20px;
+  margin: 0;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  pointer-events: none;
+}
+/* where the rabbit may be on a phone */
+#room {
+  display: none;
+}
+/* what only the app has: language, MIDI, help */
+#more {
+  position: absolute;
+  left: 164px;
+  top: 28px;
+  display: flex;
+  gap: 6px;
+}
+#more > *,
+#more > .fp-open {
+  position: static;
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 32px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 16px;
+  color: var(--ink);
+  background: rgb(255 252 246 / 0.82);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 16px rgb(90 55 40 / 0.07);
+  font:
+    600 14px/1 Fredoka,
+    ui-rounded,
+    system-ui,
+    sans-serif;
+}
+#more > [hidden] {
+  display: none;
+}
+#more > .instrument-language {
+  position: relative; /* its button covers it, and no more than it */
+  display: inline-flex;
+  padding: 0 11px;
+}
+#more > button:hover,
+#more > button[aria-pressed="true"] {
+  background: color-mix(in srgb, rgb(var(--jelly)) 34%, var(--cream));
+}
+#more svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.first-play[data-app="mochi"] {
+  font-family: Fredoka, ui-rounded, system-ui, sans-serif;
+}
+.first-play[data-app="mochi"] aside {
+  background: var(--ink);
+  border-radius: 20px;
+}
+.first-play[data-app="mochi"] strong {
+  font:
+    600 13px/1.5 Fredoka,
+    ui-rounded,
+    system-ui,
+    sans-serif;
+}
+.first-play[data-app="mochi"] .fp-ring {
+  border-radius: 24px;
+  outline: 3px solid var(--ink);
+  box-shadow: none;
+}
+.first-play[data-app="mochi"] .fp-skip {
+  background: rgb(255 252 246 / 0.12);
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+#snacks {
+  position: absolute;
+  left: 24px;
+  top: 88px;
+  width: 82px;
+  padding: 5px;
+  display: grid;
+  gap: 1px;
+  border-radius: 26px;
+  background: rgb(255 252 246 / 0.82);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 10px 24px rgb(90 55 40 / 0.07);
+}
+.snack {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 3px 0 5px;
+  border-radius: 21px;
+  color: var(--quiet);
+  transition: background 0.2s;
+}
+.snack canvas {
+  width: 38px;
+  height: 38px;
+  transition: transform 0.18s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.snack:hover canvas {
+  transform: scale(1.12) rotate(-5deg);
+}
+.snack:active canvas {
+  transform: scale(0.9);
+}
+.snack[aria-pressed="true"] {
+  background: rgb(var(--jelly) / 0.26);
+  color: var(--ink);
+}
+.snack span {
+  max-width: 66px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#flavour {
+  position: absolute;
+  right: 22px;
+  top: 24px;
+  width: 192px;
+  height: 38px;
+  display: grid;
+  grid-template-columns: 32px 1fr 32px;
+  border-radius: 19px;
+  background: rgb(255 252 246 / 0.82);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 16px rgb(90 55 40 / 0.07);
+}
+#flavour button {
+  display: grid;
+  place-items: center;
+  border-radius: 19px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+#flavour button:hover {
+  background: rgb(var(--jelly) / 0.26);
+}
+#flavour svg,
+#shaker svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#name {
+  font-size: 15px;
+  font-weight: 600;
+}
+#menu {
+  position: absolute;
+  right: 22px;
+  top: 70px;
+  width: 192px;
+  z-index: 2;
+  padding: 6px;
+  display: grid;
+  gap: 1px;
+  border-radius: 22px;
+  background: var(--cream);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 18px 40px rgb(90 55 40 / 0.2);
+}
+#menu[hidden] {
+  display: none;
+}
+#menu button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 10px 4px 7px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+#menu canvas {
+  width: 22px;
+  height: 22px;
+}
+#menu button:hover,
+#menu button[aria-checked="true"] {
+  background: rgb(var(--jelly) / 0.26);
+}
+#shaker {
+  position: absolute;
+  right: 22px;
+  top: 350px;
+  width: 192px;
+  display: flex;
+  gap: 8px;
+  padding-left: 7px;
+}
+#shaker button {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 18px;
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--cream);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 3px 0 var(--line);
+  transition:
+    transform 0.08s,
+    opacity 0.2s;
+}
+#shaker button:active {
+  transform: translateY(2px);
+}
+#shake {
+  flex: 1;
+}
+#shake:hover svg {
+  animation: wiggle 0.35s linear infinite;
+}
+#back {
+  width: 40px;
+}
+#back:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+@keyframes wiggle {
+  25% {
+    transform: rotate(-14deg);
+  }
+  75% {
+    transform: rotate(14deg);
+  }
+}
+.set {
+  position: absolute;
+  right: 22px;
+  width: 192px;
+  display: grid;
+  grid-template-columns: repeat(3, 64px);
+  row-gap: 9px;
+}
+.set h2 {
+  grid-column: 1 / -1;
+  margin: 0 0 0 7px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+#grains {
+  top: 88px;
+}
+#shape {
+  top: 220px;
+}
+.knob {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  cursor: ns-resize;
+  touch-action: none;
+  color: var(--quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border-radius: 16px;
+}
+.knob svg {
+  width: 54px;
+  height: 54px;
+  overflow: visible;
+}
+.knob .t,
+.knob .v {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.knob .t {
+  stroke: var(--line);
+}
+.knob .v {
+  stroke: color-mix(in srgb, rgb(var(--jelly)) 82%, var(--ink));
+}
+.knob .bead {
+  fill: url(#bead);
+  filter: drop-shadow(0 3px 3px rgb(90 55 40 / 0.2));
+}
+.knob .d {
+  fill: var(--ink);
+}
+.knob:hover,
+.knob.on {
+  color: var(--ink);
+}
+.knob.on .bead {
+  filter: drop-shadow(0 1px 1px rgb(90 55 40 / 0.25));
+}
+#master {
+  position: absolute;
+  right: 26px;
+  bottom: 20px;
+  color: var(--ink);
+}
+#master .knob,
+#rec {
+  width: 78px;
+  color: var(--ink);
+}
+#master svg {
+  width: 58px;
+  height: 58px;
+}
+#rec {
+  position: absolute;
+  left: 26px;
+  bottom: 20px;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+#rec svg {
+  width: 58px;
+  height: 58px;
+  padding: 5px;
+  overflow: visible;
+  transition: transform 0.12s;
+}
+#rec:active svg {
+  transform: scale(0.93);
+}
+#rec .ring {
+  fill: var(--cream);
+  filter: drop-shadow(0 3px 3px rgb(90 55 40 / 0.2));
+}
+#rec .full {
+  fill: none;
+  stroke: #dc3f46;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+#rec rect {
+  fill: #dc3f46;
+  transition: all 0.15s;
+}
+#keys {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+}
+.key {
+  width: 37px;
+  height: 78px;
+  margin: 0 1.5px;
+  border-radius: 9px 9px 17px 17px;
+  background: linear-gradient(#fbf3e8, var(--cream) 30%);
+  box-shadow:
+    inset 0 -3px 0 rgb(67 48 43 / 0.06),
+    0 4px 0 rgb(67 48 43 / 0.16);
+  touch-action: none;
+  transition: transform 0.05s;
+}
+.key.b {
+  width: 26px;
+  height: 47px;
+  margin: 0 -13px;
+  z-index: 1;
+  background: linear-gradient(#4d3630, #654a42);
+  border-radius: 7px 7px 13px 13px;
+  box-shadow:
+    inset 0 -4px 0 rgb(255 255 255 / 0.09),
+    0 3px 0 rgb(67 48 43 / 0.35);
+}
+.key.on {
+  background: color-mix(in srgb, rgb(var(--jelly)) 88%, var(--ink));
+  transform: translateY(4px);
+  box-shadow: inset 0 3px 0 rgb(67 48 43 / 0.12);
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* the button that brings the knobs out; only a phone has it */
+#knobs {
+  display: none;
+}
+
+/* A phone held upright: nothing to scroll, and the rabbit takes the room that is left. The knobs come out when they are wanted. */
+.phone #stage {
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  display: grid;
+  box-sizing: border-box;
+  gap: 8px 6px;
+  padding: calc(8px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom));
+  touch-action: manipulation;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: 36px 40px minmax(0, 1fr) auto 124px;
+  grid-template-areas:
+    "name name name more more more more more"
+    "flavour flavour flavour flavour flavour shake shake shake"
+    "room room room room room room room room"
+    "snacks snacks snacks snacks snacks snacks tools tools"
+    "keys keys keys keys keys keys keys keys";
+}
+.phone.out #stage {
+  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto auto 124px;
+  grid-template-areas:
+    "name name name more more more more more"
+    "flavour flavour flavour flavour flavour shake shake shake"
+    "room room room room room room room room"
+    ". . . . . . . ."
+    ". . . . . . rec rec"
+    "snacks snacks snacks snacks snacks snacks tools tools"
+    "keys keys keys keys keys keys keys keys";
+}
+.phone #c {
+  width: 100%;
+  height: 100%;
+}
+.phone #stage > :is(h1, #more, #flavour, #snacks, #shaker, #rec, #keys, #knobs) {
+  position: relative; /* before the picture */
+  inset: auto;
+  transform: none;
+  width: auto;
+  padding: 0;
+}
+.phone #stage > h1 {
+  grid-area: name;
+  align-self: center;
+  padding-left: 4px;
+  font-size: 28px;
+}
+.phone #more {
+  grid-area: more;
+  justify-self: end;
+}
+.phone #flavour {
+  grid-area: flavour;
+  height: 40px;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  border-radius: 20px;
+}
+.phone #flavour button {
+  border-radius: 20px;
+}
+.phone #name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phone #menu {
+  top: calc(100px + env(safe-area-inset-top));
+  right: auto;
+  left: 10px;
+  width: 210px;
+  max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+.phone #menu button {
+  padding-block: 7px;
+}
+.phone #shaker {
+  grid-area: shake;
+  gap: 6px;
+}
+.phone #shaker button {
+  height: 40px;
+  border-radius: 20px;
+}
+.phone #room {
+  display: block;
+  grid-area: room;
+  min-height: 0;
+  pointer-events: none;
+}
+.phone :is(#grains, #shape, #master) {
+  display: contents;
+}
+.phone .set h2,
+.phone:not(.out) :is(.knob, #rec[aria-pressed="false"]) {
+  display: none;
+}
+.phone :is(.knob, #master .knob) {
+  position: relative;
+  grid-column: span 2;
+  width: auto;
+  gap: 2px;
+}
+.phone #stage > #rec {
+  grid-area: rec;
+  gap: 2px;
+}
+/* while it records it stays in sight, also when the knobs are put away */
+.phone:not(.out) #stage > #rec[aria-pressed="true"] {
+  display: grid;
+  grid-area: room;
+  place-self: end;
+  width: 60px;
+}
+.phone :is(.knob svg, #master svg, #rec svg) {
+  width: 54px;
+  height: 54px;
+}
+.phone #snacks {
+  grid-area: snacks;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-radius: 22px;
+}
+.phone .snack {
+  min-width: 0;
+}
+.phone .snack span {
+  max-width: 100%;
+}
+.phone #knobs {
+  grid-area: tools;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 5px;
+  border-radius: 22px;
+  background: rgb(255 252 246 / 0.82);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.phone.out #knobs {
+  background: rgb(var(--jelly) / 0.4);
+}
+#knobs svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.phone #keys {
+  grid-area: keys;
+}
+.phone .key {
+  flex: 1;
+  height: 100%;
+}
+.phone .key.b {
+  flex: none;
+  width: 26px;
+  height: 60%;
+}
+.phone .key.far {
+  display: none;
+}
+/* a small phone: smaller keys and knobs, so the rabbit keeps its room */
+@media (max-height: 600px) {
+  .phone #stage {
+    row-gap: 6px;
+    grid-template-rows: 34px 38px minmax(0, 1fr) auto 100px;
+  }
+  .phone.out #stage {
+    grid-template-rows: 34px 38px minmax(0, 1fr) auto auto auto 84px;
+  }
+  .phone :is(#flavour, #shaker button) {
+    height: 38px;
+  }
+  .phone :is(.knob, #master .knob) {
+    gap: 0;
+    font-size: 12px;
+  }
+  .phone #stage > #rec {
+    gap: 0;
+    font-size: 12px;
+  }
+  .phone :is(.knob svg, #master svg, #rec svg) {
+    width: 40px;
+    height: 40px;
+  }
+  .phone.out .snack canvas {
+    width: 28px !important;
+    height: 28px !important;
+  }
+}
+@media (max-width: 350px) {
+  .phone #shake {
+    font-size: 0;
+    gap: 0;
+  }
+  .phone .snack {
+    font-size: 12px;
+  }
+}
+@media (hover: none) {
+  .snack:hover canvas {
+    transform: none;
+  }
+}

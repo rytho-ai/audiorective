@@ -51,6 +51,10 @@ export const appDescriptions: Record<string, Copy> = {
     en: "Move singers around the island to change their distance and direction.",
     zh: "在島上種出一支合唱團。把歌手從左邊拉到右邊，歌聲也會跟著移動。",
   },
+  mochi: {
+    en: "Feed a jelly rabbit a sound and play the grains it sings back.",
+    zh: "餵果凍兔子吃一段聲音，牠會切成小顆粒唱回來。按住琴鍵，在肚子上繞圈，換個位置聽聽看。",
+  },
   "draw-synth": {
     en: "Draw one cycle of a wave and hear it played from a step ring.",
     zh: "畫一段波形，按播放。旋律還在跑的時候，拉一拉金色曲線就能改音色。",

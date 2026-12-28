@@ -57,7 +57,7 @@ Numbers from the MCP tools on this build (headless Chrome, 48 kHz, clean chain: 
 ```
 src/shell/     the UI: draws and emits, no audio (SHELL.md)
 src/app.ts     shell events <-> engine, the per-frame display, the live click readout
-src/engine/    engine.ts (wave state, undo, the loop, bar-line edits), synth.ts (the graph), voice.ts (DrawnVco), wave.ts (brushes, harmonics, FM view), pattern.ts
+src/engine/    drawing.ts (the drawn wave, brushes, presets, undo; no audio), engine.ts (the loop, bar-line edits, playing the drawing), synth.ts (the graph), voice.ts (DrawnVco), wave.ts (brushes, harmonics, FM view), pattern.ts
 src/measure/   lab.ts (offline renders and studies), maths.ts (the scorers and Bessel, pure), probe.ts (?count)
 src/mcp.ts     the agent tools
 tests/         wave maths, harmonics edit, FM and Bessel, pattern commit, click scorer with controls, set_wave parsing (node, vitest)

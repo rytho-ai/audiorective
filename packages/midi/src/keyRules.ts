@@ -12,7 +12,9 @@ const MAX = 16,
 
 /** Everything the rules remember. An array has one entry per voice unless it says otherwise. */
 export interface Keys {
+  /** How many voices play. */
   voices: number;
+  /** Samples per second, or whatever unit `t` counts in. */
   sampleRate: number;
   /** Seconds. */
   glide: number;
@@ -24,24 +26,33 @@ export interface Keys {
   order: Float64Array;
   /** When it was struck. */
   since: Float64Array;
-  /** Octaves from C4, now, and where it glides to. */
+  /** Octaves from C4, now. */
   pitch: Float64Array;
+  /** The pitch it glides to. */
   goal: Float64Array;
   /** The part of the way it goes per sample, 0 when it does not glide. */
   pull: Float64Array;
+  /** 1 while it sounds, 0 in its tail and for a moment before a new strike. */
   gate: Float64Array;
+  /** 0 to 1, of its latest strike. */
   velocity: Float64Array;
   /** When the trigger ends, -1 when it is low. */
   triggerEnd: Float64Array;
   /** When a strike that waits for the low gate sounds, -1 for none, and as what. */
   due: Float64Array;
+  /** The pitch it will have. */
   duePitch: Float64Array;
+  /** The velocity it will have. */
   dueVelocity: Float64Array;
   /** One voice only: the keys down, oldest first, when each was struck, and how many. */
   stack: Float64Array;
+  /** When each key of the stack was struck. */
   stackSince: Float64Array;
+  /** How many keys the stack holds. */
   stacked: number;
+  /** Strikes so far. */
   strikes: number;
+  /** 1 while the sustain pedal is down. */
   pedal: number;
   /** 1 when it is known that a later note will need it: a note that may choose takes another. All 0 for one who does not know the future. */
   booked: Float64Array;
@@ -56,6 +67,7 @@ export interface Keys {
   /** The same of each key of `stack`. */
   stackBy: Float64Array;
 }
+/** Keys with nothing played. */
 export const newKeys = (): Keys => ({
   voices: 1,
   sampleRate: 48000,
@@ -266,6 +278,7 @@ export function setPedal(k: Keys, down: number): void {
   }
   for (let n = 0; n < 128; n++) k.waiting[n] = 0;
 }
+/** Ends every note, those the pedal keeps too. */
 export function allNotesOff(k: Keys): void {
   for (let n = 0; n < 128; n++) k.waiting[n] = 0;
   k.stacked = 0;
@@ -286,3 +299,42 @@ export function setVoices(k: Keys, voices: number): void {
     k.stacked = 1;
   }
 }
+
+/** The rules as text, for a build that turns them into another language. Every function above must be in this list. */
+const RULES = [
+  `const GATE_DIP = ${GATE_DIP}, TRIGGER = ${TRIGGER}, MAX = ${MAX}, STACK = ${STACK};`,
+  ...[
+    pitchOf,
+    moveTo,
+    sound,
+    settle,
+    advance,
+    strike,
+    silence,
+    unstack,
+    pickVoice,
+    pushKey,
+    strikeOn,
+    noteOn,
+    release,
+    sounds,
+    noteOff,
+    setPedal,
+    allNotesOff,
+    setVoices,
+  ].map(String),
+].join("\n");
+/** The rules as a kernel for the build of `@audiorective/plugin`. Every function its `native/keys.h` calls has to be called here once, with arguments of the same kinds. */
+export const KEY_KERNEL = {
+  prelude: RULES,
+  state: newKeys,
+  sample({ state: k, inputs: { a, b, t } }: { state: Keys; inputs: Readonly<Record<string, number>> }): void {
+    settle(k, a!, t!);
+    advance(k, a!);
+    noteOn(k, a!, b!, t!);
+    noteOff(k, a!, b!);
+    setPedal(k, a!);
+    setVoices(k, a!);
+    allNotesOff(k);
+  },
+};

@@ -120,7 +120,8 @@ types: AutomationClipOptions, AutomationClipTransport, AutomationClipWindow, Aut
 For the toolkit's own packages only; apps do not import it. It may change without notice.
 
 ```text
-values: curveKnots, leadPoints, normalizeAutomationPoint, windowPoints
+values: curveKnots, dspSpecOf, leadPoints, normalizeAutomationPoint, windowPoints
+types: DspMod, DspParam, DspPort, DspSpec
 ```
 
 ## Common errors

@@ -1,0 +1,76 @@
+name: Build a Windows installer
+on:
+  push:
+    branches: ["audiorective-windows/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    env:
+      AUDIORECTIVE_PLUGIN_SDKS: D:\sdk
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v5
+        if: hashFiles('pnpm-lock.yaml') != ''
+      - name: Install dependencies
+        run: |
+          if (Test-Path pnpm-lock.yaml) {
+            pnpm install --frozen-lockfile
+          } else {
+            npm ci
+          }
+          if ($LASTEXITCODE) { throw 'Dependency installation failed' }
+          if (Test-Path packages/plugin/src/build/cli.ts) {
+            pnpm --filter "@audiorective/plugin..." run build
+            if ($LASTEXITCODE) { throw 'Plugin toolkit build failed' }
+          }
+          if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+      - name: Compile and package the requested instrument
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          set "PATH=C:\Program Files\LLVM\bin;%PATH%"
+          if not exist D:\tmp mkdir D:\tmp
+          set TEMP=D:\tmp
+          set TMP=D:\tmp
+          if exist packages\plugin\src\build\cli.ts (
+            node packages/plugin/cli.js build-windows
+          ) else (
+            node node_modules/@audiorective/plugin/cli.js build-windows
+          )
+          if errorlevel 1 exit /b 1
+      - name: Check the installer against the built files
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'audiorective-out'
+          $setup = Get-ChildItem $dir -Filter '*-Windows-x64.exe'
+          if (@($setup).Count -ne 1) { throw 'Expected one installer' }
+          $process = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode) { throw 'Install failed' }
+          $targets = $env:GITHUB_REF_NAME.Split('/')[2].Split('-')
+          foreach ($format in $targets) {
+            $binary = Get-ChildItem $dir -Filter "*.$format"
+            if (@($binary).Count -ne 1) { throw "Missing $format output" }
+            $installed = Get-ChildItem "$env:CommonProgramFiles\$format" -File -Recurse | Where-Object Name -eq $binary.Name
+            if (@($installed).Count -ne 1) { throw "Missing installed $format" }
+            foreach ($suffix in '', '.LICENSES.txt') {
+              if ((Get-FileHash -LiteralPath ($installed.FullName + $suffix)).Hash -ne (Get-FileHash -LiteralPath ($binary.FullName + $suffix)).Hash) { throw "Unexpected $format content" }
+            }
+          }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-installer
+          path: ${{ runner.temp }}/audiorective-out/*-Windows-x64.exe
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,23 @@
+{
+  "name": "draw-synth-plugin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "audiorective-plugin check plugin.ts",
+    "plugin": "audiorective-plugin build plugin.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@audiorective/core": "workspace:^",
+    "@audiorective/effects": "workspace:^",
+    "@audiorective/plugin": "workspace:^",
+    "@audiorective/synth": "workspace:^"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.3"
+  }
+}

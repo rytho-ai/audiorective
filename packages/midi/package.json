@@ -29,6 +29,10 @@
       "types": "./dist/web.d.ts",
       "import": "./dist/web.js"
     },
+    "./internal": {
+      "types": "./dist/internal.d.ts",
+      "import": "./dist/internal.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {

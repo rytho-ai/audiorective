@@ -2,7 +2,20 @@
 // API reference: ../../SHELL.md
 import "./styles.css";
 import { NH, NOTE_LABELS, NP, NSTEPS } from "./types";
-import type { EventName, FaderName, KnobName, Mode, NoticeKind, Shell, ShellEvents, ShellState, StepState, StrokePhase, Tool } from "./types";
+import type {
+  EventName,
+  FaderName,
+  KnobName,
+  Mode,
+  NoticeKind,
+  Shell,
+  ShellEvents,
+  ShellOptions,
+  ShellState,
+  StepState,
+  StrokePhase,
+  Tool,
+} from "./types";
 
 export type * from "./types";
 export { NH, NOTE_LABELS, NP, NSTEPS } from "./types";
@@ -43,7 +56,11 @@ const FADERS: { k: FaderName; fmt: (v: number) => string }[] = [
   { k: "volume", fmt: () => "Volume" },
   { k: "tempo", fmt: (v) => "Speed " + Math.round(70 + v * 90) },
 ];
+const PLUGIN_FADERS: typeof FADERS = [...FADERS.slice(0, 2), { k: "echo", fmt: () => "Echo" }];
 const IDLE_STATUS = "Press ▶ to play · Draw on the disc or the strip below";
+const PLUGIN_DROP = 10; // styles.css: the rows under the ring stand lower, clear of the knobs at the ends of their arcs
+const PLUGIN_STATUS = "Draw on the disc or the strip below · ▶ repeats a note while you draw";
+const KEYS = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 
 const TEMPLATE = `
 <div class="stage" data-r="stage">
@@ -93,9 +110,9 @@ const arcD = (r: number, a0: number, a1: number) => {
   const [x1, y1] = pt(r, a1);
   return `M ${f1(x0)} ${f1(y0)} A ${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${f1(x1)} ${f1(y1)}`;
 };
-const segD = (i: number) => {
-  const a0 = i * 22.5 + 1.2;
-  const a1 = (i + 1) * 22.5 - 1.2;
+const segD = (i: number, turn: number) => {
+  const a0 = i * turn + 1.2;
+  const a1 = (i + 1) * turn - 1.2;
   const r0 = 198;
   const r1 = 244;
   const [ax, ay] = pt(r1, a0);
@@ -111,10 +128,15 @@ const svgEl = (tag: string, attrs: Record<string, string | number>, parent?: Ele
   return e;
 };
 
-export function createShell(root: HTMLElement): Shell {
+export function createShell(root: HTMLElement, { variant = "app" }: ShellOptions = {}): Shell {
+  const plugin = variant === "plugin";
+  const idle = plugin ? PLUGIN_STATUS : IDLE_STATUS;
+  const faders = plugin ? PLUGIN_FADERS : FADERS;
   root.innerHTML = TEMPLATE;
+  root.classList.toggle("in-plugin", plugin);
   const R_ = (key: string) => root.querySelector<HTMLElement>(`[data-r="${key}"]`)!;
   const help = root.querySelector<HTMLElement>(".help")!;
+  R_("status").textContent = idle;
 
   // ---- state ----
   const S = {
@@ -122,7 +144,7 @@ export function createShell(root: HTMLElement): Shell {
     mode: "wave" as Mode,
     playing: false,
     knobs: { fuzz: 0.7, smooth: 0.25, morph: 0.62, release: 0.4 } as Record<KnobName, number>,
-    faders: { drive: 0.27, volume: 0.66, tempo: 0.44 } as Record<FaderName, number>,
+    faders: { drive: 0.27, volume: 0.66, tempo: 0.44, echo: 0.2 } as Record<FaderName, number>,
     knobLabel: {} as Partial<Record<KnobName, string>>,
     faderLabel: {} as Partial<Record<FaderName, string>>,
     fmDepth: 0,
@@ -137,6 +159,7 @@ export function createShell(root: HTMLElement): Shell {
   let sidebands: Float32Array | null = null;
   let ring: StepState[] = Array.from({ length: NSTEPS }, () => ({ heard: 0, pending: 0 }));
   let current = -1;
+  let sounding: ReadonlySet<number> = new Set();
   let scale = 1;
   let strokeId = 0;
   let drawing: { kind: "dish" | "strip" | "harm"; id: number; last: number; pointer: number } | null = null;
@@ -167,6 +190,12 @@ export function createShell(root: HTMLElement): Shell {
     return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale];
   };
   const resize = () => {
+    if (plugin) {
+      scale = Math.min(document.documentElement.clientWidth / 640, document.documentElement.clientHeight / 834);
+      stageEl.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      help.style.display = "none";
+      return;
+    }
     scale = Math.min(document.documentElement.clientWidth / 680, (document.documentElement.clientHeight - 40) / 874, 1.25);
     stageEl.style.transform = `translate(-50%, -50%) translateY(-14px) scale(${scale})`;
     help.style.display = document.documentElement.clientHeight < 640 || document.documentElement.clientWidth < 680 ? "none" : "";
@@ -212,10 +241,11 @@ export function createShell(root: HTMLElement): Shell {
 
   // ---- step ring ----
   const segs: { g: Element; p: Element; t: Element; st: string }[] = [];
-  for (let i = 0; i < NSTEPS; i++) {
-    const g = svgEl("g", { class: "seg", role: "button", "aria-label": "Beat " + (i + 1) }, R_("segs"));
-    const p = svgEl("path", { d: segD(i) }, g);
-    const [lx, ly] = pt(221, i * 22.5 + 11.25);
+  const turn = 360 / (plugin ? KEYS.length : NSTEPS);
+  for (let i = 0; i < 360 / turn; i++) {
+    const g = svgEl("g", { class: "seg", role: "button", "aria-label": plugin ? KEYS[i]! : "Beat " + (i + 1) }, R_("segs"));
+    const p = svgEl("path", { d: segD(i, turn) }, g);
+    const [lx, ly] = pt(221, (i + 0.5) * turn);
     const t = svgEl(
       "text",
       { x: f1(lx), y: f1(ly + 5), "text-anchor": "middle", "font-family": "'Saira Condensed', sans-serif", "font-weight": 700, "font-size": 15 },
@@ -223,12 +253,32 @@ export function createShell(root: HTMLElement): Shell {
     );
     listen(g, "pointerdown", (e: PointerEvent) => {
       e.preventDefault();
-      emit("step", { step: i, secondary: e.button === 2 });
+      if (!plugin) return emit("step", { step: i, secondary: e.button === 2 });
+      if (e.button !== 0) return;
+      g.setPointerCapture(e.pointerId);
+      emit("key", { key: i, on: true });
+      const up = () => emit("key", { key: i, on: false });
+      g.addEventListener("lostpointercapture", up, { once: true });
     });
     listen(g, "contextmenu", (e: Event) => e.preventDefault());
     segs.push({ g, p, t, st: "" });
   }
+  const paintKeys = () => {
+    segs.forEach((s, i) => {
+      const on = sounding.has(i);
+      const sharp = KEYS[i]!.length > 1;
+      const st = `${on}`;
+      if (s.st === st) return;
+      s.st = st;
+      s.p.setAttribute("fill", on ? "#ff8a1e" : sharp ? "#8b8e95" : "url(#ds-ring)");
+      s.p.setAttribute("stroke", on ? "#b25a0a" : sharp ? "#75787f" : "#bdbbb5");
+      s.p.setAttribute("filter", on ? "url(#ds-glow)" : "");
+      s.t.textContent = KEYS[i]!;
+      s.t.setAttribute("fill", on || sharp ? "#fff" : "#6a6d74");
+    });
+  };
   const paintRing = () => {
+    if (plugin) return paintKeys();
     segs.forEach((s, i) => {
       const h = ring[i]?.heard ?? 0;
       const pnd = ring[i]?.pending ?? 0;
@@ -298,12 +348,14 @@ export function createShell(root: HTMLElement): Shell {
         e.preventDefault();
         h.setPointerCapture(e.pointerId);
         active = true;
+        emit("grab", c.k);
         drag(e);
       });
       listen(h, "pointermove", (e: PointerEvent) => active && drag(e));
       const up = () => (active = false);
       listen(h, "pointerup", up);
       listen(h, "pointercancel", up);
+      listen(h, "lostpointercapture", () => emit("drop", c.k));
     }
     return ui;
   });
@@ -320,7 +372,7 @@ export function createShell(root: HTMLElement): Shell {
   knobUi.forEach(paintKnob);
 
   // ---- faders ----
-  const faderUi = FADERS.map((f) => {
+  const faderUi = faders.map((f) => {
     const w = document.createElement("div");
     w.className = "fader";
     w.innerHTML = '<div class="ftrack"><div class="thumb"></div></div><span class="fname"></span>';
@@ -344,12 +396,14 @@ export function createShell(root: HTMLElement): Shell {
     listen(ui.tr, "pointerdown", (e: PointerEvent) => {
       ui.tr.setPointerCapture(e.pointerId);
       active = true;
+      emit("grab", f.k);
       set(e);
     });
     listen(ui.tr, "pointermove", (e: PointerEvent) => active && set(e));
     const up = () => (active = false);
     listen(ui.tr, "pointerup", up);
     listen(ui.tr, "pointercancel", up);
+    listen(ui.tr, "lostpointercapture", () => emit("drop", f.k));
     return ui;
   });
   function paintFader(ui: (typeof faderUi)[number]) {
@@ -383,12 +437,14 @@ export function createShell(root: HTMLElement): Shell {
     listen(tr, "pointerdown", (e: PointerEvent) => {
       tr.setPointerCapture(e.pointerId);
       active = true;
+      emit("grab", "fmDepth");
       set(e);
     });
     listen(tr, "pointermove", (e: PointerEvent) => active && set(e));
     const up = () => (active = false);
     listen(tr, "pointerup", up);
     listen(tr, "pointercancel", up);
+    listen(tr, "lostpointercapture", () => emit("drop", "fmDepth"));
   }
   paintFm();
 
@@ -422,7 +478,7 @@ export function createShell(root: HTMLElement): Shell {
   const stripWave = (e: PointerEvent): [number, number] => {
     const [x, y] = local(e);
     const sx = x - STRIP.left;
-    const sy = y - STRIP.top;
+    const sy = y - STRIP.top - (plugin ? PLUGIN_DROP : 0);
     return [clamp(Math.floor(((sx - 8) / 232) * NP), 0, NP - 1), clamp(1 - (2 * (sy - 4)) / 28, -1, 1)];
   };
   const send = (kind: "dish" | "strip" | "harm", id: number, phase: StrokePhase, a: number, b: number) => {
@@ -658,6 +714,9 @@ export function createShell(root: HTMLElement): Shell {
       ring = Array.from({ length: NSTEPS }, (_, i) => ({ heard: steps[i]?.heard ?? 0, pending: steps[i]?.pending ?? 0 }));
       current = cur;
     },
+    setKeys(keys) {
+      sounding = keys;
+    },
     setPlaying(b) {
       S.playing = b;
       paintPlay();
@@ -672,7 +731,8 @@ export function createShell(root: HTMLElement): Shell {
       S.faders[name] = clamp(value, 0, 1);
       if (label === undefined) delete S.faderLabel[name];
       else S.faderLabel[name] = label;
-      paintFader(faderUi.find((u) => u.f.k === name)!);
+      const ui = faderUi.find((u) => u.f.k === name);
+      if (ui) paintFader(ui);
     },
     setFmRatio(label) {
       R_("fmr").textContent = label;
@@ -698,7 +758,7 @@ export function createShell(root: HTMLElement): Shell {
       paintMode();
     },
     setStatus(text) {
-      R_("status").textContent = text ?? IDLE_STATUS;
+      R_("status").textContent = text ?? idle;
     },
     showNotice(kind: NoticeKind, text: string) {
       R_("notice").hidden = !text;
