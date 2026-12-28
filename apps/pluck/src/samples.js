@@ -1,56 +1,67 @@
-// The meniscus and inclusions distinguish the liquids even at small sizes.
-const samples = [
-  [
-    "#99ffff #06c6ef #006597 #31e4ff",
-    "M0 20 Q12 11 28 18 T58 17 T88 17 T120 19",
-    '<g fill="none" stroke="#d2ffff"><circle cx="32" cy="25" r="2"/><circle cx="39" cy="21" r="1"/><circle cx="81" cy="26" r="1.6"/></g>',
-  ],
-  [
-    "#ffe997 #ffac15 #a84b00 #ffc53b",
-    "M0 13 C23 10 26 14 31 19 S52 26 62 17 S78 7 94 13 S106 16 120 13",
-    '<path fill="none" stroke="#ffec89" stroke-width="2" d="M19 19 Q48 40 71 19 Q79 13 91 18"/><circle fill="#fff2b2" cx="85" cy="22" r="2.5"/>',
-  ],
-  [
-    "#fff #bacbdb #273648 #f8ffff",
-    "M0 22 Q10 26 23 21 C32 16 32 9 44 9 C58 9 57 23 74 22 Q88 22 97 18 T120 20",
-    '<ellipse fill="url(#liquid2)" stroke="white" stroke-width=".7" cx="78" cy="14" rx="5" ry="4"/><circle fill="white" cx="64" cy="17" r="1.6"/>',
-  ],
-  [
-    "#ffcf60 #ff4713 #991602 #ff6721",
-    "M0 19 L16 14 L23 17 L34 12 L44 18 L55 16 L68 20 L84 11 L96 16 L105 14 L120 19",
-    '<path fill="#671715" d="M13 21L29 18 38 23 33 31 22 27ZM43 24L57 19 67 24 54 29ZM76 21L86 16 101 22 91 26Z"/><path stroke="#ffe574" fill="none" d="M22 14L42 22 36 30 M62 18L72 25 82 26 90 32"/>',
-  ],
-  [
-    "#f7d8ff #bc52ff #5421ad #da87ff",
-    "M0 19 Q22 30 40 16 T73 16 T105 17 L120 20",
-    '<path fill="none" stroke="#ffdeff" stroke-width="1.6" d="M8 23L28 19 37 23 54 12 50 19 69 15 79 23 94 18 113 20 M50 19L63 22 73 28"/>',
-  ],
-];
+const water = `
+<defs>
+  <radialGradient id="water" cx=".42" cy=".78" r=".76">
+    <stop stop-color="#d4ffff"/><stop offset=".26" stop-color="#42eaff"/><stop offset=".64" stop-color="#0074ca"/><stop offset="1" stop-color="#64faff"/>
+  </radialGradient>
+</defs>
+<path fill="url(#water)" stroke="#9bfaff" stroke-width="1.4" d="M32 3C30 11 11 28 11 40a21 20 0 0 0 42 0C53 27 36 13 32 3Z"/>
+<path fill="#c7ffff" opacity=".42" d="M14 41Q14 32 31 12Q24 30 31 32T48 29Q51 36 50 41Q42 32 29 39T14 41"/>
+<path d="M19 37Q20 32 25 26M40 53Q46 50 48 44" stroke="#edffff" stroke-width="3.6" fill="none"/>
+<circle cx="18" cy="42" r="1.8" fill="white"/>`;
 
-export function sampleTube(id) {
-  const [colors, surface, detail] = samples[id];
-  const gradient = (name, palette, offsets) =>
-    `<linearGradient id="${name}${id}" x2="0" y2="1">${palette
-      .split(" ")
-      .map((color, i) => `<stop offset="${offsets[i]}" stop-color="${color}"/>`)
-      .join("")}</linearGradient>`;
-  const cap = `<rect x="5" y="1" width="10" height="38" rx="3" fill="url(#metal${id})"/><path stroke="#030a11" stroke-width="2" d="M8 2v36M14 3v34"/><path stroke="var(--c)" d="M16 6v28"/>`;
-  return `<svg class="sample" aria-hidden="true" viewBox="0 0 120 40">
- <defs>
- ${gradient("liquid", colors, [0, 0.24, 0.7, 1])}
- ${gradient("metal", "#384755 #fafafa #516474 #10151a #10171e #a1b2bc #27313a", [0, 0.14, 0.23, 0.44, 0.7, 0.88, 1])}
- <clipPath id="tube${id}"><rect x="10" y="6" width="100" height="28" rx="6"/></clipPath>
- </defs>
- <rect x="2" y="4" width="116" height="32" rx="6" fill="#0c1a23" stroke="#8997a1"/>
- <g clip-path="url(#tube${id})">
- <g class="contents">
- <path fill="url(#liquid${id})" d="${surface} V36H0Z"/>
- <path stroke="white" opacity=".8" fill="none" d="${surface}"/>
- ${detail}
- </g>
- <rect width="120" height="40" fill="url(#metal${id})" opacity=".19"/>
- <path stroke="white" opacity=".7" d="M17 8H103M19 32H101"/>
- <path stroke="white" stroke-width="2" opacity=".58" d="M21 10H39M42 10H47"/>
- </g>
- ${cap}<g transform="translate(120) scale(-1 1)">${cap}</g></svg>`;
+const honey = `
+<defs>
+  <linearGradient id="honey" x2=".3" y2="1">
+    <stop stop-color="#fff5a6"/><stop offset=".34" stop-color="#ffcc32"/><stop offset=".76" stop-color="#f58404"/><stop offset="1" stop-color="#ffcc3c"/>
+  </linearGradient>
+  <g id="cell">
+    <path fill="url(#honey)" stroke="#ffcf55" d="M0 -15L13 -7.5V7.5L0 15L-13 7.5V-7.5Z"/>
+    <path fill="#ab4103" d="M0 -10L9 -5V5L0 10L-9 5V-5Z"/>
+    <path fill="#f79005" d="M0 -6L9 -1V5L0 10L-9 5V-1Z"/>
+    <path stroke="#fff7ac" stroke-width="2" d="M-10 -7L-2 -11.5"/>
+  </g>
+</defs>
+<use href="#cell" x="19" y="19"/><use href="#cell" x="45" y="19"/><use href="#cell" x="32" y="41.5"/>
+<path fill="url(#honey)" stroke="#ffba2a" d="M7 26Q12 25 16 29V39C16 43 20 47 15 50Q9 52 9 45V33ZM48 31L57 26V42Q57 48 53 48T49 42Z"/>
+<path stroke="#fff4b5" stroke-width="2.4" d="M12 42V46M52 35V41"/>`;
+
+const mercury = `
+<defs>
+  <linearGradient id="silver" x1=".42" x2=".59" y2="1">
+    <stop stop-color="#fff"/><stop offset=".22" stop-color="#9baec6"/><stop offset=".39" stop-color="#52637a"/><stop offset=".47" stop-color="#142034"/><stop offset=".53" stop-color="#f8ffff"/><stop offset=".72" stop-color="#96a9bb"/><stop offset=".91" stop-color="#344156"/><stop offset="1" stop-color="#e6f8ff"/>
+  </linearGradient>
+</defs>
+<g fill="url(#silver)" stroke="#e4f3ff" stroke-width="1.2">
+  <path d="M4 44C4 32 16 32 19 24C25 8 44 13 45 28C45 37 58 33 58 44C58 53 45 56 32 56S4 55 4 44Z"/>
+  <circle cx="52" cy="13" r="7"/><circle cx="10" cy="23" r="4"/>
+</g>
+<path fill="#101f34" d="M5 44Q12 41 17 34Q26 23 43 29Q25 32 23 42T5 44"/>
+<path fill="none" stroke="white" stroke-width="3" d="M24 25Q26 19 34 18M10 40L14 37M50 11L52 10M35 51Q47 51 52 45"/>`;
+
+const lava = `
+<defs>
+ <linearGradient id="basalt" x2=".8" y2=".4"><stop stop-color="#ec7150"/><stop offset=".52" stop-color="#743539"/><stop offset="1" stop-color="#321e2a"/></linearGradient>
+ <linearGradient id="molten" x2="0" y2="1"><stop stop-color="#fff480"/><stop offset=".32" stop-color="#ff9316"/><stop offset="1" stop-color="#ff2808"/></linearGradient>
+</defs>
+<path fill="url(#basalt)" stroke="#ed6441" d="M3 54L15 39L23 21L42 21L49 38L61 54Q33 60 3 54Z"/>
+<path fill="#301e29" d="M10 54L23 36L20 44L24 51L31 37L26 56ZM42 54L45 41L54 53Z"/>
+<path fill="url(#molten)" d="M16 37L22 21Q31 16 42 21L50 40L40 31L39 40L34 33L37 45L45 56H31L27 46L30 36L27 29L20 45L22 33Z"/>
+<ellipse cx="32" cy="22" rx="10" ry="3" fill="#fff8a7"/>
+<path fill="url(#molten)" d="M28 21Q29 10 19 9Q27 5 32 15Q38 2 47 9Q37 9 36 22Z"/>
+<path stroke="#ffc84a" stroke-width="2" fill="none" d="M31 26L34 37L31 45L36 53M14 17L16 19M48 15L51 12M31 6V3"/>`;
+
+const plasma = `
+<defs>
+ <radialGradient id="plasma"><stop stop-color="white"/><stop offset=".19" stop-color="#fc93ff"/><stop offset=".4" stop-color="#7420cc"/><stop offset=".78" stop-color="#2c116e"/><stop offset="1" stop-color="#bb77ff"/></radialGradient>
+</defs>
+<circle cx="32" cy="32" r="27" fill="url(#plasma)" stroke="#e1bbff" stroke-width="1.4"/>
+<g fill="none" stroke="#f3cbff" stroke-width="2">
+ <path d="M32 32L25 19L26 15L19 9M32 32L39 21L45 20L50 12M32 32L46 30L43 34L58 37M32 32L41 41L39 46L46 54M32 32L24 43L27 46L20 56M32 32L19 31L16 35L6 32"/>
+ <path stroke="#ff74f1" d="M24 43L14 45L11 49M39 21L37 13L40 7M25 19L18 19L13 15"/>
+</g>
+<circle cx="32" cy="32" r="6" fill="white"/><path fill="none" d="M10 26Q11 20 16 16" stroke="#fff" stroke-width="3" opacity=".7"/>`;
+
+const icons = [water, honey, mercury, lava, plasma];
+export function materialIcon(id) {
+  return `<svg class="sample" aria-hidden="true" viewBox="0 0 64 64" stroke-linejoin="round" stroke-linecap="round"><g class="contents">${icons[id]}</g></svg>`;
 }

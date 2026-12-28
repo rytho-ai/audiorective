@@ -597,12 +597,12 @@ button#track:after {
 .sample {
   display: none;
 }
-@keyframes slosh {
+@keyframes floatIcon {
   from {
-    transform: translateX(-5px) rotate(-3deg);
+    transform: translateY(1px);
   }
   to {
-    transform: translateX(5px) rotate(3deg);
+    transform: translateY(-2px);
   }
 }
 html:not([data-style="pixel"]) {
@@ -659,7 +659,7 @@ html:not([data-style="pixel"]) {
   }
   nav .sample {
     display: block;
-    width: 90%;
+    width: clamp(34px, 4.5vw, 56px);
     height: auto;
     margin-bottom: 9px;
     filter: drop-shadow(0 4px 3px #0009);
@@ -687,7 +687,7 @@ html:not([data-style="pixel"]) {
   @media (prefers-reduced-motion: no-preference) {
     nav button:is(:hover, [aria-pressed="true"]) .contents {
       transform-origin: center;
-      animation: slosh 1.7s ease-in-out infinite alternate;
+      animation: floatIcon 1.7s ease-in-out infinite alternate;
     }
     nav button:hover .sample {
       transform: translateY(-3px) scale(1.06);
@@ -781,7 +781,7 @@ html:not([data-style="pixel"]) {
       padding: 2px 0 8px;
     }
     nav .sample {
-      width: min(80%, 60px);
+      width: 28px;
       margin: 0;
     }
     #rate {
