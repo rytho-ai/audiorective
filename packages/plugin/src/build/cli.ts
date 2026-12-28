@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-import { join } from "node:path";
-import { setupWindows, prepareWindows, windowsRequest } from "./remote";
+import { setupRemote, prepareRemote, remoteRequest } from "./remote";
 import { buildPlugin, checkPlugin, loadPlugin, type PluginFormat } from "./index";
 
 const FORMATS = ["vst3", "au", "clap", "webclap"];
@@ -9,14 +8,16 @@ const USAGE = `audiorective-plugin check <plugin.ts>
 audiorective-plugin build <plugin.ts> [--formats vst3,au,clap,webclap] [--out <folder>] [--installer] [--target all]
   builds it; the default is a VST3, and an AU too on a Mac
   --installer also makes an unsigned macOS .pkg or Windows x64 .exe
-  --installer --target all builds on Mac and downloads a Windows installer from GitHub Actions
-audiorective-plugin setup-windows
-  adds the Windows workflow to this repository once`;
+  --installer --target all builds locally and downloads the other installer from GitHub Actions
+audiorective-plugin setup-windows (on Mac) or setup-macos (on Windows)
+  adds the remote workflow to this repository once`;
 
 async function main([command, entry, ...rest]: string[]): Promise<void> {
-  if (command === "setup-windows" && !entry) return setupWindows(join(import.meta.dirname, "audiorective-windows.yml"));
-  if (command === "build-windows" && !entry && process.env.GITHUB_ACTIONS === "true" && process.platform === "win32") {
-    await buildPlugin({ ...windowsRequest(process.env.GITHUB_REF_NAME ?? "", process.env.RUNNER_TEMP ?? ""), log: console.log });
+  if (!entry && (command === "setup-windows" || command === "setup-macos"))
+    return setupRemote(command === "setup-windows" ? "windows" : "macos", import.meta.dirname);
+  const host = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : undefined;
+  if (host && command === "build-" + host && !entry && process.env.GITHUB_ACTIONS === "true") {
+    await buildPlugin({ ...remoteRequest(host, process.env.GITHUB_REF_NAME ?? "", process.env.RUNNER_TEMP ?? ""), log: console.log });
     return;
   }
   if (!entry || (command !== "check" && command !== "build")) throw new Error(USAGE);
@@ -41,19 +42,23 @@ async function main([command, entry, ...rest]: string[]): Promise<void> {
   const unknown = formats?.find((f) => !FORMATS.includes(f));
   if (unknown !== undefined) throw new Error(`There is no format "${unknown}"; there is ${FORMATS.join(", ")}`);
   const all = flags.has("--target");
-  if (all && (flags.get("--target") !== "all" || !flags.has("--installer") || process.platform !== "darwin"))
-    throw new Error("Use build --installer --target all on a Mac");
-  if (all && !formats) formats = (await loadPlugin(entry)).au ? ["vst3", "au"] : ["vst3"];
-  const windows = all ? await prepareWindows(entry, formats!) : undefined;
+  if (all && (flags.get("--target") !== "all" || !flags.has("--installer") || !host))
+    throw new Error("Use build --installer --target all on a Mac or Windows");
+  if (all) {
+    const plugin = await loadPlugin(entry);
+    formats ??= plugin.au ? ["vst3", "au"] : ["vst3"];
+    if (formats.includes("au") && !plugin.au) throw new Error("Remote build needs AU codes to include au");
+  }
+  const remote = all ? await prepareRemote(host === "windows" ? "macos" : "windows", entry, formats!) : undefined;
   const made = await buildPlugin({
     entry,
     installer: flags.has("--installer"),
     outDir: flags.get("--out"),
-    formats,
+    formats: all && host === "windows" ? formats?.filter((f) => f !== "au") : formats,
     log: (line) => console.log(line),
   });
   for (const file of made) console.log(`made ${file}`);
-  if (windows) console.log("made " + (await windows(made.at(-1)!, console.log)));
+  if (remote) console.log("made " + (await remote(made.at(-1)!, console.log)));
 }
 main(process.argv.slice(2)).catch((error: Error) => {
   console.error(error.message);

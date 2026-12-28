@@ -8,6 +8,11 @@ export default defineConfig([
     dts: true,
     platform: "node",
     clean: false,
-    onSuccess: () => copyFile("../../.github/workflows/audiorective-windows.yml", "dist/audiorective-windows.yml"),
+    onSuccess: async () => {
+      for (const os of ["windows", "macos"]) {
+        const file = "audiorective-" + os + ".yml";
+        await copyFile("../../.github/workflows/" + file, "dist/" + file);
+      }
+    },
   },
 ]);

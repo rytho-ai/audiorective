@@ -1,0 +1,66 @@
+name: Build a macOS installer
+on:
+  push:
+    branches: ["audiorective-macos/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        if: hashFiles('pnpm-lock.yaml') != ''
+      - name: Compile and package the requested instrument
+        run: |
+          if [[ -f pnpm-lock.yaml ]]; then
+            pnpm install --frozen-lockfile
+          else
+            npm ci
+          fi
+          if [[ -f packages/plugin/src/build/cli.ts ]]; then
+            pnpm --filter "@audiorective/plugin..." run build
+            node packages/plugin/cli.js build-macos
+          else
+            node node_modules/@audiorective/plugin/cli.js build-macos
+          fi
+      - name: Check the universal bundles and installer payload
+        run: |
+          cd "$RUNNER_TEMP/audiorective-out"
+          packages=(./*-macOS.pkg)
+          test "${#packages[@]}" -eq 1
+          installer -pkg "${packages[0]}" -dominfo | grep -q CurrentUserHomeDirectory
+          pkgutil --expand-full "${packages[0]}" "$RUNNER_TEMP/expanded"
+          payload="$RUNNER_TEMP/expanded/instruments.pkg/Payload"
+          IFS=/ read -r prefix request formats entry <<< "$GITHUB_REF_NAME"
+          IFS=- read -ra targets <<< "$formats"
+          for target in "${targets[@]}"; do
+            case "$target" in
+              vst3) folder=VST3; suffix=vst3 ;;
+              clap) folder=CLAP; suffix=clap ;;
+              au) folder=Components; suffix=component ;;
+              *) exit 1 ;;
+            esac
+            bundles=(./*."$suffix")
+            test "${#bundles[@]}" -eq 1
+            name=$(basename "${bundles[0]}")
+            bundle="$payload/$folder/$name"
+            diff -qr "${bundles[0]}" "$bundle"
+            test -s "$bundle/Contents/Resources/LICENSES.txt"
+            lipo "$bundle/Contents/MacOS/${name%.*}" -verify_arch arm64 x86_64
+            codesign --verify --strict "$bundle"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: ${{ runner.temp }}/audiorective-out/*-macOS.pkg
+          if-no-files-found: error
+          retention-days: 7
