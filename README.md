@@ -51,6 +51,12 @@ document.querySelector("button")!.onclick = async () => {
 
 `engine.tone.params.volume.value = 0.3` changes the level. It works like `.value` on a native `AudioParam`. The [Get Started guide](https://audiorective.rytho.ai/docs/overview/) continues from here.
 
+## Plugin
+
+[Mochi](./apps/mochi) uses the same instrument definition and interface in the browser and in a DAW. With [`@audiorective/plugin`](./packages/plugin), you can build your instrument as a VST3, AU or CLAP plugin for a DAW, or as a WebCLAP plugin for the browser.
+
+The package is experimental and available from this repository only. Follow the [plugin guide](./docs/plugin.md#build-both-installers) to build unsigned macOS and Windows installers from either platform using GitHub Actions.
+
 ## Packages
 
 The packages stack in layers. A package imports only the layers below it. The capabilities in layer 2 never import each other. So you install only what you use.
