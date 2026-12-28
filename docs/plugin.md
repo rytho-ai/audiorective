@@ -111,7 +111,7 @@ The build cannot know what else you took from others. Tell it, and it goes into 
 - Instruments only, no effects.
 - Every module is a `dsp()` module, except `VoiceMix`.
 - Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
-- The window works on Linux. On a Mac the plugin shows the DAW's own sliders, and the AU build has not been run yet. Windows is untested.
+- The window works on Linux and macOS. On a Mac, the AU and VST3 use the built-in WKWebView to display the bundled page. Windows is untested.
 
 ## Reference
 

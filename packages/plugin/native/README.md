@@ -4,7 +4,7 @@
 
 - `plugin.c`: the CLAP plugin. clap-wrapper makes the VST3 and the AU of it; compiled to WebAssembly it is a WebCLAP.
 - `rt.h`, `keys.h`: JavaScript's arithmetic in C, and notes to voices: the rules of `keyRules.ts` of `@audiorective/midi`, generated, and the events and wheels that meet them.
-- `view.h`, `view_linux.c`, `webview_linux.c`: the window, a web page in a process of its own.
+- `view.h` and `view_messages.h`: the queues and messages shared by both window implementations. Linux runs `webview_linux.c` as a child of `view_linux.c`. On macOS, `view_mac.m` embeds a WKWebView in the host’s NSView and sends changes on the main thread.
 - `LICENSES-webclap.txt`: the licenses of the C library that zig links into a WebCLAP, for its `LICENSES.txt`.
 
 On macOS, `host-edits.patch` applies to a private build copy of the pinned clap-wrapper. AU and VST3 hosts can ask for state between a controller edit and its audio event. The plugin saves that pending value without moving the sound ahead of the event. When updating clap-wrapper, check the patch and run both tests below.

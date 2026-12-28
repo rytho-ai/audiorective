@@ -27,38 +27,14 @@ static bool put(View *v, const void *data, size_t n) {
   }
   return true;
 }
-static void asked(View *v, const char *line) {
-  Ask a = {line[0], 0, 0};
-  if (!line[0] || !strchr("bpeqno", a.type) || sscanf(line + 1, "%d %lf", &a.i, &a.v) < 1) return;
-  const unsigned w = atomic_load_explicit(&v->ask_w, memory_order_relaxed);
-  if (w - atomic_load_explicit(&v->ask_r, memory_order_acquire) >= RING) return;
-  if ((a.type == 'n' || a.type == 'o') && a.i >= 0 && a.i < 128) { uint64_t *h = &v->held[a.i >> 6]; const uint64_t bit = 1ull << (a.i & 63); *h = a.type == 'n' ? *h | bit : *h & ~bit; }
-  if ((a.type == 'b' || a.type == 'e') && v->hand && a.i >= 0 && a.i < v->knobs) v->hand[a.i] = a.type == 'b';
-  v->ask[w % RING] = a;
-  atomic_store_explicit(&v->ask_w, w + 1, memory_order_release);
-  v->host->flush(v->plug);
-}
-/* one JSON object with whatever changed */
-typedef struct { char *at; size_t n, room; } Text;
-static void add(Text *t, const char *format, ...) {
-  va_list a; va_start(a, format);
-  const int k = vsnprintf(t->at + t->n, t->room - t->n, format, a);
-  va_end(a);
-  if (k > 0 && (size_t)k < t->room - t->n) t->n += (size_t)k;
-}
-static const char *comma(const Text *t) { return t->at[t->n - 1] == '{' || t->at[t->n - 1] == '[' ? "" : ","; }
-
+#include "view_messages.h"
 static void *run(void *arg) {
   View *v = arg;
-  Text t = {NULL, 0, RING * 160 + (size_t)v->knobs * 16 + 2048};
   size_t have = 0, room = 8192;
-  char *in = malloc(room); t.at = malloc(t.room);
-  double *last = malloc(sizeof *last * (size_t)(v->knobs + 1));
-  unsigned seen[64] = {0};
-  uint64_t was[2] = {~0ull, ~0ull};
-  float level = -1; bool ready = false;
-  for (int i = 0; last && i < v->knobs; i++) last[i] = -1;
-  while (in && t.at && last && !atomic_load(&v->stop)) {
+  char *in = malloc(room);
+  Messages state;
+  const bool ok = messages_init(&state, v);
+  while (in && ok && !atomic_load(&v->stop)) {
     struct pollfd p = {v->fd, POLLIN, 0};
     const int got = poll(&p, 1, 33);
     if (got > 0) {
@@ -74,51 +50,26 @@ static void *run(void *arg) {
       have += (size_t)n; in[have] = 0;
       while ((e = strchr(from, '\n'))) {
         *e = 0;
-        if (!strcmp(line, "r")) ready = true;
-        else if (*line == 'd' || *line == 'R' || *line == 'm') v->host->line(v->plug, line, seen);
-        else asked(v, line);
+        receive_line(&state, v, line);
         from = line = e + 1; lines = true;
       }
       have -= (size_t)(line - in);
       memmove(in, line, have + 1);
       if (!lines) continue;
     }
-    if (!ready) continue;
-    t.n = 0; add(&t, "{");
-    bool moved = false;
-    for (int i = 0; i < v->knobs; i++) { const double k = v->host->knob(v->plug, i); if (k != last[i]) { last[i] = k; moved = true; } }
-    if (moved) { add(&t, "\"p\":["); for (int i = 0; i < v->knobs; i++) add(&t, "%s%.7f", comma(&t), last[i]); add(&t, "]"); }
-    const uint64_t on[2] = {atomic_load(&v->notes[0]), atomic_load(&v->notes[1])};
-    if (on[0] != was[0] || on[1] != was[1]) {
-      was[0] = on[0]; was[1] = on[1];
-      add(&t, "%s\"n\":[", comma(&t));
-      for (int i = 0; i < 128; i++) if (on[i >> 6] >> (i & 63) & 1) add(&t, "%s%d", comma(&t), i);
-      add(&t, "]");
-    }
-    unsigned r = atomic_load_explicit(&v->said_r, memory_order_relaxed);
-    const unsigned w = atomic_load_explicit(&v->said_w, memory_order_acquire);
-    if (r != w) {
-      add(&t, "%s\"g\":[", comma(&t));
-      for (; r != w; r++) { char one[256]; v->host->report(one, sizeof one, &v->said[r % RING]); add(&t, "%s%s", comma(&t), one); }
-      atomic_store_explicit(&v->said_r, r, memory_order_release);
-      add(&t, "]");
-    }
-    const float l = atomic_exchange(&v->peak, 0.0f);
-    if (l != level) { level = l; add(&t, "%s\"l\":%.4f", comma(&t), l); }
-    if (t.n > 1) { add(&t, "}\n"); if (!put(v, t.at, t.n)) break; }
+    if (!state.ready) continue;
+    Text t = changes(&state, v);
+    if (t.n && !put(v, t.at, t.n)) break;
     size_t size = 0;
-    char *news = v->host->news(v->plug, seen, &size);
+    char *news = v->host->news(v->plug, state.seen, &size);
     const bool sent = !news || put(v, news, size);
     free(news);
     if (!sent) break;
     if (got > 0) usleep(16000); /* a dragging hand sends often; the picture still needs no more than this */
   }
-  /* a window closed, or a page gone, with a key or a knob still held: let go of it */
-  char off[64];
-  for (int i = 0; i < 128; i++) if (v->held[i >> 6] >> (i & 63) & 1) { snprintf(off, sizeof off, "o %d 0", i); asked(v, off); }
-  for (int i = 0; v->hand && i < v->knobs; i++) if (v->hand[i]) { snprintf(off, sizeof off, "e %d %.7f", i, v->host->knob(v->plug, i)); asked(v, off); }
+  release_held(v);
   free(v->hand); v->hand = NULL;
-  free(in); free(t.at); free(last);
+  free(in); messages_free(&state);
   atomic_store(&v->open, false);
   return NULL;
 }

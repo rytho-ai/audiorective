@@ -52,10 +52,14 @@ static inline void view_notes(View *v, const uint64_t on[2]) {
   atomic_store_explicit(&v->notes[0], on[0], memory_order_relaxed);
   atomic_store_explicit(&v->notes[1], on[1], memory_order_relaxed);
 }
-#if defined(__linux__) && defined(HAS_UI)
+#if defined(HAS_UI) && (defined(__linux__) || defined(__APPLE__))
+#ifdef __APPLE__
+#define VIEW CLAP_WINDOW_API_COCOA
+#else
 #define VIEW CLAP_WINDOW_API_X11
+#endif
 #include "ui.h"
-bool view_open(View *v, unsigned long parent, int knobs, const ViewHost *host, void *plug);
+bool view_open(View *v, uintptr_t parent, int knobs, const ViewHost *host, void *plug);
 void view_close(View *v);
 #else
 static inline void view_close(View *v) { (void)v; }

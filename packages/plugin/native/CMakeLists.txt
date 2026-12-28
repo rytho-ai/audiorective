@@ -90,3 +90,18 @@ if(TARGET plug_auv2)
     DEPENDS plug_auv2
     VERBATIM)
 endif()
+
+if(APPLE AND EXISTS "${GEN}/ui.h")
+  target_compile_definitions(plug-impl PRIVATE HAS_UI)
+  # Objective-C class names are process-wide. A host can load several instruments and formats.
+  string(SHA256 editor_id "${BUNDLE_ID}")
+  foreach(t plug_clap plug_vst3 plug_auv2)
+    if(TARGET ${t})
+      target_sources(${t} PRIVATE view_mac.m)
+      target_include_directories(${t} PRIVATE "${GEN}" "${SDKS}/clap/include")
+      target_compile_definitions(${t} PRIVATE HAS_UI AR_EDITOR=ARWebEditor_${t}_${editor_id})
+      target_link_libraries(${t} PRIVATE "-framework WebKit" "-framework AppKit")
+    endif()
+  endforeach()
+  set_source_files_properties(view_mac.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()

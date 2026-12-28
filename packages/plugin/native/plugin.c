@@ -180,7 +180,7 @@ static void from_window(Plug *x, const clap_output_events_t *out, int frames) {
     if (a.type == 'o') { keys_off(&x->s.keys, a.i); continue; }
     if (a.i < 0 || a.i >= KNOBS) continue;
     const double v = to_value(a.i, a.v);
-    atomic_store(&x->want[a.i], v);
+    set_value(x, a.i, v);
     if (a.type == 'q') { x->tell[a.i >> 5] |= 1u << (a.i & 31); x->tell_in = (int)(0.03 * x->sr); }
     else if (out) { if (a.type == 'b') say_touch(a.i, true, out); say_value(a.i, v, out); if (a.type == 'e') say_touch(a.i, false, out); }
   }
@@ -501,7 +501,16 @@ static bool g_size(const clap_plugin_t *p, uint32_t *w, uint32_t *h) { (void)p; 
 static bool g_no(const clap_plugin_t *p) { (void)p; return false; }
 static bool g_hints(const clap_plugin_t *p, clap_gui_resize_hints_t *h) { (void)p; (void)h; return false; }
 static bool g_set(const clap_plugin_t *p, uint32_t w, uint32_t h) { (void)p; return w == UI_W && h == UI_H; }
-static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) { SELF; return view_open(&x->view, w->x11, KNOBS, &VIEW_HOST, x); }
+static bool g_parent(const clap_plugin_t *p, const clap_window_t *w) {
+  SELF;
+  if (!w || !g_api(p, w->api, false)) return false;
+#ifdef __APPLE__
+  const uintptr_t parent = (uintptr_t)w->cocoa;
+#else
+  const uintptr_t parent = w->x11;
+#endif
+  return view_open(&x->view, parent, KNOBS, &VIEW_HOST, x);
+}
 static bool g_trans(const clap_plugin_t *p, const clap_window_t *w) { (void)p; (void)w; return false; }
 static void g_title(const clap_plugin_t *p, const char *t) { (void)p; (void)t; }
 static bool g_yes(const clap_plugin_t *p) { (void)p; return true; }
