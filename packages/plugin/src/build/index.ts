@@ -149,7 +149,6 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const page = await bundlePage(join(dirname(resolve(entry)), plugin.window.page));
     inPage = await licensesOf(page.files);
     const html = Buffer.from(page.html);
-    if (process.platform === "win32" && formats.some(f => f !== "webclap") && html.length >= 2 * 1024 * 1024) throw new Error("WebView2 requires a bundled HTML page smaller than 2 MiB");
     await put(
       join(gen, "ui.h"),
       `#define UI_W ${plugin.window.width}\n#define UI_H ${plugin.window.height}\nstatic const unsigned char UI_HTML[] = {${html.join(",")}};\n`,

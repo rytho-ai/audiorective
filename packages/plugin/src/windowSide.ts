@@ -33,7 +33,7 @@ interface PluginWindow {
 export function windowPort(): WindowPort | undefined {
   const w = globalThis as unknown as PluginWindow;
   const edge = w.chrome?.webview;
-  if (edge && globalThis.location?.href === "about:blank") {
+  if (edge && globalThis.location?.href === "https://audiorective.invalid/editor") {
     let receive: ((message: FromPlugin) => void) | undefined;
     let initialized = false;
     edge.addEventListener("message", (event) => {

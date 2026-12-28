@@ -1,6 +1,7 @@
 // WebView2 runs on the host's window thread. Never call COM from process().
 #include <windows.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <wrl.h>
 #include <WebView2.h>
 #include <memory>
@@ -17,12 +18,16 @@ std::wstring wide(const char *bytes, int size) {
   return text;
 }
 
+constexpr wchar_t editorUrl[] = L"https://audiorective.invalid/editor";
+
 struct Browser : std::enable_shared_from_this<Browser> {
   HWND window = nullptr;
   void *context = nullptr;
   ComPtr<ICoreWebView2Controller> controller;
   ComPtr<ICoreWebView2> page;
-  std::wstring html;
+  ComPtr<ICoreWebView2Environment> environment;
+  const unsigned char *html;
+  UINT size;
   bool ready = false;
 
   HRESULT result(HRESULT status) {
@@ -43,12 +48,29 @@ struct Browser : std::enable_shared_from_this<Browser> {
     HRESULT hr = controller->get_CoreWebView2(&page);
     if (FAILED(hr)) return result(hr);
     EventRegistrationToken token{};
-    // NavigateToString gives the bundled document an about:blank origin.
+    // Serve only this module's embedded bytes. No web server or temporary HTML file.
+    hr = page->AddWebResourceRequestedFilter(editorUrl, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT);
+    if (FAILED(hr)) return result(hr);
+    hr = page->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+      [weak = weak_from_this()](ICoreWebView2 *, ICoreWebView2WebResourceRequestedEventArgs *args) {
+        auto self = weak.lock();
+        if (!self || !self->context) return S_OK;
+        ComPtr<IStream> stream;
+        stream.Attach(SHCreateMemStream(self->html, self->size));
+        if (!stream) return self->result(E_OUTOFMEMORY);
+        ComPtr<ICoreWebView2WebResourceResponse> response;
+        HRESULT status = self->environment->CreateWebResourceResponse(stream.Get(), 200, L"OK",
+          L"Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store", &response);
+        if (FAILED(status)) return self->result(status);
+        SetWindowTextW(self->window, L"Waiting for the instrument page...");
+        return self->result(args->put_Response(response.Get()));
+      }).Get(), &token);
+    if (FAILED(hr)) return result(hr);
     hr = page->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
       [](ICoreWebView2 *, ICoreWebView2NavigationStartingEventArgs *args) {
         LPWSTR uri = nullptr;
         args->get_Uri(&uri);
-        args->put_Cancel(!uri || wcscmp(uri, L"about:blank") != 0);
+        args->put_Cancel(!uri || wcscmp(uri, editorUrl) != 0);
         CoTaskMemFree(uri);
         return S_OK;
       }).Get(), &token);
@@ -64,10 +86,11 @@ struct Browser : std::enable_shared_from_this<Browser> {
         if (!self || !self->context) return S_OK;
         LPWSTR source = nullptr, line = nullptr;
         args->get_Source(&source);
-        if (source && !wcscmp(source, L"about:blank") && SUCCEEDED(args->TryGetWebMessageAsString(&line))) {
+        if (source && !wcscmp(source, editorUrl) && SUCCEEDED(args->TryGetWebMessageAsString(&line))) {
           int n = WideCharToMultiByte(CP_UTF8, 0, line, -1, nullptr, 0, nullptr, nullptr);
           std::string bytes(n, 0);
           WideCharToMultiByte(CP_UTF8, 0, line, -1, bytes.data(), n, nullptr, nullptr);
+          if (!self->ready && n == 2 && bytes[0] == 'r') SetWindowTextW(self->window, L"Waiting for the first state update...");
           if (n > 1 && editor_receive(self->context, bytes.data()) && !self->ready) {
             self->ready = true;
             SetWindowTextW(self->window, L"Audiorective");
@@ -78,9 +101,7 @@ struct Browser : std::enable_shared_from_this<Browser> {
         return S_OK;
       }).Get(), &token);
     if (FAILED(hr)) return result(hr);
-    hr = page->NavigateToString(html.c_str());
-    html.clear();
-    return result(hr);
+    return result(page->Navigate(editorUrl));
   }
 
   HRESULT start(const wchar_t *profile) {
@@ -90,6 +111,8 @@ struct Browser : std::enable_shared_from_this<Browser> {
           auto self = weak.lock();
           if (!self || !self->context) return S_OK;
           if (FAILED(status)) return self->result(status);
+          self->environment = env;
+          SetWindowTextW(self->window, L"Creating the WebView2 controller...");
           return self->result(env->CreateCoreWebView2Controller(self->window,
             Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
               [weak](HRESULT hr, ICoreWebView2Controller *controller) {
@@ -147,7 +170,8 @@ void *browser_open(uintptr_t parent, int width, int height, const unsigned char 
   auto handle = new Handle(std::make_shared<Browser>());
   auto &b = *handle;
   b->context = context;
-  b->html = wide(reinterpret_cast<const char *>(html), (int)size);
+  b->html = html;
+  b->size = static_cast<UINT>(size);
   b->window = CreateWindowExW(0, L"STATIC", L"Loading Audiorective...", WS_CHILD | WS_CLIPCHILDREN,
                               0, 0, width, height, host, nullptr, module, nullptr);
   if (!b->window || !SetPropW(b->window, L"AudiorectiveBrowser", b.get())) {

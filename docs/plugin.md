@@ -112,7 +112,7 @@ The build cannot know what else you took from others. Tell it, and it goes into 
 - Instruments only, no effects.
 - Every module is a `dsp()` module, except `VoiceMix`.
 - Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
-- On Windows the host must embed the editor on a Win32 UI thread with a message loop and single-threaded COM. The bundled HTML must be smaller than 2 MiB. After opening a WebView2 editor, restart the host to load an updated plugin binary.
+- On Windows the host must embed the editor on a Win32 UI thread with a message loop and single-threaded COM. After opening a WebView2 editor, restart the host to load an updated plugin binary.
 
 ## Reference
 
@@ -285,7 +285,6 @@ A definition with faults throws one `PluginDefinitionError` that lists them all,
 
 | Message                                                                                     | Cause                                                                           | Fix                                                                                                          |
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `WebView2 requires a bundled HTML page smaller than 2 MiB`                                  | The Windows editor exceeds the size limit for inline HTML                       | Reduce embedded assets before building the Windows plugin                                                    |
 | `cables: … -> …: … carries … voices and … takes one signal; mix them with a VoiceMix first` | A jack with one signal per voice goes into a jack that takes one                | Put a `VoiceMix` between them                                                                                |
 | `cables: … is a loop; a plugin cannot have one yet`                                         | Cables lead back to where they began                                            | Put the feedback inside one `dsp()` module                                                                   |
 | `…: … is not a dsp() module, so it has no plugin version. Use a module defined with dsp`    | The module is made of browser nodes or a worklet of its own                     | Write it with [`dsp()`](./modules.md), or use one of `@audiorective/effects/modules`                         |
