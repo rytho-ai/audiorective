@@ -98,6 +98,29 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 - Windows x64: run the build in an x64 Native Tools Command Prompt for Visual Studio 2022 with the Windows SDK, Ninja, CMake and LLVM (clang-cl) on PATH. A window uses the Microsoft Edge WebView2 Runtime on the musician’s computer. The build fetches the pinned WebView2 SDK and links the loader statically.
 - A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
 
+## Install Mochi and Draw Synth
+
+Close audio applications first. These are unsigned test installers. They can trigger operating system warnings. There is no notarization or publisher signature.
+
+- **macOS** — Open `Audiorective-macOS.pkg`. It installs Apple silicon and Intel builds for your account under `~/Library/Audio/Plug-Ins`. GarageBand uses the Audio Units in `Components`. Hosts such as Live and REAPER can use `VST3`. CLAP hosts can use `CLAP`. To remove the instruments, delete only the Mochi and Draw Synth bundles in these three folders.
+- **Windows x64** — Run `Audiorective-Windows-x64.exe` as administrator. It installs the instruments and notices under `Rytho` in both `%CommonProgramFiles%\VST3` and `%CommonProgramFiles%\CLAP`. If the machine lacks WebView2 Runtime, setup uses Microsoft's bootstrapper and needs internet access. Uninstall **Audiorective Instruments** in Windows Settings. The shared WebView2 Runtime stays installed.
+
+Reopen the host, rescan plugins if needed, and add the instrument to a MIDI track. Look for **Rytho**. Use one format per instance. When updating, close the host and rerun the installer. If you previously installed loose test copies in other scan paths, remove those copies to avoid duplicates.
+
+### Build the installers
+
+From the repository root after the workspace packages are built, on a Mac:
+
+```sh
+node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,au,clap --out out
+node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,au,clap --out out
+packages/plugin/installers/mac.sh out release
+```
+
+The Mac script checks both architectures, the local bundle signatures required for loading, and the notices. It creates a package for the current user's home folder. The installer itself is unsigned.
+
+For Windows, the Windows plugins workflow builds both instruments, checks the Microsoft bootstrapper signature and compiles `packages/plugin/installers/windows.nsi` with NSIS 3. It installs twice, compares every file to the build, plays the installed instruments through their WebView2 editors, validates VST3 and CLAP, then checks removal. Download the **windows-installer** artifact. The **playback-evidence** artifact contains screenshots and stereo recordings.
+
 ## When you give a plugin to others
 
 A plugin contains the work of others: parts of this package, the plugin SDKs, the npm packages its window uses, and modules under a license of their own, such as `DynamicsCompressorModule`. Their licenses allow it as long as their text goes along. The build writes it for you: `Contents/Resources/LICENSES.txt` in a bundled VST3, an AU and, on a Mac, a `.clap`; `<name>.clap.LICENSES.txt` beside a `.clap` elsewhere, `<name>.vst3.LICENSES.txt` beside a Windows VST3; and `LICENSES.txt` in a WebCLAP. Leave it there.

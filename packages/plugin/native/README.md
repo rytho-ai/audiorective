@@ -10,7 +10,7 @@
 On macOS and Windows, `host-edits.patch` applies to a private build copy of the pinned clap-wrapper. AU and VST3 hosts can ask for state between a controller edit and its audio event. The plugin saves that pending value without moving the sound ahead of the event. When updating clap-wrapper, check the patch and run both tests below.
 
 - From the repository root, `TEST_NATIVE_AU=1 pnpm --filter @audiorective/plugin test` builds a real AU twice and checks registration on both builds.
-- With Mochi and Draw Synth installed as AU and VST3, run `tests/native/save-reopen.lua` in REAPER on a Mac. It opens a new tab and saves and reopens a temporary project immediately after each edit.
+- In a running REAPER instance, run `tests/native/save-reopen.lua` with Mochi and Draw Synth installed as CLAP and VST3, plus AU on macOS. It opens a new tab and checks three edits per instrument and format. AU and VST3 save immediately. REAPER can deliver a scripted CLAP parameter change after it requests state in the same script turn, so the test waits for parameter readback before saving CLAP.
 
 ## What the page and the plugin say
 

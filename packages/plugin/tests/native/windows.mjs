@@ -31,7 +31,10 @@ function wav(raw) {
 async function test(name, port) {
   console.log("Playing", name);
   const cwd = await mkdtemp(join(tmpdir(), "editor-"));
-  const child = spawn(resolve("windows.exe"), [resolve("out", name)], {
+  const root = process.argv[2];
+  const format = name.endsWith(".vst3") ? "VST3" : "CLAP";
+  const binary = root ? resolve(root, format, "Rytho", name) : resolve("out", name);
+  const child = spawn(resolve("windows.exe"), [binary], {
     cwd,
     stdio: "inherit",
     env: {
