@@ -58,3 +58,14 @@ if(TARGET plugin-webview)
     endif()
   endforeach()
 endif()
+
+if(TARGET plug_auv2)
+  # CMake regenerates a generic Info.plist even when no relink is needed.
+  # clap-wrapper copies its registration only at link time. Restore it before signing on every build.
+  add_custom_target(plug_auv2_registration ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_BINARY_DIR}/plug_auv2-build-helper-output/auv2_Info.plist"
+      "$<TARGET_BUNDLE_CONTENT_DIR:plug_auv2>/Info.plist"
+    DEPENDS plug_auv2
+    VERBATIM)
+endif()
