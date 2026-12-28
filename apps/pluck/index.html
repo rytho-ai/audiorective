@@ -5,11 +5,11 @@
   <div id="sky" aria-hidden="true"></div>
   <main>
     <header>
-      <div class="title">
+      <button type="button" id="look" class="title" aria-label="PLUCK · Switch to pixel art" disabled>
         <svg viewBox="0 0 36 36">
           <path d="M2 19Q6 3 10 18T18 18T26 18T34 17" fill="none" stroke="currentColor" stroke-width="3.7" stroke-linecap="round" /></svg
         >PLUCK <small>by audiorective</small>
-      </div>
+      </button>
       <div id="rate"></div>
       <div class="tools">
         <button id="how" aria-haspopup="dialog">How to play</button
@@ -23,18 +23,6 @@
     </header>
     <section>
       <canvas aria-label="Drag the tube to change pitch and speed"></canvas>
-      <button id="look" type="button" aria-label="Switch to pixel art" disabled>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            class="dots"
-            fill="currentColor"
-            fill-rule="evenodd"
-            d="M4 1h2v2H4zm6 0h2v2h-2zM2 5h2V3h8v2h2v2h2v5h-2V9h-2v3H4V9H2v3H0V7h2zM4 6v2h2V6zm6 0v2h2V6zM2 12h2v2H2zm10 0h2v2h-2z"
-          />
-          <path class="drop" fill="currentColor" d="M8 0C6 4 2 7 2 10a6 6 0 0 0 12 0C14 7 10 4 8 0Z" />
-        </svg>
-        <span>Pixel</span>
-      </button>
       <div id="hint" hidden>Hold to stop · Scratch sideways · Pull up or down</div>
       <div id="loading">
         <div class="loadInfo"><strong></strong><span role="status">Preparing…</span><output aria-live="off"></output></div>

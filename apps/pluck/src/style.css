@@ -874,58 +874,23 @@ section #loading {
 }
 
 #look {
+  padding: 0;
+  position: relative;
+}
+#look::after {
+  content: "";
   position: absolute;
-  right: 5vw;
-  top: 3%;
-  gap: 8px;
-  padding: 9px 15px;
-  border-radius: 24px;
-  min-height: 40px;
-  border: 1px solid #ffffff32;
-  background: #121d26;
-  color: #d5e3ee;
-  font: 600 13px system-ui;
+  inset: 50% 0 auto;
+  height: 44px;
+  transform: translateY(-50%);
 }
-#look svg {
-  width: 17px;
-  height: 17px;
-  color: var(--ink);
+#look:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 5px;
 }
-#look .drop {
-  display: none;
-}
-#look:hover {
-  border-color: var(--ink);
-}
-#look:active {
-  transform: translateY(2px);
-}
-html[data-style="pixel"] {
-  #look {
-    background: #342462;
-    color: #fff2c6;
-    border-color: #ae93ec;
-    border-radius: 5px;
-    box-shadow: 0 3px #211740;
-    font-family: monospace;
-  }
-  #look .dots {
-    display: none;
-  }
-  #look .drop {
-    display: block;
-  }
-  #loading {
-    color: #fff2dc;
-    text-shadow: 1px 2px #251742;
-  }
-}
-@media (max-height: 520px) {
-  #look {
-    top: 0;
-    min-height: 30px;
-    padding: 5px 10px;
-  }
+html[data-style="pixel"] #loading {
+  color: #fff2dc;
+  text-shadow: 1px 2px #251742;
 }
 @media (prefers-reduced-motion: reduce) {
   html[data-style="pixel"] nav button[aria-pressed="true"] i {

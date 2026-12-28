@@ -62,8 +62,7 @@ function setLook(on) {
   document.documentElement.dataset.style = on ? "pixel" : "glass";
   if (on && !document.querySelector("#sky").firstChild) paintSky();
   const button = document.querySelector("#look");
-  button.querySelector("span").textContent = on ? "Glass" : "Pixel";
-  button.setAttribute("aria-label", on ? "Switch to glass" : "Switch to pixel art");
+  button.setAttribute("aria-label", on ? "PLUCK · Switch to glass" : "PLUCK · Switch to pixel art");
 }
 
 export function restoreLook() {

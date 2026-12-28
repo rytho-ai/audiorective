@@ -76,10 +76,12 @@ test("switching looks preserves playback and material, then restores the saved l
     await page.waitForSelector("#seek:enabled");
     await page.tap("nav button:nth-child(2)");
     const before = Number(await page.inputValue("#seek"));
-    for (const label of ["Pixel", "Glass", "Pixel"]) {
-      assert.equal(await page.innerText("#look"), label);
+    assert.equal(await page.locator("section #look").count(), 0);
+    assert.match(await page.innerText("header #look"), /PLUCK/);
+    for (const label of ["pixel art", "glass", "pixel art"]) {
+      assert.equal(await page.getAttribute("#look", "aria-label"), "PLUCK · Switch to " + label);
       await page.tap("#look");
-      const icon = label === "Pixel" ? "i" : ".sample";
+      const icon = label === "pixel art" ? "i" : ".sample";
       await page.waitForSelector('nav button:nth-child(2)[aria-pressed="true"] ' + icon);
       assert.equal(await page.getAttribute("#play", "aria-label"), "Pause");
     }
@@ -87,7 +89,7 @@ test("switching looks preserves playback and material, then restores the saved l
     assert.equal(requests.length, 1);
     await page.reload();
     await page.waitForSelector("nav i:visible");
-    assert.equal(await page.innerText("#look"), "Glass");
+    assert.equal(await page.getAttribute("#look", "aria-label"), "PLUCK · Switch to glass");
   } finally {
     await browser.close();
   }
