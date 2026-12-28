@@ -172,6 +172,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
     const set = {
       GEN: gen,
       SDKS: root,
+      ...(mac ? { WRAPPER_REVISION: SDKS["clap-wrapper"][1] } : {}),
       NAME: plugin.name,
       BUNDLE_ID: plugin.id,
       VERSION: plugin.version,

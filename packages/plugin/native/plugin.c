@@ -34,6 +34,9 @@ typedef struct {
 typedef struct {
   clap_plugin_t p; const clap_host_t *host; Synth s; double sr;
   _Atomic double want[KNOBS + 1];
+#ifdef MAC_HOST_EDITS
+  _Atomic double pending_edit[KNOBS + 1]; /* normalized, -1 once delivered to the processor */
+#endif
   uint32_t tell[KNOBS / 32 + 1]; int tell_in; _Atomic bool reread; /* knobs set at once, still to be told to the DAW, and in how many frames */
   Slot slot[DATA_COUNT + 1]; atomic_flag lock; _Atomic bool dirty;
   char *mem; size_t mem_size;                       /* what the modules need at this sample rate */
@@ -60,6 +63,27 @@ static double to_norm(int i, double v) {
   const Knob *k = &KNOB[i];
   v = v < k->min ? k->min : v > k->max ? k->max : v;
   return k->max <= k->min ? 0 : k->log ? log(v / k->min) / log(k->max / k->min) : (v - k->min) / (k->max - k->min);
+}
+
+/* A host can save after editing its controller but before sending the next audio block.
+   Only the saved state sees a pending edit. The audio still changes at the event's sample. */
+#ifdef MAC_HOST_EDITS
+void plug_pending(const clap_plugin_t *p, uint32_t i, double value) {
+  SELF; if (i < KNOBS && isfinite(value)) atomic_store(&x->pending_edit[i], fmin(1, fmax(0, value)));
+}
+#endif
+static double saved_value(Plug *x, int i) {
+#ifdef MAC_HOST_EDITS
+  const double edit = atomic_load(&x->pending_edit[i]);
+  if (edit >= 0) return to_value(i, edit);
+#endif
+  return atomic_load(&x->want[i]);
+}
+static void set_value(Plug *x, int i, double value) {
+  atomic_store(&x->want[i], value);
+#ifdef MAC_HOST_EDITS
+  atomic_store(&x->pending_edit[i], -1);
+#endif
 }
 
 /* ---- samples */
@@ -124,7 +148,7 @@ static void event(Plug *x, const clap_event_header_t *e) {
   case CLAP_EVENT_NOTE_ON: { const clap_event_note_t *n = (const void *)e; keys_on(k, n->key, n->velocity); break; }
   case CLAP_EVENT_NOTE_OFF:
   case CLAP_EVENT_NOTE_CHOKE: { const clap_event_note_t *n = (const void *)e; if (n->key < 0) keys_all_off(k); else keys_off(k, n->key); break; }
-  case CLAP_EVENT_PARAM_VALUE: { const clap_event_param_value_t *v = (const void *)e; if (v->param_id < KNOBS) atomic_store(&x->want[v->param_id], to_value((int)v->param_id, v->value)); break; }
+  case CLAP_EVENT_PARAM_VALUE: { const clap_event_param_value_t *v = (const void *)e; if (v->param_id < KNOBS) set_value(x, (int)v->param_id, to_value((int)v->param_id, v->value)); break; }
   case CLAP_EVENT_MIDI: {
     const uint8_t *d = ((const clap_event_midi_t *)e)->data;
     const int st = d[0] & 0xf0;
@@ -300,7 +324,7 @@ static bool length_ok(int i, int n) { return i >= 0 && i < DATA_COUNT && n <= DA
 static bool st_write(const clap_ostream_t *o, const void *d, size_t n) { const char *b = d; while (n) { const int64_t w = o->write(o, b, n); if (w <= 0) return false; b += w; n -= (size_t)w; } return true; }
 static bool st_save(const clap_plugin_t *p, const clap_ostream_t *o) {
   SELF; char b[KNOBS * 96 + 16]; int n = snprintf(b, sizeof b, "v1\n");
-  for (int i = 0; i < KNOBS; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%s %.17g\n", KNOB[i].id, atomic_load(&x->want[i]));
+  for (int i = 0; i < KNOBS; i++) n += snprintf(b + n, sizeof b - (size_t)n, "%s %.17g\n", KNOB[i].id, saved_value(x, i));
   if (!st_write(o, b, (size_t)n)) return false;
   for (int i = 0; i < DATA_COUNT; i++) {
     lock(x);
@@ -359,7 +383,7 @@ static bool st_load(const clap_plugin_t *p, const clap_istream_t *in) {
       e += len;
       continue;
     }
-    for (int i = 0; i < KNOBS; i++) if (!strcmp(KNOB[i].id, l) || !strcmp(KNOB[i].path, l)) { const double v = strtod(sp + 1, NULL); if (isfinite(v)) atomic_store(&x->want[i], KNOB[i].steps ? to_value(i, to_norm(i, v)) : v < KNOB[i].min ? KNOB[i].min : v > KNOB[i].max ? KNOB[i].max : v); }
+    for (int i = 0; i < KNOBS; i++) if (!strcmp(KNOB[i].id, l) || !strcmp(KNOB[i].path, l)) { const double v = strtod(sp + 1, NULL); if (isfinite(v)) set_value(x, i, KNOB[i].steps ? to_value(i, to_norm(i, v)) : v < KNOB[i].min ? KNOB[i].min : v > KNOB[i].max ? KNOB[i].max : v); }
   }
   free(b);
   page_set(x, page, page_size);
@@ -505,7 +529,7 @@ static const clap_plugin_t *f_make(const clap_plugin_factory_t *f, const clap_ho
   Plug *x = calloc(1, sizeof *x);
   if (!x) return NULL;
   x->host = h; x->sr = 48000;
-  for (int i = 0; i < KNOBS; i++) atomic_store(&x->want[i], KNOB[i].def);
+  for (int i = 0; i < KNOBS; i++) set_value(x, i, KNOB[i].def);
   for (int i = 0; i < DATA_COUNT; i++) if (DATA[i].start) {
     Samples *o = samples_new(i, DATA[i].id, DATA[i].start_len);
     if (o) { memcpy(o->data, DATA[i].start, (size_t)DATA[i].start_len * sizeof(float)); samples_set(x, i, o); }

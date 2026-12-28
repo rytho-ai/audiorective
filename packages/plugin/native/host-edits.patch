@@ -1,0 +1,38 @@
+diff --git a/src/wrapasauv2.cpp b/src/wrapasauv2.cpp
+index b63ab9d..9f1c549 100644
+--- a/src/wrapasauv2.cpp
++++ b/src/wrapasauv2.cpp
+@@ -12,2 +12,3 @@
+
++extern "C" void plug_pending(const clap_plugin_t *, uint32_t, double);
+ extern bool fillAudioUnitCocoaView(AudioUnitCocoaViewInfo *viewInfo, std::shared_ptr<Clap::Plugin>);
+@@ -829,2 +830,4 @@ OSStatus WrapAsAUV2::SetParameter(AudioUnitParameterID inID, AudioUnitScope inSc
+       auto &param = p->second.get()->info();
++      if (!inBufferOffsetInFrames && _plugin && _plugin->_plugin)
++        plug_pending(_plugin->_plugin, param.id, inValue);
+       if (_processAdapter)
+diff --git a/src/wrapasvst3.cpp b/src/wrapasvst3.cpp
+index a329f43..b0aa89c 100644
+--- a/src/wrapasvst3.cpp
++++ b/src/wrapasvst3.cpp
+@@ -405,2 +405,12 @@ void ClapAsVst3::syncParameterValuesFromClap()
+
++extern "C" void plug_pending(const clap_plugin_t *, uint32_t, double);
++tresult PLUGIN_API ClapAsVst3::setParamNormalized(Vst::ParamID id, Vst::ParamValue value)
++{
++  auto result = super::setParamNormalized(id, value);
++  auto *param = static_cast<Vst3Parameter *>(parameters.getParameter(id));
++  if (result == kResultTrue && param && !param->isWrapperOwned() && _plugin && _plugin->_plugin)
++    plug_pending(_plugin->_plugin, param->id, param->asClapValue(value));
++  return result;
++}
++
+ tresult PLUGIN_API ClapAsVst3::getState(IBStream *state)
+diff --git a/src/wrapasvst3.h b/src/wrapasvst3.h
+index b2d4345..69fd2e8 100644
+--- a/src/wrapasvst3.h
++++ b/src/wrapasvst3.h
+@@ -162,2 +162,3 @@ class ClapAsVst3 : public Steinberg::Vst::SingleComponentEffect,
+   tresult PLUGIN_API getState(IBStream *state) override;
++  tresult PLUGIN_API setParamNormalized(Vst::ParamID id, Vst::ParamValue value) override;
+   uint32 PLUGIN_API getLatencySamples() override;

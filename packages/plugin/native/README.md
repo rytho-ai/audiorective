@@ -7,6 +7,11 @@
 - `view.h`, `view_linux.c`, `webview_linux.c`: the window, a web page in a process of its own.
 - `LICENSES-webclap.txt`: the licenses of the C library that zig links into a WebCLAP, for its `LICENSES.txt`.
 
+On macOS, `host-edits.patch` applies to a private build copy of the pinned clap-wrapper. AU and VST3 hosts can ask for state between a controller edit and its audio event. The plugin saves that pending value without moving the sound ahead of the event. When updating clap-wrapper, check the patch and run both tests below.
+
+- From the repository root, `TEST_NATIVE_AU=1 pnpm --filter @audiorective/plugin test` builds a real AU twice and checks registration on both builds.
+- With Mochi and Draw Synth installed as AU and VST3, run `tests/native/save-reopen.lua` in REAPER on a Mac. It opens a new tab and saves and reopens a temporary project immediately after each edit.
+
 ## What the page and the plugin say
 
 The page sends one line per thing, `window.webkit.messageHandlers.plugin.postMessage(line)`:
