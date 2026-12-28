@@ -45,4 +45,4 @@ pnpm --filter @audiorective/pluck test
 
 [Open locally](http://127.0.0.1:5441/). Press H for instructions. Switch between English and Traditional Chinese in the guide or toolbar.
 
-Development opens on Sample This and uses the first ten local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build ships Stems Groove instead. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
+Development opens on Sample This and uses all eleven local [DJ Booth excerpts](../dj-booth/public/album/NOTICE.md). The standard build ships Stems Groove instead. Only use `VITE_PLUCK_ALBUM=1` for a private preview or a distribution authorized for these recordings. Local uploads stay in the browser.
