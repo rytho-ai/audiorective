@@ -5,10 +5,6 @@ export const t = instrumentLanguage({
   defaultLanguage: "en",
   labels: { en: "Language", zh: "語言", name: "繁體中文", short: "繁中" },
   messages: {
-    "Visual style": "視覺風格",
-    Pixel: "像素",
-    Glass: "玻璃",
-    "Pure glass": "純玻璃",
     Water: "清水",
     Honey: "蜂蜜",
     Mercury: "水銀",
@@ -32,7 +28,7 @@ export const t = instrumentLanguage({
     "DJ Booth · First 60 seconds of each track": "DJ Booth　·　每首前 60 秒",
     "＋ Open your own song": "＋ 選擇自己的歌曲",
     Tracks: "換一首歌",
-    "Drag the tube to change pitch and speed": "拖曳軟管改變音高和速度",
+    "Drag the tube to change pitch and speed": "拖曳玻璃管改變音高和速度",
     Liquids: "液體",
     Position: "進度",
     Volume: "音量",
@@ -42,7 +38,7 @@ export const t = instrumentLanguage({
     "Close guide": "關閉說明",
     "Preparing…": "準備中…",
     "Press H for help": "按 H 查看玩法",
-    "Play a song inside a stretchy tube with your finger or mouse.": "把歌裝進一條彈性水管，用手指或滑鼠演奏。",
+    "Your song flows through a glass tube. Play it with your finger or mouse.": "讓歌曲在玻璃管裡流動，用手指或滑鼠演奏。",
     Pull: "拉扯",
     "Pull up to speed up and raise the pitch. Pull down to slow down. Release to bounce.":
       "往上拉，聲音變高變快。往下拉，聲音變低變慢。放開讓它回彈。",

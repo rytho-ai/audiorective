@@ -1,12 +1,12 @@
 # PLUCK
 
-Pull up to raise the pitch, drag left to play backward and let go to bounce back. Choose a liquid for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
+Pull the glass tube to bend pitch. Drag sideways to scratch.
 
-Switch between **Pixel**, **Glass** and **Pure glass** (no face) during playback. PLUCK remembers your last look on this device.
+Pull up to speed up, pull down to slow down and release to bounce back. Hold still to pause, then drag left to rewind or right to play forward. Choose one of five liquids to change the sound. Drag an audio file onto the page or choose **Tracks → Open your own song**.
 
 [Open PLUCK](https://audiorective.rytho.ai/showroom/apps/pluck/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
-![A pixel face inside a bent tube filled with a song](../web/public/showroom/thumbs/app-pluck.jpg)
+![PLUCK with a waveform flowing through a bent glass tube and five liquid controls](../web/public/showroom/thumbs/app-pluck.jpg)
 
 ## Built with Audiorective
 

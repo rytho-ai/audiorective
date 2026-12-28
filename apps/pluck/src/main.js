@@ -1,7 +1,7 @@
 import { scratch } from "./scratch.js";
 import { library } from "./library.js";
 import { effects } from "./fx.js";
-import { paintDrops } from "./boot";
+import { materialIcon } from "./samples";
 import { t } from "./i18n";
 
 import { AudioEngine, loadAudioBuffer } from "@audiorective/core";
@@ -26,8 +26,7 @@ let m;
 materials.forEach((a, i) => {
   const b = document.createElement("button");
   b.disabled = true;
-  b.innerHTML =
-    '<i data-id="' + i + '" style="--c:' + a[1] + '"></i>' + a[0] + "<small>" + ["Clean", "Wobble", "Metallic", "Crunch", "Echo"][i] + "</small>";
+  b.innerHTML = materialIcon(i) + a[0] + "<small>" + ["Clean", "Wobble", "Metallic", "Crunch", "Echo"][i] + "</small>";
   $("nav").append(b);
   b.onclick = () => {
     fx.choose(i);
@@ -38,7 +37,7 @@ materials.forEach((a, i) => {
     if (buffer) hint.textContent = guide;
   };
 });
-paintDrops();
+
 const guide = "Hold to stop · Scratch sideways · Pull up or down";
 const engine = new AudioEngine(),
   ctx = engine.context;
@@ -169,35 +168,12 @@ function resize() {
   W = canvas.clientWidth;
   H = canvas.clientHeight;
   const dpr = Math.min(2, devicePixelRatio);
-  view.resize(W, H, dpr, document.documentElement.dataset.style);
+  view.resize(W, H, dpr);
   L = Math.min(W * 0.145, Math.max(70, W * 0.113));
   D = W - 2 * L;
   R = Math.min(H * 0.15, Math.max(23, W * 0.049));
 }
-const styles = [...document.querySelectorAll("[data-view]")];
-const storageKey = "audiorective.pluck.style";
-function selectStyle(style) {
-  document.documentElement.dataset.style = style;
-  for (const b of styles) b.setAttribute("aria-pressed", String(b.dataset.view === style));
-  resize();
-}
-for (const b of styles)
-  b.onclick = () => {
-    selectStyle(b.dataset.view);
-    try {
-      localStorage.setItem(storageKey, b.dataset.view);
-    } catch {
-      /* Storage may be disabled. */
-    }
-  };
-let initial = "pixel";
-try {
-  initial = localStorage.getItem(storageKey) || initial;
-} catch {
-  /* Use the default. */
-}
-if (new URLSearchParams(location.search).has("pure")) initial = "pure";
-selectStyle(styles.some((b) => b.dataset.view === initial) ? initial : "pixel");
+resize();
 new ResizeObserver(resize).observe(canvas);
 const clamp = (x, l, h) => Math.max(l, Math.min(h, x));
 function drag(e) {
@@ -262,9 +238,11 @@ const mix = (a, u) => {
   return a[i] + (a[i + 1] - a[i]) * (j - i);
 };
 let prev = performance.now(),
-  acc = 0;
+  acc = 0,
+  flow = 0;
 function frame(ms) {
-  acc += Math.min(0.25, (ms - prev) / 1000);
+  const dt = (ms - prev) / 1000;
+  acc += Math.min(0.25, dt);
   prev = ms;
   while (acc >= 1 / 240) {
     physics(1 / 240);
@@ -282,8 +260,8 @@ function frame(ms) {
   $("#now").textContent = clock(position);
   $("#rate").textContent =
     motion.speed === 0 ? "Paused" : (motion.speed < 0 ? "◀ " : motion.mode === "scratch" ? "▶ " : "") + Math.abs(motion.speed).toFixed(2) + " ×";
+  flow += Math.min(0.09, dt) * m[5] * (hand?.scratching ? hand.spin * 4 : (player.cells.playing.value ? 1.38 : 0.77) * rate);
   view.draw({
-    style: document.documentElement.dataset.style,
     t: ms / 1000,
     p,
     W,
@@ -297,10 +275,8 @@ function frame(ms) {
     y,
     water,
     mix,
-    hand,
+    flow,
     id: materials.indexOf(m),
-    playing: !!player.cells.playing.value,
-    rate,
     slide,
   });
   requestAnimationFrame(frame);

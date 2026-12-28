@@ -64,7 +64,6 @@ export function scratch(player, canvas, engine) {
       slide += velocity * dt;
       if (hand) hand.scratching = false;
     }
-    if (hand) hand.shift = slide;
     return { speed, slide, mode: grab?.mode };
   }
   return { begin, move, end, tick };

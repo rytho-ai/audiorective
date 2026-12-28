@@ -51,8 +51,7 @@
     "slug": "glass-piano",
     "title": "Glass Piano",
     "packages": ["core", "clock", "threejs"],
-    "category": "Instruments",
-    "featured": 7
+    "category": "Instruments"
   },
   {
     "slug": "music-pinball",
@@ -126,7 +125,8 @@
     "slug": "pluck",
     "title": "PLUCK",
     "packages": ["core", "player", "effects", "synth"],
-    "category": "Instruments"
+    "category": "Instruments",
+    "featured": 7
   },
   {
     "slug": "tape-decay",

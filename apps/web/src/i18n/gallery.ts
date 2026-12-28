@@ -84,8 +84,8 @@ export const appDescriptions: Record<string, Copy> = {
     zh: "先把音量轉小。把混音器的輸出接回輸入，光靠回授就能發聲。按 Esc 可以切斷回授。",
   },
   pluck: {
-    en: "Bend the pitch of a song by pulling a stretchy tube or scratch it sideways.",
-    zh: "上下拉動軟管改變音高，左右拖曳就能搓碟。",
+    en: "Pull the glass tube to bend pitch. Drag sideways to scratch.",
+    zh: "上下拉動玻璃管改變音高，左右拖曳就能搓碟。",
   },
   "tape-decay": {
     en: "Wear down a tape loop by fading its volume or its high frequencies.",
