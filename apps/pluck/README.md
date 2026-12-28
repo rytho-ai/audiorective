@@ -1,6 +1,6 @@
 # PLUCK
 
-Pull up to raise the pitch, drag left to play backward and let go to bounce back. Scratch back and forth quickly to spring a leak. Choose a droplet for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
+Pull up to raise the pitch, drag left to play backward and let go to bounce back. Choose a droplet for a different sound or drag an audio file onto the page. You can also choose **Tracks → Open your own song**.
 
 [Open PLUCK](https://audiorective.rytho.ai/showroom/apps/pluck/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
@@ -32,12 +32,6 @@ Pull up to raise the pitch, drag left to play backward and let go to bounce back
 [The effects graph](./src/fx.js) connects two slow oscillators to delay times after the effects are ready. The short modulated delay makes Honey wobble. Plasma uses longer echoes.
 
 [Effects guide](../../docs/effects.md) · [Material routing](./src/fx.js)
-
-### Distinguish scratches from pointer jitter
-
-[The leak detector](./src/spray.js) counts substantial strokes in alternating directions. Three quick strokes start a short spray. The liquid refills while the recording keeps playing.
-
-[Player guide](../../docs/player.md) · [Stroke detection](./src/spray.js)
 
 ## Run locally
 

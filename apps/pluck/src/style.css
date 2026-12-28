@@ -515,10 +515,6 @@ button#track:after {
   content: " ▾";
   font-size: 12px;
 }
-#splash {
-  pointer-events: none;
-  inset: 0;
-}
 .tools,
 .intro {
   display: flex;

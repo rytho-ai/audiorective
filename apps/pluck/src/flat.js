@@ -8,7 +8,7 @@ export function stage(canvas) {
       canvas.height = h * d;
       g.setTransform(d, 0, 0, d, 0, 0);
     },
-    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide, loss }) {
+    draw({ t, p, W, H, D, L, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide }) {
       const clamp = (x, l, h) => Math.max(l, Math.min(h, x));
       const grad = (a, b, stops) => {
         let f = g.createLinearGradient(0, a, 0, b);
@@ -64,7 +64,7 @@ export function stage(canvas) {
         const r = R / Math.pow(1 + slope * slope, 0.15);
         const w = wave[Math.floor(((((u - slide) % 1) + 1) % 1) * (wave.length - 1))] || 0;
         const swirl = 0.105 * Math.sin(u * 18 - flow * 2) + 0.062 * Math.sin(u * 33 + flow * 2.6);
-        const raw = clamp(0.25 + loss - w * (0.79 + power * 0.5) + swirl + Math.tanh((mix(water, u) - h * 0.35) / R) * 0.49, -0.88, 0.84);
+        const raw = clamp(0.25 - w * (0.79 + power * 0.5) + swirl + Math.tanh((mix(water, u) - h * 0.35) / R) * 0.49, -0.88, 0.84);
         const dist = (Math.abs(u - pet.x) * D) / R,
           level = raw + (-pet.arc + 0.18 * dist * dist - raw) * Math.exp(-((dist / 1.24) ** 6));
         points.push({ x, y: H / 2 + h, r, level });

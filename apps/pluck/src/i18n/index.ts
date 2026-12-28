@@ -44,8 +44,6 @@ export const t = instrumentLanguage({
       "往上拉，聲音變高變快。往下拉，聲音變低變慢。放開讓它回彈。",
     Scratch: "搓碟",
     "Hold still to stop. Drag left to rewind or right to play forward. Let go to resume.": "按住讓歌曲停下。往左倒放，往右正放，放手繼續播。",
-    Splash: "漏水",
-    "Scratch back and forth fast to spring a leak. Let the tube rest to refill.": "快速來回搓幾下，看看小傢伙會怎樣！停手就會自動補滿。",
     Switch: "換音色",
     "Pick a droplet to change the sound. Use Tracks to choose a song or open your own file.":
       "點下面的小水滴換音效。點「換一首歌」選歌或打開自己的音檔。",

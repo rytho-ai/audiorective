@@ -28,9 +28,3 @@
 [The effects graph](./src/fx.js) connects two slow oscillators to delay times after the effects are ready. The short modulated delay makes Honey wobble. Plasma uses longer echoes.
 
 [Effects guide](../../effects.md) · [Material routing](./src/fx.js)
-
-### Distinguish scratches from pointer jitter
-
-[The leak detector](./src/spray.js) counts substantial strokes in alternating directions. Three quick strokes start a short spray. The liquid refills while the recording keeps playing.
-
-[Player guide](../../player.md) · [Stroke detection](./src/spray.js)

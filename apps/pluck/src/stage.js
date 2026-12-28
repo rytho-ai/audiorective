@@ -176,7 +176,7 @@ export function stage(canvas) {
       camera.fov = (Math.atan(h / (2 * z)) * 360) / Math.PI;
       camera.updateProjectionMatrix();
     },
-    draw({ t, p, W, D, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide, loss }) {
+    draw({ t, p, W, D, R, m, power, wave, y, water, mix, hand, id, playing, rate, slide }) {
       const rgb = parseInt(m[1].slice(1), 16);
       uniforms.dye.value.set(rgb >> 16, (rgb >> 8) & 255, rgb & 255).divideScalar(255);
       uniforms.tick.value = t * m[5];
@@ -213,8 +213,7 @@ export function stage(canvas) {
           0.81,
           Math.max(
             -0.81,
-            -0.39 -
-              loss +
+            -0.39 +
               w * (0.87 + power * 0.42) +
               0.14 * Math.sin(u * 18 - flow * 2.4) +
               0.055 * Math.sin(u * 35 + flow * 2.7) -

@@ -3,7 +3,6 @@ import { library } from "./library.js";
 import { effects } from "./fx.js";
 import { paintDrops } from "./boot";
 import { t } from "./i18n";
-import { spray } from "./spray";
 
 import { AudioEngine, loadAudioBuffer } from "@audiorective/core";
 import { LivePlayer } from "@audiorective/player";
@@ -40,7 +39,6 @@ materials.forEach((a, i) => {
   };
 });
 paintDrops();
-const leak = spray($("#splash"));
 const guide = "Hold to stop · Scratch sideways · Pull up or down";
 const engine = new AudioEngine(),
   ctx = engine.context;
@@ -187,14 +185,12 @@ function drag(e) {
     if (Math.abs(height - y[idx]) > R + 24) return;
     canvas.setPointerCapture(e.pointerId);
     activeIndex = idx;
-    hand = { id: e.pointerId, idx, u: idx / N, offset: height - y[idx] };
+    hand = { id: e.pointerId, idx, offset: height - y[idx] };
     jog.begin(e, D);
-    leak.begin(e);
   }
   if (hand.id !== e.pointerId) return;
   hand.target = clamp(height - hand.offset, -H * 0.47 + R, H * 0.47 - R);
   jog.move(e, hand);
-  leak.move(e, hand, D);
 }
 canvas.onpointerdown = drag;
 canvas.onpointermove = (e) => {
@@ -262,9 +258,7 @@ function frame(ms) {
   $("#now").textContent = clock(position);
   $("#rate").textContent =
     motion.speed === 0 ? "Paused" : (motion.speed < 0 ? "◀ " : motion.mode === "scratch" ? "▶ " : "") + Math.abs(motion.speed).toFixed(2) + " ×";
-  const loss = leak.frame(ms, { W, H, L, D, R, m, y, mix });
   view.draw({
-    loss,
     t: ms / 1000,
     p,
     W,
