@@ -75,6 +75,8 @@ async function test(name, port) {
     assert(after.length > 10000 && !before.equals(after), "Missing rendered key change");
     await page.mouse.up();
     await writeFile(join(cwd, "released"), "");
+    await lit.first().waitFor({ state: "detached" });
+    await writeFile(join(cwd, "unlit"), "");
     await browser.close();
     browser = undefined;
     const [code] = await finished;

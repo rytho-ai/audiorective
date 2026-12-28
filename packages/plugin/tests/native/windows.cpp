@@ -121,6 +121,7 @@ static void playFromPage(Process process) {
   renderBlocks(375, false);
   waitForDriver("released");
   renderBlocks(375, false);
+  waitForDriver("unlit");
   fclose(audio);
 }
 
@@ -232,8 +233,9 @@ static void clapTest(HMODULE dll, HWND window, const char *path) {
     if (i) {
       waitForEditor(window);
       printf("%s CLAP editor ready, pass %d\n", desc->name, i);
-      if (i == 1) render(p);
-      else playClap(p);
+      // Capture the factory preset before the host automation test changes it.
+      if (i == 1) playClap(p);
+      else render(p);
     }
     CHECK(gui->hide(p));
     CHECK(!IsWindowVisible(FindWindowExW(window, nullptr, L"STATIC", nullptr)));
