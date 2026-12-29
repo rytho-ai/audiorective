@@ -6,6 +6,12 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * late, so a fixed wait can read the sound from before it.
  */
 const heard = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 });
+/** A mute must silence the string within 0.3 s of rendered audio. Left alone, it rings longer than that; the audio clock slows down with a busy runner. */
+const muted = async (rig: StudioAudio, string: string) => {
+  const end = rig.now + 0.3;
+  while (rig.now < end && rig.levels()[string] >= 0.00001) await wait(5);
+  expect(rig.levels()[string], string).toBeLessThan(0.00001);
+};
 
 it("plays six measured strings through the whole rig; mute and bypass preserve their meanings", async () => {
   const rig = new StudioAudio();
@@ -28,7 +34,7 @@ it("plays six measured strings through the whole rig; mute and bypass preserve t
     rig.set("amp:presence", 0.8);
     rig.set("mode", 0.5);
     rig.mute();
-    await heard(() => expect(rig.levels().string0).toBeLessThan(0.00001));
+    await muted(rig, "string0");
     rig.pluck(0, 0, 1);
     await heard(() => {
       expect(rig.levels().string0).toBeGreaterThan(0.001);
@@ -51,8 +57,8 @@ it("changes real measured sound with mic position, pedal order, and pedal parame
     rig.set("amp:master", 0.8);
     const measure = async () => {
       rig.mute();
+      await muted(rig, "string1");
       await wait(150);
-      await heard(() => expect(rig.levels().string1).toBeLessThan(0.00001));
       rig.pluck(1, 5, 1);
       await heard(() => expect(rig.levels().string1).toBeGreaterThan(0.001));
       await wait(30);
