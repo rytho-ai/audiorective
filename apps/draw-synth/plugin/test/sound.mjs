@@ -1,4 +1,4 @@
-// The plugin's modules against the app's own synth, both in Chromium, over the same notes. usage: node test/sound.mjs <out.f32> (left, then right, of the plugin's modules)
+// The plugin's modules against the app's own synth, both in Chromium, over the same notes. usage: node plugin/test/sound.mjs <out.f32> (left, then right, of the plugin's modules)
 import fs from "node:fs";
 import http from "node:http";
 import { fileURLToPath } from "node:url";
@@ -8,8 +8,8 @@ import { notes, FRAMES } from "./notes.mjs";
 const entry = `
 import { wirePlugin } from "@audiorective/plugin";
 import plugin from "./plugin";
-import { Synth } from "../../apps/draw-synth/src/engine/synth";
-import { PRESETS, smoothAll } from "../../apps/draw-synth/src/engine/wave";
+import { Synth } from "../src/engine/synth";
+import { PRESETS, smoothAll } from "../src/engine/wave";
 export async function plug(notes, frames, velocity) {
   const c = new OfflineAudioContext(2, frames, 48000), w = await wirePlugin(plugin, c);
   for (const [at, n, v] of notes) v ? w.keys.noteOn(n, { velocity: velocity ?? v / 127, when: (at - 0.01) / 48000 }) : w.keys.noteOff(n, (at - 0.01) / 48000);

@@ -3,9 +3,9 @@ import { VoiceMix, defineModule, dsp, jack, param } from "@audiorective/core";
 import { DistortionModule, FeedbackDelayModule } from "@audiorective/effects/modules";
 import { definePlugin } from "@audiorective/plugin";
 import { Env, Vca } from "@audiorective/synth";
-import { START_PRESET } from "../../apps/draw-synth/src/engine/drawing";
-import { DrawnVco } from "../../apps/draw-synth/src/engine/voice";
-import { PRESETS, smoothAll, toTable } from "../../apps/draw-synth/src/engine/wave";
+import { START_PRESET } from "../src/engine/drawing";
+import { DrawnVco } from "../src/engine/voice";
+import { PRESETS, smoothAll, toTable } from "../src/engine/wave";
 
 /** The level at the very end, after the echo. */
 export const Volume = defineModule({

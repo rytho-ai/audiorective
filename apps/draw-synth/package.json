@@ -7,10 +7,14 @@
     "dev": "vite --host 127.0.0.1 --port 5406 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:plugin": "vite plugin/ui --host 127.0.0.1 --port 5406 --strictPort",
+    "check:plugin": "audiorective-plugin check plugin/plugin.ts",
+    "build:plugin": "audiorective-plugin build plugin/plugin.ts --out dist-plugin"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
+    "esbuild": "^0.25.0",
     "typescript": "^5.9.3",
     "vite": "^8.1.3",
     "vitest": "^4.0.18"
@@ -22,6 +26,7 @@
     "@audiorective/effects": "workspace:^",
     "@audiorective/mcp": "workspace:^",
     "@audiorective/midi": "workspace:^",
+    "@audiorective/plugin": "workspace:^",
     "@audiorective/synth": "workspace:^"
   }
 }

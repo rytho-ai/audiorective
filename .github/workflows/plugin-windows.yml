@@ -10,7 +10,6 @@ on:
       - "packages/effects/**"
       - "apps/draw-synth/**"
       - "apps/mochi/**"
-      - "experiments/draw-synth/**"
       - "pnpm-lock.yaml"
   workflow_dispatch:
 
@@ -54,7 +53,7 @@ jobs:
           set TEMP=D:\tmp
           set TMP=D:\tmp
           node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,clap --out out || exit /b 1
-          node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,clap --out out --installer || exit /b 1
+          node packages/plugin/dist/cli.js build apps/draw-synth/plugin/plugin.ts --formats vst3,clap --out out --installer || exit /b 1
       - name: Verify a single-author installer independently of the collection
         run: |
           $id = 'ai.rytho.audiorective.draw-synth'
