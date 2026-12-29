@@ -37,8 +37,8 @@ export const appDescriptions: Record<string, Copy> = {
     zh: "對著麥克風唱幾句，把修音速度調快，再切回原聲聽聽看。",
   },
   "glass-piano": {
-    en: "Play a sampled piano and hold the sustain pedal to let notes ring.",
-    zh: "用電腦鍵盤彈鋼琴。按住空白鍵，就像踩著延音踏板，手離開琴鍵還有餘音。",
+    en: "Choose a piano tone and hold the sustain pedal to let the strings ring.",
+    zh: "挑一種鋼琴音色，用電腦鍵盤彈奏。按住空白鍵踩下延音踏板，讓琴弦繼續共鳴。",
   },
   "music-pinball": {
     en: "Place bells and drums on the board, then launch a ball to play them.",

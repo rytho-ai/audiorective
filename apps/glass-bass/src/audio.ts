@@ -25,15 +25,19 @@ export const BassModule = defineModule({
   jacks: {
     gate0: jack.controlIn({ kind: "gate", label: "E gate", voices: true }),
     pitch0: jack.controlIn({ kind: "pitch", label: "E pitch", voices: true }),
+    short0: jack.controlIn({ label: "Short stroke", voices: true }),
     velocity0: jack.controlIn({ label: "E velocity", voices: true }),
     gate1: jack.controlIn({ kind: "gate", label: "A gate", voices: true }),
     pitch1: jack.controlIn({ kind: "pitch", label: "A pitch", voices: true }),
+    short1: jack.controlIn({ label: "Short stroke", voices: true }),
     velocity1: jack.controlIn({ label: "A velocity", voices: true }),
     gate2: jack.controlIn({ kind: "gate", label: "D gate", voices: true }),
     pitch2: jack.controlIn({ kind: "pitch", label: "D pitch", voices: true }),
+    short2: jack.controlIn({ label: "Short stroke", voices: true }),
     velocity2: jack.controlIn({ label: "D velocity", voices: true }),
     gate3: jack.controlIn({ kind: "gate", label: "G gate", voices: true }),
     pitch3: jack.controlIn({ kind: "pitch", label: "G pitch", voices: true }),
+    short3: jack.controlIn({ label: "Short stroke", voices: true }),
     velocity3: jack.controlIn({ label: "G velocity", voices: true }),
     out: jack.audioOut(),
   },
@@ -46,10 +50,10 @@ export const BassModule = defineModule({
       bass.setTone(params.tone!);
       bass.setBlend(params.blend!);
       // MidiToCv: pitch is 1 per octave with 0 at middle C (MIDI 60)
-      bass.control(0, inputs.gate0!, 60 + 12 * inputs.pitch0!, inputs.velocity0!);
-      bass.control(1, inputs.gate1!, 60 + 12 * inputs.pitch1!, inputs.velocity1!);
-      bass.control(2, inputs.gate2!, 60 + 12 * inputs.pitch2!, inputs.velocity2!);
-      bass.control(3, inputs.gate3!, 60 + 12 * inputs.pitch3!, inputs.velocity3!);
+      bass.control(0, inputs.gate0!, 60 + 12 * inputs.pitch0!, inputs.velocity0!, inputs.short0! > 0.5);
+      bass.control(1, inputs.gate1!, 60 + 12 * inputs.pitch1!, inputs.velocity1!, inputs.short1! > 0.5);
+      bass.control(2, inputs.gate2!, 60 + 12 * inputs.pitch2!, inputs.velocity2!, inputs.short2! > 0.5);
+      bass.control(3, inputs.gate3!, 60 + 12 * inputs.pitch3!, inputs.velocity3!, inputs.short3! > 0.5);
       outputs.out = bass.sample();
     },
   }),
@@ -97,7 +101,12 @@ export async function createAudio(offline?: OfflineAudioContext) {
   engine.core.defineGraph(() => [
     ...keys.flatMap((k, i) => {
       const j = strings.jacks as Record<string, (typeof strings.jacks)["gate0"]>;
-      return [[k.jacks.gate, j["gate" + i]!] as const, [k.jacks.pitch, j["pitch" + i]!] as const, [k.jacks.velocity, j["velocity" + i]!] as const];
+      return [
+        [k.jacks.gate, j["gate" + i]!] as const,
+        [k.jacks.pitch, j["pitch" + i]!] as const,
+        [k.jacks.velocity, j["velocity" + i]!] as const,
+        [k.jacks.timbre, j["short" + i]!] as const,
+      ];
     }),
     ...bends.map((b, i) => [b, (strings.jacks as Record<string, (typeof strings.jacks)["pitch0"]>)["pitch" + i]!] as const),
     [strings.jacks.out, drive],
@@ -129,7 +138,8 @@ export async function createAudio(offline?: OfflineAudioContext) {
             velocity: s.velocity,
             start: s.on * beat,
             duration: (s.end - s.on) * beat,
-            expression: inBeats(s.expression),
+            // Timbre carries advance notice of a clipped stroke. Manual notes use actual release time.
+            expression: { ...inBeats(s.expression), timbre: [{ time: 0, value: s.end - s.on < 0.145 ? 1 : 0 }] },
           })),
       ),
     );

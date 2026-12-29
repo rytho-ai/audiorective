@@ -195,3 +195,22 @@ describe("sing", () => {
     expect(read.mock.calls.length).toBeLessThanOrEqual(1);
   });
 });
+
+describe("connected diction", () => {
+  it("joins a shared stop once and keeps the source available for another take", () => {
+    const notes = sung("hot tea", 0.3);
+    const original = structuredClone(notes);
+    const fast = planSong(notes, { bpm: 120 });
+    expect(fast.notes[0]!.syllable!.coda).toHaveLength(0);
+    expect(fast.notes[1]!.syllable!.onset).toMatchObject([{ ipa: "t", dur: 0.066, vot: 0.032 }]);
+    const separate = planSong([notes[0]!, { midi: 0, beats: 0.5 }, notes[1]!], { bpm: 60 });
+    expect(separate.notes[0]!.syllable!.coda).toHaveLength(1);
+    expect(separate.notes[1]!.syllable!.onset).toMatchObject([{ ipa: "t", vot: 0.044 }]);
+    expect(notes).toEqual(original);
+  });
+  it("leaves the timing of Mandarin initials intact on short notes", () => {
+    const part = sung("天空", 0.25);
+    const plan = planSong(part, { bpm: 115, body: "woman" });
+    expect(plan.notes.map((n) => n.syllable)).toEqual(part.map((n) => n.syllable));
+  });
+});

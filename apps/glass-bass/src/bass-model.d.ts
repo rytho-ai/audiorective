@@ -10,8 +10,8 @@ export class BassStrings {
   readonly sounding: number;
   setTone(tone: number): void;
   setBlend(blend: number): void;
-  control(string: number, gate: number, midi: number, velocity: number): void;
-  pluck(string: number, midi: number, velocity: number): void;
+  control(string: number, gate: number, midi: number, velocity: number, short?: boolean): void;
+  pluck(string: number, midi: number, velocity: number, short?: boolean): void;
   legato(string: number, midi: number): void;
   release(string: number): void;
   sample(): number;

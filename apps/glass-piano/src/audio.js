@@ -7,6 +7,9 @@ export function openAudio() {
   return engine.context;
 }
 
+export function instrument(Module) {
+  return engine.register(new Module(engine.context));
+}
 function closeAudio() {
   engine?.dispose();
   engine = undefined;

@@ -24,7 +24,7 @@ All packages below use the `@audiorective/` scope.
 
 ### Bend a ringing string
 
-Each string keeps its own phase and amplitude between audio blocks. Changing its target pitch lets a bend continue the existing note without adding another pick attack.
+[The model](./src/studio/string-model.js) keeps two waves moving along each string. A bend changes their travel time while the finger slides along the winding. The other strings receive a little energy through the bridge.
 
 [Audio worklets](../../core-processors.md#worklet-backed-processors) · [`StudioStrings`](./src/studio/audio-strings.ts)
 

@@ -92,7 +92,9 @@ try {
   switch (app) {
     case "guitar-studio":
       await click("#controls");
+      await choose("Guitar voice", "Edge");
       await choose("Tone", "Crunch");
+      assert.equal(await f.locator("#voicing").evaluate((el) => el.selectedIndex), 2);
       assert.equal(await f.locator("#tone").evaluate((el) => el.selectedIndex), 1);
       break;
     case "draw-to-music":
@@ -149,7 +151,9 @@ try {
       break;
     }
     case "glass-piano": {
-      await f.waitForFunction(() => window.pianoStatus().samples === 21);
+      await f.waitForFunction(() => window.pianoStatus().ready);
+      await choose("Piano tone", "Felt");
+      assert.equal(await f.evaluate(() => window.pianoStatus().tone), "felt");
       await click("[popovertarget]");
       await click("#inside");
       await page.keyboard.press("Escape");

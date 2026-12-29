@@ -10,31 +10,31 @@ A glass pianist sits at a black grand piano with its lid open and plays it. Choo
 
 All packages below use the `@audiorective/` scope.
 
-| Packages  | Role in Glass Piano                                               |
-| --------- | ----------------------------------------------------------------- |
-| `clock`   | Keep both hands of a piece on one tempo and position.             |
-| `core`    | Load and play pitched samples and shape the release of each note. |
-| `threejs` | Connect the 3D piano renderer to the audio engine.                |
+| Packages  | Role in Glass Piano                                        |
+| --------- | ---------------------------------------------------------- |
+| `clock`   | Keep both hands of a piece on one tempo and position.      |
+| `core`    | Schedule strikes and releases on one stereo piano worklet. |
+| `threejs` | Connect the 3D piano renderer to the audio engine.         |
 
 ## How it works
 
-**Key press → nearest sample → individual voice → pedal release**
+**Key press → hammer → strings → soundboard**
 
-[openAudio](./src/audio.js) provides the Audiorective engine context. In [strike](./src/main.js), `sampleKey` chooses a root and core’s `playSound` transposes it by the semitone difference. Keep a record per strike, even for repeated notes. `release` marks deferred releases and `setPedal` frees them when the pedal lifts.
+Choose **Felt**, **Studio** or **Bright** beside the piece. [The keyboard](./src/main.js) sends each strike and the current hammer setting to [the piano worklet](./src/sound.js). A soft hammer stays in contact with a string longer, reducing its high harmonics. The same strings and soundboard keep ringing when you change the action for the next strike.
 
 ## Patterns to Explore
 
-### Cover a keyboard with fewer samples
+### Play a physical keyboard
 
-Load each root with core’s `loadAudioBuffer`. Glass Piano spaces roots three semitones apart. Its `sampleKey` rounds to that grid and `playSound` receives the difference in semitones. For uneven spacing, search the actual root notes.
+[The model](./src/piano-model.js) calculates a hammer pulse for each strike and the vibration of the strings it hits. All 88 keys share one stereo soundboard. [The worklet](./src/sound.js) splits a block at each event so chords start together.
 
-[Sample playback](../../docs/core-playback.md#how-a-sound-plays) · [`sampleKey()`](./src/main.js)
+[Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`PianoSound`](./src/sound.js)
 
-### Let the pedal outlive a key press
+### Release a key under sustain
 
-Store the voice returned by `playSound` for each strike. Glass Piano defers releases while the pedal is down, then fades only those voices with `express`. A second strike on the same key can still ring.
+Give each strike an ID so a release cannot silence a later strike of the same key. The pedal lifts the dampers, allowing other strings to ring in sympathy. Lifting the pedal damps released notes and leaves held notes alone.
 
-[Voice control](../../docs/core-playback.md#voices) · [`release()`](./src/main.js)
+[Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`setPedal()`](./src/main.js)
 
 ### Draw what the listener hears
 

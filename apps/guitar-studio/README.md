@@ -1,6 +1,6 @@
 # Guitar Studio
 
-Play a six-string guitar through a pedalboard and amp, held by a glass guitarist who plays what you hear. Choose **Play demo**, then use **1–6** to pick individual strings or **Space** to strum. Move the pickup and listen for the change in tone.
+Play a six-string guitar through a pedalboard and amp, held by a glass guitarist who plays what you hear. Choose **Play demo**, then use **1–6** to pick individual strings or **Space** to strum. Open **Controls** to choose **Hollow**, **Clean DI** or **Edge** for the strings. The next menu sets the amp independently. Move the pickup to adjust the sound further.
 
 [Open Guitar Studio](https://audiorective.rytho.ai/showroom/apps/guitar-studio/) · [Open Classic Rig](https://audiorective.rytho.ai/showroom/apps/guitar-studio/?classic) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 
@@ -28,7 +28,7 @@ All packages below use the `@audiorective/` scope.
 
 ### Bend a ringing string
 
-Each string keeps its own phase and amplitude between audio blocks. Changing its target pitch lets a bend continue the existing note without adding another pick attack.
+[The model](./src/studio/string-model.js) keeps two waves moving along each string. A bend changes their travel time while the finger slides along the winding. The other strings receive a little energy through the bridge.
 
 [Audio worklets](../../docs/core-processors.md#worklet-backed-processors) · [`StudioStrings`](./src/studio/audio-strings.ts)
 
