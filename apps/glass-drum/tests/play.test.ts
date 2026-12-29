@@ -115,6 +115,18 @@ describe("the sound", () => {
   const render = (model: Model, seconds: number) => Float32Array.from({ length: seconds * 48000 }, () => model.sample());
   const rms = (x: Float32Array, a: number, b: number) => Math.sqrt(x.slice(a * 48000, b * 48000).reduce((s, v) => s + v * v, 0) / ((b - a) * 48000));
 
+  it("separates the ride tip from the slower crash wash", () => {
+    const hit = (note: number) => {
+      const m = new Model(48000);
+      m.hit(note, 0.72);
+      return render(m, 0.6);
+    };
+    const ride = hit(GM.ride),
+      crash = hit(GM.crash);
+    const attack = (x: Float32Array) => rms(x, 0, 0.008) / rms(x, 0.03, 0.1);
+    expect(attack(ride)).toBeGreaterThan(1.2 * attack(crash));
+    for (const x of [ride, crash]) expect(rms(x, 0.42, 0.56)).toBeGreaterThan(0.0005);
+  });
   it("lets the hat ring by its opening and chicks when the foot closes it", () => {
     const tail = (note: number) => {
       const m = new Model(48000);

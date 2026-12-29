@@ -115,3 +115,15 @@ describe("bass model", () => {
     expect(bass.sample()).toBe(0);
   });
 });
+
+it("damps a clipped stroke earlier than a held note on the same string", () => {
+  const stroke = (short: boolean) => {
+    const bass = new BassStrings(sr);
+    bass.pluck(1, 33, 0.8, short);
+    return Float32Array.from({ length: sr * 0.18 }, () => bass.sample());
+  };
+  const long = stroke(false),
+    short = stroke(true);
+  expect(rms(short, 0.01, 0.04)).toBeGreaterThan(0.01);
+  expect(rms(short, 0.09, 0.14)).toBeLessThan(rms(long, 0.09, 0.14) * 0.9);
+});

@@ -1,6 +1,6 @@
 import { attach as attachThree } from "@audiorective/threejs";
-import { attachRenderer, heard, openAudio } from "./audio.js";
-import { loadAudioBuffer, playSound } from "@audiorective/core";
+import { attachRenderer, heard, openAudio, instrument } from "./audio.js";
+import { PianoSound } from "./sound.js";
 import { Clock } from "@audiorective/clock";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
 import { pictureButton, RESOLUTION } from "@audiorective/glass-kit/picture";
@@ -35,7 +35,6 @@ function present() {
   display.drawImage(surface, 0, 0);
 }
 renderer.autoClear = false;
-const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 let dirty = 10,
   losses = 0,
   attacks = 0;
@@ -319,7 +318,6 @@ const shadows = [0, 1].map(() => [0, 1, 2, 3, 4].map(() => contact(1.24, 2.4, 0.
 // seen from the hall, the keys are a little darker under a whole hand too
 const shades = [0, 1].map(() => contact(8.4, 3.6, 0.42));
 scene.updateMatrixWorld(true);
-const XY = (n) => keys.get(n).x;
 let score = [],
   song = 0;
 function compose() {
@@ -338,9 +336,9 @@ let ac,
   pos = 0,
   bpm = 88,
   transport,
+  keyboardSound,
   loading;
-const voices = new Set(),
-  samples = new Map(),
+const voices = new Map(),
   touches = new Map(),
   pressed = new Map(),
   values = new Float32Array(1024);
@@ -362,81 +360,60 @@ function sound() {
   }
   if (ac.state === "suspended") ac.resume();
 }
-function sampleKey(n) {
-  return clamp(3 * Math.round(n / 3), 33, 93);
-}
-async function preload() {
+function preload() {
   sound();
-  if (loading) return loading;
-  return (loading = Promise.all(
-    Array.from({ length: 21 }, async (_, i) => {
-      let n = i * 3 + 33;
-      try {
-        samples.set(n, await loadAudioBuffer(ac, "./samples/" + n + ".mp3"));
-      } catch {}
-    }),
-  ));
+  return (loading ??= PianoSound.load(ac)
+    .then(() => {
+      keyboardSound = instrument(PianoSound);
+      keyboardSound.output.connect(bus);
+      keyboardSound.node.port.onmessage = ({ data: id }) => forget(id);
+      keyboardSound.send({ type: "tone", value: $("tone").value });
+      keyboardSound.send({ type: "set", key: "pedal", value: Number(pedal) });
+      return true;
+    })
+    .catch((error) => {
+      loading = undefined;
+      console.error(error);
+      $("msg").textContent = "Piano unavailable. Use a browser with AudioWorklet support.";
+      return false;
+    }));
 }
-function strike(n, vol, t, duration = 5.5) {
-  attacks++;
-  let k = sampleKey(n),
-    buf = samples.get(k),
-    g = ac.createGain(),
-    pan = ac.createStereoPanner();
-  pan.pan.value = clamp(XY(n) / 20, -0.7, 0.7);
-  g.connect(pan).connect(bus);
-  const rec = { n, g, t };
-  voices.add(rec);
-  function attach(s) {
-    rec.source = s;
-    s.connect(g);
-    s.onended = () => forget(rec);
-    s.start(t);
-    s.stop(t + Math.min(6, duration + 0.82));
+$("tone").onchange = () => keyboardSound?.send({ type: "tone", value: $("tone").value });
+function strike(n, vol, t, duration) {
+  const id = ++attacks,
+    rec = { id };
+  voices.set(id, rec);
+  // A manual key may arrive before the first load completes.
+  function start() {
+    if (!voices.has(id)) return;
+    if (!keyboardSound) {
+      forget(id);
+      return;
+    }
+    keyboardSound.send({ type: "on", id, midi: n, velocity: vol, when: t });
+    if (duration != null) keyboardSound.send({ type: "off", id, when: t + duration });
+    else if (rec.lifted) release(rec);
   }
-  g.gain.setValueAtTime(vol, t);
-  if (buf) {
-    rec.source = playSound(ac, buf, g, { when: t, pitch: n - k, velocity: 1, duration: Infinity }, { onFree: () => forget(rec) });
-    rec.source.express({ gain: 0, when: t + duration, ramp: 0.36 });
-    rec.source.stop(t + Math.min(6, duration + 0.82));
-  } else {
-    let o = ac.createOscillator();
-    o.setPeriodicWave(ac.createPeriodicWave(new Float32Array(8), Float32Array.from([0, 1, 0.5, 0.22, 0.16, 0.09, 0.04, 0.01])));
-    o.frequency.value = 440 * 2 ** ((n - 69) / 12);
-    g.gain.setValueAtTime(vol * 0.29, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + Math.min(duration, 3.5));
-    attach(o);
-  }
-  if (!buf) g.gain.setTargetAtTime(0, t + duration, 0.092);
+  if (keyboardSound) start();
+  else loading.then(start);
   return rec;
 }
-function forget(rec) {
-  voices.delete(rec);
-  rec.done?.();
+function forget(id) {
+  const rec = voices.get(id);
+  voices.delete(id);
+  rec?.done?.();
 }
-function release(v, force = false) {
-  if (!v || !ac) return;
-  if (pedal && !force) {
-    v.held = true;
-    return;
-  }
-  const t = ac.currentTime;
-  if (v.t > t) {
-    v.source.stop(t);
-    v.g.disconnect();
-    forget(v);
-    return;
-  }
-  if (v.source.express) {
-    v.source.express({ gain: 0, when: t, ramp: force ? 0.04 : 0.27 });
-    v.source.stop(t + (force ? 0.04 : 0.27));
-    return;
-  }
-  v.g.gain.cancelScheduledValues(t);
-  v.g.gain.setTargetAtTime(0, t, force ? 0.014 : 0.08);
+function release(rec, cancel = false) {
+  if (!rec || !voices.has(rec.id)) return;
+  if (cancel) {
+    keyboardSound?.send({ type: "cancel", id: rec.id });
+    forget(rec.id);
+  } else if (!keyboardSound) rec.lifted = true;
+  else keyboardSound.send({ type: "off", id: rec.id, when: ac.currentTime });
 }
 function hush() {
-  for (let v of voices) release(v, true);
+  keyboardSound?.send({ type: "hush" });
+  for (const id of voices.keys()) forget(id);
   pressed.clear();
   touches.clear();
 }
@@ -446,8 +423,7 @@ function schedule(window, timing) {
     if (beat >= window.beat.end) break;
     if (beat < window.beat.start) continue;
     const when = Math.max(timing.beatToTime(beat), ac.currentTime),
-      rec = strike(a.n, a.vol, when, pedal ? 4.5 : ((a.len + 0.26) * 30) / bpm);
-    rec.held = pedal;
+      rec = strike(a.n, a.vol, when, ((a.len + 0.26) * 30) / bpm);
     // The clock takes a queued note back when the song moves, stops or is queued again.
     window.own({ cancel: () => release(rec, true), onEnded: (done) => (rec.done = done) }, when);
   }
@@ -487,7 +463,7 @@ async function run() {
   manual = false;
   ui();
   $("msg").textContent = "Loading piano…";
-  await preload();
+  if (!(await preload())) return;
   if (token !== request) return;
   playing = true;
   restart(pos >= 127.95 ? 0 : pos);
@@ -565,13 +541,7 @@ function setPedal(v) {
   if (v === pedal) return;
   pedal = v;
   $("pedal").classList.toggle("on", v);
-  if (!ac) return;
-  const now = ac.currentTime;
-  for (const rec of voices) {
-    if (!v && rec.held && rec.t <= now) release(rec, true);
-  }
-  // Queue the notes ahead again: the pedal changes how long they ring.
-  if (playing) transport.refresh();
+  keyboardSound?.send({ type: "set", key: "pedal", value: Number(v) });
 }
 $("pedal").onclick = () => setPedal(!pedal);
 function free() {
@@ -861,9 +831,7 @@ function frame(ms) {
   $("pos").value = pos;
   $("bar").textContent = String(Math.min(16, Math.floor(pos / 8) + 1)).padStart(2, "0") + " / 16";
   $("notes").textContent = [...down].map(name).join(" ") || "—";
-  $("info").textContent = manual
-    ? "Free play"
-    : (samples.size && samples.size < 21 ? "Synth fallback · " : "") + $("song").selectedOptions[0].textContent;
+  $("info").textContent = manual ? "Free play" : $("song").selectedOptions[0].textContent;
   if (meter) {
     meter.getFloatTimeDomainData(values);
     for (let a of values) peak = Math.max(peak, Math.abs(a));
@@ -917,7 +885,18 @@ window.people = {
 };
 if (import.meta.env.DEV)
   window.people.probe = { player, pianist, keys, piano, cam, draw, pose: (s) => pose((s * bpm) / 30, 0), report: () => report };
-window.pianoStatus = () => ({ pos, playing, manual, visible, peak, losses, attacks, samples: samples.size, notes: $("notes").textContent });
+window.pianoStatus = () => ({
+  pos,
+  playing,
+  manual,
+  visible,
+  peak,
+  losses,
+  attacks,
+  tone: $("tone").value,
+  ready: !!keyboardSound,
+  notes: $("notes").textContent,
+});
 dress();
 setView(0);
 ui();

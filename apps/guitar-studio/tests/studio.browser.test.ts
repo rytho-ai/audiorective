@@ -115,23 +115,51 @@ it("bends the frequency of an already vibrating string without retriggering", as
     const tap = new AnalyserNode(output.context);
     output.connect(tap);
     tap.fftSize = 8192;
-    tap.smoothingTimeConstant = 0;
-    const dominant = () => {
-      const bins = new Float32Array(tap.frequencyBinCount);
-      tap.getFloatFrequencyData(bins);
-      let best = 1;
-      for (let i = 2; i < bins.length; i++) if (bins[i] > bins[best]) best = i;
-      return best;
+    // The loudest partial can change during a slide. Measure the repeating
+    // period of the string waveform across the 250–1000 Hz range instead.
+    const pitch = () => {
+      const samples = new Float32Array(tap.fftSize);
+      tap.getFloatTimeDomainData(samples);
+      const rate = tap.context.sampleRate;
+      const limit = Math.ceil(rate / 250);
+      let best = 0;
+      let period = 0;
+      for (let lag = Math.floor(rate / 1000); lag <= limit; lag++) {
+        let cross = 0,
+          left = 0,
+          right = 0;
+        for (let i = 0; i < samples.length - limit; i++) {
+          const a = samples[i],
+            b = samples[i + lag];
+          cross += a * b;
+          left += a * a;
+          right += b * b;
+        }
+        const score = cross / Math.sqrt(left * right);
+        if (score > best) {
+          best = score;
+          period = lag;
+        }
+      }
+      expect(best).toBeGreaterThan(0.9);
+      return rate / period;
+    };
+    // Measure a fresh waveform after 220 ms of rendered audio, including
+    // on a busy runner where the audio thread can lag behind the page.
+    const played = async () => {
+      const end = rig.now + 0.22;
+      while (rig.now < end) await wait(8);
     };
     rig.pluck(5, 0, 1);
-    await wait(220);
-    const before = dominant();
+    await played();
+    const before = pitch();
     rig.pitch(5, 12);
-    await wait(220);
-    const after = dominant();
+    await played();
+    const after = pitch();
+    expect(Math.abs(before - 329.63)).toBeLessThan(5);
     expect(after / before).toBeGreaterThan(1.9);
     expect(after / before).toBeLessThan(2.1);
-    console.info("studio bend spectral bins", { before, after });
+    console.info("studio bend frequency (Hz)", { before, after });
   } finally {
     await rig.dispose();
   }

@@ -27,6 +27,8 @@ An agent can hand them ordinary lyrics in English, Mandarin or Japanese kana wit
 
 [The voice](./src/voice/singer.js) is one plain file: air pressure drives two vocal folds, and the sound travels through a tube whose shape is set by jaw, lips, tongue and soft palate. [The module](./src/voice/module.ts) hands that file to a worklet for live singing. A song is [planned](./src/voice/plan.js) as gestures, computed ahead a breath at a time in [workers](./src/voice.worker.ts), and [played with the clock](./src/audio.ts).
 
+[The song planner](./src/voice/plan.js) gives quick English syllables more room for the vowel and joins matching stop consonants across words. Connected pitches glide between voiced sounds. Each singer eases the exhale when the next phrase starts soon.
+
 ## Patterns to Explore
 
 ### Draw the shape that makes the sound

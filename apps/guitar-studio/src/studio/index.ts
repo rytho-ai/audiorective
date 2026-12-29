@@ -14,7 +14,7 @@ import { pictureButton, RESOLUTION } from "@audiorective/glass-kit/picture";
 import { createStagehand, PIECES } from "./stagehand";
 import { t as say } from "../i18n";
 import { BOARD_END, pickupX, UNIT } from "./neck";
-import { chords, params, values, tones } from "./music";
+import { chords, params, values, tones, pickups } from "./music";
 import "./style.css";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -25,7 +25,7 @@ $("root").innerHTML = `
 <header><strong>Guitar Studio</strong>
 <nav><select aria-label="Camera" id="camera">${views.map((name) => "<option>" + name + "</option>").join("")}</select></nav>
 <div class="tools"><button type="button" id="hd" aria-pressed="true" title="High picture quality" aria-label="High picture quality">HD</button><button id="how" aria-haspopup="dialog" aria-controls="instructions" title="How to play" aria-label="How to play">How to play</button><button id="controls" aria-expanded="false" title="Playing controls">Controls</button><button id="demo">Play demo</button></div></header>
-<footer hidden><div class="tools"><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
+<footer hidden><div class="tools"><select aria-label="Guitar voice" id="voicing"><option>Hollow</option><option selected>Clean DI</option><option>Edge</option></select><select aria-label="Tone" id="tone">${tones.map((s) => "<option>" + s + "</option>").join("")}</select><select id="chord" aria-label="Chord">${Object.keys(
   chords,
 )
   .map((s) => "<option>" + s + "</option>")
@@ -92,6 +92,11 @@ function toggle(id: string) {
   on[id] = !on[id];
   if (ready) audio.toggle(id, on[id]);
 }
+const voicing = $("voicing") as HTMLSelectElement;
+voicing.onchange = () => {
+  set("voicing", voicing.selectedIndex / 2);
+  set("pickup", pickups[voicing.selectedIndex]);
+};
 const tone = $("tone") as HTMLSelectElement;
 tone.onchange = () => set("mode", tone.selectedIndex / 2);
 const chord = $("chord") as HTMLSelectElement;
