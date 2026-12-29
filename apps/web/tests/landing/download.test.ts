@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { desktopOS } from "../src/download";
+import { desktopOS } from "../../src/download";
 
 it.each([
   ["Macintosh; Intel Mac OS X 10_15_7", 0, "macos"],

@@ -1,7 +1,5 @@
 export const downloadCopy = {
   en: {
-    label: "Download plugin",
-    title: (name: string) => `Take ${name} to your DAW.`,
     synth: "Play the same instrument on a MIDI track.",
     effect: "Use the same effect on an audio track.",
     choose: "Choose your computer’s operating system.",
@@ -11,8 +9,6 @@ export const downloadCopy = {
     close: "Close",
   },
   zh: {
-    label: "下載外掛",
-    title: (name: string) => `在 DAW 裡使用 ${name}`,
     synth: "在 MIDI 音軌上演奏同一款樂器。",
     effect: "在音訊軌上使用同一款效果器。",
     choose: "請選擇電腦的作業系統。",

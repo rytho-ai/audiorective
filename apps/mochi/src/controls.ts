@@ -1,31 +1,3 @@
-import { menusSupported, toggleMenu } from "../../instrument-menu";
-import { showDownloads } from "./download";
-import { downloadCopy } from "./i18n/download";
-
-// Only web instruments offer installers. Older browsers keep direct access to the guide.
-export function helpMenu(button: HTMLElement, kind: "synth" | "color" | "play", guide: () => void) {
-  if (!menusSupported) {
-    button.onclick = guide;
-    return;
-  }
-  button.setAttribute("aria-haspopup", "listbox");
-  button.setAttribute("aria-expanded", "false");
-  button.onclick = () => {
-    const lang = document.documentElement.lang.startsWith("zh") ? downloadCopy.zh : downloadCopy.en;
-    toggleMenu(button, button.title, [
-      { label: button.title, selected: false, choose: guide },
-      {
-        label: lang.label,
-        selected: false,
-        choose: () => {
-          button.focus({ preventScroll: true });
-          showDownloads("mochi-" + kind, "Mochi " + kind[0]!.toUpperCase() + kind.slice(1));
-        },
-      },
-    ]);
-  };
-}
-
 // In the browser the three rabbits share one compact source picker and one controls drawer.
 export function phoneControls() {
   const root = document.documentElement;

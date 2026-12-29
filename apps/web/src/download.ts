@@ -1,5 +1,5 @@
 import { downloadCopy } from "./i18n/download";
-import "./download.css";
+import "./styles/download.css";
 
 const platforms = {
   macos: { name: "Mac", format: "AU + VST3 · Universal", file: "macos.pkg" },
@@ -23,18 +23,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
   return node;
 }
 
-export function showDownloads(slug: string, title: string, site = false) {
+export function showDownloads(slug: string, title: string) {
   const lang = copy();
   const preferred = desktopOS(navigator.userAgent, navigator.maxTouchPoints);
   const dialog = el("dialog");
-  dialog.className = site ? "plugin-download site-download" : "plugin-download";
-  dialog.dataset.languageIgnore = "";
+  dialog.className = "plugin-download";
   dialog.setAttribute("aria-labelledby", "plugin-title");
   const close = el("button", "×");
   close.type = "button";
   close.setAttribute("aria-label", lang.close);
   close.onclick = () => dialog.close();
-  const heading = el("h2", site ? title : lang.title(title));
+  const heading = el("h2", title);
   heading.id = "plugin-title";
   const help = preferred ? (slug === "mochi-synth" ? lang.synth : lang.effect) : lang.choose;
   dialog.append(close, heading, el("p", help));
@@ -42,8 +41,7 @@ export function showDownloads(slug: string, title: string, site = false) {
   function link(os: OS) {
     const item = platforms[os];
     const a = el("a");
-    const path = `/plugins/${slug}-${item.file}`;
-    a.href = site || location.pathname.startsWith("/showroom/apps/") ? path : new URL(path, "https://audiorective.rytho.ai").href;
+    a.href = `/plugins/${slug}-${item.file}`;
     a.download = "";
     a.append(el("span", os === preferred ? lang.download(item.name) : item.name), el("small", item.format));
     if (os === preferred) a.className = "primary";

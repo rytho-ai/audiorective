@@ -3,7 +3,7 @@ import type { Plugin } from "@audiorective/plugin";
 import { track } from "./track";
 import { menusSupported, toggleMenu } from "../../instrument-menu";
 import "../../instrument-language.css";
-import { helpMenu, phoneControls, utilityBar } from "../../mochi/src/controls";
+import { phoneControls, utilityBar } from "../../mochi/src/controls";
 import { drawSnack } from "../../mochi/src/snacks";
 import { clamp, icon, rabbit } from "./rabbit";
 import { deck } from "./audio";
@@ -327,13 +327,11 @@ export function mount({ kind, url, labels, presets, plugin }: App) {
       { label: copy.other[0], selected: !!lang, choose },
     ]);
   };
-  const openGuide = () => {
+  $("#help").onclick = () => {
     $("#guide h2").textContent = color ? "Mochi Color" : "Mochi Play";
     $("#guide p").textContent = host ? copy.track[lang] + labels.note[lang] : copy.intro[lang] + labels.note[lang] + copy.guide[lang];
     $<HTMLDialogElement>("#guide").showModal();
   };
-  if (host) $("#help").onclick = openGuide;
-  else helpMenu($("#help"), kind, openGuide);
   $("#guide button").onclick = () => $<HTMLDialogElement>("#guide").close();
   $("#bypass").onclick = () => {
     enabled = !enabled;

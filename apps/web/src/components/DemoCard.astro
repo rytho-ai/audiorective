@@ -46,14 +46,6 @@ const { href, source, thumb, title, blurb, packages, open, plugin } = Astro.prop
   </div>
 </article>
 
-<script>
-  import { showDownloads } from "../../../mochi/src/download";
-  for (const card of document.querySelectorAll<HTMLElement>("[data-plugin]")) {
-    card.querySelector("button.download")?.addEventListener("click", () => {
-      showDownloads(card.dataset.plugin!, card.querySelector("h3 a")!.textContent!.trim(), true);
-    });
-  }
-</script>
 <style>
   .download {
     position: relative;

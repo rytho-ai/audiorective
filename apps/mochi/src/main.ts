@@ -473,7 +473,6 @@ const typed = new Map<string, number>();
 addEventListener(
   "keydown",
   (e) => {
-    if (document.querySelector(".plugin-download[open]")) return;
     const i = row.indexOf(e.key.toLowerCase());
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || i < 0) return;
     typed.set(e.code, 60 + i);
