@@ -13,7 +13,7 @@ All packages below use the `@audiorective/` scope.
 | Packages  | Role in Glass Trumpet                                        |
 | --------- | ------------------------------------------------------------ |
 | `clock`   | Time the notes, breath and valves of the pieces.             |
-| `core`    | Load and play trumpet samples and bend a sounding note.      |
+| `core`    | Run the lip, valve and bore model in an AudioWorklet.        |
 | `effects` | Route the instrument through a shared output channel.        |
 | `threejs` | Connect the animated player and trumpet to the audio engine. |
 
@@ -21,7 +21,7 @@ All packages below use the `@audiorective/` scope.
 
 **Breath and valves → target pitch → sounding voice**
 
-In [the playing controls](./src/main.js), `changeBreath` updates pressure. `sync` combines the register and valve offsets, then bends the current sample through `express`. For a new note, `sound` sends core’s `playSound` through a filter and gain to the `Channel` created by [channel](./src/audio.js). Pressure also changes that channel’s input gain.
+[The playing controls](./src/main.js) combine the breath slider and valve positions to find the written note. [The voice](./src/voice.js) lowers it by two semitones for a B-flat trumpet. [The model](./src/model.js) uses air pressure to drive vibrating lips. Pressure waves travel through the tube and radiate from the bell. The resulting audio goes through a shared [channel](./src/audio.js).
 
 ## Patterns to Explore
 
@@ -33,15 +33,15 @@ Holding an arrow changes pressure according to elapsed time. Capping each time s
 
 ### Glide between registers
 
-Load the recorded roots with `loadAudioBuffer`. The trumpet adjusts gain for each recording and interpolates between open notes as breath pressure rises. Those register positions belong to the instrument model.
+Interpolate between open notes as breath pressure rises. Send the fractional pitch and breath to the audio thread through two control inputs. Moving the tuning slide covers the space between semitones.
 
-[Voice control](../../docs/core-playback.md#voices) · [`pitch()`](./src/main.js)
+[Audio modules](../../docs/modules.md) · [`pitch()`](./src/main.js) · [`LiveTrumpet`](./src/model.js)
 
 ### Bend a note without a second attack
 
-Use `playSound` to begin a note. The app subtracts valve offsets from the breath pitch and converts the change from the original note to cents. Calling `express` on the same voice bends it over 45 ms without another attack.
+Keep the lips vibrating as the player changes fingering. Each moving valve splits the air between two paths. As the valve settles, the tube resonates at the new pitch. Releasing the breath lets the remaining sound die away.
 
-[Voice control](../../docs/core-playback.md#voices) · [`sync()`](./src/main.js)
+[Audio modules](../../docs/modules.md) · [Voice controls](./src/voice.js) · [`sync()`](./src/main.js)
 
 ### Let the player follow the music
 
