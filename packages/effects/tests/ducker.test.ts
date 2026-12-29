@@ -154,8 +154,11 @@ describe("Ducker", () => {
     const out = (await ctx.startRendering()).getChannelData(0);
     const half = db((1 + 10 ** (-8 / 20)) / 2);
     expect(db(out[Math.round(0.125 * SR)]!)).toBeCloseTo(half, 2);
-    expect(reductions.some((value) => value > half - 0.3 && value < half + 0.3)).toBe(true);
-    expect(reductions.at(-1)).toBeCloseTo(-8, 3);
+    // The meter's port messages can arrive after the render resolves: wait for them.
+    await vi.waitFor(() => {
+      expect(reductions.some((value) => value > half - 0.3 && value < half + 0.3)).toBe(true);
+      expect(reductions.at(-1)).toBeCloseTo(-8, 3);
+    });
   });
 
   it("disposal stops queued worklet meter updates and releases the audible path", async () => {
