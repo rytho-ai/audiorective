@@ -39,7 +39,10 @@ const run = async (size, touch) => {
     await look(l);
     const say = (t) => p.evaluate((x) => mochi.rabbit.say(x), t);
     if (await p.locator('#knobs[aria-expanded="false"]').isVisible()) await p.click("#knobs");
-    await p.click(".fp-open").catch(() => {});
+    if (await p.locator(".fp-open").isVisible()) {
+      await p.click(".fp-open");
+      await p.locator('.instrument-menu [role="option"]').first().click();
+    }
     await look(l);
     await p.keyboard.press("a");
     await p.waitForTimeout(150);

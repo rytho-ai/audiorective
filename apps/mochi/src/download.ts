@@ -65,20 +65,3 @@ export function showDownloads(slug: string, title: string, site = false) {
   document.body.append(dialog);
   dialog.showModal();
 }
-
-export function addDownload(kind: "synth" | "color" | "play") {
-  const button = el("button");
-  button.id = "plugin-download";
-  button.type = "button";
-  button.dataset.languageIgnore = "";
-  button.setAttribute("aria-haspopup", "dialog");
-  const label = () => {
-    button.title = copy().label;
-    button.setAttribute("aria-label", button.title);
-  };
-  label();
-  new MutationObserver(label).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
-  button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>';
-  button.onclick = () => showDownloads("mochi-" + kind, "Mochi " + kind[0]!.toUpperCase() + kind.slice(1));
-  document.getElementById("utilities")!.append(button);
-}

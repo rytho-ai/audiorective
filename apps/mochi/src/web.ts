@@ -1,5 +1,6 @@
 // What the app has and the plugin's window does not: a MIDI keyboard and a guide; its language is in i18n. In a DAW the DAW has the keyboard.
 import { MidiKeyboard } from "@audiorective/midi/web";
+import { helpMenu } from "./controls";
 import { firstPlay } from "../../first-play";
 
 /** What the hands have done, set by the page. */
@@ -18,7 +19,7 @@ export function asApp({ noteOn, noteOff, say, body, did }: Page) {
   if ("requestMIDIAccess" in navigator) more.append(midiButton({ noteOn, noteOff }, say));
   const step = (what: keyof Did) => ({ enter: () => void (did[what] = false), done: () => did[what] });
   const touch = matchMedia("(pointer: coarse)").matches;
-  firstPlay("mochi", "#ff9e8a", [
+  const guide = firstPlay("mochi", "#ff9e8a", [
     {
       target: "#keys",
       title: "Make it sing",
@@ -33,7 +34,9 @@ export function asApp({ noteOn, noteOff, say, body, did }: Page) {
     },
     { target: "#shake", title: "Shake out a new flavour", hint: "Tap Shake, or grab a paw and shake. Then hold a key again.", ...step("shake") },
   ]);
-  more.append(document.querySelector(".first-play .fp-open")!);
+  const help = document.querySelector<HTMLButtonElement>(".first-play .fp-open")!;
+  helpMenu(help, "synth", guide.start);
+  more.append(help);
 }
 
 function midiButton(to: Pick<Page, "noteOn" | "noteOff">, say: Page["say"]) {
