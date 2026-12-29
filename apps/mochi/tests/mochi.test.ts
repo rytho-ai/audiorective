@@ -45,3 +45,12 @@ describe("Chinese", () => {
     expect(said.filter((l) => !MESSAGES[l])).toEqual([]);
   });
 });
+
+it("opens on the Window Seat mallets and retains all previous snack indices", () => {
+  const preset = FLAVOURS["Window Seat"]!;
+  expect(knobs.get("sound")!.choices).toEqual(["choir", "bells", "strings", "bubbles", "yours", "mallets"]);
+  for (const [key, value] of Object.entries(preset)) {
+    const spec = plugin.params.find((p) => p.id === key)!;
+    expect(spec.start).toBe(value);
+  }
+});

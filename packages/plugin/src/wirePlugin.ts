@@ -9,6 +9,8 @@ export interface WiredPlugin {
   readonly keys: MidiToCv;
   /** The modules by their name in the plugin. */
   readonly modules: Readonly<Record<string, Module>>;
+  /** Connect a stereo source here for an effect. */
+  readonly input?: AudioNode;
   /** Stereo; already connected to the destination given. */
   readonly output: AudioNode;
   /** Resolves when every module has taken its settings: await it before an offline render. */
@@ -29,11 +31,23 @@ export async function wirePlugin(plugin: Plugin, context: BaseAudioContext, dest
   output.connect(destination);
   const jack = (r: JackRef) =>
     r.module === "keys" ? (keys.jacks as Record<string, (typeof keys.jacks)["pitch"]>)[r.jack]! : modules[r.module]!.jacks[r.jack]!;
+  const input = plugin.kind === "effect" ? new ChannelSplitterNode(context, { numberOfOutputs: 2 }) : undefined;
+  const clock = input ? new ConstantSourceNode(context, { offset: -1 }) : undefined;
+  clock?.start();
   const graph: GraphHandle = defineGraph(
     () =>
-      plugin.cables.map(([a, b]) =>
-        b.module === "out" ? ([jack(a), output, { input: b.jack === "left" ? 0 : 1 }] as const) : ([jack(a), jack(b)] as const),
-      ) as never,
+      plugin.cables.map(([a, b]) => {
+        const track = input && a.module === "input";
+        const from = track ? (a.jack === "beat" || a.jack === "tempo" ? clock : input) : jack(a);
+        return [
+          from,
+          b.module === "out" ? output : jack(b),
+          {
+            ...(track ? { output: a.jack === "right" ? 1 : 0 } : {}),
+            ...(b.module === "out" ? { input: b.jack === "left" ? 0 : 1 } : {}),
+          },
+        ];
+      }) as never,
     { context },
   );
   for (const [id, { start }] of Object.entries(plugin.data)) if (start) void fillData(plugin, modules, id, start, 0);
@@ -42,11 +56,14 @@ export async function wirePlugin(plugin: Plugin, context: BaseAudioContext, dest
   const every = [keys, ...Object.values(modules)];
   return {
     keys,
+    input,
     modules,
     output,
     settled: async () => void (await Promise.all(every.map((m) => m.settled()))),
     dispose() {
       graph.dispose();
+      clock?.stop();
+      input?.disconnect();
       output.disconnect();
       for (const m of every) m.dispose();
     },

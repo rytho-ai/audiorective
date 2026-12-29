@@ -1,4 +1,4 @@
-# Mochi
+# Mochi Synth
 
 <!-- Generated from apps/mochi/README.md by pnpm gen:app-index. -->
 

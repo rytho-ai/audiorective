@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1400 400">
+  <defs>
+    <linearGradient id="hills" x2="0" y2="1">
+      <stop stop-color="#ba7271"/><stop offset="1" stop-color="#e8a17b"/>
+    </linearGradient>
+    <linearGradient id="roofs" x2="0" y2="1">
+      <stop stop-color="#815261"/><stop offset="1" stop-color="#654051"/>
+    </linearGradient>
+    <g id="pole" stroke="currentColor" stroke-width="3" fill="none">
+      <path stroke-width="6" d="M0 3v301"/>
+      <path d="M-25 13h51m-46 12h40m-36 0 16 15 16-15m-42 40h52M-21 5v8M21 5v8M10 5v8M-10 5v8M-17 59v6M17 59v6"/>
+      <path stroke-width="7" d="M-9 38v18m17-6v11"/>
+    </g>
+    <pattern id="windows" width="19" height="13" patternUnits="userSpaceOnUse">
+      <path d="M4 3h6v5H4z" fill="#ffcf8f"/>
+    </pattern>
+    <g id="block">
+      <path d="M0 120V37h8v-4h20v4h4v28h14V11h9V4h13v7h17v79h12V63h35V33h29v64h13V55h4V40h34v67h17V65l19-9 18 9v55Z"/>
+      <path fill="url(#windows)" opacity=".6" d="M5 43h24v32H5zM49 16h30v64H49zM135 40h24v36h-24zM183 47h21v53h-21zM238 70h28v20h-28z"/>
+      <path stroke="currentColor" d="M146 33V14m-11 3h22M7 36v-9m184 13V28m-9 3h17"/>
+    </g>
+  </defs>
+  <!-- Thin bands of late light, the distant hills and rows of rooftops. -->
+  <g fill="#fff4c8" opacity=".66">
+    <path d="M107 177q130-8 173-8 49-18 88-5 22 1 38 5l89 2 32 5-232 1zM446 188l69-6 96 5-21 3z"/>
+    <path d="M785 127l69-5q27-17 67-7 22-7 31 0l78 3 34 7-121 2zM931 135l48-4 128 5-90 2z"/>
+    <path d="M495 225l41-4q23-12 51-4l68 3 31 4zM729 206l58-4 44 2 51 4-98 1zM236 234l133-7 76 7z"/>
+  </g>
+  <path fill="url(#hills)" opacity=".45" d="M0 260l160-58 96 51 68-10 87 29 46-6 94 34 62-25 70 15 105-36 38-4 68-19 95 21 43-7 58-21 84 9 126-76v243H0Z"/>
+  <g color="#ae6865" fill="#ae6865" opacity=".51">
+    <use xlink:href="#block" x="157" y="280"/><use xlink:href="#block" x="419" y="312"/><use xlink:href="#block" x="680" y="286"/><use xlink:href="#block" x="946" y="265"/>
+  </g>
+  <g color="#86555c" opacity=".68">
+    <path fill="none" stroke="currentColor" stroke-width="1.2" d="M-10 56Q153 222 396 115Q582 243 855 176T1410 42M-10 65Q142 229 403 116Q587 248 849 180T1410 57M-10 44Q200 231 432 115Q575 208 832 175T1410 49M0 113Q205 268 428 170Q649 313 871 233T1400 123"/>
+    <use xlink:href="#pole" x="415" y="104"/>
+    <use xlink:href="#pole" transform="translate(854 169) scale(.85)"/>
+  </g>
+  <g fill="#8c5452">
+    <path d="M608 121q8-4 14 3 4-8 14-7-10 3-13 11-8-7-15-7M639 98q6-2 10 2 3-6 10-6-7 2-10 10-4-5-10-6M692 156q6-4 11 0 1-6 10-8-7 4-9 12-6-5-12-4"/>
+  </g>
+  <g fill="url(#roofs)" opacity=".78">
+    <path d="M0 400V271l58-7 34 7v44h34v-21h17v-8h84v22h37v20h40v-41h59v61h43v-46l38-19 43 19v65h17v-21h42v39h54v-23h37v15h64v-11h144v-46h28v29h23v-52h29v-11h12v11h18v47h70v-59l45 4v28h67v-42h104v44h67v-57h132v139Z"/>
+    <path fill="url(#windows)" d="M311 304h50v25h-50zM423 313h43v32h-43zM506 354h34v31h-34zM900 305h30v52h-30zM1040 305h31v34h-31z"/>
+  </g>
+</svg>

@@ -64,56 +64,111 @@ h1 {
 #room {
   display: none;
 }
-/* what only the app has: language, MIDI, help */
+/* One segmented strip for language, the page's MIDI or power switch, and help. */
 #more {
   position: absolute;
   left: 164px;
-  top: 28px;
+  top: 25px;
   display: flex;
   gap: 6px;
 }
-#more > *,
-#more > .fp-open {
-  position: static;
-  box-sizing: border-box;
-  height: 32px;
-  min-width: 32px;
-  min-height: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 16px;
-  color: var(--ink);
-  background: rgb(255 252 246 / 0.82);
+#utilities {
+  --unit: 36px;
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--unit) + 2px);
+  padding: 1px 2px;
+  border-radius: 24px;
+  background: var(--panel, var(--cream));
   box-shadow:
     0 0 0 1px var(--line),
-    0 6px 16px rgb(90 55 40 / 0.07);
+    0 4px 12px #412a2112;
+}
+#utilities > :is(button, .instrument-language) {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  height: var(--unit);
+  min-width: var(--unit);
+  padding: 0;
+  border: none;
+  border-radius: calc(var(--unit) / 2);
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
   font:
     600 14px/1 Fredoka,
     ui-rounded,
     system-ui,
     sans-serif;
+  transition:
+    background 0.14s,
+    color 0.14s;
 }
-#more > [hidden] {
+#utilities > .instrument-language {
+  padding-inline: 11px;
+  gap: 5px;
+}
+#utilities > [hidden] {
   display: none;
 }
-#more > .instrument-language {
-  position: relative; /* its button covers it, and no more than it */
-  display: inline-flex;
-  padding: 0 11px;
+#utilities > button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 43%;
+  border-left: 1px solid var(--line);
 }
-#more > button:hover,
-#more > button[aria-pressed="true"] {
-  background: color-mix(in srgb, rgb(var(--jelly)) 34%, var(--cream));
-}
-#more svg {
-  width: 16px;
-  height: 16px;
+#utilities svg {
+  height: 19px;
+  width: 19px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
+  stroke-width: 2.15;
+  stroke-linecap: round;
   stroke-linejoin: round;
+}
+#utilities > :is(button, .instrument-language):is(:hover, :has([aria-expanded="true"])) {
+  background: color-mix(in srgb, rgb(var(--jelly)) 26%, transparent);
+}
+#utilities > button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+#utilities > button:active svg {
+  transform: scale(0.88);
+}
+#utilities > :is(button, .instrument-language):focus-visible,
+#utilities .instrument-language:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.phone #utilities {
+  --unit: 42px;
+}
+@media (max-width: 360px) {
+  .phone #utilities {
+    --unit: 38px;
+  }
+  .phone #utilities > .instrument-language {
+    padding-inline: 8px;
+  }
+}
+body .instrument-menu {
+  --menu-accent: var(--ink);
+  color: var(--ink);
+  background: var(--cream);
+  border: 1px solid var(--line);
+  font-family: Fredoka, ui-rounded, system-ui, sans-serif;
+  box-shadow: 0 7px 20px #221c3830;
+  border-radius: 17px;
+}
+body .instrument-menu [role="option"]:is(:focus-visible, :hover, [aria-selected="true"]) {
+  background: color-mix(in srgb, rgb(var(--jelly)) 24%, transparent);
+  color: var(--ink);
 }
 .first-play[data-app="mochi"] {
   font-family: Fredoka, ui-rounded, system-ui, sans-serif;
@@ -163,7 +218,7 @@ button {
   display: grid;
   justify-items: center;
   gap: 1px;
-  padding: 3px 0 5px;
+  padding: 1px 0 2px;
   border-radius: 21px;
   color: var(--quiet);
   transition: background 0.2s;
@@ -464,7 +519,12 @@ button {
   outline-offset: 2px;
 }
 
-/* the button that brings the knobs out; only a phone has it */
+/* A phone keeps the instrument in reach even with the controls open. */
+#source,
+#knobs[aria-expanded="false"] .done,
+#knobs[aria-expanded="true"] span:not(.done),
+.phone #back:disabled,
+.phone:not(.out) #stage > #more,
 #knobs {
   display: none;
 }
@@ -480,30 +540,29 @@ button {
   padding: calc(8px + env(safe-area-inset-top)) 10px calc(12px + env(safe-area-inset-bottom));
   touch-action: manipulation;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto 124px;
+  grid-template-rows: 44px minmax(0, 1fr) 52px 124px;
   grid-template-areas:
-    "name name name more more more more more"
-    "flavour flavour flavour flavour flavour shake shake shake"
+    "name name name flavour flavour flavour flavour flavour"
     "room room room room room room room room"
-    "snacks snacks snacks snacks snacks snacks tools tools"
+    "source source source shake shake shake tools tools"
     "keys keys keys keys keys keys keys keys";
 }
 .phone.out #stage {
-  grid-template-rows: 36px 40px minmax(0, 1fr) auto auto auto 124px;
+  grid-template-rows: 44px minmax(0, 1fr) auto auto auto 52px 124px;
   grid-template-areas:
-    "name name name more more more more more"
-    "flavour flavour flavour flavour flavour shake shake shake"
+    "name name name flavour flavour flavour flavour flavour"
     "room room room room room room room room"
+    "more more more more more more more more"
     ". . . . . . . ."
     ". . . . . . rec rec"
-    "snacks snacks snacks snacks snacks snacks tools tools"
+    "source source source shake shake shake tools tools"
     "keys keys keys keys keys keys keys keys";
 }
 .phone #c {
   width: 100%;
   height: 100%;
 }
-.phone #stage > :is(h1, #more, #flavour, #snacks, #shaker, #rec, #keys, #knobs) {
+.phone #stage > :is(h1, #more, #flavour, #source, #shaker, #rec, #keys, #knobs) {
   position: relative; /* before the picture */
   inset: auto;
   transform: none;
@@ -518,12 +577,16 @@ button {
 }
 .phone #more {
   grid-area: more;
-  justify-self: end;
+  z-index: 1;
+  justify-self: center;
+  align-items: center;
 }
+
 .phone #flavour {
   grid-area: flavour;
-  height: 40px;
-  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-self: center;
+  height: 44px;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
   border-radius: 20px;
 }
 .phone #flavour button {
@@ -535,11 +598,11 @@ button {
   text-overflow: ellipsis;
 }
 .phone #menu {
-  top: calc(100px + env(safe-area-inset-top));
-  right: auto;
-  left: 10px;
+  top: calc(60px + env(safe-area-inset-top));
+  right: 10px;
+  left: auto;
   width: 210px;
-  max-height: calc(100dvh - 112px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   box-sizing: border-box;
   overflow-y: auto;
   touch-action: pan-y;
@@ -549,11 +612,12 @@ button {
 }
 .phone #shaker {
   grid-area: shake;
+  align-items: center;
   gap: 6px;
 }
 .phone #shaker button {
-  height: 40px;
-  border-radius: 20px;
+  height: 46px;
+  border-radius: 23px;
 }
 .phone #room {
   display: block;
@@ -582,6 +646,7 @@ button {
 .phone:not(.out) #stage > #rec[aria-pressed="true"] {
   display: grid;
   grid-area: room;
+  z-index: 1;
   place-self: end;
   width: 60px;
 }
@@ -589,9 +654,51 @@ button {
   width: 54px;
   height: 54px;
 }
+/* The five choices open immediately above the current sound, without moving the keys. */
+.phone #stage > #source {
+  grid-area: source;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  gap: 5px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.phone #source span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.phone #source canvas {
+  width: 31px;
+  height: 31px;
+  flex: none;
+}
+.phone #source svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  flex: none;
+}
+.phone #source[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.phone #source[aria-expanded="false"] + #snacks {
+  display: none;
+}
 .phone #snacks {
-  grid-area: snacks;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-column: 1 / -1;
+  grid-row: -3 / -2;
+  inset: auto 0 calc(100% + 8px);
+  width: auto;
+  background: var(--cream);
+  z-index: 4;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-radius: 22px;
 }
 .phone .snack {
@@ -600,18 +707,26 @@ button {
 .phone .snack span {
   max-width: 100%;
 }
+.phone #stage > :is(#source, #knobs) {
+  align-self: center;
+  height: 46px;
+  border-radius: 23px;
+  background: rgb(255 252 246 / 0.9);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 3px 0 var(--line);
+}
 .phone #knobs {
   grid-area: tools;
   display: grid;
   place-items: center;
   align-content: center;
-  gap: 5px;
-  border-radius: 22px;
-  background: rgb(255 252 246 / 0.82);
-  box-shadow: 0 0 0 1px var(--line);
+  gap: 0;
+  font-size: 12px;
 }
-.phone.out #knobs {
-  background: rgb(var(--jelly) / 0.4);
+.phone #stage > :is(#knobs, #source)[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--cream);
 }
 #knobs svg {
   width: 24px;
@@ -640,13 +755,13 @@ button {
 @media (max-height: 600px) {
   .phone #stage {
     row-gap: 6px;
-    grid-template-rows: 34px 38px minmax(0, 1fr) auto 100px;
+    grid-template-rows: 40px minmax(0, 1fr) 46px 100px;
   }
   .phone.out #stage {
-    grid-template-rows: 34px 38px minmax(0, 1fr) auto auto auto 84px;
+    grid-template-rows: 40px minmax(0, 1fr) auto auto auto 46px 84px;
   }
   .phone :is(#flavour, #shaker button) {
-    height: 38px;
+    height: 42px;
   }
   .phone :is(.knob, #master .knob) {
     gap: 0;
@@ -665,10 +780,25 @@ button {
     height: 28px !important;
   }
 }
-@media (max-width: 350px) {
-  .phone #shake {
+@media (max-width: 389px) {
+  .phone #shaker:has(#back:enabled) #shake {
     font-size: 0;
     gap: 0;
+  }
+  .phone #stage > #source {
+    font-size: 13px;
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .phone #source canvas {
+    width: 25px;
+    height: 25px;
+  }
+  .phone #flavour {
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+  }
+  .phone #name {
+    font-size: 13px;
   }
   .phone .snack {
     font-size: 12px;
@@ -678,4 +808,51 @@ button {
   .snack:hover canvas {
     transform: none;
   }
+}
+
+/* The browser instrument keeps the grain ring and the moving table on canvas. */
+.synth body {
+  background:
+    url("./clouds.svg") center calc(50% - min(7.6vw, 11vh)) / auto min(83.333vh, 58.14vw) repeat-x,
+    linear-gradient(#ffeddf, #ffd1cc 52%, #fff3df 78%);
+}
+.synth #stage {
+  isolation: isolate;
+  --panel: #fffaf2ed;
+}
+.synth h1 small {
+  font-size: 0.63em;
+  font-weight: 550;
+  color: #c74f57;
+  margin-left: 8px;
+}
+.synth:not(.phone) #more {
+  left: 255px;
+}
+.synth:not(.phone) #grains::before {
+  content: "";
+  position: absolute;
+  inset: -8px -5px auto;
+  height: 256px;
+  z-index: -1;
+  background: #fff8efbf;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 7px 16px #65223018;
+  border-radius: 24px;
+}
+.phone.synth body {
+  background-size:
+    auto min(75vh, 140vw),
+    auto;
+  background-position:
+    center 18%,
+    center;
+}
+.phone.synth #stage > h1 {
+  font-size: clamp(19px, 6vw, 25px);
+  white-space: nowrap;
+}
+.phone.synth h1 small {
+  margin-left: 4px;
 }

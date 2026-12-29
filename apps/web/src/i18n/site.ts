@@ -1,7 +1,7 @@
 export const ui = {
   appsDescription: {
-    en: "Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings.",
-    zh: "寫譜、接歌，或用彈珠台編一段節奏。選一款在瀏覽器裡試試，不用安裝。",
+    en: "Play every app in your browser. Choose Plugin to find instruments and effects you can download for your DAW.",
+    zh: "每款都能直接在瀏覽器試玩。選「外掛」就能找到可下載到 DAW 使用的樂器和效果器。",
   },
   filter: { en: "Filter by activity", zh: "依類別篩選" },
   search: { en: "Find an app or package", zh: "搜尋名稱、玩法或套件" },
@@ -29,6 +29,9 @@ export const ui = {
   examplesTitle: { en: "Explore the parts.", zh: "程式範例" },
   seeExamples: { en: "Explore code examples →", zh: "看程式範例 →" },
   seeApps: { en: "Browse complete apps →", zh: "看全部作品 →" },
+  downloadPlugin: { en: "Download", zh: "下載外掛" },
+  downloadLabel: (title: string) => ({ en: `Download ${title}`, zh: `下載 ${title}` }),
+  unsigned: { en: "Mac and Windows installers are unsigned.", zh: "Mac 與 Windows 安裝檔未簽署。" },
   sourceLabel: (title: string) => `${title} 的原始碼`,
 };
 export function resultCount(count: number, lang: string) {

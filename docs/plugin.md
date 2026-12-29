@@ -6,6 +6,12 @@ title: DAW plugins
 
 The package is experimental. Install it with `npm install @audiorective/plugin@next`. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
 
+## Process an audio track
+
+Use `kind: "effect"` for a stereo VST3. Connect the track input to a stereo module with `cables: ({ input, drive, out }) => [[input, drive], [drive, out]]`. The host supplies the audio in the DAW. For an offline browser render, connect a source to the input returned by `wirePlugin`.
+
+The optional signals `input.tempo` and `input.beat` carry BPM and the quarter-note position modulo four. A nonpositive tempo or negative position indicates that the corresponding clock is unavailable. See the [Color](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi-color/src/plugin.ts) and [Play](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi-play/src/plugin.ts) definitions.
+
 ## Define an instrument
 
 `definePlugin` takes the modules, the cables between them and the knobs the DAW shows. `openPlugin` opens it for its page, in a browser and in a DAW alike.
@@ -250,7 +256,7 @@ What `definePlugin` takes.
 
 ```typescript fragment: generated from the declarations
 interface PluginDefinition<M extends Record<string, AnyModuleType>, P extends Record<string, ParamPath<M> | PluginParamOptions<ParamPath<M>>>> {
-  kind: "instrument";
+  kind: "instrument" | "effect";
   id: string;
   name: string;
   vendor?: string;
@@ -268,6 +274,10 @@ interface PluginDefinition<M extends Record<string, AnyModuleType>, P extends Re
       readonly [K in keyof M]: Jacks<M[K]>;
     } & {
       readonly keys: KeyJacks;
+      readonly input: OutJacks & {
+        tempo: JackRef;
+        beat: JackRef;
+      };
       readonly out: OutJacks;
     },
   ) => readonly PluginCable[];
@@ -282,23 +292,23 @@ interface PluginDefinition<M extends Record<string, AnyModuleType>, P extends Re
 }
 ```
 
-| Member        | What it does                                                                                                                                                                                                                                                                     |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `kind`        | `"instrument"`: it is played with notes.                                                                                                                                                                                                                                         |
-| `id`          | A name of your own in reverse-domain form, `"com.example.mochi"`. DAW projects point at it: never change it after a release.                                                                                                                                                     |
-| `name`        | What the DAW lists.                                                                                                                                                                                                                                                              |
-| `vendor`      | Who made it.                                                                                                                                                                                                                                                                     |
-| `description` | One line about it.                                                                                                                                                                                                                                                               |
-| `version`     | `"1.2.3"`. Default `"0.0.1"`.                                                                                                                                                                                                                                                    |
-| `voices`      | Notes that can sound at once, 1 to 16.                                                                                                                                                                                                                                           |
-| `modules`     | The module types, by the name each has in the plugin.                                                                                                                                                                                                                            |
-| `settings`    | Starting values that differ from a module's own.                                                                                                                                                                                                                                 |
-| `cables`      | The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. |
-| `params`      | The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release.                                                                                                                                                         |
-| `data`        | Samples saved with the project.                                                                                                                                                                                                                                                  |
-| `saved`       | What the window keeps with the project beside knobs and data, such as a drawing before it is smoothed: any JSON value, given here as it is at the start. The sound does not see it.                                                                                              |
-| `window`      | The window. Without it the DAW shows its own sliders.                                                                                                                                                                                                                            |
-| `au`          | The two four-letter codes of an Audio Unit, each with a capital letter. Needed only for an AU; never change them after a release.                                                                                                                                                |
+| Member        | What it does                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`        | An instrument takes notes. An effect receives stereo audio from the track.                                                                                                                                                                                                                                                                                                                                            |
+| `id`          | A name of your own in reverse-domain form, `"com.example.mochi"`. DAW projects point at it: never change it after a release.                                                                                                                                                                                                                                                                                          |
+| `name`        | What the DAW lists.                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `vendor`      | Who made it.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `description` | One line about it.                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `version`     | `"1.2.3"`. Default `"0.0.1"`.                                                                                                                                                                                                                                                                                                                                                                                         |
+| `voices`      | Notes that can sound at once, 1 to 16.                                                                                                                                                                                                                                                                                                                                                                                |
+| `modules`     | The module types, by the name each has in the plugin.                                                                                                                                                                                                                                                                                                                                                                 |
+| `settings`    | Starting values that differ from a module's own.                                                                                                                                                                                                                                                                                                                                                                      |
+| `cables`      | Effects receive stereo audio at input.left and input.right. input.tempo and input.beat carry host BPM and quarter notes modulo four. The wiring. Each cable goes from an output jack to an input jack; cables into one jack add up, and one signal can go to a jack that takes one per voice; or in stereo from a whole module to the next, `[drive, echo]`; `keys` is where notes arrive and `out` is what is heard. |
+| `params`      | The knobs the DAW sees, by the name projects remember. Add new ones at the end; never rename or reorder after a release.                                                                                                                                                                                                                                                                                              |
+| `data`        | Samples saved with the project.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `saved`       | What the window keeps with the project beside knobs and data, such as a drawing before it is smoothed: any JSON value, given here as it is at the start. The sound does not see it.                                                                                                                                                                                                                                   |
+| `window`      | The window. Without it the DAW shows its own sliders.                                                                                                                                                                                                                                                                                                                                                                 |
+| `au`          | The two four-letter codes of an Audio Unit, each with a capital letter. Needed only for an AU; never change them after a release.                                                                                                                                                                                                                                                                                     |
 
 Makes the plugin's modules in `context` and wires them, for a render or a graph of your own. A page uses `openPlugin` instead.
 

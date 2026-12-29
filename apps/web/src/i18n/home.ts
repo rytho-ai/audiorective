@@ -388,8 +388,8 @@ export const home = {
     en: "Arrange a song in a DAW, write a score with an AI agent beside you, or scratch a song to knit a scarf. Open a project to play it, then follow the source to see how it works.",
   },
   appsHint: {
-    zh: "每一款都能直接玩，也能看原始碼。",
-    en: "Runs in your browser. Source included.",
+    zh: "每一款都能直接玩，也能看原始碼。Mochi 系列還能下載到 DAW 使用。",
+    en: "Play in your browser, explore the source or download the Mochi plugins for your DAW.",
   },
   agentsLabel: {
     zh: "10 / AI 程式助手",

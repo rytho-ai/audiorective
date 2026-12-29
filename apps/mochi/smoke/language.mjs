@@ -38,6 +38,7 @@ const run = async (size, touch) => {
   const tour = async (l) => {
     await look(l);
     const say = (t) => p.evaluate((x) => mochi.rabbit.say(x), t);
+    if (await p.locator('#knobs[aria-expanded="false"]').isVisible()) await p.click("#knobs");
     await p.click(".fp-open").catch(() => {});
     await look(l);
     await p.keyboard.press("a");

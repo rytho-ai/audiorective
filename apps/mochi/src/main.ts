@@ -5,6 +5,7 @@ import { language } from "./i18n";
 import plugin from "./plugin";
 import { FLAVOURS, shake, type Flavour } from "./presets";
 import { FEET, Rabbit, SNACK_COLORS, TALL, WIDE } from "./rabbit";
+import { phoneControls, utilityBar } from "./controls";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, peaksOf, readSound, readTake, type Own } from "./sound";
 import { asApp, type Did } from "./web";
@@ -23,6 +24,7 @@ const now = (): Values => Object.fromEntries(IDS.map((k) => [k, mochi.params[k].
 const put = (v: Partial<Values>) => mochi.set(v as Parameters<typeof mochi.set>[0]);
 
 const T = {
+  mallets: "Mallets",
   choir: "Choir",
   bells: "Bells",
   strings: "Strings",
@@ -131,7 +133,6 @@ addEventListener("pointerup", (e) => {
 addEventListener("pointercancel", (e) => pressed.delete(e.pointerId));
 // its menu has nothing for an instrument, and takes away the end of the press
 stage.oncontextmenu = (e) => e.preventDefault();
-$("knobs").onclick = () => $("knobs").setAttribute("aria-expanded", String(document.documentElement.classList.toggle("out")));
 new ResizeObserver(fit).observe($("room"));
 addEventListener("resize", fit);
 fit();
@@ -153,14 +154,14 @@ mochi.reports.grains.subscribe((slots) => {
     }
 });
 
-// snacks: four of its own, and yours
+// snacks: five of its own, and yours
 const SNACKS = snack.choices!;
 const YOURS = SNACKS.indexOf("yours");
 const eating = () => SNACKS.indexOf(snack.value);
 const picture = (g: CanvasRenderingContext2D, i: number) => {
   g.setTransform(2, 0, 0, 2, 44, 44);
   g.clearRect(-22, -22, 44, 44);
-  drawSnack(g, i === YOURS && !mochi.data.own.value ? 5 : i, 15);
+  drawSnack(g, i === YOURS && !mochi.data.own.value ? 6 : i, 15);
 };
 /** A point of the window on the stage, whatever its scale. */
 const onStage = (x: number, y: number): [number, number] => {
@@ -191,7 +192,8 @@ const snacks = SNACKS.map((c, i) => {
     rabbit.feed(i, ...middle(b));
     snack.value = c;
   };
-  $("snacks").append(b);
+  if (c === "mallets") $("snacks").prepend(b);
+  else $("snacks").append(b);
   return { b, g, label };
 });
 snack.subscribe(
@@ -491,7 +493,13 @@ mochi.notes.subscribe((list) => {
   keys.forEach((el, n) => el.classList.toggle("on", list.includes(n)));
   rabbit.notes([...list]);
 });
+document.documentElement.classList.add("synth");
+const title = document.createElement("small");
+title.textContent = "synth";
+document.querySelector("h1")!.append(title);
 if (app) {
+  upright.addEventListener("change", phoneControls());
   asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
+  utilityBar();
   Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
 }

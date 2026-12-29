@@ -13,12 +13,13 @@ interface Props {
   open: string;
   category?: string;
   search?: string;
+  plugin?: string;
 }
 
-const { href, source, thumb, title, blurb, packages, open } = Astro.props;
+const { href, source, thumb, title, blurb, packages, open, plugin } = Astro.props;
 ---
 
-<article class="card" data-search={Astro.props.search} data-category={Astro.props.category}>
+<article class="card" data-plugin={plugin} data-search={Astro.props.search} data-category={Astro.props.category}>
   <div class="thumb">
     <img src={thumb} alt="" loading="lazy" width="800" height="500" />
   </div>
@@ -32,6 +33,18 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
       <span data-zh={Astro.props.category ? ui.open.zh : ui.tryDemo.zh} class="open" aria-hidden="true">
         {open}
       </span>
+      {plugin && (
+        <details class="download" name="plugin-download">
+          <summary aria-label={ui.downloadLabel(title).en} data-zh-label={ui.downloadLabel(title).zh}><span data-zh={ui.downloadPlugin.zh}>{ui.downloadPlugin.en}</span> <span aria-hidden="true">↓</span></summary>
+          <div class="platforms">
+            <strong>{title}</strong>
+            <a download href={`/plugins/${plugin}-macos.pkg`}>macOS <span>AU + VST3</span></a>
+            <a download href={`/plugins/${plugin}-windows.exe`}>Windows x64 <span>VST3</span></a>
+            <a download href={`/plugins/${plugin}-linux.zip`}>Linux x64 <span>VST3</span></a>
+            <small data-zh={ui.unsigned.zh}>{ui.unsigned.en}</small>
+          </div>
+        </details>
+      )}
       <a data-zh-label={ui.sourceLabel(Astro.props.zhTitle ?? title)} class="src" href={source} aria-label={`Source for ${title}`}>
         <span data-zh={ui.source.zh}>{ui.source.en}</span> <span aria-hidden="true">↗</span>
       </a>
@@ -39,7 +52,59 @@ const { href, source, thumb, title, blurb, packages, open } = Astro.props;
   </div>
 </article>
 
+<script>
+  document.addEventListener("click", (event) => {
+    const menu = document.querySelector<HTMLDetailsElement>("details.download[open]");
+    if (menu && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) menu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const menu = document.querySelector<HTMLDetailsElement>("details.download[open]");
+    if (menu) {
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+  });
+</script>
 <style>
+  .download {
+    position: relative;
+    color: var(--accent);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    gap: 6px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  summary::-webkit-details-marker {display: none}
+  .platforms {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(238px, 73vw);
+    z-index: 2;
+    display: grid;
+    background: #1c1e1e;
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 14px;
+    box-shadow: 0 8px 30px #0006;
+  }
+  .links .platforms a {
+    min-height: 44px;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+    color: var(--fg);
+  }
+  .platforms a span, .links .platforms a:hover {color: var(--accent)}
+  .platforms small {color: var(--fg-dim); line-height: 1.4; margin-top: 10px}
+  .platforms strong {margin-bottom: 4px}
+
   .card[hidden] {
     display: none;
   }

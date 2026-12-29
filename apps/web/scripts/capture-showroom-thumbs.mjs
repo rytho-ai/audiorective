@@ -58,6 +58,11 @@ const DEMOS = {
   },
   livehouse: async () => wait(3000),
 };
+async function startMochiEffect(page) {
+  await page.locator("#run").click();
+  await wait(1200);
+}
+
 const APPS = {
   pluck: async (page) => {
     await page.locator(".first-sound").click();
@@ -86,6 +91,8 @@ const APPS = {
   "skiff-rack": async () => wait(2000),
 
   "draw-synth": async () => wait(2000),
+  "mochi-color": startMochiEffect,
+  "mochi-play": startMochiEffect,
   mochi: async (page) => {
     // Past the guide, with a chord held: the shot shows the grains.
     await page.evaluate(() => localStorage.setItem("first-play:mochi", "seen"));

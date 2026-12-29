@@ -37,6 +37,7 @@ export async function bundlePage(file: string): Promise<{ html: string; files: s
       target: "safari16",
       logLevel: "silent",
       loader: {
+        ".html": "text",
         ".woff2": "dataurl",
         ".woff": "dataurl",
         ".ttf": "dataurl",

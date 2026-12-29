@@ -75,9 +75,10 @@ export function generateSynth(plugin: Plugin): string {
   }
   const kernel = (m: string) => kernels.get(plugin.modules[m]!.type)!;
   const port = (m: string, dir: "inputs" | "outputs", jack: string) => specs.get(m)![dir].findIndex((p) => p.key === jack);
-  const voiced = (r: JackRef) =>
+  const track = (r:JackRef)=>plugin.kind==="effect" && r.module==="input";
+  const voiced = (r: JackRef) => track(r)?false:
     r.module === "keys" ? !KEY_MONO.includes(r.jack) : r.module !== "out" && plugin.modules[r.module]!.describe().jacks[r.jack]!.voices === true;
-  const source = (r: JackRef) =>
+  const source = (r: JackRef) => track(r)? `s->host_input[${["left","right","tempo","beat"].indexOf(r.jack)}]` :
     r.module === "keys"
       ? `s->keys.out[${KEY_JACKS.indexOf(r.jack as "pitch")}]`
       : isMix(r.module)
@@ -139,6 +140,7 @@ ${noticesOf(plugin)
   .join("")}#include "rt.h"
 ${keysC()}
 #include "keys.h"
+#define TRACK_FX ${plugin.kind==="effect"?1:0}
 #define PLUG_NAME ${quote(plugin.name)}
 #define PLUG_ID ${quote(plugin.id)}
 #define PLUG_VENDOR ${quote(plugin.vendor)}
@@ -167,7 +169,7 @@ static void mix_process(Mix *m, int at, int n) {
     m->out[0][i] = a * g; m->out[1][i] = b * g;
   }
 }
-typedef struct { Keys keys; ${names.map((m) => (isMix(m) ? `Mix ${m};` : `${kernel(m).name}_t ${m};`)).join(" ")} double sr, glide, knob[KNOBS + 1]; int64_t frame; } Synth;
+typedef struct { Keys keys; ${plugin.kind==="effect"?"float host_input[4][1][128];":""} ${names.map((m) => (isMix(m) ? `Mix ${m};` : `${kernel(m).name}_t ${m};`)).join(" ")} double sr, glide, knob[KNOBS + 1]; int64_t frame; } Synth;
 typedef struct { const char *id; int max, bits; const float *start; int start_len; } DataEntry;
 ${data.map((d, i) => (d.start ? `static const float START_${i}[] = {${d.start}};\n` : "")).join("")}
 static const DataEntry DATA[DATA_COUNT + 1] = {${data.map((d, i) => `{${quote(d.id)}, ${d.max}, ${d.bits}, ${d.start ? `START_${i}` : "0"}, ${d.startLength}}`).join(", ") || "{0}"}};

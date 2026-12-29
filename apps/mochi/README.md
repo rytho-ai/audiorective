@@ -1,8 +1,12 @@
-# Mochi
+# Mochi Synth
 
 A jelly rabbit that eats sounds and sings them back in grains. Hold a key, drag round its belly to pick a place in the sound, pull its ears to change the grains, and shake it for a new flavour. Feed it a file of yours, or a recording of itself.
 
+Window Seat starts with a FluidR3 GM vibraphone strike and blends in a quieter octave below the grains. Select Fresh Mochi to play the choir. The [sample license](src/vibraphone-LICENSE.txt) travels with the plugin.
+
 The same instrument builds as a VST3, AU or WebCLAP plugin, with this page as its window.
+
+On a phone in portrait orientation, tap the current sound to pick another one. Open Controls for the knobs, recording, language, help and MIDI when supported.
 
 [Open Mochi](https://audiorective.rytho.ai/showroom/apps/mochi/) · [Browse all apps](https://audiorective.rytho.ai/apps/)
 

@@ -54,6 +54,8 @@ export const MESSAGES: Record<string, string> = {
   "Your keyboard is in. Play!": "鍵盤接上了，彈吧！",
   "Now plug in a MIDI keyboard": "現在把 MIDI 鍵盤插上",
   Snacks: "點心",
+  "Window Seat": "窗邊座位",
+  Mallets: "鐵琴",
   Choir: "合唱",
   Bells: "鈴鐺",
   Strings: "弦樂",
@@ -92,7 +94,8 @@ export const MESSAGES: Record<string, string> = {
   Flavour: "口味",
   "Previous flavour": "上一個口味",
   "Next flavour": "下一個口味",
-  Knobs: "旋鈕",
+  Controls: "調整",
+  Done: "完成",
   "Mochi the rabbit. Drag its body to pick a place in the sound; pull its ears to change the grains":
     "兔子 Mochi。在牠身上拖曳，選聲音的位置；拉耳朵，改變顆粒",
   "Fresh Mochi": "現做麻糬",

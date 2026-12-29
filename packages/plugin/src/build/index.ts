@@ -58,7 +58,7 @@ export async function loadPlugin(entry: string): Promise<Plugin> {
   await writeFile(file, out.outputFiles[0]!.text);
   try {
     const plugin = ((await import(pathToFileURL(file).href)) as { default?: Plugin }).default;
-    if (plugin?.kind !== "instrument" || !Array.isArray(plugin.cables))
+    if ((plugin?.kind !== "instrument" && plugin?.kind !== "effect") || !Array.isArray(plugin.cables))
       throw new Error(`${entry}: its default export is not a plugin; write "export default definePlugin({ ... })"`);
     return plugin;
   } finally {
@@ -184,6 +184,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
       VERSION: plugin.version,
       VENDOR: plugin.vendor || plugin.name,
       FORMATS: wanted.join(";"),
+      AU_TYPE: plugin.kind === "effect" ? "aufx" : "aumu",
       AU_VENDOR: plugin.au?.manufacturer ?? "",
       AU_CODE: plugin.au?.subtype ?? "",
       CMAKE_BUILD_TYPE: "Release",

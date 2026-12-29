@@ -48,7 +48,11 @@ typedef struct {
 } Plug;
 #define SELF Plug *x = (Plug *)p->plugin_data
 
+#if TRACK_FX
+static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_STEREO, NULL};
+#else
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, NULL};
+#endif
 static const clap_plugin_descriptor_t DESC = {CLAP_VERSION_INIT, PLUG_ID, PLUG_NAME, PLUG_VENDOR, "", "", "", PLUG_VERSION, PLUG_ABOUT, FEATURES};
 
 /* ---- knobs. One travels as 0 to 1, so a frequency feels even across its range */
@@ -217,6 +221,21 @@ static clap_process_status process(const clap_plugin_t *p, const clap_process_t 
     for (int i = 0; i < KNOBS; i++) want[i] = atomic_load(&x->want[i]);
     samples_step(x);
     float l[128], r[128];
+#if TRACK_FX
+    const clap_audio_buffer_t *bus = q->audio_inputs_count ? q->audio_inputs : NULL;
+    const clap_event_transport_t *tr = q->transport;
+    double bpm = tr && (tr->flags & CLAP_TRANSPORT_HAS_TEMPO) && tr->tempo > 0 ? tr->tempo : 0;
+    double pos = tr && (tr->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) && bpm ?
+      (double)tr->song_pos_beats / CLAP_BEATTIME_FACTOR + at * bpm / (60 * x->sr) : -1;
+    for (uint32_t j = 0; j < len; j++) {
+      for (int c = 0; c < 2; c++) {
+        const float *channel = bus && bus->data32 && bus->channel_count ? bus->data32[bus->channel_count > 1 ? c : 0] : NULL;
+        x->s.host_input[c][0][j] = channel ? channel[at+j] : 0;
+      }
+      x->s.host_input[2][0][j] = (float)bpm;
+      x->s.host_input[3][0][j] = pos < 0 ? -1 : (float)fmod(pos + j * bpm / (60 * x->sr), 4);
+    }
+#endif
     synth_process(&x->s, want, l, r, (int)len);
     view_level(&x->view, l, r, (int)len);
     record_step(x, l, r, (int)len);
@@ -262,16 +281,16 @@ static void on_main(const clap_plugin_t *p) {
 }
 
 /* ---- what it has: one stereo output, one input for notes, the knobs */
-static uint32_t ap_count(const clap_plugin_t *p, bool in) { (void)p; return in ? 0 : 1; }
+static uint32_t ap_count(const clap_plugin_t *p, bool in) { (void)p; return in ? TRACK_FX : 1; }
 static bool ap_get(const clap_plugin_t *p, uint32_t i, bool in, clap_audio_port_info_t *o) {
-  (void)p; if (in || i) return false;
+  (void)p; if ((in && !TRACK_FX) || i) return false;
   memset(o, 0, sizeof *o); o->channel_count = 2; o->flags = CLAP_AUDIO_PORT_IS_MAIN; o->port_type = CLAP_PORT_STEREO; o->in_place_pair = CLAP_INVALID_ID;
-  snprintf(o->name, sizeof o->name, "Output"); return true;
+  snprintf(o->name, sizeof o->name, "%s", in ? "Input" : "Output"); return true;
 }
 static const clap_plugin_audio_ports_t AUDIO = {ap_count, ap_get};
-static uint32_t np_count(const clap_plugin_t *p, bool in) { (void)p; return in ? 1 : 0; }
+static uint32_t np_count(const clap_plugin_t *p, bool in) { (void)p; return in && !TRACK_FX ? 1 : 0; }
 static bool np_get(const clap_plugin_t *p, uint32_t i, bool in, clap_note_port_info_t *o) {
-  (void)p; if (!in || i) return false;
+  (void)p; if (TRACK_FX || !in || i) return false;
   memset(o, 0, sizeof *o); o->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI; o->preferred_dialect = CLAP_NOTE_DIALECT_MIDI;
   snprintf(o->name, sizeof o->name, "Notes"); return true;
 }
