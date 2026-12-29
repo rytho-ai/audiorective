@@ -4,6 +4,7 @@ import { track } from "./track";
 import { menusSupported, toggleMenu } from "../../instrument-menu";
 import "../../instrument-language.css";
 import { phoneControls, utilityBar } from "../../mochi/src/controls";
+import { addDownload } from "../../mochi/src/download";
 import { drawSnack } from "../../mochi/src/snacks";
 import { clamp, icon, rabbit } from "./rabbit";
 import { deck } from "./audio";
@@ -311,6 +312,7 @@ export function mount({ kind, url, labels, presets, plugin }: App) {
     $("#room").classList.add("shaking");
   };
   utilityBar();
+  if (!host) addDownload(kind);
   const language = $("#lang");
   if (menusSupported) {
     language.setAttribute("aria-haspopup", "listbox");

@@ -1,0 +1,121 @@
+dialog.plugin-download {
+  box-sizing: border-box;
+  margin: auto;
+  width: min(358px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 26px 24px 21px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--cream);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.4;
+  text-align: left;
+  box-shadow: 0 18px 65px #130b2738;
+  overscroll-behavior: contain;
+}
+dialog.plugin-download::backdrop {
+  background: #15112370;
+}
+dialog.plugin-download.site-download {
+  --cream: #1c1e1e;
+  --ink: var(--fg);
+  --quiet: var(--fg-dim);
+  --action: var(--accent);
+  border-radius: 14px;
+}
+.plugin-download button {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  font: 400 24px/1 system-ui;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.plugin-download h2 {
+  margin: 0 24px 0 0;
+  font: inherit;
+  font-weight: 600;
+  font-size: 23px;
+  line-height: 1.17;
+  text-wrap: balance;
+}
+.plugin-download p {
+  font: inherit;
+  color: var(--quiet);
+  margin: 10px 0 19px;
+}
+.plugin-download a,
+.plugin-download summary {
+  box-sizing: border-box;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+.plugin-download small {
+  font: inherit;
+  font-size: 12px;
+}
+.plugin-download > small {
+  display: block;
+  margin-top: 12px;
+  color: var(--quiet);
+}
+.plugin-download .primary {
+  border: none;
+  border-radius: 15px;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--action, var(--ink));
+  color: var(--cream);
+  font-weight: 600;
+  padding: 13px;
+}
+.site-download .primary {
+  border-radius: 7px;
+}
+.plugin-download .primary small {
+  font-weight: 400;
+}
+.plugin-download summary {
+  border: none;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.plugin-download summary::-webkit-details-marker {
+  display: none;
+}
+.plugin-download summary::after {
+  content: "";
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  transform: rotate(45deg);
+}
+.plugin-download details[open] summary::after {
+  transform: rotate(225deg);
+}
+.plugin-download :is(a, summary, button):hover {
+  opacity: 0.8;
+}
+.plugin-download :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

@@ -6,6 +6,7 @@ import plugin from "./plugin";
 import { FLAVOURS, shake, type Flavour } from "./presets";
 import { FEET, Rabbit, SNACK_COLORS, TALL, WIDE } from "./rabbit";
 import { phoneControls, utilityBar } from "./controls";
+import { addDownload } from "./download";
 import { drawSnack } from "./snacks";
 import { OWN_MAX, peaksOf, readSound, readTake, type Own } from "./sound";
 import { asApp, type Did } from "./web";
@@ -473,6 +474,7 @@ const typed = new Map<string, number>();
 addEventListener(
   "keydown",
   (e) => {
+    if (document.querySelector(".plugin-download[open]")) return;
     const i = row.indexOf(e.key.toLowerCase());
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || i < 0) return;
     typed.set(e.code, 60 + i);
@@ -501,5 +503,6 @@ if (app) {
   upright.addEventListener("change", phoneControls());
   asApp({ noteOn: (n, v) => play(n, v), noteOff: (n) => play(n, 0), say: (text) => rabbit.say(text), body: () => rabbit.bodyOnPage(), did });
   utilityBar();
+  addDownload("synth");
   Object.assign(window, { mochi: { plugin: mochi, rabbit } }); // for the tests and the curious
 }

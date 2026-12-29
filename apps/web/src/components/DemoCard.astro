@@ -34,16 +34,10 @@ const { href, source, thumb, title, blurb, packages, open, plugin } = Astro.prop
         {open}
       </span>
       {plugin && (
-        <details class="download" name="plugin-download">
-          <summary aria-label={ui.downloadLabel(title).en} data-zh-label={ui.downloadLabel(title).zh}><span data-zh={ui.downloadPlugin.zh}>{ui.downloadPlugin.en}</span> <span aria-hidden="true">↓</span></summary>
-          <div class="platforms">
-            <strong>{title}</strong>
-            <a download href={`/plugins/${plugin}-macos.pkg`}>macOS <span>AU + VST3</span></a>
-            <a download href={`/plugins/${plugin}-windows.exe`}>Windows x64 <span>VST3</span></a>
-            <a download href={`/plugins/${plugin}-linux.zip`}>Linux x64 <span>VST3</span></a>
-            <small data-zh={ui.unsigned.zh}>{ui.unsigned.en}</small>
-          </div>
-        </details>
+        <button type="button" class="download" aria-haspopup="dialog" aria-label={ui.downloadLabel(title).en} data-zh-label={ui.downloadLabel(title).zh}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          <span data-zh={ui.downloadPlugin.zh}>{ui.downloadPlugin.en}</span>
+        </button>
       )}
       <a data-zh-label={ui.sourceLabel(Astro.props.zhTitle ?? title)} class="src" href={source} aria-label={`Source for ${title}`}>
         <span data-zh={ui.source.zh}>{ui.source.en}</span> <span aria-hidden="true">↗</span>
@@ -53,58 +47,29 @@ const { href, source, thumb, title, blurb, packages, open, plugin } = Astro.prop
 </article>
 
 <script>
-  document.addEventListener("click", (event) => {
-    const menu = document.querySelector<HTMLDetailsElement>("details.download[open]");
-    if (menu && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) menu.open = false;
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    const menu = document.querySelector<HTMLDetailsElement>("details.download[open]");
-    if (menu) {
-      menu.open = false;
-      menu.querySelector("summary")?.focus();
-    }
-  });
+  import { showDownloads } from "../../../mochi/src/download";
+  for (const card of document.querySelectorAll<HTMLElement>("[data-plugin]")) {
+    card.querySelector("button.download")?.addEventListener("click", () => {
+      showDownloads(card.dataset.plugin!, card.querySelector("h3 a")!.textContent!.trim(), true);
+    });
+  }
 </script>
 <style>
   .download {
     position: relative;
-    color: var(--accent);
-  }
-  summary {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    min-height: 40px;
-    gap: 6px;
-    cursor: pointer;
-    font-weight: 500;
-  }
-  summary::-webkit-details-marker {display: none}
-  .platforms {
-    position: absolute;
-    bottom: calc(100% + 4px);
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(238px, 73vw);
-    z-index: 2;
-    display: grid;
-    background: #1c1e1e;
-    color: var(--fg);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 14px;
-    box-shadow: 0 8px 30px #0006;
-  }
-  .links .platforms a {
     min-height: 44px;
-    justify-content: space-between;
-    border-bottom: 1px solid var(--line);
-    color: var(--fg);
+    gap: 5px;
+    padding: 0 4px;
+    border: none;
+    background: none;
+    font: inherit;
+    font-weight: 500;
+    color: var(--accent);
+    cursor: pointer;
   }
-  .platforms a span, .links .platforms a:hover {color: var(--accent)}
-  .platforms small {color: var(--fg-dim); line-height: 1.4; margin-top: 10px}
-  .platforms strong {margin-bottom: 4px}
-
+  .download:hover { color: var(--fg); }
   .card[hidden] {
     display: none;
   }
