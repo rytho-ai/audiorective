@@ -125,6 +125,7 @@ const Time = defineModule({
 });
 export default definePlugin({
   kind: "effect",
+  au: { manufacturer: "Ryto", subtype: "MoPl" },
   window: { page: "../editor.html", width: 860, height: 600 },
   saved: 0,
   id: "ai.rytho.audiorective.mochi-play",

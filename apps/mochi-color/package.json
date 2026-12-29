@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:plugin": "audiorective-plugin build src/plugin.ts --formats vst3 --out dist-plugin",
+    "build:plugin": "audiorective-plugin build src/plugin.ts --out dist-plugin",
     "dev": "vite --host 127.0.0.1 --port 5452 --strictPort",
     "build": "vite build",
     "typecheck": "tsc --noEmit",

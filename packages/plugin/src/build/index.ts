@@ -184,6 +184,7 @@ export async function buildPlugin(options: BuildPluginOptions): Promise<string[]
       VERSION: plugin.version,
       VENDOR: plugin.vendor || plugin.name,
       FORMATS: wanted.join(";"),
+      AU_TYPE: plugin.kind === "effect" ? "aufx" : "aumu",
       AU_VENDOR: plugin.au?.manufacturer ?? "",
       AU_CODE: plugin.au?.subtype ?? "",
       CMAKE_BUILD_TYPE: "Release",

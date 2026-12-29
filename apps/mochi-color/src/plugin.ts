@@ -55,6 +55,7 @@ const Tape = defineModule({
 });
 export default definePlugin({
   kind: "effect",
+  au: { manufacturer: "Ryto", subtype: "MoCo" },
   window: { page: "../editor.html", width: 860, height: 600 },
   saved: 0,
   id: "ai.rytho.audiorective.mochi-color",
