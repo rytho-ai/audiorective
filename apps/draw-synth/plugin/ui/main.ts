@@ -1,9 +1,9 @@
 // The window of Draw Synth: the app's own face, wired to the plugin instead of the app's engine. The same page plays by itself in a browser.
 import { openPlugin, type PluginHold } from "@audiorective/plugin";
-import { Drawing, RATIOS, releaseOf } from "../../../apps/draw-synth/src/engine/drawing";
-import { PRESETS, playedWave, sidebands, toTable } from "../../../apps/draw-synth/src/engine/wave";
-import { createShell } from "../../../apps/draw-synth/src/shell";
-import type { ControlName } from "../../../apps/draw-synth/src/shell";
+import { Drawing, RATIOS, releaseOf } from "../../src/engine/drawing";
+import { PRESETS, playedWave, sidebands, toTable } from "../../src/engine/wave";
+import { createShell } from "../../src/shell";
+import type { ControlName } from "../../src/shell";
 import plugin, { type Kept } from "../plugin";
 
 const synth = openPlugin(plugin);

@@ -62,6 +62,19 @@ src/measure/   lab.ts (offline renders and studies), maths.ts (the scorers and B
 src/mcp.ts     the agent tools
 tests/         wave maths, harmonics edit, FM and Bessel, pattern commit, click scorer with controls, set_wave parsing (node, vitest)
 scripts/       mcp-client.mjs: a standalone MCP client for the tools
+plugin/        the same voice as a DAW instrument: plugin.ts (the definition), ui/ (its window), test/ (browser checks)
 ```
+
+## Plugin
+
+The plugin plays the DAW's notes with the app's voice. It has no 16-step ring and no drums. [The plugin guide](../../docs/plugin.md) covers the build tools and installers.
+
+```
+pnpm --filter @audiorective/draw-synth dev:plugin      # the window in a browser, http://127.0.0.1:5406
+pnpm --filter @audiorective/draw-synth check:plugin    # can every module be built
+pnpm --filter @audiorective/draw-synth build:plugin    # into dist-plugin/
+```
+
+Two checks need Chromium. Run them in `apps/draw-synth`: `node plugin/test/sound.mjs <out.f32>` compares the plugin's sound with the app's, and `node plugin/test/page.mjs <url> <folder>` works the window that `dev:plugin` serves.
 
 `pnpm --filter @audiorective/draw-synth test` runs the unit tests. The audio path is measured end to end through the MCP tools ([MCP.md](MCP.md)); that needs a real browser. Not covered by tests: how it sounds to a person on speakers.

@@ -145,7 +145,7 @@ From the repository root after the workspace packages are built, on a Mac:
 
 ```sh
 node packages/plugin/dist/cli.js build apps/mochi/src/plugin.ts --formats vst3,au,clap --out out
-node packages/plugin/dist/cli.js build experiments/draw-synth/plugin.ts --formats vst3,au,clap --out out
+node packages/plugin/dist/cli.js build apps/draw-synth/plugin/plugin.ts --formats vst3,au,clap --out out
 packages/plugin/installers/mac.sh out release
 ```
 

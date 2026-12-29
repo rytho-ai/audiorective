@@ -1,4 +1,3 @@
 packages:
   - "packages/*"
   - "apps/*"
-  - "experiments/draw-synth"

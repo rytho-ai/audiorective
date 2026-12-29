@@ -1,4 +1,4 @@
-// The page in a browser: draws, turns, undoes, and checks that sound and settings follow. usage: node test/page.mjs <url> <folder for pictures>
+// The page in a browser: draws, turns, undoes, and checks that sound and settings follow. usage: node plugin/test/page.mjs <url> <folder for pictures>
 import { chromium } from "playwright";
 const [, , url, out] = process.argv;
 const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--autoplay-policy=no-user-gesture-required"] });
