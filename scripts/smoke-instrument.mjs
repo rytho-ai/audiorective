@@ -160,7 +160,7 @@ try {
       break;
     }
     case "glass-trumpet": {
-      await f.waitForFunction(() => window.hornStatus().samples === 16);
+      await f.waitForFunction(() => window.hornStatus().model === "D");
       await choose("Camera", "Valves");
       await click("#air");
       await f.waitForFunction(() => document.querySelector("#air").classList.contains("on"));

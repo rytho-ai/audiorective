@@ -17,6 +17,7 @@ export const t = instrumentLanguage({
     Cancel: "取消",
     Options: "選項",
     "Mic off": "關閉麥克風",
+    "Trumpet unavailable. Reload in a browser with AudioWorklet support.": "小號無法啟動。請用支援 AudioWorklet 的瀏覽器重新載入。",
     "Mic unavailable. Use the breath slider or hold Space.": "無法使用麥克風。請調整氣量滑桿，或按住空白鍵。",
     Written: "記譜音",
     Concert: "實際音高",

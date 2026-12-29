@@ -1,8 +1,9 @@
 import { t as translateLabel } from "./i18n";
 import { attach as attachThree } from "@audiorective/threejs";
-import { loadAudioBuffer, playSound, timeMapOf } from "@audiorective/core";
+import { timeMapOf } from "@audiorective/core";
+import { GlassTrumpet, blow, end, move } from "./voice.js";
 import { Clock } from "@audiorective/clock";
-import { attachRenderer, openAudio, channel } from "./audio.js";
+import { attachRenderer, openAudio, channel, instrument } from "./audio.js";
 import { Human } from "@audiorective/glass-kit/human";
 import { LOOKS } from "@audiorective/glass-kit/glass";
 import { GlassPass, studioLights } from "@audiorective/glass-kit/pass";
@@ -106,14 +107,14 @@ let ac,
   transport,
   peak = 0,
   ready,
+  trumpet,
   attacks = 0,
   noteOn = 0,
   active = "",
   continuous = false,
   playing = false,
   token = 0;
-const samples = new Map(),
-  wave = new Float32Array(1024),
+const wave = new Float32Array(1024),
   valveButtons = [...$("valves").children],
   held = new Map();
 async function audio(unlock = true) {
@@ -135,78 +136,25 @@ async function audio(unlock = true) {
     transport.attach({ schedule });
   }
   if (unlock) ac.resume();
-  return (ready ??= Promise.all(
-    seq(16, async (i) => {
-      const n = 52 + i * 2;
-      try {
-        const buf = await loadAudioBuffer(ac, "./samples/" + n + ".wav");
-        let top = 0.001;
-        for (let s of buf.getChannelData(0)) top = max(top, abs(s));
-        samples.set(n, { buf, gain: 0.56 / top });
-      } catch {}
-    }),
-  ));
-}
-function end({ g, s, lfo }, t = ac.currentTime) {
-  g.gain.cancelScheduledValues(t);
-  g.gain.setTargetAtTime(0, t, 0.031);
-  s.stop(t + 0.21);
-  lfo?.stop(t + 0.21);
+  return (ready ??= GlassTrumpet.load(ac)
+    .then(() => {
+      trumpet = instrument(GlassTrumpet);
+      trumpet.jacks.out.node.connect(master);
+      // A key may already be held when the worklet finishes loading.
+      sync();
+      return true;
+    })
+    .catch((error) => {
+      ready = undefined;
+      console.error(error);
+      $("hint").textContent = "Trumpet unavailable. Reload in a browser with AudioWorklet support.";
+      return false;
+    }));
 }
 function release() {
   if (current) end(current);
   current = null;
   noteOn = 0;
-}
-const curve = [
-  { time: 0, value: -14 },
-  { time: 0.046, value: 0 },
-];
-// Keep vibrato in the written layer so a valve move never resets its phase.
-for (let j = 0; j < 1200; j++) {
-  const u = j / 60;
-  curve.push({ time: 0.21 + u, value: 8 * (1 - Math.exp(-u / 0.12)) * Math.sin(2 * Math.PI * 5.2 * (u + 0.21)) });
-}
-/** Blows a note at an audio time, with the breath it is blown at, and returns its voice. */
-function blow(n, breathing, t = ac.currentTime, accent = 1) {
-  attacks++;
-  const actual = n - 2,
-    k = 2 * Math.round(actual / 2),
-    sample = samples.get(k);
-  const g = ac.createGain(),
-    filter = ac.createBiquadFilter();
-  let s, lfo;
-  if (sample) {
-    const freq = 440 * 2 ** ((k - 69) / 12);
-    s = playSound(
-      ac,
-      sample.buf,
-      filter,
-      { when: t, pitch: actual - k, velocity: 1, duration: Infinity, expression: { pitch: curve } },
-      { loop: true, loopStart: 1.08, loopEnd: 1.08 + Math.round(freq * 1.77) / freq },
-    );
-  } else {
-    s = ac.createOscillator();
-    s.type = "sawtooth";
-    s.frequency.value = 440 * 2 ** ((actual - 69) / 12);
-    s.detune.setValueAtTime(-14, t);
-    s.detune.linearRampToValueAtTime(0, t + 0.046);
-    lfo = ac.createOscillator();
-    const vib = ac.createGain();
-    lfo.frequency.value = 5.2;
-    vib.gain.setValueAtTime(0, t);
-    vib.gain.setTargetAtTime(8, t + 0.21, 0.12);
-    lfo.connect(vib).connect(s.detune);
-    lfo.start(t);
-    s.connect(filter);
-    s.start(t);
-  }
-  filter.frequency.value = sample ? 1200 + 55 * breathing : 1600;
-  g.gain.value = 0;
-  g.gain.setValueAtTime(0, t);
-  g.gain.linearRampToValueAtTime((sample ? sample.gain : 0.22) * accent, t + 0.024);
-  filter.connect(g).connect(master);
-  return { s, g, lfo, filter, sample, at: t, base: n };
 }
 // Interpolate continuously between pitch landmarks, without restarting the voice.
 const openNotes = [60, 67, 72, 76, 79, 82, 84],
@@ -252,29 +200,23 @@ function setForce(value, automatic = false) {
   showForce(clamp(value, 0, 100));
   if (!automatic) manualForce = force;
   if (master) pressure(force, ac.currentTime);
-  if (current?.sample) current.filter.frequency.setTargetAtTime(1200 + 55 * force, ac.currentTime, 0.04);
 }
 function sync() {
   const values = [...held.values()];
   active = [1, 2, 3].filter((i) => values.includes(i)).join("");
+  if (!trumpet) return;
   const n = pitch() - lowering(active);
   if (!force || !(values.includes(0) || continuous || dragId !== null || mic)) {
     release();
     return;
   }
   if (!current) {
-    current = blow(n, force);
+    current = blow(trumpet, n, force, ac.currentTime);
+    attacks++;
     noteOn = n;
     return;
   }
-  if (n === noteOn) return;
-  const t = ac.currentTime;
-  current.bend = (n - current.base) * 100;
-  if (current.sample) current.s.express({ pitchCents: current.bend, when: t, ramp: 0.045 });
-  else {
-    current.s.detune.cancelAndHoldAtTime(t);
-    current.s.detune.setTargetAtTime(current.bend, t, 0.032);
-  }
+  move(current, n, force);
   noteOn = n;
 }
 function manual(value) {
@@ -432,9 +374,12 @@ function schedule(window, timing) {
     if (!n) return;
     const mask = combos[n - 60],
       breathing = center(openNotes.indexOf(n + lowering(mask))),
-      off = timing.beatToTime(from + len * (len < 1 ? 0.81 : 0.9)),
-      voice = blow(n, breathing, when, step % 4 === 0 ? 1 : 0.84);
-    pressure(breathing, when);
+      off = timing.beatToTime(from + len * (len < 1 ? 0.81 : 0.9));
+    if (off <= when) return;
+    const voice = blow(trumpet, n, breathing, when, off, step % 4 === 0);
+    attacks++;
+    // Zero is a valid position for the lowest register in a piece.
+    pressure(Math.max(1, breathing), when);
     end(voice, off);
     last = { voice, off };
     const shown = [
@@ -453,7 +398,7 @@ function schedule(window, timing) {
           shown.forEach((drop) => drop());
           end(voice, time);
         },
-        onEnded: (done) => (voice.s.playing ? voice.s.playing.subscribe((on) => on || done()) : voice.s.addEventListener("ended", done)),
+        onEnded: (done) => voice.pitch.addEventListener("ended", done, { once: true }),
       },
       when,
     );
@@ -479,8 +424,12 @@ $("play").onclick = async () => {
   stop();
   const id = token;
   $("play").textContent = "Loading…";
-  await audio();
+  const loaded = await audio();
   if (token !== id) return;
+  if (!loaded) {
+    $("play").textContent = "▶ Play";
+    return;
+  }
   begin();
   $("play").textContent = "■ Stop";
 };
@@ -810,13 +759,13 @@ window.hornStatus = () => ({
   breath,
   force,
   partial,
-  detune: current?.bend ?? current?.s.detune?.value ?? 0,
+  detune: current?.bend ?? 0,
   mic: !!mic,
   peak,
   playing,
   attacks,
   view,
-  samples: samples.size,
+  model: trumpet ? "D" : null,
   depth: valves.map((v) => v.position.y),
 });
 // For looking at her closely and for film: a view by name (or a camera), and any instant of a piece held still.

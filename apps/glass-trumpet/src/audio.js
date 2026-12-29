@@ -10,6 +10,9 @@ export function openAudio() {
 export function channel(gain = 1) {
   return engine.register(new Channel(engine.context, { gain }));
 }
+export function instrument(Module) {
+  return engine.register(new Module(engine.context));
+}
 function closeAudio() {
   engine?.dispose();
   engine = undefined;
