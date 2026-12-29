@@ -10,6 +10,7 @@ export const SNACK_COLORS = [
   [240, 178, 70],
   [148, 198, 116],
   [179, 158, 226],
+  [255, 158, 138],
 ];
 type Part = "body" | "left" | "right";
 type Hold = Part | "paw";
@@ -490,7 +491,7 @@ export class Rabbit {
 
   /** The peaks of the sound, clockwise from the top; the part grains are taken from is lit. */
   private drawSound(g: CanvasRenderingContext2D) {
-    const list = builtIn[this.sound] ?? this.own ?? [],
+    const list = (this.sound === 4 ? this.own : builtIn[this.sound]) ?? [],
       n = list.length;
     for (let i = 0; i < n; i++) {
       const u = (i + 0.5) / n;

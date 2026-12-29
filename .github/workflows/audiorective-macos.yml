@@ -27,7 +27,7 @@ jobs:
             npm ci
           fi
           if [[ -f packages/plugin/src/build/cli.ts ]]; then
-            pnpm --filter "@audiorective/plugin..." run build
+            pnpm --filter "@audiorective/plugin..." --filter "@audiorective/mochi-fx^..." run build
             node packages/plugin/cli.js build-macos
           else
             node node_modules/@audiorective/plugin/cli.js build-macos

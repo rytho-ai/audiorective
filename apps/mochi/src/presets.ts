@@ -1,9 +1,10 @@
-// Flavours: twelve made by hand, and as many as you shake out of the rabbit. Values are in the knobs' own units; the volume is never part of one.
+// Flavours: thirteen made by hand, and as many as you shake out of the rabbit. Values are in the knobs' own units; the volume is never part of one.
 export type Flavour = Record<(typeof KEYS)[number], number | string>;
 const KEYS = ["sound", "position", "spray", "size", "density", "tune", "sparkle", "spread", "attack", "release", "space"] as const;
 const make = (...v: (number | string)[]): Flavour => Object.fromEntries(KEYS.map((k, i) => [k, v[i]!])) as Flavour;
 //                       sound   position spray size  density tune sparkle width attack release space
 export const FLAVOURS: Record<string, Flavour> = {
+  "Window Seat": make("mallets", 0.05 / 1.5, 0.017 / 1.5, 0.235, 17, 0, 0, 0.26, 0.00435, 0.42, 0.45),
   "Fresh Mochi": make("choir", 0.3, 0.12, 0.16, 22, 0, 0.15, 0.7, 0.06, 0.7, 0.45),
   "Choir Cloud": make("choir", 0.5, 0.6, 0.42, 26, 0, 0.2, 0.95, 0.5, 1.8, 0.75),
   "Tiny Monks": make("choir", 0.15, 0.05, 0.09, 40, -12, 0, 0.5, 0.02, 0.5, 0.6),

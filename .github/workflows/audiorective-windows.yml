@@ -30,7 +30,7 @@ jobs:
           }
           if ($LASTEXITCODE) { throw 'Dependency installation failed' }
           if (Test-Path packages/plugin/src/build/cli.ts) {
-            pnpm --filter "@audiorective/plugin..." run build
+            pnpm --filter "@audiorective/plugin..." --filter "@audiorective/mochi-fx^..." run build
             if ($LASTEXITCODE) { throw 'Plugin toolkit build failed' }
           }
           if (!(Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {

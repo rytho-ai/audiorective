@@ -24,6 +24,7 @@ const now = (): Values => Object.fromEntries(IDS.map((k) => [k, mochi.params[k].
 const put = (v: Partial<Values>) => mochi.set(v as Parameters<typeof mochi.set>[0]);
 
 const T = {
+  mallets: "Mallets",
   choir: "Choir",
   bells: "Bells",
   strings: "Strings",
@@ -153,14 +154,14 @@ mochi.reports.grains.subscribe((slots) => {
     }
 });
 
-// snacks: four of its own, and yours
+// snacks: five of its own, and yours
 const SNACKS = snack.choices!;
 const YOURS = SNACKS.indexOf("yours");
 const eating = () => SNACKS.indexOf(snack.value);
 const picture = (g: CanvasRenderingContext2D, i: number) => {
   g.setTransform(2, 0, 0, 2, 44, 44);
   g.clearRect(-22, -22, 44, 44);
-  drawSnack(g, i === YOURS && !mochi.data.own.value ? 5 : i, 15);
+  drawSnack(g, i === YOURS && !mochi.data.own.value ? 6 : i, 15);
 };
 /** A point of the window on the stage, whatever its scale. */
 const onStage = (x: number, y: number): [number, number] => {
@@ -191,7 +192,8 @@ const snacks = SNACKS.map((c, i) => {
     rabbit.feed(i, ...middle(b));
     snack.value = c;
   };
-  $("snacks").append(b);
+  if (c === "mallets") $("snacks").prepend(b);
+  else $("snacks").append(b);
   return { b, g, label };
 });
 snack.subscribe(

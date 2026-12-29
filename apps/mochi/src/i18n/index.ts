@@ -54,6 +54,8 @@ export const MESSAGES: Record<string, string> = {
   "Your keyboard is in. Play!": "鍵盤接上了，彈吧！",
   "Now plug in a MIDI keyboard": "現在把 MIDI 鍵盤插上",
   Snacks: "點心",
+  "Window Seat": "窗邊座位",
+  Mallets: "鐵琴",
   Choir: "合唱",
   Bells: "鈴鐺",
   Strings: "弦樂",

@@ -13,7 +13,7 @@ export default definePlugin({
   description: "A jelly rabbit that eats sounds and sings them back in grains",
   voices: 8,
   modules: { env: Env, grains: GrainCloud, sumL: VoiceMix, sumR: VoiceMix, space: Space },
-  settings: { env: { attack: 0.06, decay: 0.5, sustain: 0.85, release: 0.7 } },
+  settings: { env: { attack: 0.00435, decay: 0.5, sustain: 0.85, release: 0.42 } },
   cables: ({ keys, env, grains, sumL, sumR, space, out }) => [
     [keys.pitch, grains.pitch],
     [keys.bend, grains.pitch],

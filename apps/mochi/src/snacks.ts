@@ -1,4 +1,4 @@
-// The four snacks, drawn around 0,0 at radius r.
+// The snacks, drawn around 0,0 at radius r.
 type G = CanvasRenderingContext2D;
 const ball = (g: G, x: number, y: number, r: number, c: string) => {
   g.beginPath();
@@ -73,6 +73,18 @@ export function drawSnack(g: G, i: number, r: number) {
     });
     g.stroke();
   } else if (i === 5) {
+    g.rotate(-0.22);
+    g.lineWidth = r * 0.38;
+    ["#ff9386", "#ffb466", "#81c9bd", "#84bcd9"].forEach((color, j) => {
+      const x = (j - 1.5) * r * 0.49;
+      const h = (0.83 - 0.12 * j) * r;
+      g.strokeStyle = color;
+      g.beginPath();
+      g.moveTo(x, -h);
+      g.lineTo(x, h);
+      g.stroke();
+    });
+  } else if (i === 6) {
     // an empty plate
     g.strokeStyle = "#b7a596";
     g.lineWidth = 2;

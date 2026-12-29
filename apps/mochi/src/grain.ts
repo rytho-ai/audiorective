@@ -1,5 +1,5 @@
 // The grain cloud of one voice, as a dsp() kernel: it scatters short pieces of a sound, each with its own start, pitch and side.
-// The four sounds are pure functions of the sample index, so the browser and the plugin make them themselves and no audio file ships.
+import { vibraphone } from "./vibraphone";
 import { defineModule, dsp, jack, param } from "@audiorective/core";
 
 declare const SLOTS: number, SRC: number, LEN: number;
@@ -7,7 +7,10 @@ declare function step(x: number): number;
 declare function unit(x: number): number;
 declare function snack(k: number, t: number, i: number): number;
 
+declare function bar(i: number): number;
 const PRELUDE = `
+const BAR = new Int32Array([${vibraphone}]);
+function bar(i) { const j = Math.floor(i); return j < 71999 ? (BAR[j] + (BAR[j+1]-BAR[j])*(i-j))/32767 : 0; }
 const SLOTS = 16, SRC = 32000, LEN = 65536, F0 = 261.6255653005986, TAU = 6.283185307179586;
 function step(x) { let y = x; y ^= y << 13; y ^= y >>> 17; y ^= y << 5; return y | 0; }
 function unit(x) { return (x >>> 0) / 4294967296; }
@@ -57,16 +60,16 @@ export const GrainCloud = defineModule({
   type: "grain-cloud",
   title: "Grains",
   params: {
-    sound: param.choice({ label: "Snack", default: "choir", choices: ["choir", "bells", "strings", "bubbles", "yours"] }),
+    sound: param.choice({ label: "Snack", default: "mallets", choices: ["choir", "bells", "strings", "bubbles", "yours", "mallets"] }),
     /** Samples of `own` in use; set together with the table. */
     ownLength: param.number({ label: "Own length", default: 0, min: 0, max: 1048576 }),
-    position: param.number({ label: "Position", default: 0.3, min: 0, max: 1 }),
-    spray: param.number({ label: "Spray", default: 0.12, min: 0, max: 1 }),
-    size: param.number({ label: "Grain size", default: 0.16, min: 0.02, max: 0.5, unit: "s", scale: "log" }),
-    density: param.number({ label: "Density", default: 22, min: 2, max: 80, scale: "log" }),
+    position: param.number({ label: "Position", default: 0.05 / 1.5, min: 0, max: 1 }),
+    spray: param.number({ label: "Spray", default: 0.017 / 1.5, min: 0, max: 1 }),
+    size: param.number({ label: "Grain size", default: 0.235, min: 0.02, max: 0.5, unit: "s", scale: "log" }),
+    density: param.number({ label: "Density", default: 17, min: 2, max: 80, scale: "log" }),
     tune: param.number({ label: "Tune", default: 0, min: -12, max: 12, unit: "st" }),
-    sparkle: param.number({ label: "Sparkle", default: 0.15, min: 0, max: 1 }),
-    spread: param.number({ label: "Spread", default: 0.7, min: 0, max: 1 }),
+    sparkle: param.number({ label: "Sparkle", default: 0, min: 0, max: 1 }),
+    spread: param.number({ label: "Spread", default: 0.26, min: 0, max: 1 }),
   },
   jacks: {
     pitch: jack.controlIn({ kind: "pitch", voices: true }),
@@ -81,6 +84,8 @@ export const GrainCloud = defineModule({
     tables: { sounds: { length: 262144, init: (i) => snack(Math.floor(i / LEN), (i % LEN) / SRC, i % LEN) }, own: { length: 1048576 } },
     state: () => ({
       seed: 0,
+      strike: 0,
+      elapsed: 0,
       next: 0,
       high: false,
       slot: 0,
@@ -99,9 +104,12 @@ export const GrainCloud = defineModule({
       if (s.seed === 0) s.seed = voice * 7919 + 12345;
       if (inputs.gate > 0.1 && !s.high) {
         s.high = true;
+        s.strike = 0;
+        s.elapsed = 0;
         s.next = 0;
       } else if (inputs.gate < 0.05) s.high = false;
       const amp = inputs.amp;
+      const mallet = params.sound > 4.5;
       if (amp > 0) {
         s.next -= params.density / fs;
         if (s.next <= 0) {
@@ -110,7 +118,7 @@ export const GrainCloud = defineModule({
           const k = (s.slot + 1) & 15;
           // a full cloud skips a grain instead of cutting one off
           const own = params.sound > 3.5;
-          const span = own ? Math.floor(params.ownLength) : LEN;
+          const span = mallet ? 72000 : own ? Math.floor(params.ownLength) : LEN;
           if (s.age[k] >= s.len[k] && span > 1) {
             s.slot = k;
             s.seed = step(s.seed);
@@ -121,7 +129,7 @@ export const GrainCloud = defineModule({
             s.seed = step(s.seed);
             const pan = 0.785398 * (1 + params.spread * (2 * unit(s.seed) - 1));
             s.seed = step(s.seed);
-            s.own[k] = own ? 1 : 0;
+            s.own[k] = mallet ? 2 : own ? 1 : 0;
             s.base[k] = own ? 0 : params.sound * LEN;
             s.span[k] = span;
             s.pos[k] = p * span;
@@ -145,8 +153,8 @@ export const GrainCloud = defineModule({
           const i = Math.floor(s.pos[k]);
           const i1 = s.base[k] + i;
           const i2 = s.base[k] + (i + 1 >= s.span[k] ? 0 : i + 1);
-          const a = s.own[k] > 0 ? tables.own.at(i1) : tables.sounds.at(i1);
-          const b = s.own[k] > 0 ? tables.own.at(i2) : tables.sounds.at(i2);
+          const a = s.own[k] === 2 ? bar(i1) : s.own[k] > 0 ? tables.own.at(i1) : tables.sounds.at(i1);
+          const b = s.own[k] === 2 ? bar(i2) : s.own[k] > 0 ? tables.own.at(i2) : tables.sounds.at(i2);
           const x = w * (a + (b - a) * (s.pos[k] - i));
           l += x * s.gl[k];
           r += x * s.gr[k];
@@ -156,20 +164,36 @@ export const GrainCloud = defineModule({
         }
       }
       const g = (0.6 * amp * inputs.velocity) / Math.sqrt(Math.max(1, params.density * params.size * 0.5));
-      outputs.left = l * g;
-      outputs.right = r * g;
+      if (mallet && amp > 0) {
+        // Window Seat: keep the mallet strike, then let the lower bar and the cloud bloom.
+        const t = s.elapsed;
+        const depth = inputs.pitch >= 5 / 12 ? 0.165 : 0.112;
+        const body = depth * bar(s.strike * 0.5) * (1 - Math.exp(-30 * t)) * Math.exp(-0.7 * t);
+        const hit = (0.48 * bar(s.strike) + body) * inputs.velocity * amp;
+        const decay = Math.exp(-1.57 * t);
+        outputs.left = decay * (hit + 0.52 * l * g);
+        outputs.right = decay * (hit + 0.52 * r * g);
+        s.strike += (48000 / fs) * Math.pow(2, inputs.pitch + params.tune / 12);
+        s.elapsed += 1 / fs;
+      } else {
+        outputs.left = l * g;
+        outputs.right = r * g;
+      }
     },
   }),
 });
 
-/** The loudness along each of the four snacks, `n` steps from 0 to 1, for the picture. */
+/** The loudness along each built-in sound, `n` steps from 0 to 1, for the picture. */
 export function snackPeaks(n = 180): number[][] {
   const at = new Function(`${PRELUDE}; return snack;`)() as (k: number, t: number, i: number) => number;
   const LEN = 65536;
-  return [0, 1, 2, 3].map((k) => {
+  const bars = new Function(`${PRELUDE}; return bar;`)() as (i: number) => number;
+  return [0, 1, 2, 3, 4, 5].map((k) => {
+    if (k === 4) return [];
     const p = Array.from({ length: n }, (_, i) => {
       let m = 0;
-      for (let j = Math.floor((i * LEN) / n); j < ((i + 1) * LEN) / n; j += 3) m = Math.max(m, Math.abs(at(k, j / 32000, j)));
+      for (let j = Math.floor((i * LEN) / n); j < ((i + 1) * LEN) / n; j += 3)
+        m = Math.max(m, Math.abs(k === 5 ? bars((j * 72000) / LEN) : at(k, j / 32000, j)));
       return m;
     });
     const top = Math.max(...p);
