@@ -35,13 +35,13 @@ const { href, source, thumb, title, blurb, packages, open, plugin } = Astro.prop
       </span>
       {plugin && (
         <details class="download" name="plugin-download">
-          <summary aria-label={`Download ${title}`} data-zh-label={`下載 ${title}`}><span data-zh="下載外掛">Download</span> <span aria-hidden="true">↓</span></summary>
+          <summary aria-label={ui.downloadLabel(title).en} data-zh-label={ui.downloadLabel(title).zh}><span data-zh={ui.downloadPlugin.zh}>{ui.downloadPlugin.en}</span> <span aria-hidden="true">↓</span></summary>
           <div class="platforms">
             <strong>{title}</strong>
             <a download href={`/plugins/${plugin}-macos.pkg`}>macOS <span>AU + VST3</span></a>
             <a download href={`/plugins/${plugin}-windows.exe`}>Windows x64 <span>VST3</span></a>
             <a download href={`/plugins/${plugin}-linux.zip`}>Linux x64 <span>VST3</span></a>
-            <small data-zh="Mac 與 Windows 安裝檔未簽署。">Mac and Windows installers are unsigned.</small>
+            <small data-zh={ui.unsigned.zh}>{ui.unsigned.en}</small>
           </div>
         </details>
       )}
