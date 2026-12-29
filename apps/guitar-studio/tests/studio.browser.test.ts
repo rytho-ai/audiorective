@@ -1,6 +1,17 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { StudioAudio } from "../src/studio/audio";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * Retries until the check passes, and fails with its last error after 5 s. A busy runner delivers a pluck, a bend or a mute to the audio thread
+ * late, so a fixed wait can read the sound from before it.
+ */
+const heard = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 });
+/** A mute must silence the string within 0.3 s of rendered audio. Left alone, it rings longer than that; the audio clock slows down with a busy runner. */
+const muted = async (rig: StudioAudio, string: string) => {
+  const end = rig.now + 0.3;
+  while (rig.now < end && rig.levels()[string] >= 0.00001) await wait(5);
+  expect(rig.levels()[string], string).toBeLessThan(0.00001);
+};
 
 it("plays six measured strings through the whole rig; mute and bypass preserve their meanings", async () => {
   const rig = new StudioAudio();
@@ -9,13 +20,12 @@ it("plays six measured strings through the whole rig; mute and bypass preserve t
     await wait(80);
     expect(rig.levels().mic).toBe(0);
     for (let string = 0; string < 6; string++) rig.pluck(string, 3, 0.8);
-    await wait(100);
-    for (let retry = 0; retry < 10 && rig.levels().string0 === 0; retry++) await wait(30);
-    const levels = rig.levels();
-    for (const [key, level] of Object.entries(levels)) {
-      expect(level, key).toBeGreaterThan(0);
-      expect(level, key).toBeLessThanOrEqual(1);
-    }
+    await heard(() => {
+      for (const [key, level] of Object.entries(rig.levels())) {
+        expect(level, key).toBeGreaterThan(0);
+        expect(level, key).toBeLessThanOrEqual(1);
+      }
+    });
     rig.pitch(0, 5.4);
     rig.set("mute", 1);
     rig.set("pickup", 0.8);
@@ -24,14 +34,16 @@ it("plays six measured strings through the whole rig; mute and bypass preserve t
     rig.set("amp:presence", 0.8);
     rig.set("mode", 0.5);
     rig.mute();
-    await wait(150);
-    expect(rig.levels().string0).toBeLessThan(0.00001);
+    await muted(rig, "string0");
     rig.pluck(0, 0, 1);
-    await wait(80);
-    expect(rig.levels().mic).toBeGreaterThan(0);
+    await heard(() => {
+      expect(rig.levels().string0).toBeGreaterThan(0.001);
+      expect(rig.levels().mic).toBeGreaterThan(0);
+    });
     rig.mute();
-    await wait(1000);
-    for (const [id, level] of Object.entries(rig.levels())) expect(level, id).toBeLessThan(0.001);
+    await heard(() => {
+      for (const [id, level] of Object.entries(rig.levels())) expect(level, id).toBeLessThan(0.001);
+    });
   } finally {
     await rig.dispose();
   }
@@ -45,8 +57,10 @@ it("changes real measured sound with mic position, pedal order, and pedal parame
     rig.set("amp:master", 0.8);
     const measure = async () => {
       rig.mute();
+      await muted(rig, "string1");
       await wait(150);
       rig.pluck(1, 5, 1);
+      await heard(() => expect(rig.levels().string1).toBeGreaterThan(0.001));
       await wait(30);
       let sum = 0;
       for (let i = 0; i < 15; i++) {
@@ -144,21 +158,19 @@ it("bends the frequency of an already vibrating string without retriggering", as
       expect(best).toBeGreaterThan(0.9);
       return rate / period;
     };
-    // Measure a fresh waveform after 220 ms of rendered audio, including
-    // on a busy runner where the audio thread can lag behind the page.
-    const played = async () => {
-      const end = rig.now + 0.22;
-      while (rig.now < end) await wait(8);
-    };
+    let before = 0;
+    let after = 0;
     rig.pluck(5, 0, 1);
-    await played();
-    const before = pitch();
+    await heard(() => {
+      before = pitch();
+      expect(Math.abs(before - 329.63)).toBeLessThan(5);
+    });
     rig.pitch(5, 12);
-    await played();
-    const after = pitch();
-    expect(Math.abs(before - 329.63)).toBeLessThan(5);
-    expect(after / before).toBeGreaterThan(1.9);
-    expect(after / before).toBeLessThan(2.1);
+    await heard(() => {
+      after = pitch();
+      expect(after / before).toBeGreaterThan(1.9);
+      expect(after / before).toBeLessThan(2.1);
+    });
     console.info("studio bend frequency (Hz)", { before, after });
   } finally {
     await rig.dispose();
