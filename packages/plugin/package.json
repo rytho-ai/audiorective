@@ -1,9 +1,12 @@
 {
   "name": "@audiorective/plugin",
-  "version": "3.0.0-beta.1",
-  "private": true,
-  "description": "Define an instrument once: it plays in the browser and builds as a VST3, an AU and a WebCLAP",
+  "version": "3.0.0-beta.2",
+  "description": "Define an instrument once: it plays in the browser and builds as VST3, AU, CLAP and WebCLAP",
   "type": "module",
+  "homepage": "https://github.com/rytho-ai/audiorective/tree/main/packages/plugin#readme",
+  "bugs": {
+    "url": "https://github.com/rytho-ai/audiorective/issues"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",

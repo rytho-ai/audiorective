@@ -13,9 +13,11 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+## [3.0.0-beta.2] - 2026-12-28
+
 ### Added
 
-- **plugin (new, not on npm yet):** `definePlugin` describes an instrument once. `openPlugin` plays it in a page, and `audiorective-plugin build` makes a VST3, an AU and a WebCLAP of it, with the page as the window. See `plugin.md`.
+- **plugin (new, experimental):** `definePlugin` describes an instrument once. `openPlugin` plays it in a page, and `audiorective-plugin build` builds VST3, AU, CLAP and WebCLAP versions with the page as the window. Use `--installer` for an unsigned macOS or Windows installer. Add `--target all` after setting up GitHub Actions to build both. See `plugin.md`.
 - **effects:** `@audiorective/effects/modules` holds effects as `dsp()` modules, which a plugin can use: `FilterModule`, `VoiceFilterModule`, `DistortionModule`, `FeedbackDelayModule`, `ChannelModule`, `VoicePanModule` and `DynamicsCompressorModule`, the browser's own compressor.
 - **daw-studio:** An agent plays the Session with a person: `session_status`, `session_launch`, `session_stop` and `transport` launch and stop clips on the beat through the same code as the grid, and report a conflict instead of dropping a launch that is waiting. `set_skin` changes the skin, with an Undo button for the person.
 - **daw-studio:** Clips on the timeline become Session scenes: a button next to Follow, or the agent's `timeline_to_scenes`, makes one scene per section, per 8 bars, from the loop region or from the whole song, in one Undo step.
@@ -49,6 +51,9 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **host:** A plug-in's editor can send the plug-in more than 1 MB in one message, such as a sound of 10 seconds or more. The host stopped the plug-in with `message too large`, and its track went silent.
+- **daw-studio, dj-booth, staffroom:** An agent started with Copy and connect waits for the person to allow the connection in the browser. It used to answer that it found no tools when that took longer than about 15 seconds.
+- **daw-studio, dj-booth, staffroom:** The page no longer connects a second time when the person allows the connection. That cut off the first one, and Codex then found no tools in Staffroom.
 - **daw:** Removing, inserting or undoing a plug-in in front of another one no longer makes a playing track up to 6 dB louder for 0.1 s, with a click. The plug-in behind it got its sound from the old and the new place at once. It now crosses from one to the other.
 - **daw:** Changing the order of plug-ins on a playing track fades the track out and in, about 0.1 s together, instead of a burst. Several changes within 0.1 s, such as a quick Undo and Redo, could leave the track silent; the next change now waits until the one before it has ended, 0.2 s at most.
 - **daw:** Removing the only plug-in of a mono track no longer clicks. The plug-in was taken away before its fade was over.

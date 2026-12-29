@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
+import { chromiumArgs } from "../../vitest.chromium";
 
 const entry = (name: string) => fileURLToPath(new URL(`./src/${name}.ts`, import.meta.url));
 
@@ -37,7 +38,7 @@ export default defineConfig({
             headless: true,
             provider: playwright({
               launchOptions: {
-                args: ["--autoplay-policy=no-user-gesture-required"],
+                args: chromiumArgs,
                 executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
               },
             }),

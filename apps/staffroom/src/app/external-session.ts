@@ -128,10 +128,7 @@ export function startExternalSession(revealed: Promise<void>) {
   state.external.on = saved.on;
   state.external.port = saved.port;
   watchLocalAccess((access) => {
-    const allowed = state.external.access && !access;
     state.external.access = access;
-    // The person just allowed it: connect now instead of at the next retry.
-    if (allowed && state.external.on && state.external.status.state !== "connected") void connect();
     refreshPanel();
   });
   if (saved.on) void revealed.then(() => state.external.on && void connect());

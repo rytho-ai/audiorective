@@ -2,9 +2,9 @@
 title: DAW plugins
 ---
 
-`@audiorective/plugin` builds an instrument as a VST3, an AU and a WebCLAP from the definition that plays it in a web page. The sound is [`dsp()` modules](./modules.md), which the build turns into C, and the window is your web page. To run other people's plug-ins in a page, see the [WebCLAP host](./host.md).
+`@audiorective/plugin` builds an instrument as VST3, AU, CLAP and WebCLAP from the definition that plays it in a web page. The sound is [`dsp()` modules](./modules.md), which the build turns into C, and the window is your web page. To run other people's plug-ins in a page, see the [WebCLAP host](./host.md).
 
-The package is experimental and not on npm yet: use it from a checkout of the repository. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
+The package is experimental. Install it with `npm install @audiorective/plugin@next`. [Mochi](https://github.com/rytho-ai/audiorective/blob/main/apps/mochi/README.md) is an app and a plugin from one definition.
 
 ## Process an audio track
 
@@ -101,13 +101,13 @@ It is set and turned like a module, in `settings: { keys: { … } }` and as knob
 ## What a build needs
 
 - VST3, AU and CLAP: cmake and a C++ compiler. The plugin SDKs are fetched once, at fixed versions, into your cache folder.
-- WebCLAP: zig. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
+- WebCLAP: use Zig 0.17.1. Zig 0.14.1 and 0.15.2 reject the required `--growable-table` linker flag. Set `AUDIORECTIVE_ZIG` when it is not on the path as `zig`, for example to `python3 -m ziglang`.
 - Windows x64: run the build in an x64 Native Tools Command Prompt for Visual Studio 2022 with the Windows SDK, Ninja, CMake and LLVM (clang-cl) on PATH. A window uses the Microsoft Edge WebView2 Runtime on the musician’s computer. The build fetches the pinned WebView2 SDK and links the loader statically.
 - A window on Linux: WebKitGTK 4.1, on the computer that builds the plugin and on the one that runs it. Without it the build makes a plugin without a window, and says so. Beside a `.clap`, keep the `.clap.webview` file that is built with it.
 
 ## Build an installer for your plugin
 
-Add `--installer` to the build command above. From Node, use `await buildPlugin({ entry: "plugin.ts", formats: ["vst3", "clap"], installer: true, outDir: "release" })`. The last returned path is the installer. Only this plugin’s selected desktop formats and notices go into it. WebCLAP stays separate.
+Add `--installer` to the build command above. From Node, use `await buildPlugin({ entry: "plugin.ts", formats: ["vst3", "clap"], installer: true, outDir: "release" })`. The last returned path is the installer. Only this plugin’s selected desktop formats and notices go into it. WebCLAP stays separate. Serve the whole `.wclap` directory, including `ui/index.html` when the instrument defines a window. A [WebCLAP host](./host.md) with `clap.webview/3` support can mount that page and exchange notes, levels and knob changes with the instrument.
 
 - On macOS, `<name>-<version>-macOS.pkg` installs in the current user’s `~/Library/Audio/Plug-Ins`. Include `au` in the formats if you have set the AU codes.
 - On Windows x64, install NSIS 3 in its default location or put `makensis.exe` on PATH. `<name>-<version>-Windows-x64.exe` installs for all users under Common Files in the VST3 and/or CLAP folders. A plugin with a window needs internet during packaging to fetch Microsoft’s WebView2 setup program. Setup also needs internet if the runtime is missing.
@@ -118,7 +118,7 @@ Keep the plugin ID stable across releases. It identifies the macOS receipt and W
 
 Use GitHub Actions to build the installer for the other operating system in your own repository. Install GitHub CLI, sign in with `gh auth login` and make sure you can push branches to `origin` on github.com and read Actions runs. The remote runner uses your repository’s minutes. In a public repository, builds and artifacts are public.
 
-1. Install `@audiorective/plugin` in the project root. Commit your npm lockfile or a pnpm lockfile with a pinned pnpm version in `package.json`’s `packageManager` field.
+1. Install `@audiorective/plugin@next` in the project root. Commit your npm lockfile or a pnpm lockfile with a pinned pnpm version in `package.json`’s `packageManager` field.
 2. On Windows run `audiorective-plugin setup-macos`. On Mac run `audiorective-plugin setup-windows`. Review and commit the generated file under `.github/workflows/` with all your sources and assets. Push the branch to GitHub. This repository already includes both workflows.
 3. After pushing each revision, run the following command on your computer.
 

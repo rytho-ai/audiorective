@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { playwright } from "@vitest/browser-playwright";
+import { chromiumArgs } from "../../vitest.chromium";
 import { nativeCommands } from "./tests/native/commands";
 export default defineConfig({
   test: {
@@ -15,7 +16,7 @@ export default defineConfig({
             headless: true,
             provider: playwright({
               launchOptions: {
-                args: ["--autoplay-policy=no-user-gesture-required"],
+                args: chromiumArgs,
                 executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
               },
             }),

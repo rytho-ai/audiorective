@@ -99,12 +99,7 @@ export function installMcpBridge(app: App): () => void {
       };
     });
   });
-  const stopAccess = watchLocalAccess((access) => {
-    const allowed = mcpAccess.value && !access;
-    mcpAccess.value = access;
-    // The person just allowed it: connect now instead of at the next retry.
-    if (allowed && mcpStatus.value.state !== "connected") mcpReconnect();
-  });
+  const stopAccess = watchLocalAccess((access) => (mcpAccess.value = access));
   const onUnload = () => close();
   window.addEventListener("pagehide", onUnload);
   return () => {
