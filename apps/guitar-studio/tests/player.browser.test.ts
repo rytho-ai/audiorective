@@ -85,3 +85,32 @@ it("starts a queued pluck on its own sample, and a mute drops the ones still wai
   expect(peak(24111)).toBeGreaterThan(peak(23600) * 1.05);
   expect((await render(true)).every((sample) => sample === 0)).toBe(true);
 });
+
+it("changes the ringing strings with the pickup setup and couples the open strings", async () => {
+  const render = async (value: number) => {
+    const ctx = new OfflineAudioContext(2, 16000, 44100);
+    await StudioStrings.load(ctx);
+    const voice = new StudioStrings(ctx);
+    await voice.settled();
+    const pair = ctx.createChannelMerger(2);
+    voice.outputs[1].connect(pair, 0, 0);
+    voice.outputs[0].connect(pair, 0, 1);
+    pair.connect(ctx.destination);
+    voice.send({ kind: "set", key: "voicing", value });
+    voice.send({ kind: "pluck", string: 1, hz: 110, velocity: 0.8, when: 0.01 });
+    // Let the port deliver the pluck before offline rendering advances the entire block.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const audio = await ctx.startRendering();
+    const picked = audio.getChannelData(0),
+      other = audio.getChannelData(1);
+    expect(picked.every(Number.isFinite)).toBe(true);
+    expect(Math.max(...other.map(Math.abs))).toBeGreaterThan(0.00001);
+    return picked;
+  };
+  const hollow = await render(0),
+    clean = await render(0.5),
+    edge = await render(1);
+  const difference = (a: Float32Array, b: Float32Array) => Math.max(...a.map((x, i) => Math.abs(x - b[i])));
+  expect(difference(hollow, clean)).toBeGreaterThan(0.02);
+  expect(difference(edge, clean)).toBeGreaterThan(0.02);
+});

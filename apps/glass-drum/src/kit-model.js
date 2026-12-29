@@ -159,7 +159,7 @@ class Plate {
         z = (re[i] * s[i] + im[i] * c[i]) * d[i] * h + g;
       re[i] = x;
       im[i] = z;
-      y += x;
+      y += x * this.radiation[i];
     }
     if ((++this.k & 511) === 0) {
       let top = n;
@@ -173,6 +173,119 @@ class Plate {
       if (top === 0) this.on = false;
     }
     return y;
+  }
+}
+
+// The original plate handles the lower resonances. A scattering network
+// represents the dense upper modes. Its own random stream keeps skin hits,
+// snare wires and the other instruments repeatable.
+const profiles = {
+  hat: { seed: 813, length: 0.41, cutoff: 3200, direct: 0.79, wash: 0.76, tip: 0.34, rise: 0.002 },
+  ride: { seed: 527, length: 1.65, cutoff: 2350, direct: 0.84, wash: 0.44, tip: 1.21, rise: 0.013 },
+  crash: { seed: 349, length: 2.3, cutoff: 1950, direct: 0.81, wash: 0.76, tip: 0.31, rise: 0.026 },
+};
+class Cymbal {
+  constructor(plate, kind, sr) {
+    this.plate = plate;
+    this.kind = kind;
+    this.sr = sr;
+    const p = (this.p = profiles[kind]);
+    this.seed = p.seed;
+    this.hp = 1 - Math.exp((-2 * Math.PI * p.cutoff) / sr);
+    this.rise = 1 - Math.exp(-1 / (p.rise * sr));
+    this.lines = [73, 97, 113, 139, 163, 181, 211, 239].map((n) => {
+      const size = Math.round((n * sr) / 48000);
+      return { buf: new Float64Array(size), at: 0, last: 0, decay: Math.exp((-6.91 * size) / (p.length * sr)) };
+    });
+    this.tap = this.tail = this.bloom = this.air = this.low = this.low2 = this.smooth = this.smooth2 = 0;
+    this.hold = 1;
+    this.state = new Float64Array(8);
+    plate.radiation = new Float64Array(plate.n);
+    for (let i = 0; i < plate.n; i++) {
+      const f = plate.f[i];
+      const high = 1 + (0.95 * f * f) / (f * f + 4800 ** 2);
+      // The centre of the ride sustains a more focused cluster of modes.
+      const bell = kind === "ride" ? 0.34 * Math.exp(-(((f - 2740) / 520) ** 2)) : 0;
+      plate.radiation[i] = (high * (0.24 + (1.17 * f) / (f + 1750) + bell)) / (1 + (f / 14600) ** 4);
+    }
+  }
+  get hold() {
+    return this.plate.hold;
+  }
+  set hold(value) {
+    this.plate.hold = value;
+    for (const l of this.lines) l.gain = l.decay * value ** l.buf.length;
+  }
+  get on() {
+    return this.plate.on;
+  }
+  random() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 1073741823.5 - 1;
+  }
+  hit(v, edge, rnd, velocity, bright) {
+    this.plate.hit(v, edge, rnd, velocity, bright);
+    const rim = this.kind === "hat" && edge < 3;
+    const energy = v * (1 + 0.09 * this.random());
+    this.tap += energy * this.p.tip * (rim ? 0.72 : 1.14);
+    this.tapDecay = Math.exp(-1 / (this.sr * (this.kind === "ride" ? 0.004 : 0.0017)));
+    this.air += energy * this.p.wash * (rim ? 1.3 : 1);
+    this.excite = Math.exp(-1 / (this.sr * (this.kind === "crash" ? 0.012 : 0.0034)));
+    this.tail = Math.round(this.p.length * this.sr);
+  }
+  step() {
+    if (!this.on) return 0;
+    // Leave the native plate decay intact: its sleep time clocks the kit RNG.
+    const direct = this.plate.step() * this.p.direct;
+    if (this.tail <= 0) return direct;
+    this.tail--;
+    const noise = this.random();
+    this.air *= this.excite;
+    this.tap *= this.tapDecay;
+    this.bloom += (this.air - this.bloom) * this.rise;
+    let mean = 0,
+      ring = 0;
+    for (let i = 0; i < 8; i++) {
+      const l = this.lines[i],
+        x = l.buf[l.at];
+      this.state[i] = x;
+      mean += x;
+      ring += i % 2 ? x : -x;
+    }
+    // Orthogonal reflection distributes energy among unequal delay lengths.
+    const drive = noise * this.bloom;
+    for (let i = 0; i < 8; i++) {
+      const l = this.lines[i];
+      const x = mean * 0.25 - this.state[i];
+      l.buf[l.at] = l.gain * (0.963 * x + 0.037 * l.last) + drive * (i < 4 ? 1 : -1);
+      l.last = x;
+      if (++l.at === l.buf.length) l.at = 0;
+    }
+    const high = ring * 0.35 + this.tap * noise;
+    this.low += this.hp * (high - this.low);
+    const band = high - this.low;
+    this.low2 += this.hp * (band - this.low2);
+    this.smooth += 0.68 * (band - this.low2 - this.smooth);
+    this.smooth2 += 0.72 * (this.smooth - this.smooth2);
+    return direct + this.smooth2;
+  }
+}
+
+class Shell {
+  constructor(sr, hz, decay) {
+    const r = Math.exp(-6.91 / (sr * decay)),
+      w = (2 * Math.PI * hz) / sr;
+    this.a = 2 * r * Math.cos(w);
+    this.b = -r * r;
+    this.x = this.y = 0;
+    this.push = Math.sin(w);
+  }
+  step() {
+    const z = this.a * this.y + this.b * this.x;
+    this.x = this.y;
+    this.y = z;
+    if (Math.abs(this.x) + Math.abs(z) < 1e-12) this.x = this.y = 0;
+    return z;
   }
 }
 
@@ -192,6 +305,13 @@ export class Kit {
     this.hat = new Plate(sr, r, 210, 420, 16500, 2.0, 1.3, 0.003);
     this.ride = new Plate(sr, r, 220, 260, 16500, 5.0, 1.5, 0.008);
     this.crash = new Plate(sr, r, 260, 230, 16000, 4.0, 2.2, 0.03);
+    for (const name of ["hat", "ride", "crash"]) this[name] = new Cymbal(this[name], name, sr);
+    this.body = new Shell(sr, 87, 0.23);
+    this.shell = new Shell(sr, 296, 0.145);
+    this.frame = 0;
+    this.lastHat = -sr;
+    this.closeAt = Infinity;
+    this.tip = true;
     this.bell = new Skin(sr, 590, 5, 2.4, 0.25, 2.1);
     this.wood = new Skin(sr, 1480, 4, 0.045, 0.4, 1.35);
     this.rim = new Skin(sr, 780, 6, 0.085, 0.35, 1.25);
@@ -219,6 +339,11 @@ export class Kit {
   // A beater or stick: a short push whose length falls with speed; where it lands decides which modes it finds.
   // At the default place this is the sound the kit was voiced with; away from it each mode follows the shape of its own nodal circles.
   strike(skin, v, ms, spot, home, amount) {
+    if (skin === this.kick) {
+      ms *= 1.19 - 0.3 * v;
+      this.body.y += this.body.push * 0.037 * v;
+    }
+    if (skin === this.under) this.shell.y += this.shell.push * 0.022 * v;
     const n = Math.max(4, Math.round((ms * 0.001 * this.sr) / (0.7 + 0.6 * v)));
     const w = new Array(skin.n);
     for (let i = 0; i < skin.n; i++) {
@@ -231,18 +356,20 @@ export class Kit {
   }
   /** Hold time of the hi-hat for its present openness, as a factor per sample. */
   holdFor() {
-    const closed = 0.022 + 0.034 * this.hatHit;
-    return Math.exp(-1 / (closed * Math.pow(0.36 / closed, Math.pow(this.open, 0.8)) * this.sr));
+    const closed = 0.016 + 0.038 * this.hatHit + (this.edge ? 0.007 : 0);
+    return Math.exp(-1 / (closed * Math.pow((0.27 + 0.23 * this.hatHit) / closed, Math.pow(this.open, 0.8)) * this.sr));
   }
   /** The left foot: 0 shut, 1 wide open. Closing an open hat makes it chick. */
   pedal(openness) {
     if (openness === this.foot) return;
     this.foot = openness;
+    this.closeAt = Infinity;
     if (openness < 0.1 && this.open > 0.25) this.chick(0.45);
     else this.open = openness;
     this.hat.hold = this.holdFor();
   }
   chick(v) {
+    this.closeAt = Infinity;
     this.open = 0;
     this.hatHit = v * 0.6;
     this.hat.hold = this.holdFor();
@@ -263,10 +390,11 @@ export class Kit {
       this.tap = Math.max(this.tap, 0.05 * v * v);
       this.wire = Math.max(this.wire, 0.07 * v);
     } else if (piece === "snare") {
-      const home = 0.25 + s * 2,
+      const ghost = v < 0.36,
+        home = (ghost ? 0.59 : 0.18) + s,
         at = spot === undefined ? home : spot,
         from = spot === undefined ? home : SPOTS.snare;
-      this.strike(this.snare, v, 1.5, at, from, 0.001 * v);
+      this.strike(this.snare, v, 1.5 * (ghost ? 1.16 : 0.93), at, from, 0.001 * v);
       this.strike(this.under, v, 1.2, at, from, 0.00036 * v);
       if (at > 0.88) this.strike(this.rim, v, 0.3, 0.3, 0.3, 0.00075 * v * (at - 0.88) * 8);
       this.snare.stretch = 0.09 * v * v;
@@ -288,12 +416,14 @@ export class Kit {
     } else if (piece === "hat" || piece === "open") {
       this.open = piece === "open" ? Math.max(this.foot, 0.95) : this.foot;
       this.hatHit = v;
+      this.tip = this.frame - this.lastHat > 0.56 * this.sr || !this.tip;
+      this.lastHat = this.frame;
+      const edge = (this.edge = spot === undefined ? this.open > 0.5 || (!this.tip && v > 0.33) || v > 0.58 : spot > 0.65);
       this.hat.hold = this.holdFor();
-      // nearer the edge: more wash; nearer the bell: thinner and more pitched
-      const at = spot === undefined ? SPOTS.hat : spot,
-        o = this.open;
-      this.hat.hit(v * (0.17 - 0.02 * o), (2.6 - 0.2 * o) * (1 + (SPOTS.hat - at) * 0.9), this.r, v, 0.3 - 0.04 * o);
-      if (piece === "hat") this.tap = Math.max(this.tap, 0.03 * v);
+      const at = spot ?? SPOTS.hat;
+      this.hat.hit(v * (edge ? 0.168 : 0.15), (edge ? 1.96 : 3.36) * (1 + (SPOTS.hat - at) * 0.9), this.r, v, edge ? 0.25 : 0.34);
+      this.tap = Math.max(this.tap, (edge ? 0.027 : 0.039) * v);
+      this.closeAt = piece === "open" ? this.frame + (0.15 + 0.1 * v) * this.sr : Infinity;
     } else if (piece === "pedal") {
       this.chick(v);
     } else if (piece === "ride" || piece === "bell") {
@@ -328,6 +458,12 @@ export class Kit {
     return this.sample();
   }
   sample() {
+    this.frame++;
+    if (this.frame >= this.closeAt) {
+      this.closeAt = Infinity;
+      this.open = this.foot;
+      this.hat.hold = this.holdFor();
+    }
     if (this.idle) return 0;
     const pulses = this.pulses;
     for (let k = pulses.length - 1; k >= 0; k--) {
@@ -404,6 +540,6 @@ export class Kit {
       this.idle = true;
       this.dc = this.w1 = this.w2 = this.t1 = this.wire = this.wireLevel = this.out1 = 0;
     }
-    return out;
+    return out + this.body.step() + this.shell.step();
   }
 }

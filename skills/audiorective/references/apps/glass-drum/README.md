@@ -21,6 +21,8 @@ All packages below use the `@audiorective/` scope.
 
 [The kit model](./src/kit-model.js) is plain JavaScript: circular membranes, snare wires, cymbal plates and a hi-hat pedal. [The audio graph](./src/audio.ts) puts it in the prelude of a `dsp()` module. The picture is a function of the song: [the sticking](./src/sticking.ts) gives each note a limb, and [the movement](./src/motion.ts) places sticks and pedals at any instant, so a stick rises before the note and lands on it. [The drummer](./src/drummer.ts) hangs a glass person's hands on the sticks and feet on the pedals: the back, head and eyes follow smooth curves read from the score.
 
+[The kit](./src/kit-model.js) gives the kick and snare separate shell resonances. The hi-hat alternates stick tip and edge strokes as the pedal changes its decay. A cymbal hit has a short stick sound and a longer wash of reflections through the metal.
+
 ## Patterns to Explore
 
 ### One shared model behind several voices

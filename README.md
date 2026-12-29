@@ -163,7 +163,7 @@ All packages use the `@audiorective/` scope and are released together under one 
 | [No-Input Mixer](./apps/no-input-mixer)         | Explore a mixer feedback loop                                        | core                                         |
 | [PLUCK](./apps/pluck)                           | Bend pitch and scratch a song with a glass tube                      | core, player, effects, synth                 |
 | [Tape Decay](./apps/tape-decay)                 | Age and compare tape loops                                           | core, effects                                |
-| [Glass Piano](./apps/glass-piano)               | Play a sampled piano with sustain                                    | core, clock, threejs                         |
+| [Glass Piano](./apps/glass-piano)               | Play a modeled grand piano with three hammer tones                   | core, clock, threejs                         |
 | [Glass Trumpet](./apps/glass-trumpet)           | Combine breath and valve fingering                                   | core, clock, threejs, effects                |
 | [Glass Singer](./apps/glass-singer)             | Let a computed man and woman sing a duet                             | core, clock, midi, effects, threejs, mcp     |
 | [Glass Drum](./apps/glass-drum)                 | Strike a modelled drum kit or watch it played                        | core, clock, midi, effects, threejs, mcp     |

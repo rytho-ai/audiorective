@@ -166,7 +166,7 @@ export class StudioAudio {
     const v = clamp(value),
       t = this.context.currentTime;
     this.values[key] = v;
-    if (["pickup", "pluck", "damping", "mute"].includes(key)) {
+    if (["voicing", "pickup", "pluck", "damping", "mute"].includes(key)) {
       this.strings.send({ kind: "set", key, value: v });
       return;
     }

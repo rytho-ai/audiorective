@@ -1,3 +1,5 @@
+import { setups } from "./string-model.js";
+export const pickups = Object.values(setups).map((s) => s.pickup);
 export const chords: Record<string, number[]> = {
   Em: [0, 2, 2, 0, 0, 0],
   C: [-1, 3, 2, 0, 1, 0],
@@ -57,7 +59,8 @@ export const params: Record<string, string[]> = {
   reverb: ["decay", "tone", "mix"],
 };
 export const values: Record<string, number> = {
-  pickup: 0.64,
+  voicing: 0.5,
+  pickup: setups.clean.pickup,
   pluck: 0.42,
   damping: 0.34,
   mute: 0,

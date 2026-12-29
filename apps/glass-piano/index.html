@@ -352,9 +352,17 @@
       footer .airPanel {
         gap: 7px;
       }
+      footer nav:has(#song) {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+        width: 100%;
+      }
+      footer nav:has(#song) #play {
+        min-width: 0;
+      }
       footer #song {
         min-width: 0;
-        max-width: 45vw;
+        width: 100%;
       }
     }
 
@@ -445,6 +453,11 @@
         ><select id="song" aria-label="Original pieces">
           <option>Moon Tide</option>
           <option>Minuet After Rain</option>
+        </select>
+        <select id="tone" aria-label="Piano tone">
+          <option value="felt">Felt</option>
+          <option value="studio" selected>Studio</option>
+          <option value="bright">Bright</option>
         </select>
       </nav>
       <nav>

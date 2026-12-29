@@ -7,7 +7,7 @@ The original review covered 22 [showroom apps](../apps/web/src/data/apps.json) a
 ## Decisions
 
 - **Fix guidance first.** Show the package call alongside the product-specific choice. Correct the Light Table measurement description. Avoid teaching an entire product preset format, mixer view or animation loop as the default.
-- **Share sample loading.** Glass Piano uses core’s URL loader. Glass Trumpet generates audio from continuous pitch and breath controls.
+- **Share worklet registration.** Glass Piano and Guitar Studio use core’s worklet loader. Each instrument schedules its own gestures.
 - **Keep shared behavior in its package.** Track delay comes from the mixer. Recent audio storage belongs to the recorder.
 
 ## Where a reference can mislead
@@ -75,16 +75,11 @@ Group each app by the first decision a reference author needs to make. Each reco
 | [Draw to Music](../apps/draw-to-music/README.md)           | [rub, paint and draw](../apps/draw-to-music/src/main.js)                                                                                | Reuse stroke splitting to keep erased intervals silent. The playhead advances by frame delta. Choose audio-clock scheduling for a sequencer.                                                                                                      |
 | [Sound Clay](../apps/sound-clay/README.md)                 | [measure, tap and playSlot](../apps/sound-clay/src/main.js)                                                                             | Reuse the saved sound profile independently of geometry. Keep the material-to-partial mapping local.                                                                                                                                              |
 | [Brass Rain](../apps/brass-rain/README.md)                 | [strike, couple and playback](../apps/brass-rain/src/main.js)                                                                           | Reuse separate voices for colliding bodies. The gesture loop replays a moving magnet, so it cannot guarantee a repeated note sequence.                                                                                                            |
+| [Glass Piano](../apps/glass-piano/README.md)               | [Strikes and pedal](../apps/glass-piano/src/main.js)                                                                                    | Use one strike ID per attack to distinguish repeated notes under sustain.                                                                                                                                                                         |
 | [Glass Trumpet](../apps/glass-trumpet/README.md)           | [blow and move](../apps/glass-trumpet/src/voice.js)                                                                                     | Reuse scheduled control signals for a continuous voice. Valve travel and lip tuning belong to the trumpet model.                                                                                                                                  |
 | [No-Input Mixer](../apps/no-input-mixer/README.md)         | [Worklet setup](../apps/no-input-mixer/src/main.js) and [Returns](../apps/no-input-mixer/src/feedback.js)                               | Read delayed samples before writing feedback. The internal delay lines, drive and cut behavior define this instrument.                                                                                                                            |
 | [Tape Decay](../apps/tape-decay/README.md)                 | [startLoop](../apps/tape-decay/src/audio.js) and [advanceTape, snapshot and filterPeaks](../apps/tape-decay/src/main.js)                | Reuse one loop with independently saved wear settings. The filtered trace estimates the changing signal. Use [PCM peaks](../packages/core/src/peaks.ts) for a conventional overview.                                                              |
 | [Sonic Kaleidoscope](../apps/sonic-kaleidoscope/README.md) | [Fragment collection and grains](../apps/sonic-kaleidoscope/src/main.js)                                                                | Reuse ahead-of-time grain scheduling and forward/reverse selection. Bound memory when retaining a pair of buffers per fragment.                                                                                                                   |
-
-### Use an existing helper for the sample loader
-
-| App                                          | Follow this path                                                           | Reuse boundary                                                                                                                          |
-| -------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| [Glass Piano](../apps/glass-piano/README.md) | [sampleKey, strike, release and setPedal](../apps/glass-piano/src/main.js) | Reuse voice ownership. The three-semitone grid assumes regularly spaced samples. An arbitrary bank needs a search over available roots. |
 
 ### Combine public capabilities with local behavior
 

@@ -12,8 +12,11 @@ const TAU = 2 * Math.PI,
 const STIFF = [2.2e-4, 1.6e-4, 1.2e-4, 9e-5];
 const LOSS_A = 0.04,
   LOSS_B = 7.0e-4; // flat-wound: long fundamental, dark upper partials
-const PICK_AT = 0.21,
-  PICK_W = 0.018; // a finger pad: wide, soft release
+// The index and middle fingers contact different parts of the winding.
+const PADS = [
+  { at: 0.221, width: 0.018 },
+  { at: 0.168, width: 0.012 },
+];
 const NECK = 0.22,
   BRIDGE = 0.09,
   APERTURE = 0.03; // pickup positions as fractions of the open length
@@ -193,10 +196,10 @@ export class BassStrings {
    * One sample of the control signals of string i: gate (0/1), pitch in MIDI notes, velocity 0..1.
    * A rising gate plucks (or ghosts), a falling gate damps, a pitch change under a held gate is a hammer-on (a jump) or a slide (a glide).
    */
-  control(i, gate, midi, velocity) {
+  control(i, gate, midi, velocity, short = false) {
     const s = this.s[i];
     const up = gate > 0.5;
-    if (up && !s.gate) this.pluck(i, midi, velocity);
+    if (up && !s.gate) this.pluck(i, midi, velocity, short);
     else if (!up && s.gate) this.release(i);
     else if (up && (this.n & 15) === 0 && Math.abs(midi - s.midi) > 0.01) this.legato(i, midi);
     s.gate = up ? 1 : 0;
@@ -273,7 +276,7 @@ export class BassStrings {
     }
   }
 
-  pluck(i, midi, velocity) {
+  pluck(i, midi, velocity, short = false) {
     const sr = this.sr,
       s = this.s[i],
       v = clamp(velocity, 0.02, 1);
@@ -289,7 +292,9 @@ export class BassStrings {
     s.hold = true;
     s.ghost = v < GHOST;
     s.mute = s.ghost ? 1 : 0;
-    s.muteTo = s.mute;
+    s.start = this.n;
+    s.muteStep = 1 / (0.05 * sr);
+    s.muteTo = short && !s.ghost ? 0.115 : s.mute;
     s.quiet = 0;
     s.active = true;
     s.finger = finger;
@@ -309,11 +314,11 @@ export class BassStrings {
     }
     s.a = hi;
     this.losses(s);
-    // the hand is never twice the same, and the two fingers are not alike: the middle one is longer, lands a little
-    // nearer the neck with more skin, so it is rounder in the string and louder on the winding
-    const beta = clamp(PICK_AT * (middle ? 1.09 : 0.95) * ratio * (1 + this.jit(0.1)), 0.04, 0.5);
+    // A clipped stroke lands with more of the finger pad.
+    const pad = PADS[finger];
+    const beta = clamp(pad.at * ratio * (1 + this.jit(0.1)), 0.04, 0.5);
     const force = Math.pow(s.ghost ? v * 1.7 : v, 1.4) * (middle ? 0.95 : 1.04) * (1 + this.jit(0.09));
-    const halfW = PICK_W * 0.01 * (1.9 - v) * (middle ? 1.18 : 0.88) * (1 + this.jit(0.25));
+    const halfW = pad.width * 0.01 * (1.9 - v) * (short ? 1.2 : 1) * (1 + this.jit(0.25));
     const L = Math.round(P),
       W = clamp(Math.round(halfW * 2 * sr * Math.sqrt((P * 82) / sr) * 3), 2, L >> 1);
     const pre = Math.round(PRE * sr * (1 + this.jit(0.35)));
@@ -348,7 +353,7 @@ export class BassStrings {
     s.g1 = Math.cos(ang);
     s.g2 = Math.sin(ang);
     s.cents = 0.3 + this.jit(0.2);
-    s.sharp = 2.2 * v * v * (1 + this.jit(0.4));
+    s.sharp = (short ? 0.52 : 1) * 2.2 * v * v * (1 + this.jit(0.4));
     s.relax = 0;
     this.tune(s);
     // the soft thump of the finger and its scratch, heard by the pickups besides the string
@@ -388,6 +393,8 @@ export class BassStrings {
     if (!s.hold) return;
     s.hold = false;
     s.muteTo = 1;
+    const duration = (this.n - s.start) / this.sr;
+    s.muteStep = 1 / (this.sr * (duration < 0.145 ? 0.013 : duration < 0.32 ? 0.024 : 0.042));
     if (s.active) {
       this.rub(s, 0.012, 0.022);
       s.scratch = 0.0025;
@@ -403,8 +410,7 @@ export class BassStrings {
     const sr = this.sr,
       p1 = this.p1,
       p2 = this.p2,
-      n = this.n,
-      muteStep = 1 / (0.05 * sr);
+      n = this.n;
     const neckMix = 1 - this.blend,
       bridgeMix = this.blend * 1.3;
     let sum = 0,
@@ -416,7 +422,7 @@ export class BassStrings {
         s.relax += 64 / sr;
         this.tune(s);
       }
-      if (s.mute < s.muteTo) s.mute = Math.min(1, s.mute + muteStep);
+      if (s.mute < s.muteTo) s.mute = Math.min(s.muteTo, s.mute + s.muteStep);
       const x = s.excI < s.excN ? s.exc[s.excI++] : 0;
       let k = 1;
       if (s.kill > 0) {

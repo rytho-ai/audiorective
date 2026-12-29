@@ -25,6 +25,8 @@ All packages below use the `@audiorective/` scope.
 
 [The graph](./src/audio.ts) gives every string its own one-voice `MidiToCv`, wired to that string's gate, pitch and velocity inputs of one module. [The model](./src/bass-model.js) is a plain file: the worklet receives it as text and the tests run the same code in Node.
 
+[The string model](./src/bass-model.js) gives the index and middle fingers different contact points and widths. Each clip uses the note’s timbre signal to tell the string about a short stroke at the attack. For live playing, the time the finger held the string determines how quickly it stops.
+
 ## Patterns to Explore
 
 ### One voice per string

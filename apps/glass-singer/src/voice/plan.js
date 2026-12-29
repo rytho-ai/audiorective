@@ -22,6 +22,7 @@
 // SOFTWARE.
 //
 import { CONSONANT_CAL, VOWELS } from "./data.js";
+import { diction, shapeBreath } from "./diction.js";
 import { K, midiToHz } from "./singer.js";
 
 // ---------------------------------------------------------------- phonemes (phonetics/inventory.rs)
@@ -635,10 +636,19 @@ export function planSong(notes, { bpm, body = "man", t0 = 0.3, vibrato = 32 }) {
   let t = t0;
   const flush = () => {
     if (!group.length) return;
+    const english = diction(group);
     const { gestures, end } = planPhrase(group, body, vibrato, segments);
     let start = Infinity;
     for (const g of gestures) start = Math.min(start, g.t0 - g.rampIn);
-    phrases.push({ start: Math.max(0, start - 0.02), end, gestures, f0: midiToHz(group[0].midi), from: sung.length - group.length, to: sung.length });
+    phrases.push({
+      english,
+      start: Math.max(0, start - 0.02),
+      end,
+      gestures,
+      f0: midiToHz(group[0].midi),
+      from: sung.length - group.length,
+      to: sung.length,
+    });
     group = [];
   };
   for (const n of notes) {
@@ -650,6 +660,7 @@ export function planSong(notes, { bpm, body = "man", t0 = 0.3, vibrato = 32 }) {
     t += n.beats * beat;
   }
   flush();
+  shapeBreath({ phrases, segments });
   const gestures = phrases.flatMap((p) => p.gestures);
   return {
     bpm,
