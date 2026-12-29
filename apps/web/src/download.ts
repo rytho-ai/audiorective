@@ -1,0 +1,65 @@
+import { downloadCopy } from "./i18n/download";
+import "./styles/download.css";
+
+const platforms = {
+  macos: { name: "Mac", format: "AU + VST3 · Universal", file: "macos.pkg" },
+  windows: { name: "Windows", format: "VST3 · x64", file: "windows.exe" },
+  linux: { name: "Linux", format: "VST3 · x64", file: "linux.zip" },
+};
+type OS = keyof typeof platforms;
+
+// An iPad requesting a desktop page identifies as a touch-capable Mac.
+export function desktopOS(ua: string, touches: number): OS | undefined {
+  if (/Android|iPhone|iPod|iPad|Mobile|CrOS/i.test(ua)) return;
+  if (/Macintosh|Mac OS X/i.test(ua)) return touches > 0 ? undefined : "macos";
+  if (/Windows/i.test(ua)) return "windows";
+  if (/Linux (?:x86_64|amd64)/i.test(ua)) return "linux";
+}
+
+const copy = () => (document.documentElement.lang.startsWith("zh") ? downloadCopy.zh : downloadCopy.en);
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  return node;
+}
+
+export function showDownloads(slug: string, title: string) {
+  const lang = copy();
+  const preferred = desktopOS(navigator.userAgent, navigator.maxTouchPoints);
+  const dialog = el("dialog");
+  dialog.className = "plugin-download";
+  dialog.setAttribute("aria-labelledby", "plugin-title");
+  const close = el("button", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", lang.close);
+  close.onclick = () => dialog.close();
+  const heading = el("h2", title);
+  heading.id = "plugin-title";
+  const help = preferred ? (slug === "mochi-synth" ? lang.synth : lang.effect) : lang.choose;
+  dialog.append(close, heading, el("p", help));
+
+  function link(os: OS) {
+    const item = platforms[os];
+    const a = el("a");
+    a.href = `/plugins/${slug}-${item.file}`;
+    a.download = "";
+    a.append(el("span", os === preferred ? lang.download(item.name) : item.name), el("small", item.format));
+    if (os === preferred) a.className = "primary";
+    return a;
+  }
+  const others = (Object.keys(platforms) as OS[]).filter((os) => os !== preferred).map(link);
+  if (preferred) {
+    const more = el("details");
+    more.append(el("summary", lang.others), ...others);
+    dialog.append(link(preferred), more);
+  } else dialog.append(...others);
+  dialog.append(el("small", lang.unsigned));
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+  });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}

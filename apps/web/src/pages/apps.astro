@@ -30,6 +30,12 @@ const categories = ["All", "Plugin", ...new Set(apps.map((a) => a.category).sort
   <AppGrid />
 </Gallery>
 <script>
+  import { showDownloads } from "../download";
+  for (const card of document.querySelectorAll<HTMLElement>("[data-plugin]")) {
+    card.querySelector("button.download")?.addEventListener("click", () => {
+      showDownloads(card.dataset.plugin!, card.querySelector("h3 a")!.textContent!.trim());
+    });
+  }
   import { resultCount } from "../i18n/site";
   const search = document.querySelector<HTMLInputElement>(".tools input")!;
   const filters = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-filter]"));
