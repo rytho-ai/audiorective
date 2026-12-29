@@ -4,7 +4,7 @@ import { categories as zhCategories } from "../i18n/gallery";
 import Gallery from "../components/Gallery.astro";
 import AppGrid from "../components/AppGrid.astro";
 import apps from "../data/apps.json";
-const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
+const categories = ["All", "Plugin", ...new Set(apps.map((a) => a.category).sort())];
 ---
 
 <Gallery
@@ -47,7 +47,8 @@ const categories = ["All", ...new Set(apps.map((a) => a.category).sort())];
     let count = 0;
     for (const card of cards) {
       const text = card.dataset.search!;
-      card.hidden = (category !== "All" && category !== card.dataset.category) || !text.includes(query);
+      const matches = category === "All" || (category === "Plugin" ? card.hasAttribute("data-plugin") : category === card.dataset.category);
+      card.hidden = !matches || !text.includes(query);
       if (!card.hidden) count++;
     }
     empty.hidden = count > 0;

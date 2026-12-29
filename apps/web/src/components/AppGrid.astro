@@ -24,8 +24,9 @@ const ref = process.env.GITHUB_SHA || "main";
       blurb={appDescriptions[a.slug].en}
       zhBlurb={appDescriptions[a.slug].zh}
       packages={a.packages}
+      plugin={a.plugin}
       category={a.category}
-      search={featured ? undefined : [a.category, categories[a.category], a.title, ...a.packages, appDescriptions[a.slug].en, appDescriptions[a.slug].zh].join(" ").toLowerCase()}
+      search={featured ? undefined : [a.category, categories[a.category], a.title, ...a.packages, a.plugin ? "vst3 au 外掛" : "", appDescriptions[a.slug].en, appDescriptions[a.slug].zh].join(" ").toLowerCase()}
       open={ui.open.en}
     />
   ))}

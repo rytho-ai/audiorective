@@ -75,20 +75,26 @@
   },
   {
     "slug": "mochi",
-    "title": "Mochi",
+    "title": "Mochi Synth",
     "packages": ["plugin", "synth", "midi"],
+    "featured": 10,
+    "plugin": "mochi-synth",
     "category": "Instruments"
   },
   {
     "slug": "mochi-color",
     "title": "Mochi Color",
-    "packages": ["core", "recorder"],
+    "packages": ["plugin", "core", "recorder"],
+    "featured": 11,
+    "plugin": "mochi-color",
     "category": "Studio"
   },
   {
     "slug": "mochi-play",
     "title": "Mochi Play",
-    "packages": ["core", "recorder"],
+    "packages": ["plugin", "core", "recorder"],
+    "featured": 12,
+    "plugin": "mochi-play",
     "category": "Studio"
   },
   {

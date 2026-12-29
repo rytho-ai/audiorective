@@ -19,9 +19,9 @@ Both curves share the length selected on the main panel. Switch each on or off s
 
 ![Mochi Play with its effect controls](../web/public/showroom/thumbs/app-mochi-play.jpg)
 
-## Build the VST3
+## Build the plugin
 
-Run `pnpm --filter @audiorective/mochi-play... build`, then `pnpm --filter @audiorective/mochi-play build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-play/dist-plugin` into your VST3 folder.
+Run `pnpm --filter @audiorective/mochi-play... build`, then `pnpm --filter @audiorective/mochi-play build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-play/dist-plugin` into your VST3 folder. On macOS the build also creates an Audio Unit. Copy the `.component` bundle to `~/Library/Audio/Plug-Ins/Components/`.
 
 Insert Mochi Play after a stereo instrument or on an audio track. The DAW supplies the sound, playback and recording. The curves use the host tempo and quarter-note position when available. Without tempo, set Fallback BPM in the host parameter list. The tape stores up to 524288 frames per channel for a held slice.
 

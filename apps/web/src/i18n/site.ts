@@ -1,7 +1,7 @@
 export const ui = {
   appsDescription: {
-    en: "Every app runs in your browser. Arrange a song, write a score, mix two tracks or build a world that sings.",
-    zh: "寫譜、接歌，或用彈珠台編一段節奏。選一款在瀏覽器裡試試，不用安裝。",
+    en: "Play every app in your browser. Choose Plugin to find instruments and effects you can download for your DAW.",
+    zh: "每款都能直接在瀏覽器試玩。選「外掛」就能找到可下載到 DAW 使用的樂器和效果器。",
   },
   filter: { en: "Filter by activity", zh: "依類別篩選" },
   search: { en: "Find an app or package", zh: "搜尋名稱、玩法或套件" },

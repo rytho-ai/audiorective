@@ -10,9 +10,9 @@ On a phone in portrait orientation, tap the current sound to pick another one. O
 
 ![Mochi Color with its effect controls](../web/public/showroom/thumbs/app-mochi-color.jpg)
 
-## Build the VST3
+## Build the plugin
 
-Run `pnpm --filter @audiorective/mochi-color... build`, then `pnpm --filter @audiorective/mochi-color build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-color/dist-plugin` into your VST3 folder.
+Run `pnpm --filter @audiorective/mochi-color... build`, then `pnpm --filter @audiorective/mochi-color build:plugin` from the repository root. The [plugin build prerequisites](../../docs/plugin.md) apply. Copy the whole bundle in `apps/mochi-color/dist-plugin` into your VST3 folder. On macOS the build also creates an Audio Unit. Copy the `.component` bundle to `~/Library/Audio/Plug-Ins/Components/`.
 
 Insert Mochi Color after a stereo instrument or on an audio track. The DAW supplies the sound, playback and recording. Use the power button to compare with the original track.
 
