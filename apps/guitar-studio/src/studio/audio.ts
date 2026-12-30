@@ -1,5 +1,7 @@
-import { createMeter, type Meter, defineGraph, type GraphHandle, timeMapOf } from "@audiorective/core";
+import { AudioEngine, type Meter } from "@audiorective/core";
 import { Chorus, Effect, EffectChain, FeedbackDelay, Limiter, Phaser, Reverb, type AnyEffect } from "@audiorective/effects";
+import { attach } from "@audiorective/threejs";
+import type { WebGLRenderer } from "three";
 import { Amp } from "../engine/Amp";
 import { Cab } from "../engine/Cab";
 import { Fuzz, Overdrive } from "../engine/pedals";
@@ -21,7 +23,8 @@ const loudness = (mode: number) => (mode < 0.25 ? 10 : mode < 0.75 ? 3.2 : 2.8);
 
 /** Public consumer boundary: controls are normalized; frets are absolute semitones. */
 export class StudioAudio {
-  private context?: AudioContext;
+  private engine?: AudioEngine;
+  private detach?: () => void;
   /** Plays the demo, a recorded loop and the rhythm round. Set once `start()` resolves. */
   player!: StudioPlayer;
   private starting?: Promise<void>;
@@ -31,7 +34,6 @@ export class StudioAudio {
   private chain!: EffectChain;
   private effects = new Map<string, AnyEffect>();
   private taps = new Map<string, Meter>();
-  private graph?: GraphHandle;
   private presence!: BiquadFilterNode;
   private micFilter!: BiquadFilterNode;
   private micGain!: GainNode;
@@ -45,33 +47,36 @@ export class StudioAudio {
   private verbTone!: BiquadFilterNode;
   private values: Record<string, number> = { "amp:gain": 0.35, mode: 0, distance: 0.2, angle: 0 };
 
+  constructor(private readonly renderer?: WebGLRenderer) {}
+
   start(): Promise<void> {
     if (this.starting) return this.starting;
-    this.context = new AudioContext({ latencyHint: "interactive" });
-    // resume must be requested synchronously inside the first user gesture.
-    const resumed = this.context.resume();
-    this.starting = this.build(this.context, resumed).catch(async (error) => {
+    this.engine = new AudioEngine();
+    this.starting = this.build(this.engine).catch(async (error) => {
       await this.dispose();
       this.starting = undefined;
       throw error;
     });
     return this.starting;
   }
-  private async build(ctx: AudioContext, resumed: Promise<void>) {
-    await Promise.all([resumed, loadRigWorklets(ctx), StudioStrings.load(ctx)]);
-    this.strings = new StudioStrings(ctx);
+  private async build(engine: AudioEngine) {
+    const ctx = engine.context;
+    if (this.renderer) this.detach = attach(engine, this.renderer);
+    // The first gesture can also come from a key or a control outside the canvas.
+    await Promise.all([engine.resume(), loadRigWorklets(ctx), StudioStrings.load(ctx)]);
+    this.strings = engine.register(new StudioStrings(ctx));
     this.player = new StudioPlayer(ctx, this);
-    this.amp = new Amp(ctx);
-    this.cab = new Cab(ctx);
+    this.amp = engine.register(new Amp(ctx));
+    this.cab = engine.register(new Cab(ctx));
     const od = new Overdrive(ctx),
       chorus = new Chorus(ctx);
-    this.distortion = new Fuzz(ctx);
+    this.distortion = engine.register(new Fuzz(ctx));
     this.distortionTone = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 4500 });
     this.distortion.output.connect(this.distortionTone);
     const distortion = new StudioEffect(ctx, { input: this.distortion.input, output: this.distortionTone });
     this.phaser = new Phaser(ctx, { wet: 0.5, feedback: 0.2 });
     const delay = new FeedbackDelay(ctx, { delayTime: 0.28, feedback: 0.3, wet: 0.25 });
-    this.verb = new Reverb(ctx, { decay: 2, wet: 1 });
+    this.verb = engine.register(new Reverb(ctx, { decay: 2, wet: 1 }));
     this.verbTone = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 6500 });
     this.verb.output.connect(this.verbTone);
     const reverb = new StudioEffect(ctx, { input: this.verb.input, output: this.verbTone }, 0.2);
@@ -80,31 +85,28 @@ export class StudioAudio {
       this.effects.set(id, list[i]);
       list[i].params.bypass.value = true;
     });
-    this.chain = new EffectChain(ctx, list);
+    this.chain = engine.register(new EffectChain(ctx, list));
     this.presence = new BiquadFilterNode(ctx, { type: "highshelf", frequency: 2200, gain: 0 });
     this.micFilter = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 16000 });
     this.micGain = new GainNode(ctx, { gain: 0.8 });
-    this.room = new Reverb(ctx, { decay: 0.6, wet: 0.08 });
+    this.room = engine.register(new Reverb(ctx, { decay: 0.6, wet: 0.08 }));
     this.loud = new GainNode(ctx, { gain: loudness(0) });
-    this.limiter = new Limiter(ctx, { threshold: -1.5, release: 0.12 });
+    this.limiter = engine.register(new Limiter(ctx, { threshold: -1.5, release: 0.12 }));
     const pickup = new GainNode(ctx, { gain: 0.7 });
-    this.graph = defineGraph(
-      () => [
-        ...this.strings.outputs.map((output) => [output, pickup] as const),
-        [pickup, this.chain],
-        [this.chain, this.amp],
-        [this.amp, this.presence],
-        [this.presence, this.cab],
-        [this.cab, this.micFilter],
-        [this.micFilter, this.room],
-        [this.room, this.micGain],
-        [this.micGain, this.loud],
-        [this.loud, this.limiter],
-        [this.limiter, ctx.destination],
-      ],
-      { context: ctx },
-    );
-    const tap = (id: string, node: AudioNode) => this.taps.set(id, createMeter(ctx, node, { rate: 60 }));
+    engine.defineGraph(() => [
+      ...this.strings.outputs.map((output) => [output, pickup] as const),
+      [pickup, this.chain],
+      [this.chain, this.amp],
+      [this.amp, this.presence],
+      [this.presence, this.cab],
+      [this.cab, this.micFilter],
+      [this.micFilter, this.room],
+      [this.room, this.micGain],
+      [this.micGain, this.loud],
+      [this.loud, this.limiter],
+      [this.limiter, ctx.destination],
+    ]);
+    const tap = (id: string, node: AudioNode) => this.taps.set(id, engine.meter(node, { rate: 60 }));
     this.strings.outputs.forEach((n, i) => tap(`string${i}`, n));
     tap("pickup", pickup);
     this.effects.forEach((fx, id) => tap(id, fx.output));
@@ -124,15 +126,15 @@ export class StudioAudio {
   }
   /** AudioContext time now, in seconds. */
   get now(): number {
-    return this.context?.currentTime ?? 0;
+    return this.engine?.context.currentTime ?? 0;
   }
   /** AudioContext time the listener is hearing now, to compare with a `when`. */
   get heard(): number {
-    return this.context ? timeMapOf(this.context).heard : 0;
+    return this.engine?.time.heard ?? 0;
   }
   /** Runs `callback` when a sound scheduled for `when` is heard. Returns a function that cancels it. */
   atHeard(when: number, callback: () => void): () => void {
-    return timeMapOf(this.context!).atHeard(when, callback);
+    return this.engine!.time.atHeard(when, callback);
   }
   /** `when` is AudioContext seconds; without it the string sounds at once. */
   pluck(string: number, fret: number, velocity: number, when?: number) {
@@ -162,9 +164,9 @@ export class StudioAudio {
     });
   }
   set(key: string, value: number) {
-    if (!this.context || !this.strings || !Number.isFinite(value)) return;
+    if (!this.engine || !this.strings || !Number.isFinite(value)) return;
     const v = clamp(value),
-      t = this.context.currentTime;
+      t = this.engine.context.currentTime;
     this.values[key] = v;
     if (["voicing", "pickup", "pluck", "damping", "mute"].includes(key)) {
       this.strings.send({ kind: "set", key, value: v });
@@ -237,18 +239,12 @@ export class StudioAudio {
   }
   /** Release the browser context when the studio is removed. */
   async dispose() {
-    for (const meter of this.taps.values()) meter.dispose();
-    this.taps.clear();
-    this.graph?.dispose();
-    this.room?.dispose();
-    this.limiter?.dispose();
-    this.verb?.dispose();
-    this.distortion?.dispose();
-    this.strings?.dispose();
-    this.chain?.dispose();
-    this.amp?.dispose();
-    this.cab?.dispose();
+    this.detach?.();
+    this.detach = undefined;
     this.player?.dispose();
-    await this.context?.close();
+    this.engine?.dispose();
+    this.engine = undefined;
+    this.taps.clear();
+    this.effects.clear();
   }
 }

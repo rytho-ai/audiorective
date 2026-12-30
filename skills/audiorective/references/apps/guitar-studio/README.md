@@ -10,6 +10,7 @@ All packages below use the `@audiorective/` scope.
 | ---------------------- | ---------------------------------------------------------------- |
 | `clock`                | Time the demo, the recorded loop and the rhythm round.           |
 | `core`                 | Run the string model and connect the signal path.                |
+| `threejs`              | Share the audio engine with the 3D guitar scene.                 |
 | `effects`              | Process the guitar through pedals and a speaker cabinet.         |
 | `analysis`, `recorder` | Analyze the signal, accept live input, and capture performances. |
 | `mcp`                  | Let an agent control and measure the Classic Rig.                |
@@ -35,6 +36,8 @@ All packages below use the `@audiorective/` scope.
 [Your own code on every step](../../clock.md#run-your-own-code-on-every-step) · [`StudioPlayer`](./src/studio/player.ts)
 
 ### Move a player from the notes
+
+On the first gesture, [StudioAudio](./src/studio/audio.ts) connects the renderer to the guitar’s audio engine with [`attach`](../../threejs.md#attachengine-renderer). The hands and camera follow the engine’s playback time, including the delay through the signal path.
 
 The guitarist is a glass person who shares his body with the players of the other glass apps. For the demo, the rhythm round and a recorded loop his hands are worked out from the notes before they sound: a finger for each, the grip on the neck, and the pick across each string. A note you play reaches him through `atHeard`, so he moves when you hear it. High on the neck his arm comes forward, his hand goes over the body of the guitar and his thumb rests beside the strings.
 

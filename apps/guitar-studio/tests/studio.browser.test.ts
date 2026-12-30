@@ -1,4 +1,6 @@
 import { expect, it, vi } from "vitest";
+import { AudioContext as ThreeAudio, type WebGLRenderer } from "three";
+import { StudioStrings } from "../src/studio/audio-strings";
 import { StudioAudio } from "../src/studio/audio";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
@@ -12,6 +14,48 @@ const muted = async (rig: StudioAudio, string: string) => {
   while (rig.now < end && rig.levels()[string] >= 0.00001) await wait(5);
   expect(rig.levels()[string], string).toBeLessThan(0.00001);
 };
+
+it("shares one context with the canvas, recovers after interruption and closes it on teardown", async () => {
+  const canvas = document.createElement("canvas");
+  const rig = new StudioAudio({ domElement: canvas } as WebGLRenderer);
+  expect(rig.now).toBe(0);
+  const start = rig.start();
+  expect(rig.start()).toBe(start);
+  await start;
+  const ctx = ThreeAudio.getContext();
+  try {
+    expect(ctx.state).toBe("running");
+    const suspended = new Promise<void>((resolve) => {
+      ctx.addEventListener("statechange", () => resolve(), { once: true });
+    });
+    await ctx.suspend();
+    await suspended;
+    expect(rig.now).toBe(ctx.currentTime);
+    canvas.click();
+    await heard(() => expect(ctx.state).toBe("running"));
+    rig.pluck(1, 3, 0.7);
+    await heard(() => expect(rig.levels().mic).toBeGreaterThan(0));
+  } finally {
+    await rig.dispose();
+  }
+  expect(ctx.state).toBe("closed");
+});
+
+it("can attach the renderer again after a failed first gesture", async () => {
+  const rig = new StudioAudio({ domElement: document.createElement("canvas") } as WebGLRenderer);
+  const load = vi.spyOn(StudioStrings, "load").mockRejectedValueOnce(new Error("worklet failed"));
+  try {
+    await expect(rig.start()).rejects.toThrow("worklet failed");
+    const failed = ThreeAudio.getContext();
+    expect(failed.state).toBe("closed");
+    await rig.start();
+    expect(ThreeAudio.getContext()).not.toBe(failed);
+    expect(ThreeAudio.getContext().state).toBe("running");
+  } finally {
+    load.mockRestore();
+    await rig.dispose();
+  }
+});
 
 it("plays six measured strings through the whole rig; mute and bypass preserve their meanings", async () => {
   const rig = new StudioAudio();

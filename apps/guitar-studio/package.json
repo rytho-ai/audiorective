@@ -18,6 +18,7 @@
     "@audiorective/glass-kit": "workspace:^",
     "@audiorective/mcp": "workspace:^",
     "@audiorective/recorder": "workspace:^",
+    "@audiorective/threejs": "workspace:^",
     "three": "^0.182.0"
   },
   "devDependencies": {

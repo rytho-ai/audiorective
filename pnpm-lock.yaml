@@ -529,6 +529,9 @@ importers:
       '@audiorective/recorder':
         specifier: workspace:^
         version: link:../../packages/recorder
+      '@audiorective/threejs':
+        specifier: workspace:^
+        version: link:../../packages/threejs
       three:
         specifier: ^0.182.0
         version: 0.182.0

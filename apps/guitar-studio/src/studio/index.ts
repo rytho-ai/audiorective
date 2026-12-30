@@ -61,7 +61,7 @@ const guitarist = createGuitarist(human, guitar.group, guitar.outline, guitar.iv
 scene.add(guitarist.pick);
 const pass = new GlassPass(renderer, scene, camera, studioLights(["#fff0d8", "#8fc4ff", "#ffb066", "#a9c8ff"])).add(human);
 const hands = createStagehand(guitarist);
-const audio = new StudioAudio();
+const audio = new StudioAudio(renderer);
 const order = Object.keys(params);
 const on: Record<string, boolean> = { overdrive: false, distortion: false, chorus: true, phaser: false, delay: true, reverb: true };
 let pending: Promise<void> | undefined,
