@@ -1060,8 +1060,13 @@ interface DspKernel<S = undefined, T extends string = string, B = undefined> {
   tables?: Readonly<Record<T, DspTableSpec>>;
   state?: () => S;
   shared?: (context: { readonly sampleRate: number }) => B;
-  sample(io: DspIo<S, T, B>): void;
-  body?(io: Pick<DspIo<S, T, B>, "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate">): void;
+  sample(io: undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>): void;
+  body?(
+    io: Pick<
+      undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>,
+      "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate"
+    >,
+  ): void;
   prelude?: string;
   options?: AudioWorkletNodeOptions;
   latency?: number;
@@ -1090,7 +1095,7 @@ interface DspIo<S = undefined, T extends string = string, B = undefined> {
   outputs: Record<string, number>;
   readonly params: Readonly<Record<string, number>>;
   state: S;
-  readonly shared: B;
+  readonly shared?: B;
   readonly connected: Readonly<Record<string, boolean>>;
   readonly voice: number;
   report(state: Readonly<Record<string, ReportValue>>): void;

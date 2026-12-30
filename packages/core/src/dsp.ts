@@ -39,7 +39,7 @@ export interface DspIo<S = undefined, T extends string = string, B = undefined> 
   /** This voice's own state, the object `state()` made for it. */
   state: S;
   /** The object made by shared() for this instance. Mutate its fields to pass values between voices and the body. */
-  readonly shared: B;
+  readonly shared?: B;
   /**
    * Whether a cable reaches each input jack, by jack name: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on it, `false` for an unpatched jack. A
    * `voices` jack counts a mono or a `voices` cable alike. It changes within a render quantum or two of the cable being patched or pulled (a pulled cable counts as gone at once,
@@ -77,9 +77,14 @@ export interface DspKernel<S = undefined, T extends string = string, B = undefin
     readonly sampleRate: number;
   }) => B;
   /** Runs once per sample frame for each active voice. Read `inputs` and `params`, write every key of `outputs`. */
-  sample(io: DspIo<S, T, B>): void;
+  sample(io: undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>): void;
   /** Runs once after all active voices at each frame. Writes the mono outputs and reads the knobs without input modulation. Changes to shared reach voices on the next frame. */
-  body?(io: Pick<DspIo<S, T, B>, "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate">): void;
+  body?(
+    io: Pick<
+      undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>,
+      "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate"
+    >,
+  ): void;
   /**
    * JavaScript source that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are
    * copied into the worklet as text, so they cannot use variables from the code around them; whatever they need besides `Math` and the other

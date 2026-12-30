@@ -35,3 +35,28 @@ dsp({
     io.tables.missing.at(0);
   },
 });
+
+// A direct caller of an independent kernel can still supply the original frame.
+const frame = {
+  state: undefined,
+  tables: {},
+  inputs: {},
+  outputs: {},
+  params: {},
+  connected: {},
+  voice: 0,
+  sampleRate: 48000,
+  report() {},
+};
+dsp({ sample() {} }).sample(frame);
+const coupled = dsp({
+  shared: () => ({ sum: 0 }),
+  sample({ shared }) {
+    shared.sum++;
+  },
+});
+// @ts-expect-error coupled voices need the shared object on direct calls
+coupled.sample(frame);
+coupled.sample({ ...frame, shared: { sum: 0 } });
+// A body may also run without a shared factory.
+dsp({ sample() {}, body() {} }).body!(frame);
