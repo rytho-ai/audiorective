@@ -26,7 +26,7 @@
   {
     "slug": "guitar-studio",
     "title": "Guitar Studio",
-    "packages": ["recorder", "effects", "analysis", "clock"],
+    "packages": ["recorder", "effects", "analysis", "clock", "threejs"],
     "category": "Instruments"
   },
   {
