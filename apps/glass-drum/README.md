@@ -31,7 +31,7 @@ All packages below use the `@audiorective/` scope.
 
 ### One shared model behind several voices
 
-A drum kit is one object whose parts feel each other, while `MidiToCv` hands notes to voices. Each voice only queues its hit; the first voice renders the whole kit one block later, and the kernel declares that block as latency.
+A drum kit is one object whose parts feel each other, while `MidiToCv` hands notes to voices. Each instance owns one kit in `shared`. At each sample the pedal moves, all voices deliver their hits, then `body` renders the kit once, with no block of waiting.
 
 [Per-voice DSP](../../docs/modules.md#per-voice-dsp) · [`DrumKit`](./src/audio.ts)
 

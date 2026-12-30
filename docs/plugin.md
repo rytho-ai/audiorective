@@ -166,6 +166,7 @@ The build cannot know what else you took from others. Tell it, and it goes into 
 
 - Instruments only, no effects.
 - Every module is a `dsp()` module, except `VoiceMix`.
+- [One body for all voices](./modules.md#one-body-for-all-voices) works in the generated C. Use a plain object for `shared` with numbers, booleans or numeric arrays. For fields that depend on the host rate, return an object literal such as `shared: ({ sampleRate }) => ({ line: new Float32Array(Math.round(sampleRate / 100)) })`. Class instances and nested objects require a rewrite before export.
 - Aftertouch and other controllers do not arrive, and there is no legato: a new note always starts the envelope again.
 - On Windows the host must embed the editor on a Win32 UI thread with a message loop and single-threaded COM. After opening a WebView2 editor, restart the host to load an updated plugin binary.
 
@@ -348,6 +349,7 @@ A definition with faults throws one `PluginDefinitionError` that lists them all,
 | `cables: … is a loop; a plugin cannot have one yet`                                         | Cables lead back to where they began                                            | Put the feedback inside one `dsp()` module                                                                   |
 | `…: … is not a dsp() module, so it has no plugin version. Use a module defined with dsp`    | The module is made of browser nodes or a worklet of its own                     | Write it with [`dsp()`](./modules.md), or use one of `@audiorective/effects/modules`                         |
 | `…: "…" stays outside the page, and a plugin window cannot fetch it. …`                     | The page names a file by an address, such as a font or a script of another site | Use a relative script or stylesheet, or a `data:` URL                                                        |
+| `…: shared() must return a plain object of numbers, booleans or numeric arrays`             | The shared model uses a class or another unsupported value.                     | Store numeric fields directly on an object and move methods to prelude functions.                            |
 | `openPlugin: a recording is already running; stop it first`                                 | `record()` while the last take runs                                             | Call `stop()` on it, or wait for `done`                                                                      |
 | `openPlugin: maxSeconds must be above 0 and at most 120; got …`                             | A longer or empty recording                                                     | Pass 120 at most                                                                                             |
 | `The plugin was closed.`                                                                    | An `AbortError`: `done` of a recording when `dispose()` came first              | Nothing to do; the page is gone                                                                              |

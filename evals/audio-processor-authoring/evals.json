@@ -41,6 +41,19 @@
         "Binds the bits param to the worklet node's AudioParam via bind (parameters.get('bits')) or an equivalent explicit sync",
         "Handles worklet module loading (registerWorklet resolved before the processor is constructed) and readiness, and creates the node with the worklet(name, { processorOptions }) build helper (or closes the port and disconnects the node in dispose())"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Write a TypeScript Audiorective module for four strings driving one bridge. Each rising gate excites the bridge on that sample. Each string has a separate output that feels the previous vibration. A gain knob scales the mono bridge output. Two copies on the page must be independent. How would you check the timing and isolation?",
+      "expected_output": "A defineModule with a dsp kernel, per-voice edge detection, one shared bridge per instance, and a body that finishes each frame.",
+      "files": [],
+      "expectations": [
+        "Uses voices input and output jacks and a separate mono output",
+        "Uses state for each gate edge and a shared factory for the bridge, without a mutable prelude global",
+        "Each sample call reads the previous vibration and accumulates hits without overwriting other voices",
+        "The body applies all hits, clears the accumulator, writes the mono output using the gain and leaves feedback for the next frame",
+        "Checks simultaneous strikes at their exact frame, next-frame feedback, a silent second instance and reset"
+      ]
     }
   ]
 }

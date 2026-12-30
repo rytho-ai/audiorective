@@ -23,12 +23,12 @@ export interface DspTableSpec {
 }
 
 /** What a dsp kernel reads and writes for one sample frame of one voice. */
-export interface DspIo<S = undefined, T extends string = string> {
+export interface DspIo<S = undefined, T extends string = string, B = undefined> {
   /** The kernel's tables by name, shared by every voice. Each is the one value the voices all see: while a replace fades, every voice reads the same mix at the same frame. */
   readonly tables: Readonly<Record<T, DspTable>>;
   /** The module's input jacks that move no param, by jack name: this voice's sample. A jack without a cable reads 0. A mono jack reads the same value on every voice. */
   readonly inputs: Readonly<Record<string, number>>;
-  /** The module's output jacks, by jack name: write each one. A mono output takes voice 1's value. */
+  /** The module's output jacks, by jack name: write each one. A mono output takes the first voice's value unless the kernel has a body. */
   outputs: Record<string, number>;
   /**
    * The module's params, by param name, as this voice sees them: the knob value, plus what the control inputs that `moves` the param add
@@ -38,6 +38,8 @@ export interface DspIo<S = undefined, T extends string = string> {
   readonly params: Readonly<Record<string, number>>;
   /** This voice's own state, the object `state()` made for it. */
   state: S;
+  /** The object made by shared() for this instance. Mutate its fields to pass values between voices and the body. */
+  readonly shared?: B;
   /**
    * Whether a cable reaches each input jack, by jack name: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on it, `false` for an unpatched jack. A
    * `voices` jack counts a mono or a `voices` cable alike. It changes within a render quantum or two of the cable being patched or pulled (a pulled cable counts as gone at once,
@@ -61,7 +63,7 @@ export interface DspIo<S = undefined, T extends string = string> {
 export type ReportValue = number | string | boolean | null;
 
 /** Mono DSP written once, for `defineModule({ dsp })`. */
-export interface DspKernel<S = undefined, T extends string = string> {
+export interface DspKernel<S = undefined, T extends string = string, B = undefined> {
   /**
    * Blocks of data the kernel reads, by name, shared by every voice: a wavetable, an impulse response, a curve. Read them with `io.tables.<name>`; replace one while the module plays with
    * `module.tables.<name>.set(data)`, which crossfades. `module.reset()` leaves the content as it is.
@@ -69,8 +71,20 @@ export interface DspKernel<S = undefined, T extends string = string> {
   tables?: Readonly<Record<T, DspTableSpec>>;
   /** Makes the state of one voice. Called once per voice when the module is built and again for a voice that is reset. Default: no state. */
   state?: () => S;
+  /** Makes one object per module instance at construction and on reset. With shared or body, active voices run in index order at each frame before the next frame begins. */
+  shared?: (context: {
+    /** The context's sample rate in Hz. */
+    readonly sampleRate: number;
+  }) => B;
   /** Runs once per sample frame for each active voice. Read `inputs` and `params`, write every key of `outputs`. */
-  sample(io: DspIo<S, T>): void;
+  sample(io: undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>): void;
+  /** Runs once after all active voices at each frame. Writes the mono outputs and reads the knobs without input modulation. Changes to shared reach voices on the next frame. */
+  body?(
+    io: Pick<
+      undefined extends B ? DspIo<S, T, B> : Required<DspIo<S, T, B>>,
+      "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate"
+    >,
+  ): void;
   /**
    * JavaScript source that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are
    * copied into the worklet as text, so they cannot use variables from the code around them; whatever they need besides `Math` and the other
@@ -90,7 +104,7 @@ export interface DspKernel<S = undefined, T extends string = string> {
  * keeps one `state` per voice. Pass the result as `defineModule({ dsp })`. The name is neutral on purpose: a module with one voice (a sequencer, a
  * clock) is still written as a kernel. A kernel that reads a block of data declares it in `tables`.
  */
-export function dsp<S = undefined, T extends string = string>(kernel: DspKernel<S, T>): DspKernel<S, T> {
+export function dsp<S = undefined, T extends string = string, B = undefined>(kernel: DspKernel<S, T, B>): DspKernel<S, T, B> {
   return kernel;
 }
 
@@ -136,7 +150,7 @@ export interface DspSpec {
   /** The module type, for names and messages. */
   type: string;
   /** The kernel. */
-  kernel: DspKernel<unknown, string>;
+  kernel: DspKernel<unknown, string, unknown>;
   /** Input ports in order, `moves` jacks included. */
   inputs: readonly DspPort[];
   /** Output ports in order. */
@@ -243,6 +257,16 @@ export function dspWorkletSource(name: string, spec: DspSpec): string {
   if (hasTables) L.push(TABLES_SOURCE);
   L.push(`const __sample = ${expression(kernel.sample, "sample", type)};`);
   L.push(`const __state = ${kernel.state ? expression(kernel.state, "state", type) : "null"};`);
+  const frameFirst = !!(kernel.shared || kernel.body);
+  if (kernel.shared) L.push(`const __shared = ${expression(kernel.shared, "shared", type)};`);
+  if (kernel.body) L.push(`const __body = ${expression(kernel.body, "body", type)};`);
+  const makeShared = "this.io.shared = __shared({ sampleRate });";
+  const setup = [];
+  if (kernel.shared) setup.push(makeShared);
+  if (kernel.body)
+    setup.push(
+      "this.body = { outputs: {}, params: {}, shared: this.io.shared, tables: this.io.tables, sampleRate, connected: this.conn, report: this.io.report };",
+    );
   L.push(`class __Dsp extends AudioWorkletProcessor {
   static get parameterDescriptors() { return ${q(descriptors)}; }
   constructor(options) {
@@ -274,7 +298,7 @@ ${tables
   .join("\n")}
 `
     : ""
-}    this.port.postMessage({ ready: true });
+}${setup.map((line) => `    ${line}\n`).join("")}    this.port.postMessage({ ready: true });
     this.port.onmessage = (e) => {
       const m = e.data;
       if (!m) return;
@@ -299,7 +323,7 @@ ${
 }
       if (m.reset) {
         for (let v = 0; v < this.nv; v++) this.states[v] = __state ? __state() : undefined;
-        this.rep = {};
+${kernel.shared ? `        ${makeShared}${kernel.body ? " this.body.shared = this.io.shared;" : ""}\n` : ""}        this.rep = {};
         this.repDirty = true;
       }
     };
@@ -314,6 +338,7 @@ ${
     for (let v = act; v < this.nv; v++) if (this.live[v]) { this.states[v] = __state ? __state() : undefined; this.live[v] = false; }`);
   // params that no control input moves are constant over the quantum
   for (const p of spec.params) {
+    if (kernel.body) L.push(`    this.body.params[${q(p.key)}] = parameters[${q(p.key)}][0];`);
     if (p.kind === "number" && modsOf(p.key).length > 0) L.push(`    const b_${spec.params.indexOf(p)} = parameters[${q(p.key)}][0];`);
     else L.push(`    par[${q(p.key)}] = parameters[${q(p.key)}][0];`);
   }
@@ -322,15 +347,20 @@ ${
     while (__s < n) {
     let __e = n;
     for (const k in this.tabs) { const e = __tableStep(this.tabs[k], currentFrame + __s, currentFrame, __s, n); if (e < __e) __e = e; }`);
+  // Keep the block-per-voice source unchanged for independent voices.
+  const frames = hasTables ? `      for (let i = __s; i < __e; i++) {\n        __fi = i;` : `      for (let i = 0; i < n; i++) {`;
+  if (frameFirst) L.push(frames);
   L.push(`    for (let v = 0; v < act; v++) {
       this.live[v] = true;
       io.state = this.states[v];
       io.voice = v;`);
   spec.inputs.forEach((p, k) => L.push(`      const i${k} = inputs[${k}] ? inputs[${k}][${p.voices ? "v" : "0"}] : undefined;`));
-  spec.outputs.forEach((p, k) =>
-    L.push(`      const o${k} = outputs[${k}] ? ${p.voices ? `outputs[${k}][v]` : `(v === 0 ? outputs[${k}][0] : undefined)`} : undefined;`),
+  spec.outputs.forEach(
+    (p, k) =>
+      (p.voices || !kernel.body) &&
+      L.push(`      const o${k} = outputs[${k}] ? ${p.voices ? `outputs[${k}][v]` : `(v === 0 ? outputs[${k}][0] : undefined)`} : undefined;`),
   );
-  L.push(hasTables ? `      for (let i = __s; i < __e; i++) {\n        __fi = i;` : `      for (let i = 0; i < n; i++) {`);
+  if (!frameFirst) L.push(frames);
   const moved = new Set(spec.mods.map((m) => m.port));
   spec.inputs.forEach((p, k) => {
     if (!moved.has(k)) L.push(`        ins[${q(p.key)}] = i${k} ? i${k}[i] : 0;`);
@@ -348,9 +378,16 @@ ${
   }
   for (const p of spec.outputs) L.push(`        outs[${q(p.key)}] = 0;`);
   L.push(`        __sample(io);`);
-  spec.outputs.forEach((p, k) => L.push(`        if (o${k}) o${k}[i] = outs[${q(p.key)}];`));
-  L.push(`      }
-    }${hasTables ? "\n    __s = __e;\n    }" : ""}
+  spec.outputs.forEach((p, k) => (p.voices || !kernel.body) && L.push(`        if (o${k}) o${k}[i] = outs[${q(p.key)}];`));
+  L.push(`      }`);
+  if (kernel.body) {
+    for (const p of spec.outputs) if (!p.voices) L.push(`      this.body.outputs[${q(p.key)}] = 0;`);
+    L.push(`      __body(this.body);`);
+    spec.outputs.forEach((p, k) => {
+      if (!p.voices) L.push(`      if (outputs[${k}] && outputs[${k}][0]) outputs[${k}][0][i] = this.body.outputs[${q(p.key)}];`);
+    });
+  }
+  L.push(`    }${hasTables ? "\n    __s = __e;\n    }" : ""}
     this.frame += n;
     if (this.repDirty && this.frame >= this.repNext) {
       this.repDirty = false;

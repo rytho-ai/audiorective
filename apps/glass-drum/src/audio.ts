@@ -1,17 +1,18 @@
 // The sound: a clock plays a MidiClip into MidiToCv, one kit model in a dsp() kernel, then library effects.
-// Every voice of the module only hands its hit to the one shared kit; the first voice renders it.
+// Every voice of the module hands its hit to one kit before the body renders the frame.
 import { Clock } from "@audiorective/clock";
 import { AudioEngine, defineModule, dsp, jack, param } from "@audiorective/core";
 import { Channel, Compressor, Limiter, Reverb } from "@audiorective/effects";
 import { MidiClip } from "@audiorective/midi";
 import { MidiToCv } from "@audiorective/midi/web";
+// oxlint-disable-next-line import/default -- Vite loads the model as worklet source.
 import model from "./kit-model.js?raw";
 import { GM, type PieceName } from "./pieces";
 import type { Song } from "./songs";
 
 const VOICES = 8;
-/** The kernel takes one render block to gather the hits of all its voices. */
-const BLOCK = 128;
+// The model is loaded as source in the worklet prelude.
+declare const Kit: typeof import("./kit-model.js").Kit;
 /** The place of a hit as the note's `timbre`: 0 is the centre of the head, 1 the rim. Without one the drummer chooses, and `timbre` is 0; a hit on the very centre is a hair beside it. */
 const place = (spot?: number) => (spot === undefined ? undefined : { timbre: [{ time: 0, value: Math.min(1, Math.max(0.001, spot)) }] });
 
@@ -31,24 +32,17 @@ export const DrumKit = defineModule({
     out: jack.audioOut(),
   },
   dsp: dsp({
-    latency: BLOCK,
-    prelude: model.replace(/^export /gm, "") + "\nlet KIT = null;",
-    state: () => ({ high: 0, block: -1, i: 0 }),
-    sample({ inputs, outputs, params, state, voice, sampleRate }) {
-      // the prelude's names exist only inside the worklet
-      // @ts-ignore
-      const kit = (KIT ??= new Kit(sampleRate));
-      // @ts-ignore
-      const block: number = currentFrame;
-      if (state.block !== block) {
-        state.block = block;
-        state.i = 0;
-      } else state.i++;
-      const frame = block + state.i;
-      if (inputs.trig! > 0.5 && state.high <= 0.5)
-        kit.queue(frame + 128, Math.round(60 + 12 * inputs.pitch!), inputs.velocity, inputs.spot || undefined);
+    prelude: model.replace(/^export /gm, ""),
+    shared: ({ sampleRate }) => new Kit(sampleRate),
+    state: () => ({ high: 0 }),
+    sample({ inputs, params, state, voice, shared }) {
+      // The pedal moves before any stick lands, including a simultaneous hi-hat strike.
+      if (voice === 0) shared.pedal(params.pedal!);
+      if (inputs.trig! > 0.5 && state.high <= 0.5) shared.hit(Math.round(60 + 12 * inputs.pitch!), inputs.velocity!, inputs.spot || undefined);
       state.high = inputs.trig!;
-      if (voice === 0) outputs.out = kit.tick(frame, params.pedal);
+    },
+    body({ outputs, shared }) {
+      outputs.out = shared.sample();
     },
   }),
 });
