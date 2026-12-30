@@ -440,7 +440,7 @@ export class Kit {
       this.tap = Math.max(this.tap, 0.05 * v);
     }
   }
-  /** Holds a note until `frame`, then strikes it: every voice of the module hands its hit in here. */
+  /** Holds a note for offline playback with tick(). Live voices call hit() directly. */
   queue(frame, note, velocity, spot) {
     this.pending.push({ frame, note, velocity, spot });
     this.idle = false;

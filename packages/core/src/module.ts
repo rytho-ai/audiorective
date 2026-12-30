@@ -241,7 +241,7 @@ export interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J e
    * Mono DSP written once (see `dsp`): the library generates the worklet, runs it for every voice and applies each control input to the param it moves, per voice.
    * Exactly one of `worklet`, `build` and `dsp`. Jacks are wired by order (no `port`); a choice or toggle reaches the kernel as a number.
    */
-  dsp?: DspKernel<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  dsp?: DspKernel<any, string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   /** Native nodes: wire the jacks and params inside. Exactly one of `worklet`, `build` and `dsp`. */
   build?: (env: ModuleBuildEnv<P, J>) => ModuleBuilt | void;
   /** Extra asynchronous preparation (for example registering a worklet the `build` function creates); `load` runs it once per context. */
@@ -340,6 +340,10 @@ function normalize(def: ModuleDefinition<Record<string, ModuleParamSpec>, Record
   if ([def.worklet, def.build, def.dsp].filter((x) => x !== undefined).length !== 1) fail(type, "give exactly one of worklet, build and dsp");
   if (def.dsp) {
     if (typeof def.dsp !== "object" || typeof def.dsp.sample !== "function") fail(type, "dsp needs a kernel with a sample function (see dsp())");
+    for (const key of ["shared", "body"] as const) {
+      const fn = def.dsp[key];
+      if (fn !== undefined && typeof fn !== "function") fail(type, `dsp ${key} must be a function; got ${typeof fn}`);
+    }
     for (const key of Object.keys(def.params))
       if (key.startsWith("__")) fail(type, `param "${key}" starts with "__", which dsp modules reserve for the library`);
     const rate = def.dsp.reportRate;

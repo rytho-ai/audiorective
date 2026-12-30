@@ -98,6 +98,10 @@ see `references/core-params.md` → ReadonlyCell.
 - **Graph** — wiring goes through `this.defineGraph`; conditional edges
   express bypass; `AudioParam`/`SchedulableParam` sinks used for modulation
   targets; raw `.connect()` only for a leaf that never joins another path.
+- **Coupled voices** — for one resonator per instrument use `dsp({ state, shared, sample, body })`.
+  Each voice writes its own outputs and contributes to `shared`. Once per frame `body` reads
+  unmodulated knobs, writes mono outputs and leaves feedback for the next frame. Keep
+  mutable state out of `prelude`. Test two instances, simultaneous hits and `reset()`.
 - **Latency** — `latency: 0` for musical delay; a real processing delay
   declared in samples or derived from `ctx.sampleRate`; a worklet-backed
   processor declares its latency explicitly.

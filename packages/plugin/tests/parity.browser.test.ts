@@ -7,6 +7,7 @@ import echo from "./fixtures/echo";
 import filtered from "./fixtures/filtered";
 import lead from "./fixtures/lead";
 import slide from "./fixtures/slide";
+import shared from "./fixtures/shared";
 const native = (commands as unknown as { renderNative: typeof renderNative }).renderNative;
 
 /** Three voices: a chord, a fourth note that takes the oldest voice, the same key struck again while it sounds, and notes in a release tail. */
@@ -46,6 +47,9 @@ const FRAMES = 32000;
 
 describe("the plugin's C against the page's own sound", () => {
   it.each([
+    ["shared", shared, 44100],
+    ["shared", shared, 48000],
+    ["shared", shared, 96000],
     ["beep", beep, 44100],
     ["beep", beep, 48000],
     ["beep", beep, 96000],

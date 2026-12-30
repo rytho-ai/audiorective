@@ -41,6 +41,15 @@ const said = (kernel: object) => {
 describe("generateSynth", () => {
   it("writes the same text each time", () => expect(generateSynth(beep)).toBe(generateSynth(beep)));
   it("takes a plain kernel", () => expect(said({ sample: new Function("io", "io.outputs.out = io.inputs.in * 0.5") })).toBe(""));
+  it("compiles either step on its own and refuses unsupported storage or body code by name", () => {
+    const sample = new Function("io", "io.outputs.out = 0");
+    expect(said({ sample, shared: () => ({ n: 0 }) })).toBe("");
+    expect(said({ sample, body: new Function("io", "io.report({ value: io.sampleRate })") })).toBe("");
+    expect(said({ sample, shared: () => new Map() })).toMatch(/shared\(\).*plain object/);
+    expect(said({ sample, shared: () => ({ feedback: { sum: 0 } }) })).toMatch(/shared feedback/);
+    expect(said({ sample, body: new Function("io", "io.outputs.out = io.voice") })).toMatch(/body cannot read voice data/);
+    expect(said({ sample, body: new Function("io", "io.outputs.out = Math.random()") })).toMatch(/random/);
+  });
   // nothing is converted on a guess: each is named with its module
   it("refuses what it cannot turn into the same C", () => {
     const list: [object, RegExp][] = [

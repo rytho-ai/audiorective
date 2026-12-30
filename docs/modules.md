@@ -149,7 +149,45 @@ export const Vcf = defineModule({
 });
 ```
 
-`sample` gets `inputs`, `outputs`, `params`, `state`, `connected`, `voice`, `report`, `tables` and `sampleRate`; the generated reference below lists each. The kernel functions are copied into the worklet as text, so they cannot use variables from the code around them. Put constants and helpers in the kernel's `prelude`. A kernel that breaks this makes `defineModule` throw with the name it used.
+`sample` gets `inputs`, `outputs`, `params`, `state`, `shared`, `connected`, `voice`, `report`, `tables` and `sampleRate`; the generated reference below lists each. The kernel functions are copied into the worklet as text, so they cannot use variables from the code around them. Put constants and helpers in the kernel's `prelude`. A kernel that breaks this makes `defineModule` throw with the name it used.
+
+### One body for all voices
+
+A piano's strings can drive one soundboard and feel it move on the next sample. Give each voice its own `state` and the instrument one `shared` object. At every sample frame, `sample` runs for active voices in index order, then `body` runs once. Here each voice sends a pulse on a rising gate and reads the previous vibration.
+
+```typescript
+import { defineModule, dsp, jack, param } from "@audiorective/core";
+
+const Soundboard = defineModule({
+  type: "soundboard",
+  title: "Soundboard",
+  params: { gain: param.number({ default: 0.25, min: 0, max: 1 }) },
+  jacks: {
+    gate: jack.controlIn({ kind: "gate", voices: true }),
+    tap: jack.audioOut({ voices: true }),
+    out: jack.audioOut(),
+  },
+  dsp: dsp({
+    state: () => ({ held: false }),
+    shared: ({ sampleRate }) => ({ sum: 0, vibration: 0, decay: Math.exp(-40 / sampleRate) }),
+    sample({ inputs, outputs, state, shared }) {
+      const down = inputs.gate > 0.5;
+      if (down && !state.held) shared.sum += 1;
+      state.held = down;
+      outputs.tap = shared.vibration;
+    },
+    body({ shared, outputs, params }) {
+      shared.vibration = shared.vibration * shared.decay + shared.sum;
+      shared.sum = 0;
+      outputs.out = shared.vibration * params.gain;
+    },
+  }),
+});
+```
+
+`sample` writes the `voices` outputs. With a `body`, only it writes mono outputs. It sees the knob values without `moves` modulation, plus `shared`, `tables`, `connected`, `sampleRate` and `report`. Each instance makes its own shared object on construction and again on `reset()`. Reducing `activeVoices` clears only the dropped voices' state.
+
+Either field selects this order. Without `body` the first voice still supplies mono outputs. Without either field the worklet processes a block per voice. For one-way mixing a `VoiceMix` followed by a separate module also works.
 
 ### Tables
 
@@ -415,7 +453,7 @@ interface ModuleDefinition<P extends Record<string, ModuleParamSpec>, J extends 
   jacks: J;
   paths?: readonly ModulePathSpec<J>[];
   worklet?: ModuleWorklet;
-  dsp?: DspKernel<any>;
+  dsp?: DspKernel<any, string, any>;
   build?: (env: ModuleBuildEnv<P, J>) => ModuleBuilt | void;
   load?: (context: BaseAudioContext) => Promise<void>;
 }
@@ -1012,16 +1050,18 @@ class Jack {
 Declares the DSP of a module as a mono kernel: the library generates the `AudioWorklet`, runs `sample` for every voice of every sample frame and keeps one `state` per voice. Pass the result as `defineModule({ dsp })`. The name is neutral on purpose: a module with one voice (a sequencer, a clock) is still written as a kernel. A kernel that reads a block of data declares it in `tables`.
 
 ```typescript fragment: generated from the declarations
-function dsp<S = undefined, T extends string = string>(kernel: DspKernel<S, T>): DspKernel<S, T>;
+function dsp<S = undefined, T extends string = string, B = undefined>(kernel: DspKernel<S, T, B>): DspKernel<S, T, B>;
 ```
 
 Mono DSP written once, for `defineModule({ dsp })`.
 
 ```typescript fragment: generated from the declarations
-interface DspKernel<S = undefined, T extends string = string> {
+interface DspKernel<S = undefined, T extends string = string, B = undefined> {
   tables?: Readonly<Record<T, DspTableSpec>>;
   state?: () => S;
-  sample(io: DspIo<S, T>): void;
+  shared?: (context: { readonly sampleRate: number }) => B;
+  sample(io: DspIo<S, T, B>): void;
+  body?(io: Pick<DspIo<S, T, B>, "shared" | "outputs" | "params" | "tables" | "connected" | "report" | "sampleRate">): void;
   prelude?: string;
   options?: AudioWorkletNodeOptions;
   latency?: number;
@@ -1033,7 +1073,9 @@ interface DspKernel<S = undefined, T extends string = string> {
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tables`     | Blocks of data the kernel reads, by name, shared by every voice: a wavetable, an impulse response, a curve. Read them with `io.tables.<name>`; replace one while the module plays with `module.tables.<name>.set(data)`, which crossfades. `module.reset()` leaves the content as it is.                            |
 | `state`      | Makes the state of one voice. Called once per voice when the module is built and again for a voice that is reset. Default: no state.                                                                                                                                                                                |
+| `shared`     | Makes one object per module instance at construction and on reset. With shared or body, active voices run in index order at each frame before the next frame begins.                                                                                                                                                |
 | `sample()`   | Runs once per sample frame for each active voice. Read `inputs` and `params`, write every key of `outputs`.                                                                                                                                                                                                         |
+| `body()`     | Runs once after all active voices at each frame. Writes the mono outputs and reads the knobs without input modulation. Changes to shared reach voices on the next frame.                                                                                                                                            |
 | `prelude`    | JavaScript source that runs in the worklet before the kernel: constants, tables and helper functions the kernel calls. The kernel functions are copied into the worklet as text, so they cannot use variables from the code around them; whatever they need besides `Math` and the other worklet globals goes here. |
 | `options`    | Extra `AudioWorkletNode` options, such as `processorOptions`. The port counts and channel counts come from the jacks.                                                                                                                                                                                               |
 | `latency`    | Processing delay in samples that delay compensation adds up. Default 0.                                                                                                                                                                                                                                             |
@@ -1042,12 +1084,13 @@ interface DspKernel<S = undefined, T extends string = string> {
 What a dsp kernel reads and writes for one sample frame of one voice.
 
 ```typescript fragment: generated from the declarations
-interface DspIo<S = undefined, T extends string = string> {
+interface DspIo<S = undefined, T extends string = string, B = undefined> {
   readonly tables: Readonly<Record<T, DspTable>>;
   readonly inputs: Readonly<Record<string, number>>;
   outputs: Record<string, number>;
   readonly params: Readonly<Record<string, number>>;
   state: S;
+  readonly shared: B;
   readonly connected: Readonly<Record<string, boolean>>;
   readonly voice: number;
   report(state: Readonly<Record<string, ReportValue>>): void;
@@ -1059,9 +1102,10 @@ interface DspIo<S = undefined, T extends string = string> {
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tables`     | The kernel's tables by name, shared by every voice. Each is the one value the voices all see: while a replace fades, every voice reads the same mix at the same frame.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `inputs`     | The module's input jacks that move no param, by jack name: this voice's sample. A jack without a cable reads 0. A mono jack reads the same value on every voice.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `outputs`    | The module's output jacks, by jack name: write each one. A mono output takes voice 1's value.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `outputs`    | The module's output jacks, by jack name: write each one. A mono output takes the first voice's value unless the kernel has a body.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `params`     | The module's params, by param name, as this voice sees them: the knob value, plus what the control inputs that `moves` the param add (`depth` per unit) and times `2^(octaves * signal)` for an octave depth. A choice is its index in `choices`; a toggle is 0 or 1. Not clamped to the param's `min` and `max`.                                                                                                                                                                                                                                                                                                      |
 | `state`      | This voice's own state, the object `state()` made for it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `shared`     | The object made by shared() for this instance. Mutate its fields to pass values between voices and the body.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `connected`  | Whether a cable reaches each input jack, by jack name: `true` while a cable of a graph (a rack's, `defineGraph`, `connect`) ends on it, `false` for an unpatched jack. A `voices` jack counts a mono or a `voices` cable alike. It changes within a render quantum or two of the cable being patched or pulled (a pulled cable counts as gone at once, before its fade ends), the same for every voice, so a kernel can tell "unpatched" from "patched with silence" and fall back to its own clock.                                                                                                                   |
 | `voice`      | The index of the voice this call is for, 0 to `voices - 1`. A kernel that reports state usually does so from voice 0 only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `report()`   | Sends small state to the page: the values given become `module.state.value` (merged into what was reported before; a key keeps its value until it is reported again). Call it from `sample` whenever a value changes, such as the step a sequencer is on; a call whose values equal the last reported does nothing and costs one comparison per key, and the worklet posts at most `reportRate` times a second (default 30) and only when something changed. The state belongs to the module, not to a voice: every voice's calls write the same object. Values are numbers, strings, booleans or null; keep it small. |
@@ -1263,8 +1307,8 @@ type ConstructionOptions<T> = T extends new (context: BaseAudioContext, options?
 | `Module "<type>": table "<name>" fade must be a finite number of seconds, 0 or more; got <n>`                                                                                                  | `set` got a negative or non-finite `fade` (a `RangeError`).                                                                                                       | Pass 0 or a positive number of seconds, or omit it for 0.005.                                                  |
 | `Module "<type>": table "<name>" at must be a finite context time in seconds; got <n>`                                                                                                         | `set` got a `NaN` or infinite `at` (a `RangeError`).                                                                                                              | Pass a context time such as `context.currentTime + 0.5`, or omit it.                                           |
 | `defineModule "<type>": param "<key>" starts with "__", which dsp modules reserve for the library`                                                                                             | A param of a `dsp` module is named with a leading `__`.                                                                                                           | Rename the param.                                                                                              |
-| `defineModule "<type>": dsp <sample or state> must be a function; got <type>`                                                                                                                  | `state` or `sample` is not a function.                                                                                                                            | Pass functions.                                                                                                |
-| `defineModule "<type>": dsp <sample or state> is a native or bound function and cannot be copied into the worklet; write it as a plain function`                                               | The kernel function is bound or native, so it has no source to copy.                                                                                              | Write it as a plain function or method.                                                                        |
+| `defineModule "<type>": dsp <sample, state, shared or body> must be a function; got <type>`                                                                                                    | A kernel field is not a function.                                                                                                                                 | Pass functions.                                                                                                |
+| `defineModule "<type>": dsp <sample, state, shared or body> is a native or bound function and cannot be copied into the worklet; write it as a plain function`                                 | The kernel function is bound or native, so it has no source to copy.                                                                                              | Write it as a plain function or method.                                                                        |
 | `defineModule "<type>": the dsp kernel uses "<name>", which does not exist inside the worklet. The kernel functions are serialised into an AudioWorklet, …`                                    | The kernel uses a variable from the code around it, or the page (`window`, `performance`).                                                                        | Put constants and helpers in the kernel's `prelude` string, or inside the function.                            |
 | `defineModule "<type>": the dsp kernel does not compile as worklet code: <message>`                                                                                                            | The `prelude` or a kernel function is not valid JavaScript for the worklet.                                                                                       | Fix the syntax the message names.                                                                              |
 | `Module "<type>": voices must be a whole number from 1 to 16; got <n>`                                                                                                                         | `new Type(context, { voices })` with a count that is not an integer from 1 to 16.                                                                                 | Pass a whole number from 1 to 16.                                                                              |

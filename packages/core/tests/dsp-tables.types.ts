@@ -16,3 +16,22 @@ dsp({
     outputs.out = 0;
   },
 });
+
+// Both steps infer the same tables and shared state, but the body has no voice.
+dsp({
+  tables: { shape: { length: 8 } },
+  state: () => ({ count: 0 }),
+  shared: ({ sampleRate }) => ({ sum: 0, rate: sampleRate }),
+  sample({ state, shared, tables }) {
+    shared.sum += tables.shape.at(state.count++);
+  },
+  body(io) {
+    io.outputs.out = io.shared.sum / io.shared.rate + io.tables.shape.at(0);
+    // @ts-expect-error the body runs outside the voice loop
+    io.state.count++;
+    // @ts-expect-error the shared state has no per-voice count
+    io.shared.count++;
+    // @ts-expect-error only the declared table is available
+    io.tables.missing.at(0);
+  },
+});

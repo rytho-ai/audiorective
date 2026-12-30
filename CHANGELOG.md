@@ -13,6 +13,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ## [Unreleased]
 
+### Added
+
+- **core, plugin:** `dsp()` accepts `shared` for one object per instance and `body` for one step after all voices at each sample. The plugin compiler supports the same order for numeric kernels. Glass Drum uses it to play simultaneous hits without a block of delay or interaction between kits.
+
 ## [3.0.0-beta.2] - 2026-12-28
 
 ### Added
