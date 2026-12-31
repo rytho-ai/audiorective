@@ -17,6 +17,10 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **core, plugin:** `dsp()` accepts `shared` for one object per instance and `body` for one step after all voices at each sample. The plugin compiler supports the same order for numeric kernels. Glass Drum uses it to play simultaneous hits without a block of delay or interaction between kits.
 
+### Changed
+
+- **clock, recorder:** `RangeLoop` is documented and tested in sample frames as well as seconds. With `record({ onChunk })` it places a live take in a loop and replaces the previous pass. See "Replace a loop while recording" in `recorder.md`.
+
 ## [3.0.0-beta.2] - 2026-12-28
 
 ### Added

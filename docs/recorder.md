@@ -135,6 +135,39 @@ const media = await writer.finish(span);
 
 Use `stop({ result: "span" })` to end a streaming take early; a take with a fixed `length` needs no stop. Check `span.dropouts?.length` before treating a take as lossless. `@audiorective/daw/project` provides `AudioMediaWriter` and `Project.addAudioMediaClip` for file-backed editable clips; see [DAW project and runtime](./daw-files.md#long-audio-takes-and-media-ownership). To keep a long take as a WAV file without holding it in memory, encode each chunk with core's `encodeWavData` and put `encodeWavHeader(format, frames)` in front at the end ([recipe](./core-pcm.md#a-long-recording-written-in-pieces)).
 
+### Replace a loop while recording
+
+To record over a loop and replace the previous pass, place each chunk with a `RangeLoop` from `@audiorective/clock`. It splits a chunk where the loop repeats and leaves out the frames before the loop starts. It needs no `Clock` and no tempo.
+
+```ts
+import { RangeLoop } from "@audiorective/clock";
+import { AudioRecorder } from "@audiorective/recorder";
+
+function recordOverLoop(
+  recorder: AudioRecorder,
+  lane: Float32Array, // one mono loop, edited in place
+  options: { loopStartFrame: number; latencyFrames: number; redraw(from: number, to: number): void },
+) {
+  const loop = new RangeLoop({ start: 0, end: lane.length }, options.loopStartFrame + options.latencyFrames);
+  return recorder.record({
+    onChunk: ({ startFrame, channels: [samples] }) => {
+      for (const { when, start, end } of loop.slices(startFrame, startFrame + samples.length)) {
+        const offset = when - startFrame;
+        lane.set(samples.subarray(offset, offset + end - start), start);
+        options.redraw(start, end);
+      }
+    },
+  });
+}
+```
+
+- Create the recorder with `channels: 1`. For more channels, copy the same slices for each one.
+- Use whole frames. `loopStartFrame` is the context frame where the first pass sounds: `Math.round(when * context.sampleRate)`.
+- `latencyFrames` moves the audio earlier in the loop. To fill the end of the last pass, keep recording for that many frames after it.
+- When the loop restarts or changes length, create a new `RangeLoop`.
+- The last partial chunk is in `lane` when `stop({ result: "span" })` resolves.
+- New audio meets the previous pass without a crossfade where recording starts and stops. Fade those edges if they click.
+
 ## Keep recent audio
 
 For skip-back recording, feed an existing recorder's chunks into a fixed-size `RollingAudioBuffer`. At 48 kHz, 40 seconds of stereo history holds 1,920,000 frames, about 15 MiB. The buffer owns the copies. It does not start recording or connect audio nodes.

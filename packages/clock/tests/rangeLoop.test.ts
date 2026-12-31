@@ -24,6 +24,28 @@ describe("RangeLoop", () => {
     expect(slices[1].when).toBe(boundary);
   });
 
+  it("places blocks of sample frames exactly, across repeats and before the first pass", () => {
+    const place = (length: number, when: number, from: number, sizes: number[]) => {
+      const loop = new RangeLoop({ start: 0, end: length }, when);
+      const lane = new Array<number>(length).fill(-1);
+      let frame = from;
+      for (const size of sizes) {
+        for (const slice of loop.slices(frame, frame + size)) {
+          for (let i = 0; i < slice.end - slice.start; i++) lane[slice.start + i] = slice.when + i;
+        }
+        frame += size;
+      }
+      return lane;
+    };
+    const far = 2 ** 40;
+    expect(place(5, 100, 97, [2])).toEqual([-1, -1, -1, -1, -1]);
+    expect(place(5, 100, 97, [6])).toEqual([100, 101, 102, -1, -1]);
+    expect(place(5, 100, 103, [4])).toEqual([105, 106, -1, 103, 104]);
+    expect(place(5, 100, 98, [15])).toEqual([110, 111, 112, 108, 109]);
+    expect(place(5, 102, 103, [4])).toEqual([-1, 103, 104, 105, 106]);
+    expect(place(5, far, far + 3, [4])).toEqual([far + 5, far + 6, -1, far + 3, far + 4]);
+  });
+
   it("rejects invalid ranges and nonfinite scheduling windows", () => {
     expect(() => new RangeLoop({ start: 2, end: 2 }, 0)).toThrow(RangeError);
     expect(() => new RangeLoop({ start: 0, end: Infinity }, 0)).toThrow(RangeError);
