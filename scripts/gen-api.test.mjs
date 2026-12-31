@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clean, fill, parseSpec, pick, render, renderBlock } from "./gen-api.mjs";
+import { clean, fill, parseSpec, pick, regenerate, render, renderBlock, renderCoverage, stringEntries } from "./gen-api.mjs";
 import { loadPackage } from "./lib/entries.mjs";
 import { fixturePackage } from "./lib/fixture.mjs";
 
@@ -95,4 +95,32 @@ test("a subclass lists the params it declares as a type argument of its base, wi
 
 test("an array or tuple alias lists no member rows", () => {
   assert.doesNotMatch(render(loaded(), "Pair", null, "@audiorective/fixture"), /\| Member \|/);
+});
+
+const maps = `
+export const EDIT_OPERATION_FOR_METHOD: Readonly<Record<string, string>> = { "Project.moveClip": "moveClip" };
+export const EDIT_OPERATION_WITHOUT_METHOD: Readonly<Record<string, string>> = { addNotes: "edits notes" };
+export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
+  // a comment is not a row
+  "Project.undo": "a | b",
+};
+`;
+
+test("the coverage table has a row for every entry of the three maps, with pipes escaped", () => {
+  assert.deepEqual(renderCoverage(maps).split("\n").slice(4), [
+    "| `Project.moveClip` | `moveClip` |",
+    "| (no single method) | `addNotes`: edits notes |",
+    "| `Project.undo` | not offered: a \\| b |",
+  ]);
+});
+
+test("a coverage map that cannot be read as plain strings is an error, not a missing row", () => {
+  assert.throws(() => stringEntries(maps, "EDIT_GONE"), /EDIT_GONE is not declared/);
+  for (const entry of ["...other", "a: `x${y}`", "[key]: 'x'", "a"])
+    assert.throws(() => stringEntries(`const MAP = { ${entry} };`, "MAP"), /not a plain key with a string value/);
+});
+
+test("docs/mcp-daw.md keeps its coverage block", async () => {
+  const page = (await regenerate()).find(({ file }) => file.endsWith("mcp-daw.md"));
+  assert.match(page.after, /<!-- edit-coverage -->[\s\S]*\| `Project\.undo` +\| not offered: [\s\S]*<!-- \/edit-coverage -->/);
 });

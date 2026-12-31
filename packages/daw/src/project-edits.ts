@@ -1790,7 +1790,7 @@ export const EDIT_METHODS_NOT_OFFERED: Readonly<Record<string, string>> = {
   "ProjectSession.setAudioClip": "needs PCM audio, which JSON cannot carry",
   "Project.applyEdits": "is the tool itself",
   "Project.edit": "groups code callbacks; `apply_edits` groups JSON operations",
-  "Project.undo": "history control, not an edit; the person's Undo undoes an agent's step",
+  "Project.undo": "the separate `undo` tool does this, only with `author`; the person's Undo still undoes an agent's step",
   "Project.redo": "history control, not an edit",
   "Project.clearHistory": "history control, not an edit",
   "Project.setTrackSendGain":
