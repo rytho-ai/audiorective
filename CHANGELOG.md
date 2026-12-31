@@ -25,6 +25,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **daw-studio:** A mix export keeps MIDI notes that are held for longer than a few seconds, and reports the loudness of the whole file. It renders in one pass, so the dialog shows the elapsed time instead of a percentage.
 - **daw-studio:** Filter Q and the equalizer's knobs follow their automation during playback. Cancelling a count-in stops its clicks. A MIDI take recorded into a Session slot uses the recording latency setting.
+- **daw-studio:** The Devices panel opens 44 px lower, so the arrangement above it has the room it had before the skin bar.
 - **skiff-rack:** A recording stops by itself just before a WAV file is full, where the take was lost.
 - **glass-bass, glass-singer, MIDI demo:** The sustain pedal of a MIDI keyboard works, and unplugging the keyboard ends the notes it held.
 - **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
