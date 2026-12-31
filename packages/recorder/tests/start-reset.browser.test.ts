@@ -24,7 +24,9 @@ async function rig() {
 test("a transport start cancels a pending quantized take with AbortError and no error", async () => {
   const { clock, recorder, close } = await rig();
   try {
-    clock.start();
+    // At 1 bpm from beat 1 the next bar line is minutes away, so a stalled page cannot let the capture begin before the restart.
+    clock.bpm.$(1);
+    clock.start(undefined, 1);
     const take = recorder.record({ quantize: "1m", length: 0.05 });
     void take.catch(() => {});
     expect(recorder.cells.startsAt.value).not.toBeNull();

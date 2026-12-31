@@ -27,8 +27,9 @@ test.each([false, true])("late native capture reports its actual first-frame bea
               plannedBeat = beat - 0.5; // length "8n" is half a beat.
               const plannedTime = handle.timeline.beatToTime(plannedBeat);
               // Deterministic main-thread work after planning, before the real native graph exists.
-              const until = performance.now() + Math.max(0, (plannedTime - context.currentTime) * 1000) + 60;
-              while (performance.now() < until) {
+              // The audio clock can stand still just after a resume, so the wait is on it; the page-time limit only ends a hung test.
+              const giveUp = performance.now() + 5_000;
+              while (context.currentTime < plannedTime + 0.06 && performance.now() < giveUp) {
                 /* test-only delay; native audio clock keeps advancing */
               }
             }
