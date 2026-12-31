@@ -1,7 +1,7 @@
 export type LoopRange = Readonly<{
-  /** Inclusive source boundary in seconds; must be finite and nonnegative. */
+  /** Inclusive source boundary in seconds or sample frames; must be finite and nonnegative. */
   start: number;
-  /** Exclusive source boundary in seconds; must be finite and greater than start. */
+  /** Exclusive source boundary in seconds or sample frames; must be finite and greater than start. */
   end: number;
 }>;
 
@@ -9,24 +9,27 @@ export type LoopRange = Readonly<{
 export type LoopSlice = Readonly<{
   /** Zero-based loop pass; increases as the unwrapped beat axis advances. */
   cycle: number;
-  /** Inclusive source boundary of this slice, in seconds. */
+  /** Inclusive source boundary of this slice, in the loop's unit. */
   start: number;
-  /** Exclusive source boundary of this slice, in seconds. */
+  /** Exclusive source boundary of this slice, in the loop's unit. */
   end: number;
-  /** Absolute AudioContext seconds corresponding to this slice's first beat. */
+  /** Absolute audio-context position of this slice's start, in the loop's unit. */
   when: number;
 }>;
 
-/** Map one shared source interval onto a continuously advancing audio clock. */
+/**
+ * Map one shared source interval onto a continuously advancing audio clock.
+ * `range`, `when` and the `slices()` window share one unit: seconds, or sample frames. Whole frames keep every boundary exact.
+ */
 export class RangeLoop {
-  /** The source interval `[start, end)` in the caller's unit (beats or seconds) that repeats. */
+  /** The source interval `[start, end)` that repeats, in seconds or sample frames. */
   readonly range: LoopRange;
-  /** Length of `range` (`end - start`), in the range's unit. */
+  /** Length of `range` (`end - start`), in the loop's unit. */
   readonly duration: number;
 
   constructor(
     range: LoopRange,
-    /** Audio-context time in seconds at which `range.start` sounds for the first pass. */
+    /** Absolute audio-context position at which `range.start` sounds for the first pass, in the loop's unit. */
     readonly when: number,
   ) {
     this.duration = range.end - range.start;
@@ -43,7 +46,7 @@ export class RangeLoop {
     this.range = Object.freeze({ start: range.start, end: range.end });
   }
 
-  /** Split the supplied scheduling window at repeat boundaries without moving the transport. */
+  /** Split the window `[audioStart, audioEnd)` at repeat boundaries, leaving out what comes before `when`. It does not move the transport. */
   *slices(audioStart: number, audioEnd: number): IterableIterator<LoopSlice> {
     if (!Number.isFinite(audioStart) || !Number.isFinite(audioEnd)) throw new RangeError("RangeLoop window needs finite audio seconds.");
     const from = Math.max(audioStart, this.when);
