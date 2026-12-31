@@ -28,26 +28,43 @@ export class OutputCapture {
     this.recorder = new AudioRecorder(this.engine.ctx, { channels: 2 });
     out.connect(this.recorder);
     this.pending = this.recorder.record();
+    const rec = this.recorder;
+    let failed = false;
+    try {
+      // `cells.state` leaves "armed" when the worklet has begun capturing
+      await Promise.race([
+        this.pending,
+        new Promise<void>((resolve) => {
+          const tick = () => (failed || rec.cells.state.value === "recording" ? resolve() : setTimeout(tick, 10));
+          tick();
+        }),
+      ]);
+    } catch (e) {
+      failed = true;
+      this.release(rec);
+      throw e;
+    }
     this.pending.catch(() => {});
-    // `cells.state` leaves "armed" when the worklet has begun capturing
-    await new Promise<void>((resolve) => {
-      const rec = this.recorder!;
-      const tick = () => (rec.cells.state.value === "recording" ? resolve() : setTimeout(tick, 10));
-      tick();
-    });
   }
 
   async stop(): Promise<RecordedAudio> {
     const rec = this.recorder;
     if (!rec) throw new Error("not recording");
     const take = await rec.stop();
+    this.release(rec);
+    return take;
+  }
+
+  private release(rec: AudioRecorder): void {
     this.out?.disconnect(rec);
     rec.dispose();
     this.recorder = null;
     this.out = null;
-    return take;
   }
 }
+
+const WAV_FORMAT = { channelCount: 2, bitDepth: 24 } as const;
+const MAX_WAV_FRAMES = Math.floor((0xffffffff - 36) / (WAV_FORMAT.channelCount * (WAV_FORMAT.bitDepth / 8)));
 
 /** what the Record button leaves behind */
 export interface WavTake {
@@ -64,6 +81,7 @@ export interface WavTake {
  * The toolbar's Record: the OUT module's output (after the limiter, what is heard) streamed into a 24-bit stereo WAV in pieces,
  * the recipe of core.md "A long recording, written in pieces": each chunk of the package `AudioRecorder` becomes a Blob as it arrives,
  * and the 44-byte header goes in front at the end. Nothing holds float PCM, so a long take costs no heap.
+ * A WAV holds under 4 GiB: `onFull` is called one second before that (about 4 h at 48 kHz), and frames past the limit are left out.
  */
 export class WavRecording {
   private recorder: AudioRecorder | null = null;
@@ -77,7 +95,13 @@ export class WavRecording {
   /** an error from the writer or the recorder, as text */
   error: string | null = null;
 
-  constructor(private readonly engine: RackEngine) {}
+  /** called once per take when the file is nearly full; the owner stops the take */
+  onFull: (() => void) | null = null;
+
+  constructor(
+    private readonly engine: RackEngine,
+    private readonly maxFrames = MAX_WAV_FRAMES,
+  ) {}
 
   get recording() {
     return this.recorder !== null;
@@ -106,14 +130,23 @@ export class WavRecording {
     this.parts = [];
     this._frames = 0;
     const rec = new AudioRecorder(this.engine.ctx, { channels: 2 });
-    const format = { sampleRate: this.engine.ctx.sampleRate, channelCount: 2, bitDepth: 24 } as const;
+    const format = { ...WAV_FORMAT, sampleRate: this.engine.ctx.sampleRate };
+    let full = false;
     this.recorder = rec;
     this.out = out;
     out.connect(rec);
     this.pending = rec.record({
       onChunk: (chunk) => {
-        this.parts.push(new Blob([encodeWavData({ sampleRate: format.sampleRate, channels: chunk.channels }, format)]));
-        this._frames += chunk.channels[0]!.length;
+        const frames = Math.min(chunk.channels[0]!.length, this.maxFrames - this._frames);
+        if (frames > 0) {
+          const channels = chunk.channels.map((channel) => channel.subarray(0, frames));
+          this.parts.push(new Blob([encodeWavData({ sampleRate: format.sampleRate, channels }, format)]));
+          this._frames += frames;
+        }
+        if (!full && this._frames >= this.maxFrames - format.sampleRate) {
+          full = true;
+          this.onFull?.();
+        }
       },
     });
     this.pending.catch((e) => {
@@ -132,9 +165,8 @@ export class WavRecording {
     const sampleRate = this.engine.ctx.sampleRate;
     try {
       const span = await rec.stop({ result: "span" });
-      const frames = span.endFrame - span.startFrame;
-      const format = { sampleRate, channelCount: 2, bitDepth: 24 } as const;
-      const blob = new Blob([encodeWavHeader(format, this._frames), ...this.parts], { type: "audio/wav" });
+      const frames = this._frames;
+      const blob = new Blob([encodeWavHeader({ ...WAV_FORMAT, sampleRate }, frames), ...this.parts], { type: "audio/wav" });
       const dropouts = (span.dropouts ?? []).reduce((n, d) => n + (d.endFrame - d.startFrame), 0);
       this.last = { blob, frames, seconds: frames / sampleRate, sampleRate, span, dropouts };
       return this.last;

@@ -66,7 +66,6 @@ Press **Play** to loop the drum stems, or hit the pads to trigger drum sounds. T
 | `audio/engine.ts`          | `createEngine` + `createEngineContext` — owns the AudioContext and engine-toggle logic                                    |
 | `audio/exportBars.ts`      | `exportBars` function and settings serialization; calls `renderOffline`                                                   |
 | `audio/impulseResponse.ts` | Procedurally generated reverb IR (exponential noise decay, no asset)                                                      |
-| `audio/wavEncode.ts`       | Browser WAV encoder for the export output                                                                                 |
 | `FxChainApp.tsx`           | Astro island entry — mounts the app on `/showroom/fx-chain`                                                               |
 | `audio/fxParams.ts`        | Per-pedal binding: wet, the two knob params, and the "on" level                                                           |
 | `ui/`                      | Pedalboard UI (`App`, `Pedal`, `Knob`, `AddMenu`, `EngineSwitch`, `pedals.ts` ranges) reading the chain via `useEngine()` |

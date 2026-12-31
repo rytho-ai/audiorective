@@ -1,6 +1,6 @@
 /** Singing by hand: pressing a singer, the keys on the page, the computer's keyboard and outside MIDI. All end as one note of one singer. */
 import * as THREE from "three";
-import { MidiInputs } from "@audiorective/midi/web";
+import { MidiKeyboard } from "@audiorective/midi/web";
 import type { Stage } from "../../glass-kit/src/stage";
 import type { Performer } from "./performer";
 import type { Body, Vowel } from "./voice/singer.js";
@@ -172,16 +172,29 @@ export function installInput(h: Hands) {
 }
 
 /** Every MIDI keyboard sings with the chosen singer. Call from a click. */
-export async function openMidi(input: Input, changed: (inputs: number) => void): Promise<void> {
-  const midi = await MidiInputs.open(), sounding = new Map<number, { midi: number; who: Body }>(); // prettier-ignore
-  midi.addEventListener("midimessage", (e) => {
-    const [status = 0, note = 0, velocity = 0] = e.data, kind = status & 0xf0, old = sounding.get(note); // prettier-ignore
-    if (kind !== 0x90 && kind !== 0x80) return;
-    if (kind === 0x90 && velocity) { const who = input.singer(); sounding.set(note, { midi: input.press(note, velocity / 127, who), who }); } // prettier-ignore
-    if (old) input.lift(old.midi, old.who);
-    if ((kind === 0x80 || !velocity) && old) sounding.delete(note);
+export async function openMidi(
+  context: BaseAudioContext,
+  input: Pick<Input, "press" | "lift" | "singer">,
+  changed: (inputs: number) => void,
+  access?: MIDIAccess,
+): Promise<void> {
+  const sounding = new Map<number, { midi: number; who: Body }>();
+  const midi = await MidiKeyboard.open(context, {
+    access,
+    instrument: {
+      noteOn(note, { velocity = 1 } = {}) {
+        const old = sounding.get(note);
+        const who = input.singer();
+        sounding.set(note, { midi: input.press(note, velocity, who), who });
+        if (old) input.lift(old.midi, old.who);
+      },
+      noteOff(note) {
+        const old = sounding.get(note);
+        if (!old) return;
+        sounding.delete(note);
+        input.lift(old.midi, old.who);
+      },
+    },
   });
-  const count = () => changed(midi.inputs.value.length);
-  midi.addEventListener("statechange", count);
-  count();
+  midi.inputs.subscribe((list) => changed(list.length), { immediate: true });
 }

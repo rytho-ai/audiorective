@@ -4,7 +4,7 @@ import { settings } from "../../settings";
 import { recordPhase } from "../record/state";
 
 /** Sounds one click of the metronome or the count-in at an audio time, with the volume and accent from the settings. */
-export function click(ctx: AudioContext, when: number, accent: boolean): void {
+export function click(ctx: AudioContext, when: number, accent: boolean): () => void {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   const t = Math.max(when, ctx.currentTime);
@@ -17,6 +17,7 @@ export function click(ctx: AudioContext, when: number, accent: boolean): void {
   osc.connect(gain).connect(ctx.destination);
   osc.start(t);
   osc.stop(t + 0.06);
+  return () => osc.disconnect();
 }
 
 /**

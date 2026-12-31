@@ -1,3 +1,4 @@
+import { timeMapOf } from "@audiorective/core";
 import { Clock } from "@audiorective/clock";
 import {
   ac,
@@ -350,7 +351,7 @@ mount({
           c.restore();
         }
         if (rubber) dot(rubber.x, rubber.y, width, "#fffdf9aa", "#704938", 1.5);
-        const head = xOf(transport.beat);
+        const head = xOf(max(0, transport.timeline.timeToBeat(timeMapOf(ac).heard)));
         line(head, 0, head, 500, "#be3c31", 1.3);
         for (const { s, y } of crossings(head)) dot(head, y, 6, "#fffbea", s.col, 2);
         info(grab ? Math.round(hz(grab.n)) + " Hz" : tracks.length + " strokes");

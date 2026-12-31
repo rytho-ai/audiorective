@@ -76,3 +76,54 @@ test("the showroom records, edits and auditions one take with its pedal messages
     vi.restoreAllMocks();
   }
 });
+
+test("a MIDI keyboard plays live with its pedal, and unplugging it ends the held note", async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "requestMIDIAccess");
+  const input = Object.assign(new EventTarget(), {
+    id: "keyboard",
+    name: "Test keyboard",
+    state: "connected",
+    open: async () => input,
+    close: async () => input,
+  });
+  const access = Object.assign(new EventTarget(), { inputs: new Map([[input.id, input]]) });
+  Object.defineProperty(navigator, "requestMIDIAccess", { configurable: true, value: async () => access });
+  const root = document.createElement("div");
+  document.body.append(root);
+  const log: string[] = [];
+  const app = mountMidiApp(root, {
+    context: { currentTime: 0 } as AudioContext,
+    output: {} as AudioNode,
+    makeAuditioner: () => ({
+      loop: false,
+      noteOn: (pitch) => void log.push(`on ${pitch}`),
+      noteOff: (pitch) => void log.push(`off ${pitch}`),
+      async play() {},
+      pause() {},
+      seek() {},
+      position: 0,
+      isPlaying: false,
+      dispose() {},
+    }),
+  });
+  const emit = (...data: number[]) => input.dispatchEvent(Object.assign(new Event("midimessage"), { data: new Uint8Array(data) }));
+  try {
+    root.querySelector<HTMLButtonElement>('[data-control="midi-access"]')!.click();
+    await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('[data-control="record"]')?.disabled).toBe(false));
+    emit(0xb0, 64, 127);
+    emit(0x90, 60, 90);
+    emit(0x80, 60, 0);
+    expect(log).toEqual(["on 60"]);
+    emit(0xb0, 64, 0);
+    expect(log).toEqual(["on 60", "off 60"]);
+    emit(0x90, 62, 90);
+    input.state = "disconnected";
+    access.dispatchEvent(new Event("statechange"));
+    expect(log).toEqual(["on 60", "off 60", "on 62", "off 62"]);
+  } finally {
+    app.dispose();
+    root.remove();
+    if (previous) Object.defineProperty(navigator, "requestMIDIAccess", previous);
+    else Reflect.deleteProperty(navigator, "requestMIDIAccess");
+  }
+});

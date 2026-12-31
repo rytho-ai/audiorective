@@ -456,17 +456,12 @@ export function mountStart(app: App, io: FileIo): StartScreen {
       }
       const status = tile.querySelector<HTMLElement>('[data-role="preview-status"]')!;
       const meta = tile.querySelector<HTMLElement>('[data-role="recipe-meta"]')!;
-      const text = busy
-        ? t("start.preview.pending", { pct: Math.round(st.progress * 100) })
-        : st.state === "failed"
-          ? t("start.preview.failed", { message: st.message ?? "" })
-          : "";
+      const text = busy ? t("start.preview.pending") : st.state === "failed" ? t("start.preview.failed", { message: st.message ?? "" }) : "";
       status.hidden = !text;
       status.textContent = text;
       status.classList.toggle("error", st.state === "failed");
       status.setAttribute("role", st.state === "failed" ? "alert" : "status");
       meta.hidden = !!text;
-      tile.dataset.progress = busy ? st.progress.toFixed(2) : "";
       const ph = tile.querySelector<HTMLElement>('[data-role="playhead"]');
       if (ph) {
         ph.style.display = on ? "block" : "none";

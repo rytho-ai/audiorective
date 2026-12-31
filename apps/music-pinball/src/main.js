@@ -463,7 +463,8 @@ function roll() {
   pen.globalAlpha = 1;
   if (takes.length) {
     pen.fillStyle = active ? "#ff7960" : "#fffbe4";
-    pen.fillRect(57 + 144 * phase(transport.beat), 0, 3, 180);
+    const heard = Math.max(0, transport.timeline.timeToBeat(timeMapOf(ac).heard));
+    pen.fillRect(57 + 144 * phase(heard), 0, 3, 180);
   }
   const text = building
     ? ports().length % 2

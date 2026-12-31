@@ -1,9 +1,8 @@
-import { renderOffline } from "@audiorective/core";
+import { encodeWav, renderOffline } from "@audiorective/core";
 import type { PitchShiftEngine } from "@audiorective/effects";
 import { createDrumKit } from "../../sequencer/audio/drumKit";
 import { FxChain, type InsertKey } from "./FxChain";
 import { FX, FX_KEYS, type FxKey } from "./fxParams";
-import { encodeWav } from "./wavEncode";
 
 export interface ChainSettings {
   engine: PitchShiftEngine;
@@ -42,5 +41,6 @@ export async function exportBars(bars: number, bpm: number, settings: ChainSetti
     if (loop) chain.play(0);
     chain.scheduleBars(bars, bpm, 0);
   });
-  return encodeWav(buffer);
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
+  return encodeWav({ sampleRate: buffer.sampleRate, channels }, { bitDepth: 16 });
 }

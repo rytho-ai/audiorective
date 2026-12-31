@@ -5,15 +5,13 @@
 import { duckerEffect } from "../views/devices/ducker";
 import { Workspace } from "@audiorective/daw/runtime";
 import type { App } from "../app";
-import { renderMixChunked } from "../io/export";
+import { renderMix } from "../io/export";
 import { buildRecipe, recipeById, type RecipeId } from "./recipes";
 
 export type PreviewState = "idle" | "pending" | "playing" | "failed";
 
 export interface PreviewStatus {
   state: PreviewState;
-  /** 0..1 while pending. */
-  progress: number;
   /** Playhead 0..1 of the recipe's length while playing. */
   position: number;
   message?: string;
@@ -35,7 +33,7 @@ export function createPreview(app: App): Preview {
   const listeners = new Set<() => void>();
   const failed = new Map<string, string>();
   let wanted: RecipeId | null = null; // the recipe the person last pressed
-  let pending: { id: RecipeId; progress: number; abort: AbortController } | null = null;
+  let pending: { id: RecipeId; abort: AbortController } | null = null;
   let playing: { id: RecipeId; src: AudioBufferSourceNode; t0: number; seconds: number; gain: GainNode } | null = null;
   let raf = 0;
   const analyser = app.ctx.createAnalyser();
@@ -54,7 +52,7 @@ export function createPreview(app: App): Preview {
     },
   };
 
-  async function render(id: RecipeId, signal: AbortSignal, onProgress: (f: number) => void): Promise<AudioBuffer> {
+  async function render(id: RecipeId, signal: AbortSignal): Promise<AudioBuffer> {
     const cached = cache.get(id);
     if (cached) return cached;
     const spec = recipeById(id)!;
@@ -62,7 +60,7 @@ export function createPreview(app: App): Preview {
     // a render workspace of its own: no destination, so nothing is heard while it renders and the open song is untouched
     const ws = await Workspace.create(app.ctx, project, { ownsProject: true, effects: [duckerEffect] });
     try {
-      const r = await renderMixChunked({ ws, project }, { startBeat: 0, endBeat: (spec.bars + TAIL_BARS) * 4 }, { signal, onProgress });
+      const r = await renderMix({ ws, project }, { startBeat: 0, endBeat: (spec.bars + TAIL_BARS) * 4 }, signal);
       if (!("audio" in r)) throw new Error("the recipe changed while it rendered");
       const { channels, sampleRate } = r.audio;
       const out = app.ctx.createBuffer(channels.length, channels[0]!.length, sampleRate);
@@ -106,15 +104,10 @@ export function createPreview(app: App): Preview {
     failed.delete(id);
     void app.ctx.resume(); // inside the click: the browser allows sound now
     const abort = new AbortController();
-    pending = { id, progress: 0, abort };
+    pending = { id, abort };
     emit();
     try {
-      const buffer = await render(id, abort.signal, (f) => {
-        if (pending?.abort === abort) {
-          pending.progress = f;
-          emit();
-        }
-      });
+      const buffer = await render(id, abort.signal);
       if (wanted !== id || abort.signal.aborted) return; // another recipe was pressed, or stop
       pending = null;
       const src = app.ctx.createBufferSource();
@@ -144,12 +137,12 @@ export function createPreview(app: App): Preview {
     status(id) {
       if (playing?.id === id) {
         const position = Math.min(1, Math.max(0, (app.ctx.currentTime - playing.t0) / playing.seconds));
-        return { state: "playing", progress: 1, position };
+        return { state: "playing", position };
       }
-      if (pending?.id === id) return { state: "pending", progress: pending.progress, position: 0 };
+      if (pending?.id === id) return { state: "pending", position: 0 };
       const message = failed.get(id);
-      if (message !== undefined) return { state: "failed", progress: 0, position: 0, message };
-      return { state: "idle", progress: 0, position: 0 };
+      if (message !== undefined) return { state: "failed", position: 0, message };
+      return { state: "idle", position: 0 };
     },
     toggle(id) {
       if (playing?.id === id || pending?.id === id) stop();

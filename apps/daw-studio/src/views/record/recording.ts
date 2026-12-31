@@ -172,12 +172,14 @@ function build(app: App): Recording {
       const { currentTime, sampleRate } = app.ctx;
       // On a whole frame, so the recorder and the transport begin on the same sample.
       const end = Math.ceil((currentTime + 0.12 + (bars * p.meterMap.barBeatsAt(startBeat) * 60) / bpm) * sampleRate) / sampleRate;
-      for (const { when, downbeat } of countInClicks(ws.transport.bars, startBeat, { when: end, bpm, bars })) click(app.ctx, when, downbeat);
-      let cancelled = false;
-      countInCancel = () => (cancelled = true);
+      const clicks = [...countInClicks(ws.transport.bars, startBeat, { when: end, bpm, bars })].map(({ when, downbeat }) =>
+        click(app.ctx, when, downbeat),
+      );
+      const cancel = new Promise<boolean>((resolve) => (countInCancel = () => resolve(true)));
       // Wake up early and let the audio clock place the start exactly where the count-in ends.
-      await sleep((end - app.ctx.currentTime) * 1000 - START_MARGIN_MS);
+      const cancelled = await Promise.race([cancel, sleep((end - app.ctx.currentTime) * 1000 - START_MARGIN_MS).then(() => false)]);
       countInCancel = null;
+      if (cancelled) for (const silence of clicks) silence();
       if (cancelled) return false;
       await ws.play({ at: end });
       return true;

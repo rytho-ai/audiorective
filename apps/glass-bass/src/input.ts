@@ -1,6 +1,6 @@
 /** Playing by hand: the pointer on the strings, the computer keyboard and outside MIDI. Each ends as a note on a string. */
 import * as THREE from "three";
-import { MidiInputs } from "@audiorective/midi/web";
+import { MidiKeyboard } from "@audiorective/midi/web";
 import { fretX, stringY, FRET_COUNT, SCALE, type Bass } from "./bass";
 import { OPEN } from "./bass-model.js";
 import { place } from "./fingering";
@@ -125,27 +125,29 @@ export function installInput(canvas: HTMLCanvasElement, camera: THREE.Camera, ba
 }
 
 /** Every MIDI keyboard or controller: each note goes to the string and fret nearest the hand. Call from a click. */
-export async function openMidi(hands: Hands, changed: (inputs: number) => void) {
-  const midi = await MidiInputs.open();
+export async function openMidi(context: BaseAudioContext, hands: Hands, changed: (inputs: number) => void, access?: MIDIAccess) {
   const sounding = new Map<number, { string: number; fret: number }>();
-  midi.addEventListener("midimessage", (e) => {
-    const [status = 0, note = 0, velocity = 0] = e.data;
-    const kind = status & 0xf0;
-    if (kind !== 0x90 && kind !== 0x80) return;
+  const noteOff = (note: number) => {
     const old = sounding.get(note);
-    if (old) {
-      sounding.delete(note);
-      hands.lift(old.string, old.fret);
-    }
-    if (kind !== 0x90 || !velocity) return;
-    // fold what a bass cannot reach into its range by octaves
-    let m = note;
-    while (m < OPEN[0]!) m += 12;
-    while (m > OPEN[3]! + FRET_COUNT) m -= 12;
-    const s = place(m, hands.position(), new Set([...sounding.values()].map((x) => x.string)));
-    sounding.set(note, s);
-    hands.press(s.string, s.fret, velocity / 127, true);
+    if (!old) return;
+    sounding.delete(note);
+    hands.lift(old.string, old.fret);
+  };
+  const midi = await MidiKeyboard.open(context, {
+    access,
+    instrument: {
+      noteOn(note, { velocity = 1 } = {}) {
+        noteOff(note);
+        // fold what a bass cannot reach into its range by octaves
+        let m = note;
+        while (m < OPEN[0]!) m += 12;
+        while (m > OPEN[3]! + FRET_COUNT) m -= 12;
+        const s = place(m, hands.position(), new Set([...sounding.values()].map((x) => x.string)));
+        sounding.set(note, s);
+        hands.press(s.string, s.fret, velocity, true);
+      },
+      noteOff,
+    },
   });
-  changed(midi.inputs.value.length);
-  midi.inputs.subscribe((list) => changed(list.length));
+  midi.inputs.subscribe((list) => changed(list.length), { immediate: true });
 }
