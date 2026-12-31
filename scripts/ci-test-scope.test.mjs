@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -127,6 +127,24 @@ test("the decision follows the files", () => {
   assert.deepEqual([decision.all, decision.dirs], [false, ["packages/core"]]);
   assert.equal(decide(["pnpm-lock.yaml"], () => ({ base: lock(), head: lock({ settings: "autoInstallPeers: false" }) })).all, true);
   assert.equal(decide(["pnpm-lock.yaml"], () => ({ base: lock(), head: lock() })).all, false);
+});
+
+test("a plug-in bundle of the studio selects packages/daw, whose tests load it", () => {
+  const workspaces = ["apps/daw-studio", "packages/daw"];
+  const scope = (file) => decide([file], undefined, workspaces).dirs;
+  assert.deepEqual(scope("apps/daw-studio/src/main.ts"), ["apps/daw-studio"]);
+
+  const tests = new URL("../packages/daw/tests/", import.meta.url);
+  const loaded = new Set();
+  for (const name of readdirSync(tests, { recursive: true })) {
+    if (!name.endsWith(".ts")) continue;
+    for (const [, path] of readFileSync(new URL(name, tests), "utf8").matchAll(/"(?:\.\.\/)+(apps\/[^"]+)"/g)) loaded.add(path);
+  }
+  assert.ok(loaded.size > 0);
+  for (const bundle of loaded) {
+    assert.ok(existsSync(new URL(`../${bundle}`, import.meta.url)), bundle);
+    assert.deepEqual(scope(`${bundle}/module.wasm`), workspaces, bundle);
+  }
 });
 
 const script = fileURLToPath(new URL("./ci-test-scope.mjs", import.meta.url));

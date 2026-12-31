@@ -4,7 +4,7 @@
 //   node scripts/ci-test-scope.mjs --base <rev> [--dry-run]
 //
 // Without `--base` every package is tested. With it, only committed changes between the base and HEAD determine the scope.
-// Changes inside a workspace select it and its dependents. Shared files under apps/ or packages/ select every package.
+// Changes inside a workspace select it and its dependents, plus the workspaces READ_BY names for the file. Shared files under apps/ or packages/ select every package.
 // A lockfile change selects workspaces whose resolved dependencies changed and their dependents.
 // Docs, check tooling and lint settings alone need no package tests. Other changes select every package.
 //
@@ -30,6 +30,12 @@ const TOOLING = /^scripts\/(check-[^/]+|gen-api(\.test)?\.mjs|ci-test-scope(\.te
 const INERT_ROOT = /^(\.editorconfig|\.gitignore|\.oxlintrc\.json|\.prettierignore|\.prettierrc|lefthook\.yml|LICENSE)$/;
 
 const LOCKFILE = "pnpm-lock.yaml";
+
+/** Files whose reader is a workspace that does not depend on their owner, so the dependents filter cannot find it. */
+const READ_BY = [
+  // Browser tests load these plug-in bundles through /@fs URLs.
+  { files: "apps/daw-studio/public/plugin/", reader: "packages/daw" },
+];
 
 /** @returns {"scoped" | "nothing" | "lockfile" | "everything"} */
 export function classify(file) {
@@ -174,6 +180,11 @@ export function decide(changed, lockfiles, workspaces) {
     dirs.add(owner);
   }
   if (dirs.size) reasons.push(`Changed workspaces: ${[...dirs].join(", ")}`);
+  for (const { files, reader } of READ_BY) {
+    if (dirs.has(reader) || !changed.some((file) => file.startsWith(files))) continue;
+    dirs.add(reader);
+    reasons.push(`${reader} reads ${files}`);
+  }
   if (changed.some((file) => classify(file) === "nothing")) reasons.push("These docs, tooling or configuration files do not affect package tests");
   if (changed.includes(LOCKFILE)) {
     const { base, head } = lockfiles();

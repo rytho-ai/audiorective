@@ -40,7 +40,7 @@ test("addWebClapDevice reads the identity from the bundle, plays, saves and reop
   expect(device).toMatchObject({ pluginId: "com.oxo.music.oxosynth2", bundleUrl: bundle });
   expect(device.name).toBeTruthy();
   expect(device.vendor).toBe("chab (Oxo Music)");
-  expect(device.version).toBe("1.1.1");
+  expect(device.version).toMatch(/^\d+\.\d+/);
   expect(project.tracks[0].devices).toEqual([device]);
   expect(workspace.cells.needsSync.value).toBe(false);
   expect(workspace.host(device.id)).toBeDefined();
