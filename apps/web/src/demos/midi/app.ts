@@ -1,5 +1,5 @@
 /** MIDI demo: one piano roll over a MIDI clip, a playable keyboard that records into it, caller-owned audition, and an optional take from a MIDI keyboard. */
-import { MidiRecorder } from "@audiorective/midi/web";
+import { MidiKeyboard, MidiRecorder } from "@audiorective/midi/web";
 import { batch, cell } from "@audiorective/core";
 import { MidiClip, midiGrid, parseMidi, type MidiPlaybackSource, type MidiTake } from "@audiorective/midi";
 import { mountPianoRoll, pianoRollModel } from "@audiorective/widgets/piano-roll";
@@ -164,7 +164,7 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
       cancelRecording();
       status.textContent = "MIDI input disconnected; take discarded.";
     }
-    for (const input of inputs) listenTo(input);
+    for (const input of inputs) openInput(input);
     const connected = !!midiAccess;
     control("midi-access").hidden = connected;
     for (const name of ["midi-input", "record", "stop-record", "cancel-record"]) control(name).hidden = !connected;
@@ -189,6 +189,8 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
       if (!midiAccess) {
         midiAccess = access;
         access.addEventListener("statechange", refreshInputs, { signal: events.signal });
+        await MidiKeyboard.open(deps.context, { instrument, access, signal: events.signal });
+        if (dead) return;
       }
     }
     refreshInputs();
@@ -340,22 +342,14 @@ export function mountMidiApp(root: HTMLElement, deps: Dependencies): MidiApp {
     status.textContent = "Cleared.";
   }
   /** MIDI keyboard keys feed the same keys as the on-screen ones (not while a take is being recorded). */
-  const attached = new Set<MIDIInput>();
-  function listenTo(input: MIDIInput) {
-    if (attached.has(input)) return;
-    attached.add(input);
-    input.addEventListener(
-      "midimessage",
-      (event) => {
-        if (recorder || startingRecord || dead) return;
-        const data = (event as MIDIMessageEvent).data;
-        if (!data || data.length < 3) return;
-        const kind = data[0] & 0xf0;
-        if (kind === 0x90 && data[2] > 0) pressKey(data[1], data[2] / 127);
-        else if (kind === 0x80 || kind === 0x90) releaseKey(data[1]);
-      },
-      { signal: events.signal },
-    );
+  const instrument = {
+    noteOn(pitch: number, { velocity }: { velocity?: number } = {}) {
+      if (!recorder && !startingRecord) pressKey(pitch, velocity);
+    },
+    noteOff: releaseKey,
+  };
+  function openInput(input: MIDIInput) {
+    if (openedInputs.has(input)) return;
     openedInputs.add(input);
     void input.open().catch(() => {});
   }

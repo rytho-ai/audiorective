@@ -55,6 +55,7 @@ export const en = {
   "rec.saved": "Saved {name}: {s} s, {mb} MB, {khz} kHz stereo 24-bit.",
   "rec.saved.dropouts":
     "Saved {name}: {s} s, {mb} MB, {khz} kHz stereo 24-bit. The browser skipped {n} frames of audio while recording (silence in the file).",
+  "rec.full": "Recording stopped because a WAV file cannot be larger than 4 GB.",
   "rec.failed": "Recording failed: {why}",
   "rec.cannot": "Cannot record: {why}",
   "rec.problem": "Recording problem: {why}",

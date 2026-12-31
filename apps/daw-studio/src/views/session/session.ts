@@ -9,6 +9,7 @@ import { h, disposer } from "../../dom";
 import { t as tr, type MsgId } from "../../i18n";
 import { trackColor } from "../../colors";
 import { barStartBeat } from "../../layout";
+import { recordLatencyMs } from "../record/state";
 import { toast } from "../record/toast";
 import { attachSlider, spawn } from "../../motion";
 import { captureScenes } from "./capture";
@@ -111,7 +112,12 @@ export function mountSession(root: HTMLElement, app: App): () => void {
         toast(tr("session.rec.noNotes"));
         return;
       }
-      const notes = take.notes.map((n) => ({ pitch: n.pitch, velocity: n.velocity, start: n.start, duration: Math.max(n.duration, MIN_NOTE_BEATS) }));
+      const latencyBeats = (recordLatencyMs.value / 60_000) * app.project.tempoMap.bpmAtBeat(beat0);
+      const notes = take.notes.map((n) => {
+        const start = Math.max(0, n.start - latencyBeats);
+        const end = n.start + n.duration - latencyBeats;
+        return { pitch: n.pitch, velocity: n.velocity, start, duration: Math.max(end - start, MIN_NOTE_BEATS) };
+      });
       const track = app.project.tracks.find((t) => t.id === trackId);
       const slot = { trackId, sceneId };
       const clip = app.project.edit(

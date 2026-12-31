@@ -98,7 +98,9 @@ export function mountToolbar(
     recBtn.querySelector("span")!.textContent = on ? t("bar.rec.running", { time: fmtTime(rec.seconds) }) : t("bar.rec");
     recBtn.title = on ? t("bar.rec.stopTip") : t("bar.rec.tip");
   };
-  const stopRec = async () => {
+  let saving: Promise<void> | null = null;
+  const stopRec = (full = false) => (saving ??= saveRec(full).finally(() => (saving = null)));
+  const saveRec = async (full: boolean) => {
     if (!rec.recording) return;
     clearInterval(recTimer);
     try {
@@ -106,7 +108,8 @@ export function mountToolbar(
       const name = `${store.patch.name.replace(/[^\w.-]+/g, "-") || "rack"}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.wav`;
       download(take.blob, name);
       const info = { name, s: take.seconds.toFixed(2), mb: (take.blob.size / 1e6).toFixed(1), khz: take.sampleRate / 1000 };
-      view.say(take.dropouts ? t("rec.saved.dropouts", { ...info, n: take.dropouts }) : t("rec.saved", info), 7000);
+      const saved = take.dropouts ? t("rec.saved.dropouts", { ...info, n: take.dropouts }) : t("rec.saved", info);
+      view.say(full ? `${t("rec.full")} ${saved}` : saved, full ? 15000 : 7000);
     } catch (e) {
       view.say(t("rec.failed", { why: e instanceof Error ? e.message : String(e) }), 7000);
     }
@@ -123,11 +126,12 @@ export function mountToolbar(
     recTimer = window.setInterval(paintRec, 250);
     paintRec();
   };
+  rec.onFull = () => void stopRec(true);
   const toggleRec = () => void (rec.recording ? stopRec() : startRec());
   recBtn.addEventListener("click", toggleRec);
   recBtn.addEventListener("keydown", (e) => (e.key === " " || e.key === "Enter") && (e.preventDefault(), e.stopPropagation(), toggleRec()));
   paintRec();
-  (bar as HTMLElement & { stopRecording?: () => Promise<void> }).stopRecording = stopRec;
+  (bar as HTMLElement & { stopRecording?: () => Promise<void> }).stopRecording = () => stopRec();
 
   // CPU: the rack's worklet load as a share of the render thread; click for the per-module list, sample rate and output device
   const cpu = bar.querySelector<HTMLElement>("#tb-cpu")!;

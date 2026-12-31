@@ -23,6 +23,10 @@ export interface ControlOptions {
   scale?: "linear" | "log";
   /** Tracked read of the current value. */
   get(): number;
+  /** The value an edit starts from, when `get` can show a moving one. Default: `get`. */
+  saved?(): number;
+  /** True while `get` follows moving automation: the control then shows each value at once instead of easing to it. */
+  live?(): boolean;
   /** Direct write (heard at once, no Undo step). */
   set(value: number): void;
   format(value: number): string;
@@ -47,7 +51,7 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
       cancelAnimationFrame(raf);
       const from = display.value;
       if (target === from) return;
-      if (reduced() || lastWrite === target) {
+      if (reduced() || lastWrite === target || o.live?.()) {
         display.value = target;
         return;
       }
@@ -81,15 +85,16 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
     label: o.label,
     format: o.format,
   });
+  const saved = o.saved ?? o.get;
   let start: number | null = null;
   const begin = () => {
-    if (start === null) start = o.get();
+    if (start === null) start = saved();
   };
   const finish = () => {
     if (start === null) return;
     const from = start;
     start = null;
-    const to = o.get();
+    const to = saved();
     if (to === from) return;
     // put the pre-gesture value back directly, then record the move as one edit
     o.set(from);
@@ -110,7 +115,7 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
   host.addEventListener("keyup", finish, true);
   const dbl = () => {
     if (o.reset === undefined) return;
-    const from = o.get();
+    const from = saved();
     if (from === o.reset) return;
     app.project.edit(o.undoLabel, () => o.set(o.reset!), { author: app.author });
   };

@@ -139,6 +139,7 @@ export function mountDevices(root: HTMLElement, app: App): () => void {
 
 function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () => void): () => void {
   const d = disposer();
+  const follow: Array<(playing: boolean) => void> = [];
   const project = app.project;
   const track = project.tracks.find((t) => t.id === trackId)!;
   const color = trackColor(project, trackId);
@@ -423,20 +424,8 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
       grid.append(h("div", { class: "dv-pwrap" }, cellHost, h("span", { class: "dv-plabel", text: paramLabel(row.id, row.name) })));
       const saved = () => app.ws.deviceParameters(devId).find((r) => r.id === row.id)?.value ?? row.value;
       // while playing, an automated parameter moves in the processor but not in the saved value: show the live one
-      const read = () => {
-        if (app.ws.transport.state.value !== "playing") return saved();
-        try {
-          // Workspace.mixer is private (friction row): reached by a cast, read-only
-          const mixer = (app.ws as unknown as { mixer: { tracks: Map<string, { effects: { nodes: Map<string, unknown> } }> } }).mixer;
-          const node = mixer.tracks.get(trackId)?.effects.nodes.get(slot.id) as
-            | { processor?: { params?: Record<string, { value: number }> } }
-            | undefined;
-          const live = node?.processor?.params?.[row.id]?.value;
-          return typeof live === "number" && Number.isFinite(live) ? live : saved();
-        } catch {
-          return saved();
-        }
-      };
+      const live = cell<number | undefined>(undefined);
+      follow.push((playing) => (live.value = playing ? app.ws.effectModulation(trackId, slot.id, row.id)?.base : undefined));
       const log = row.unit === "hertz" && row.min > 0;
       d.add(
         mountControl(cellHost, app, {
@@ -446,7 +435,9 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
           max: row.max,
           step: row.step ?? (row.max - row.min) / 200,
           scale: log ? "log" : "linear",
-          get: read,
+          get: () => live.value ?? saved(),
+          saved,
+          live: () => live.value !== undefined,
           set: (v) => void project.setDeviceParameter(devId, row.id, v),
           format: (v) => formatValue(row.id, row.unit, v),
           undoLabel: t("devices.fx.paramUndo", { effect: slotLabel(slot), param: paramLabel(row.id, row.name) }),
@@ -472,6 +463,15 @@ function buildPanel(host: HTMLElement, app: App, trackId: string, notReady: () =
     chain.append(card);
     observe(card, byp, slot.id);
   });
+  let raf = 0;
+  const readLive = () => {
+    const playing = app.ws.transport.state.value === "playing";
+    cancelAnimationFrame(raf);
+    for (const update of follow) untracked(() => update(playing));
+    if (playing) raf = requestAnimationFrame(readLive);
+  };
+  d.add(effect(readLive));
+  d.add(() => cancelAnimationFrame(raf));
   const monitor = outputMonitor(app, trackId, color);
   if (monitor) {
     chain.append(monitor.el);

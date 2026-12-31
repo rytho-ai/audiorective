@@ -245,7 +245,7 @@ midi.onclick = async () => {
   // asked once: a second set of ears would sing every note twice
   midi.disabled = true;
   try {
-    await openMidi(input, (n) => {
+    await openMidi(audio.context, input, (n) => {
       $("midi").textContent = n ? `MIDI on · ${n}` : "No MIDI device";
       $("midi").setAttribute("aria-pressed", String(n > 0));
     });

@@ -9,8 +9,13 @@ await run("metronome", async ({ newStudio }) => {
       const start = AudioScheduledSourceNode.prototype.start;
       OscillatorNode.prototype.start = function (when = 0) {
         const hz = this.frequency.value;
-        if (hz === 1760 || hz === 1100) window.__clicks.push({ when, accent: hz === 1760 });
+        if (hz === 1760 || hz === 1100) window.__clicks.push((this.__click = { when, accent: hz === 1760 }));
         return start.call(this, when);
+      };
+      const disconnect = AudioNode.prototype.disconnect;
+      AudioNode.prototype.disconnect = function (...args) {
+        if (this.__click) this.__click.cut = true;
+        return disconnect.apply(this, args);
       };
     },
   });
@@ -43,4 +48,16 @@ await run("metronome", async ({ newStudio }) => {
   }
   assert.ok(Math.abs(beatZero - clicks[7].when) < 0.002, "the song starts where the count-in ends");
   await page.waitForFunction(() => window.app.ws.transport.state.value !== "playing");
+
+  // ---- cancelling the count-in silences the clicks that are still to come, and the next take can start at once
+  await page.waitForFunction(() => !document.querySelector('[data-role="record"]').classList.contains("on"));
+  await page.evaluate(() => (window.__clicks.length = 0));
+  await page.locator('[data-role="record"]').click();
+  await page.waitForFunction(() => window.__clicks.length >= 7, null, { timeout: 30_000 });
+  await page.locator('[data-role="record"]').click();
+  await page.waitForTimeout(100);
+  const rest = await page.evaluate(() => window.__clicks.filter((c) => c.when > window.app.ctx.currentTime).map((c) => !!c.cut));
+  assert.ok(rest.length > 0, "the count-in was cancelled before its end");
+  assert.ok(rest.every(Boolean), `no click sounds after the cancel: ${rest}`);
+  assert.equal(await page.evaluate(() => window.app.ws.transport.state.value === "playing"), false);
 });

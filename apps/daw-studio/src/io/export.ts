@@ -1,4 +1,4 @@
-/** Export dialog: mix WAV (chunked render with real progress) and per-track stems. */
+/** Export dialog: mix WAV and per-track stems. */
 import { encodeWav, resamplePCM, type PCMData } from "@audiorective/core";
 import { renderMixRange, renderStems } from "@audiorective/daw/runtime";
 import type { App } from "../app";
@@ -6,10 +6,6 @@ import { h } from "../dom";
 import { openModal, toast } from "./toast";
 import { settings } from "../settings";
 import { t } from "../i18n";
-
-const CHUNK_BEATS = 16; // 4 bars of 4/4 per renderMixRange call
-// Without an explicit preroll every chunk re-renders back to the first MIDI clip (the default), which makes a long song quadratic.
-const PREROLL_SECONDS = 4;
 
 const safe = (s: string) => (s.trim() || t("app.untitled")).replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80);
 const db = (v: number) => (Number.isFinite(v) ? `${v.toFixed(1)} dBFS` : "-∞ dBFS");
@@ -30,72 +26,33 @@ function peakDb(pcm: PCMData): number {
   return m > 0 ? 20 * Math.log10(m) : -Infinity;
 }
 
-function concat(parts: PCMData[]): PCMData {
-  const channels = parts[0]!.channels.length;
-  const total = parts.reduce((n, p) => n + p.channels[0]!.length, 0);
-  const out = Array.from({ length: channels }, () => new Float32Array(total));
-  let at = 0;
-  for (const p of parts) {
-    for (let c = 0; c < channels; c++) out[c]!.set(p.channels[c]!, at);
-    at += p.channels[0]!.length;
-  }
-  return { channels: out, sampleRate: parts[0]!.sampleRate };
-}
-
 export interface MixResult {
   audio: PCMData;
   durationSeconds: number;
   peakDbFS: number;
-  /** Energy-weighted mean of the chunks' integrated loudness (approximation; no gating across chunks). */
   loudnessLUFS: number;
-  warnings: string[];
-  chunks: number;
+  warnings: readonly string[];
 }
 
-/** Render a beat range in 4-bar chunks, reporting progress after each chunk, and stitch the PCM. */
-export async function renderMixChunked(
+/** Renders a beat range in one pass from the start of the song, so notes and effect tails that began before the range are heard in it. */
+export async function renderMix(
   app: Pick<App, "ws" | "project">,
   range: { startBeat: number; endBeat: number },
-  opts: { signal?: AbortSignal; onProgress?: (fraction: number) => void; chunkBeats?: number } = {},
+  signal?: AbortSignal,
 ): Promise<MixResult | { status: "conflict" }> {
-  const chunk = opts.chunkBeats ?? CHUNK_BEATS;
-  const version = app.project.cells.version.value;
-  const parts: PCMData[] = [];
-  const warnings = new Set<string>();
-  let peak = -Infinity;
-  let energy = 0;
-  let frames = 0;
-  let n = 0;
-  let b = range.startBeat;
-  while (b < range.endBeat - 1e-6) {
-    let e = Math.min(b + chunk, range.endBeat);
-    if (range.endBeat - e < chunk / 4) e = range.endBeat; // fold a short remainder into this chunk
-    if (opts.signal?.aborted) throw new DOMException("cancelled", "AbortError");
-    const r = await renderMixRange(app.ws, {
-      expectedVersion: version,
-      range: { startBeat: b, endBeat: e },
-      prerollSeconds: PREROLL_SECONDS,
-      signal: opts.signal,
-    });
-    if (r.status !== "rendered") return { status: "conflict" };
-    parts.push(r.audio);
-    r.warnings?.forEach((w: string) => warnings.add(w));
-    peak = Math.max(peak, r.peakDbFS ?? -Infinity);
-    const f = r.audio.channels[0]!.length;
-    if (r.loudnessLUFS != null && Number.isFinite(r.loudnessLUFS)) energy += f * 10 ** ((r.loudnessLUFS + 0.691) / 10);
-    frames += f;
-    n++;
-    b = e;
-    opts.onProgress?.(Math.min(1, (b - range.startBeat) / (range.endBeat - range.startBeat)));
-  }
-  const audio = concat(parts);
+  const r = await renderMixRange(app.ws, {
+    expectedVersion: app.project.cells.version.value,
+    range,
+    prerollSeconds: app.project.tempoMap.beatToSeconds(range.startBeat),
+    signal,
+  });
+  if (r.status !== "rendered") return { status: "conflict" };
   return {
-    audio,
-    durationSeconds: audio.channels[0]!.length / audio.sampleRate,
-    peakDbFS: peak,
-    loudnessLUFS: energy > 0 ? -0.691 + 10 * Math.log10(energy / frames) : -Infinity,
-    warnings: [...warnings],
-    chunks: n,
+    audio: r.audio,
+    durationSeconds: r.durationSeconds,
+    peakDbFS: r.peakDbFS ?? -Infinity,
+    loudnessLUFS: r.loudnessLUFS ?? -Infinity,
+    warnings: r.warnings,
   };
 }
 
@@ -267,18 +224,17 @@ export function openExport(app: App) {
     let range: { startBeat: number; endBeat: number };
     if (rangeMode === "loop" && loopRegion()) range = { ...loopRegion()! };
     else range = { startBeat: 0, endBeat: tm.secondsToBeat(app.ws.duration + tail) };
-    const total = range.endBeat - range.startBeat;
-    setProgress(0, t("export.chunk", { n: Math.ceil(total / CHUNK_BEATS) }));
-    const r = await renderMixChunked(app, range, {
-      signal,
-      onProgress: (f) => setProgress(f, t("export.seconds", { sec: Math.round((performance.now() - t0) / 1000) })),
-    });
+    const elapsed = () => (performance.now() - t0) / 1000;
+    const showElapsed = () => setProgress(null, t("export.seconds", { sec: Math.round(elapsed()) }));
+    showElapsed();
+    const timer = window.setInterval(showElapsed, 500);
+    const r = await renderMix(app, range, signal).finally(() => clearInterval(timer));
     if ("status" in r) {
       result.hidden = false;
       result.textContent = t("export.changed");
       return;
     }
-    setProgress(1, t("export.secondsChunks", { sec: ((performance.now() - t0) / 1000).toFixed(1), n: r.chunks }));
+    setProgress(1, t("export.seconds", { sec: elapsed().toFixed(1) }));
     const blob = encode(r.audio);
     download(mixBlobName(), blob);
     showMixResult(r, blob.size);

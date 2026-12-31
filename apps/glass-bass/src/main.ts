@@ -187,7 +187,7 @@ midiButton.onclick = async () => {
   void audio.context.resume();
   midiButton.disabled = true;
   try {
-    await openMidi(hands, (n) => {
+    await openMidi(audio.context, hands, (n) => {
       midiButton.textContent = n ? `MIDI on · ${n}` : "No MIDI device";
       midiButton.setAttribute("aria-pressed", String(n > 0));
     });

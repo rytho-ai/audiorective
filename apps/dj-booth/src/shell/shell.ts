@@ -107,7 +107,7 @@ export function mountShell(root: HTMLElement, app: App): Dispose {
   scope.add(
     app.onFrame(() => {
       const running = ctx.state === "running";
-      const out = Math.round((ctx.outputLatency || ctx.baseLatency || 0) * 1000);
+      const out = Math.round(((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000);
       if (!running) setText(statusText, t("shell.audio.suspended"));
       else if (out !== ms) setText(statusText, t("shell.audio.running", { ms: out }));
       ms = running ? out : -2;

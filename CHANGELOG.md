@@ -21,6 +21,15 @@ predates that API. See the "Version mismatches" note in the skill.
 
 - **clock, recorder:** `RangeLoop` is documented and tested in sample frames as well as seconds. With `record({ onChunk })` it places a live take in a loop and replaces the previous pass. See "Replace a loop while recording" in `recorder.md`.
 
+### Fixed
+
+- **daw-studio:** A mix export keeps MIDI notes that are held for longer than a few seconds, and reports the loudness of the whole file. It renders in one pass, so the dialog shows the elapsed time instead of a percentage.
+- **daw-studio:** Filter Q and the equalizer's knobs follow their automation during playback. Cancelling a count-in stops its clicks. A MIDI take recorded into a Session slot uses the recording latency setting.
+- **skiff-rack:** A recording stops by itself just before a WAV file is full, where the take was lost.
+- **glass-bass, glass-singer, MIDI demo:** The sustain pedal of a MIDI keyboard works, and unplugging the keyboard ends the notes it held.
+- **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
+- **dj-booth:** The top bar and the settings show the same output latency.
+
 ## [3.0.0-beta.2] - 2026-12-28
 
 ### Added
