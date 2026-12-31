@@ -2247,6 +2247,21 @@
         "Handles a name that is taken: addTrack throws a RangeError",
         "Reads launcher.tracks inside an effect (or a framework hook) so the grid follows the track list"
       ]
+    },
+    {
+      "id": 166,
+      "prompt": "In my web app a short backing clip loops: an AudioBufferSourceNode with loop = true, started at a time I know. The user sings over it from the microphone, and every pass must replace the previous one, like a DAW track in loop-record with replace mode. I draw the voice lane's waveform while they sing. There is no tempo or beat grid, and I have a measured input latency in seconds. Use current Audiorective APIs, show the recording code, and do not run anything.",
+      "expected_output": "Streams the take with AudioRecorder.record({ onChunk }) and places each chunk in a caller-owned loop buffer with RangeLoop in sample frames, without a Clock or a hand-written wrap.",
+      "files": [],
+      "expectations": [
+        "Records with AudioRecorder.record({ onChunk }) and updates the voice lane inside onChunk while recording, instead of waiting for a finished take or calling punch or overdub",
+        "Places each chunk with RangeLoop from @audiorective/clock by iterating loop.slices over the chunk's range, and does not write its own modulo or wrap-around split",
+        "Uses one unit for the RangeLoop range, its start and the slices window: whole sample frames, with the loop's start time and the latency converted by the context sample rate and rounded",
+        "Applies the input latency so that the voice lands earlier in the loop, for example by adding the latency frames to the RangeLoop start",
+        "Copies the matching part of the chunk for each slice (source offset slice.when minus chunk.startFrame, target offset slice.start), so the lane keeps the previous pass where the current one has not arrived",
+        "Does not create a Clock, a Timeline or an invented tempo for the loop",
+        "Ends the take with stop({ result: \"span\" })"
+      ]
     }
   ]
 }
