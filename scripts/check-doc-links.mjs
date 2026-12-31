@@ -107,7 +107,14 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const appGuides = readdirSync(join(root, "apps"))
     .map((name) => join(root, "apps", name, "README.md"))
     .filter((file) => existsSync(file));
-  const files = [...new Set([...docFiles(), ...appGuides])].filter((f) => !exclude.some((e) => rel(f) === e));
+  const contributorGuides = [
+    "CONTRIBUTING.md",
+    "AGENTS.md",
+    ".github/pull_request_template.md",
+    ".github/ISSUE_TEMPLATE/bug_report.md",
+    ".github/ISSUE_TEMPLATE/feature_request.md",
+  ].map((file) => join(root, file));
+  const files = [...new Set([...docFiles(), ...appGuides, ...contributorGuides])].filter((f) => !exclude.some((e) => rel(f) === e));
   const problems = checkLinks(files);
   for (const p of problems) console.error(`${p.file}:${p.line}: ${p.target} -> ${p.problem}`);
   console.log(`check:doc-links: ${files.length} files, ${problems.length} broken link(s)`);

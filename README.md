@@ -201,6 +201,10 @@ Or as a [Claude Code plugin](https://code.claude.com/docs/en/discover-plugins):
 
 The skills' `references/` are the same files as [`docs/`](./docs), so the skills and the site say the same thing. Their test sets live in [`evals/`](./evals).
 
+## Contributing
+
+[Contributing to Audiorective](./CONTRIBUTING.md) explains how to report a bug, share a demo or submit a change, on your own or with an agent.
+
 ## Links
 
 - [Documentation, examples and apps](https://audiorective.rytho.ai)
