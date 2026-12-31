@@ -23,7 +23,7 @@ export interface ControlOptions {
   scale?: "linear" | "log";
   /** Tracked read of the current value. */
   get(): number;
-  /** The value an edit starts from, when `get` can show a moving one. Default: `get`. */
+  /** The value an edit starts from and changes, when `get` can show a moving one. Shown during the edit. Default: `get`. */
   saved?(): number;
   /** True while `get` follows moving automation: the control then shows each value at once instead of easing to it. */
   live?(): boolean;
@@ -43,10 +43,12 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
   // The widget reads a display value: it follows the real value at once while the person drags, and eases there
   // for changes that did not come from this control (undo / redo / agent), so the knob visibly travels.
   const display = cell(o.get());
+  const saved = o.saved ?? o.get;
+  const editing = cell(false);
   let lastWrite: number | null = null;
   let raf = 0;
   const stopFollow = effect(() => {
-    const target = o.get();
+    const target = editing.value ? saved() : o.get();
     untracked(() => {
       cancelAnimationFrame(raf);
       const from = display.value;
@@ -85,20 +87,26 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
     label: o.label,
     format: o.format,
   });
-  const saved = o.saved ?? o.get;
   let start: number | null = null;
   const begin = () => {
-    if (start === null) start = saved();
+    if (start !== null) return;
+    start = untracked(saved);
+    editing.value = true;
+    // The widget reads the value it moves from right after this.
+    cancelAnimationFrame(raf);
+    display.value = start;
   };
   const finish = () => {
     if (start === null) return;
     const from = start;
     start = null;
-    const to = saved();
-    if (to === from) return;
-    // put the pre-gesture value back directly, then record the move as one edit
-    o.set(from);
-    app.project.edit(o.undoLabel, () => o.set(to), { author: app.author });
+    const to = untracked(saved);
+    if (to !== from) {
+      // put the pre-gesture value back directly, then record the move as one edit
+      o.set(from);
+      app.project.edit(o.undoLabel, () => o.set(to), { author: app.author });
+    }
+    editing.value = false;
   };
   const down = () => {
     begin();
@@ -145,7 +153,7 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
       min: o.min,
       max: o.max,
       scale: o.scale,
-      get: () => untracked(() => o.get()),
+      get: () => untracked(saved),
       set: o.set,
       undoLabel: o.undoLabel,
     });

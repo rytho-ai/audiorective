@@ -49,7 +49,7 @@ await run("metronome", async ({ newStudio }) => {
   assert.ok(Math.abs(beatZero - clicks[7].when) < 0.002, "the song starts where the count-in ends");
   await page.waitForFunction(() => window.app.ws.transport.state.value !== "playing");
 
-  // ---- cancelling the count-in silences the clicks that are still to come, and the next take can start at once
+  // ---- cancelling the count-in silences the clicks that are still to come
   await page.waitForFunction(() => !document.querySelector('[data-role="record"]').classList.contains("on"));
   await page.evaluate(() => (window.__clicks.length = 0));
   await page.locator('[data-role="record"]').click();
