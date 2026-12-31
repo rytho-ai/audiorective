@@ -52,11 +52,10 @@ CI=true pnpm --filter '...@audiorective/clock' --fail-if-no-match --no-bail run 
 ```
 
 These commands use a POSIX shell. Set `CI=true` to keep Vitest out of watch mode.
-Use the actual package name for each change. In a linked Git worktree,
-[change detection can select zero packages](https://github.com/rytho-ai/audiorective/issues/263)
-even when code changed. Use explicit filters as above. Compare the list with
-the consumers you expect and confirm each workspace with a test script reported
-results. Investigate missing results before claiming a pass. See [CI](.github/workflows/ci.yml)
+Replace clock with each package you changed. These explicit filters also work
+in linked Git worktrees. Compare the list with the consumers you expect and
+confirm each workspace with a test script reported results.
+Investigate missing results before claiming a pass. See [CI](.github/workflows/ci.yml)
 for repository-wide checks. For documentation links, run `pnpm check:doc-links`.
 
 ## Submit your work
