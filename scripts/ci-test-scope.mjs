@@ -3,24 +3,21 @@
 //
 //   node scripts/ci-test-scope.mjs --base <rev> [--dry-run]
 //
-// Without `--base` (a push to main) every package is tested. With it, the files that changed between `base` and the checked-out commit decide (pnpm's own
-// `...[base]` filter also compares with the working tree, so to try another commit, check it out, for instance with `git worktree add --detach`):
-//
-//   packages/ apps/ docs/ evals/ skills/ notes/ .claude-plugin/ root *.md   the changed packages and their dependents (pnpm's `...[base]`)
-//   pnpm-lock.yaml                                                            the packages whose resolved dependencies changed, and their dependents
-//   scripts/check-*, scripts/gen-api*, scripts/lib/, lint and format settings   nothing: `pnpm check` and the lint job run them
-//   anything else (root package.json, tsconfig, vitest or vite base config, .github/, other scripts/)   every package
+// Without `--base` every package is tested. With it, only committed changes between the base and HEAD determine the scope.
+// Changes inside a workspace select it and its dependents. Shared files under apps/ or packages/ select every package.
+// A lockfile change selects workspaces whose resolved dependencies changed and their dependents.
+// Docs, check tooling and lint settings alone need no package tests. Other changes select every package.
 //
 // `--dry-run` prints the decision and the packages without running their tests.
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { relative, sep } from "node:path";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 // ---------------------------------------------------------------- what a changed file means
 
-/** Paths whose packages `pnpm --filter "...[base]"` picks by directory. */
-const PACKAGE_OR_DOCS = /^(packages\/|apps\/|docs\/|evals\/|skills\/|notes\/|\.claude-plugin\/|[^/]+\.md$)/;
+const DOCS = /^(docs\/|evals\/|skills\/|notes\/|\.claude-plugin\/|[^/]+\.md$)/;
 
 /**
  * Repo tooling that no build or package test reads: the `check:*` scripts with their tests and allow lists, the API doc generator, and their shared helpers.
@@ -37,8 +34,8 @@ const LOCKFILE = "pnpm-lock.yaml";
 /** @returns {"scoped" | "nothing" | "lockfile" | "everything"} */
 export function classify(file) {
   if (file === LOCKFILE) return "lockfile";
-  if (PACKAGE_OR_DOCS.test(file)) return "scoped";
-  if (TOOLING.test(file) || INERT_ROOT.test(file)) return "nothing";
+  if (/^(packages|apps)\//.test(file)) return "scoped";
+  if (DOCS.test(file) || TOOLING.test(file) || INERT_ROOT.test(file)) return "nothing";
   return "everything";
 }
 
@@ -151,43 +148,59 @@ export function lockfileImpact(baseText, headText) {
 
 // ---------------------------------------------------------------- the decision
 
-/**
- * @param {string[]} changed  paths changed between base and head
- * @param {() => { base: string; head: string }} lockfiles  reads both lockfiles, only called when the lockfile changed
- * @returns {{ all: boolean; reasons: string[]; lockDirs: string[] }}
- */
-export function decide(changed, lockfiles) {
-  if (!changed.length) return { all: true, reasons: ["no changed file was found: testing every package to be safe"], lockDirs: [] };
+function workspaceDirs() {
+  return ["packages", "apps"].flatMap((root) =>
+    existsSync(root)
+      ? readdirSync(root)
+          .map((name) => `${root}/${name}`)
+          .filter((dir) => existsSync(`${dir}/package.json`))
+      : [],
+  );
+}
+
+export function decide(changed, lockfiles, workspaces) {
+  if (!changed.length) return { all: true, reasons: ["no changed file was found: testing every package to be safe"], dirs: [] };
   const reasons = [];
   const forcing = changed.filter((file) => classify(file) === "everything");
   if (forcing.length) {
     const shown = forcing.slice(0, 5).join(", ") + (forcing.length > 5 ? `, and ${forcing.length - 5} more` : "");
-    return { all: true, reasons: [`a change outside the package, docs and tooling paths: ${shown}`], lockDirs: [] };
+    return { all: true, reasons: [`a change outside the package, docs and tooling paths: ${shown}`], dirs: [] };
   }
-  const count = (kind) => changed.filter((file) => classify(file) === kind).length;
-  if (count("scoped")) reasons.push(`${count("scoped")} file(s) in package and docs paths: the changed packages and their dependents`);
-  if (count("nothing"))
-    reasons.push(
-      `${count("nothing")} file(s) of check tooling or lint and format settings: run by \`pnpm check\` and the lint job, no package tests`,
-    );
-  let lockDirs = [];
+  const dirs = new Set();
+  for (const file of changed) {
+    if (classify(file) !== "scoped") continue;
+    const owner = workspaces.find((dir) => file.startsWith(`${dir}/`));
+    if (!owner) return { all: true, reasons: [`${file} is outside any current workspace`], dirs: [] };
+    dirs.add(owner);
+  }
+  if (dirs.size) reasons.push(`Changed workspaces: ${[...dirs].join(", ")}`);
+  if (changed.some((file) => classify(file) === "nothing")) reasons.push("These docs, tooling or configuration files do not affect package tests");
   if (changed.includes(LOCKFILE)) {
     const { base, head } = lockfiles();
     const impact = lockfileImpact(base, head);
-    if (impact.everything) return { all: true, reasons: [...reasons, `${LOCKFILE}: ${impact.everything}`], lockDirs: [] };
-    lockDirs = impact.dirs;
+    if (impact.everything) return { all: true, reasons: [...reasons, `${LOCKFILE}: ${impact.everything}`], dirs: [] };
+    for (const dir of impact.dirs) dirs.add(dir);
     reasons.push(
-      lockDirs.length
-        ? `${LOCKFILE}: resolved dependencies changed for ${lockDirs.join(", ")}: those packages and their dependents`
+      impact.dirs.length
+        ? `${LOCKFILE}: resolved dependencies changed for ${impact.dirs.join(", ")}: those packages and their dependents`
         : `${LOCKFILE}: no package's resolved dependencies changed`,
     );
   }
-  return { all: false, reasons, lockDirs };
+  return { all: false, reasons, dirs: [...dirs] };
 }
 
-/** The `pnpm` filter arguments of a decision: the git-diff selection plus one dependents selection per lockfile-affected directory. */
-export function filterArgs(base, lockDirs) {
-  return ["--filter", `...[${base}]`, ...lockDirs.flatMap((dir) => ["--filter", `...{./${dir}}`])];
+function listPackages(select, required) {
+  const listed = spawnSync("pnpm", [...select, "list", "--depth", "-1", "--json"], { encoding: "utf8" });
+  if (listed.error) throw listed.error;
+  if (listed.status !== 0)
+    throw new Error([listed.stderr, listed.stdout].filter(Boolean).join("\n") || `pnpm list exited with ${listed.signal ?? listed.status}`);
+  const dirs = JSON.parse(listed.stdout)
+    .map(({ path }) => relative(process.cwd(), path).split(sep).join("/"))
+    .filter(Boolean);
+  const missing = required.filter((dir) => !dirs.includes(dir));
+  if (missing.length) throw new Error(`Missing workspaces: ${missing.join(", ")}`);
+  if (!dirs.length) throw new Error("No workspaces listed");
+  return dirs.map((dir) => JSON.parse(readFileSync(`${dir}/package.json`, "utf8"))).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // ---------------------------------------------------------------- the command line
@@ -204,32 +217,37 @@ function main(argv) {
   const base = option("--base");
   const dryRun = argv.includes("--dry-run");
   let all;
-  let filters = [];
+  const workspaces = workspaceDirs();
+  let dirs = [];
   if (!base) {
     all = true;
     console.log("Not a pull request: testing every package.");
   } else {
-    const changed = gitOut("diff", "--name-only", base, "HEAD").split("\n").filter(Boolean);
+    const changed = gitOut("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
     console.log(`Changed files (${changed.length}):\n${changed.map((file) => `  ${classify(file).padEnd(10)} ${file}`).join("\n")}`);
-    const decision = decide(changed, () => ({ base: gitOut("show", `${base}:${LOCKFILE}`), head: gitOut("show", `HEAD:${LOCKFILE}`) }));
+    const decision = decide(changed, () => ({ base: gitOut("show", `${base}:${LOCKFILE}`), head: gitOut("show", `HEAD:${LOCKFILE}`) }), workspaces);
     all = decision.all;
+    dirs = decision.dirs;
     console.log(
-      `\n${all ? "Testing every package" : "Testing the changed packages and their dependents"}:\n${decision.reasons.map((reason) => `  - ${reason}`).join("\n")}`,
+      `\n${all ? "Testing every package" : !dirs.length ? "No package tests needed" : "Testing the changed packages and their dependents"}:\n${decision.reasons.map((reason) => `  - ${reason}`).join("\n")}`,
     );
-    filters = filterArgs(base, decision.lockDirs);
   }
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `all=${all}\n`);
 
-  const select = all ? ["-r"] : filters;
-  const listed = spawnSync("pnpm", [...select, "exec", "sh", "-c", 'echo "$PNPM_PACKAGE_NAME"'], { encoding: "utf8" });
-  // pnpm prints "No projects matched ..." when the selection is empty; a package name has no spaces.
-  const names = listed.stdout
-    .split("\n")
-    .filter((line) => /^\S+$/.test(line))
-    .sort();
-  console.log(`\nPackages (${names.length}):\n${names.map((name) => `  ${name}`).join("\n") || "  none"}`);
-  if (!names.length) {
-    console.log("No package has tests to run for this change.");
+  if (!all && !dirs.length) return 0;
+  const select = all ? ["-r"] : dirs.flatMap((dir) => ["--filter", `...{./${dir}}`]);
+  let packages;
+  try {
+    packages = listPackages(select, all ? workspaces : dirs);
+  } catch (error) {
+    console.error(`Failed to list packages: ${error.message}\nFull run: node scripts/ci-test-scope.mjs`);
+    return 1;
+  }
+  console.log(
+    `\nPackages (${packages.length}):\n${packages.map(({ name, scripts }) => `  ${name}${scripts?.test ? "" : " (no test script)"}`).join("\n")}`,
+  );
+  if (!packages.some(({ scripts }) => scripts?.test)) {
+    console.log("No selected package has a test script.");
     return 0;
   }
   if (dryRun) return 0;
