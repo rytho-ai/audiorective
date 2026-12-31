@@ -108,10 +108,16 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
     }
     editing.value = false;
   };
+  let dragging = false;
+  const pointerEnd = () => {
+    dragging = false;
+    finish();
+  };
   const down = () => {
+    dragging = true;
     begin();
-    window.addEventListener("pointerup", finish, { once: true });
-    window.addEventListener("pointercancel", finish, { once: true });
+    window.addEventListener("pointerup", pointerEnd, { once: true });
+    window.addEventListener("pointercancel", pointerEnd, { once: true });
   };
   host.addEventListener("pointerdown", down, true);
   // Only value keys start a keyboard gesture; Cmd+Z on a focused control must not be recorded as a move.
@@ -120,7 +126,12 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
     if (VALUE_KEYS.has(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) begin();
   };
   host.addEventListener("keydown", keyBegin, true);
-  host.addEventListener("keyup", finish, true);
+  // Shift is released during a drag (fine movement), and focus can leave before the value key is released.
+  const keyEnd = () => {
+    if (!dragging) finish();
+  };
+  host.addEventListener("keyup", keyEnd, true);
+  host.addEventListener("focusout", keyEnd);
   const dbl = () => {
     if (o.reset === undefined) return;
     const from = saved();
@@ -173,7 +184,8 @@ export function mountControl(host: HTMLElement, app: App, o: ControlOptions): ()
     host.removeEventListener("contextmenu", onMenu);
     host.removeEventListener("pointerdown", down, true);
     host.removeEventListener("keydown", keyBegin, true);
-    host.removeEventListener("keyup", finish, true);
+    host.removeEventListener("keyup", keyEnd, true);
+    host.removeEventListener("focusout", keyEnd);
     host.removeEventListener("dblclick", dbl);
     cancelAnimationFrame(raf);
     stopFollow();
