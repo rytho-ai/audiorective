@@ -820,7 +820,8 @@ export class Engine {
   /** Release the pools whose nodes have had no voice for a long time. */
   private sweep(now: number): void {
     for (const [key, pool] of this.pools)
-      if (pool.slots.every((slot) => (!slot.owner || !slot.owner.alive) && now - slot.lastUsed > idleSeconds)) this.disposePool(key);
+      if (!pool.creating && pool.slots.every((slot) => (!slot.owner || !slot.owner.alive) && now - slot.lastUsed > idleSeconds))
+        this.disposePool(key);
   }
 
   /** Send due changes of every voice, end finished ones and release nodes that have been idle for a long time. */
