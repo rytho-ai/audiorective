@@ -106,17 +106,6 @@ export class StoredSampler implements MidiSink {
       .map(({ sink }) => sink.scheduleMidi(ALL_NOTES_OFF, when));
   }
 
-  replaceNotes(ended: readonly Readonly<{ pitch: number }>[], started: readonly Readonly<{ pitch: number; velocity: number }>[]): void {
-    for (const entry of this.zones) {
-      const own = started.filter(({ pitch, velocity }) => answers(entry.zone, pitch, midiVelocityByte(velocity) / 127));
-      if (own.length) this.choke([entry], this.context.currentTime);
-      entry.sink.replaceNotes(
-        ended,
-        own.map((note) => ({ ...note, detune: entry.zone.tune })),
-      );
-    }
-  }
-
   noteOff(note: number, when?: number, since?: number): CancellableEvent {
     return together(this.zones.map(({ sink }) => sink.noteOff(note, when, since)));
   }

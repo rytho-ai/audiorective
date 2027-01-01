@@ -14,18 +14,13 @@ export interface MidiSink extends Instrument {
     when: number,
     note?: Readonly<{ /** Cents for the whole note. */ detune: number; /** Curves in seconds from the note's start. */ expression?: HitExpression }>,
   ): CancellableEvent;
-  /**
-   * Starts the notes in `started` in place of those in `ended`, which sound now. Only an instrument that builds its voices in the call has it: building can take longer than a release,
-   * so the change is heard a little later than now. For every other message the new notes have started now: a release that follows ends them, also before they are heard.
-   */
-  replaceNotes?(ended: readonly Readonly<{ pitch: number }>[], started: readonly Readonly<{ pitch: number; velocity: number }>[]): void;
   /** Silence every held note now. */
   allNotesOff(): void;
   /** Resolves once every message sent so far has reached the instrument. */
   messagesHandled(): Promise<void>;
 }
 
-type Held = { voice: Voice; note: number; start: number; release: number; seq: number };
+type Held = { voice: Voice; note: number; release: number; seq: number };
 type NoteOff = { time: number; seq: number; /** Only voices that started at or before this time are released. */ since?: number };
 type Pedal = { time: number; seq: number; down: boolean };
 
@@ -36,8 +31,6 @@ export const midiVelocityByte = (velocity: number): number => Math.max(1, Math.m
 const NEVER = 1e9;
 /** Seconds within which two message times are one instant: `start + duration` against the next `start` differs by round-off, which must not decide which came first. */
 const SAME_TIME = 1e-9;
-/** How far ahead the voices that replace sounding ones are heard: a build of 9 ms and one audio block of a Linux machine (10.7 ms). A later start loses its attack. */
-const REPLACE_LEAD = 0.02;
 const done: CancellableEvent = { cancel() {}, onEnded: (listener) => listener() };
 
 /**
@@ -72,8 +65,6 @@ export class SamplerSink implements MidiSink {
   noteOn(
     note: number,
     options: Readonly<{ velocity?: number; when?: number; channel?: number; detune?: number; expression?: HitExpression }> = {},
-    /** When the note started for the messages around it, if before it is heard at `when`. */
-    start?: number,
   ): CancellableEvent {
     this.prune();
     // A note plays at the level its MIDI byte gives, whether it came as bytes or as a velocity, so live and offline renders agree.
@@ -86,7 +77,7 @@ export class SamplerSink implements MidiSink {
       ...(options.expression ? { expression: options.expression } : {}),
     });
     if (!voice) return done;
-    const held: Held = { voice, note, start: start ?? voice.when, release: Infinity, seq: this.seq++ };
+    const held: Held = { voice, note, release: Infinity, seq: this.seq++ };
     this.held.add(held);
     this.apply(held);
     return {
@@ -113,19 +104,6 @@ export class SamplerSink implements MidiSink {
     const times = this.noteOffs.get(note) ?? [];
     this.noteOffs.set(note, times);
     return this.pending(times, when, (held) => held.note === note, since);
-  }
-
-  /** The time of the last `replaceNotes`. Each call gets a later one, also within one audio block, so it ends every note before it and none of its own. */
-  private replacedAt = 0;
-
-  replaceNotes(
-    ended: readonly Readonly<{ pitch: number }>[],
-    started: readonly Readonly<{ pitch: number; velocity: number; detune?: number }>[],
-  ): void {
-    const start = (this.replacedAt = Math.max(this.context.currentTime, this.replacedAt) + 1e-6);
-    const when = start + (started.length ? REPLACE_LEAD : 0);
-    for (const { pitch, velocity, detune } of started) this.noteOn(pitch, { when, velocity, detune }, start);
-    for (const { pitch } of ended) this.noteOff(pitch, Math.max(when, this.context.currentTime), start - 5e-7);
   }
 
   scheduleMidi(
@@ -218,7 +196,7 @@ export class SamplerSink implements MidiSink {
 
   /** Move the voice's stop to its earliest pending release. */
   private apply(held: Held): void {
-    const { start } = held;
+    const start = held.voice.when;
     let release = Infinity;
     for (const off of this.noteOffs.get(held.note) ?? [])
       if (

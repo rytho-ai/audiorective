@@ -262,40 +262,13 @@ describe("editing a held note while it sounds", () => {
     30_000,
   );
 
-  test.each<[string, (clip: MidiClip, beat: number) => void]>([
-    [
-      "removed right after it was re-pitched",
-      (clip) => {
-        clip.midi.edit((notes) => void (notes[0].pitch = 67));
-        clip.midi.edit((notes) => void notes.splice(0));
-      },
-    ],
-    [
-      "re-pitched and then shortened to end 20 ms later",
-      (clip, beat) => {
-        clip.midi.edit((notes) => void (notes[0].pitch = 67));
-        clip.midi.edit((notes) => void (notes[0].duration = beat + 0.04));
-      },
-    ],
-    ["shortened to end 2 ms later", (clip, beat) => clip.midi.edit((notes) => void (notes[0].duration = beat + 0.004))],
-    [
-      "re-pitched and shortened to end 2 ms later",
-      (clip, beat) => clip.midi.edit((notes) => void Object.assign(notes[0], { pitch: 67, duration: beat + 0.004 })),
-    ],
-    [
-      "re-pitched and shortened to end 20 ms later",
-      (clip, beat) => clip.midi.edit((notes) => void Object.assign(notes[0], { pitch: 67, duration: beat + 0.04 })),
-    ],
-  ])("live: a held note %s does not hang", async (_, edit) => {
+  test.each<[string, (workspace: Workspace, trackId: string, clip: MidiClip) => void]>([
+    ["removed", (_workspace, _trackId, clip) => clip.midi.edit((notes) => void notes.splice(0))],
+    ["muted at its new pitch", (workspace, trackId) => workspace.setPitchMute(trackId, 67, true)],
+  ])("live: a held note %s right after it was re-pitched goes silent", async (_, silence) => {
     const { project, clip, instruments } = held();
     const context = new AudioContext({ sampleRate: RATE });
-    const [id] = Object.keys(instruments);
-    // Each voice takes longer to build than an old note takes to fade.
-    const slow: SoundFactory = (context, hit) => {
-      for (const end = performance.now() + 9; performance.now() < end; );
-      return tone(context, hit);
-    };
-    const workspace = await Workspace.create(context, project, { workletUrl: worklet, instruments: { [id]: { sound: slow } } });
+    const workspace = await Workspace.create(context, project, { workletUrl: worklet, instruments });
     cleanups.push(() => context.close());
     cleanups.push(() => workspace.dispose());
     const analyser = new AnalyserNode(context, { fftSize: 2048 });
@@ -307,7 +280,8 @@ describe("editing a held note while it sounds", () => {
     };
     await workspace.play();
     await expect.poll(level).toBeGreaterThan(0.1);
-    edit(clip, workspace.transport.timeline.timeToBeat(context.currentTime));
+    clip.midi.edit((notes) => void (notes[0].pitch = 67));
+    silence(workspace, project.tracks[0].id, clip);
     const edited = context.currentTime;
     await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);
     expect(level()).toBeLessThan(0.001);

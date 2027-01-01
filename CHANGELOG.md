@@ -24,7 +24,6 @@ predates that API. See the "Version mismatches" note in the skill.
 ### Fixed
 
 - **daw:** A clip that is already under the playhead when it joins the running song, or that the page schedules after its start, starts a little ahead with a short fade in, so that it stays in time with the song when the page is briefly busy. A clip whose start is still ahead keeps it.
-- **daw:** On a track that plays a sampler, a held MIDI note whose pitch or start is edited keeps sounding until the new note is ready, about 20 ms after the edit. Before, a sound that was slow to build left a gap. A note that ended while it was being built no longer hangs.
 - **daw:** A warped clip that the playhead reaches waits for its stretch node. On a slow machine nodes were built again and again and the clip could stay silent for seconds.
 - **daw:** Saving the song, and undoing the removal of a track or plug-in, keep the song's own value of a plug-in parameter that an automation lane drives.
 - **daw:** An edit of an audio clip under the playhead, and a seek while playing, are less likely to leave a gap when the page is busy: the old sound fades out only when the new audio is scheduled. A trimmed or moved warped clip no longer gets louder for a moment.

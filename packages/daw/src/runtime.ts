@@ -1,5 +1,5 @@
 import { importedBundles } from "./project-persistence";
-import { chainFadeSeconds, chainLead, holdSeconds, minLead, smoothGain } from "./internal/playback-gain";
+import { chainFadeSeconds, chainLead, holdSeconds, smoothGain } from "./internal/playback-gain";
 import { WidthPath } from "./width-path";
 import { probeWidth } from "./internal/width-probe";
 import { Clock, Timeline, createSongClock } from "@audiorective/clock";
@@ -2818,30 +2818,12 @@ export class Workspace {
     const after = sounding(clip.time);
     const kept = new Set(after.map(key));
     const was = new Set(before.map(key));
-    this.replaceNotes(
-      track,
-      clip,
-      before.filter((note) => !kept.has(key(note))),
-      after.filter((note) => !was.has(key(note))),
-    );
-  }
-
-  /** Ends the notes in `ended` and starts those of `clip` in `started`, which the playhead is already inside. */
-  private replaceNotes(track: TrackRuntime, clip: MidiClip, ended: readonly MidiNote[], started: readonly MidiNote[]): void {
-    const midi = track.midi!;
-    const now = this.context.currentTime;
+    for (const note of before)
+      if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
     // A note with detune or expression is not started mid-way: it plays from its next start.
-    const audible = started.filter((note) => !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch));
-    if (!midi.replaceNotes || isOfflineContext(this.context)) {
-      for (const note of ended) for (const off of this.noteOffs(note)) midi.scheduleMidi(off, now);
-      for (const note of audible) midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], now);
-      return;
-    }
-    midi.replaceNotes(ended, audible);
-    // Building the voices took time, and the refill that follows has no release for a note that ended meanwhile.
-    const refilled = this.inClipUnit(clip, this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime + minLead)));
-    for (const note of audible)
-      if (Math.min(clip.time + clip.duration, clip.time + note.start - clip.sourceOffset + note.duration) <= refilled) midi.noteOff(note.pitch);
+    for (const note of after)
+      if (!was.has(key(note)) && !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
   }
 
   /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
@@ -2849,8 +2831,6 @@ export class Workspace {
     if (!track.midi) return;
     previous = previous.map((note) => tuneNote(track.tuning, note));
     next = next.map((note) => tuneNote(track.tuning, note));
-    const ended: MidiNote[] = [];
-    const started: MidiNote[] = [];
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;
@@ -2858,7 +2838,7 @@ export class Workspace {
       const edited = byId.get(note.id);
       if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
         continue;
-      ended.push(note);
+      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
     }
     // A note the edit made sound at `beat` (re-pitched, moved or lengthened over the playhead) starts now with its own velocity; the refresh
     // that follows queues its release, and only schedules note-ons that lie ahead.
@@ -2872,9 +2852,9 @@ export class Workspace {
         const oldStart = clip.time + old.start - clip.sourceOffset;
         if (oldStart <= beat && beat < oldStart + old.duration) continue;
       }
-      started.push(note);
+      if (!note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
+        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
     }
-    this.replaceNotes(track, clip, ended, started);
   }
 
   private bindNotes(): void {
