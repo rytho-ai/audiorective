@@ -30,7 +30,6 @@ predates that API. See the "Version mismatches" note in the skill.
 - **daw:** An edit of an audio clip under the playhead, and a seek while playing, leave no silence when the page is busy: the old sound plays until the new one has been started.
 - **daw:** Undoing the removal of a track or plug-in while an automation lane holds one of its parameters brings the song's own value back instead of the lane's.
 - **launcher:** Replacing the buffer of a playing clip on a busy page keeps the clip in time and without a gap.
-- **core:** A param no longer falls back to its old value for a moment when it is read back right after you set it.
 - **daw-studio:** A mix export keeps MIDI notes that are held for longer than a few seconds, and reports the loudness of the whole file. It renders in one pass, so the dialog shows the elapsed time instead of a percentage.
 - **daw-studio:** Filter Q and the equalizer's knobs follow their automation during playback. Cancelling a count-in stops its clicks. A MIDI take recorded into a Session slot uses the recording latency setting.
 - **daw-studio:** The Devices panel opens 44 px lower, so the arrangement above it has the room it had before the skin bar.

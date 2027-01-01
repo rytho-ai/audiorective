@@ -4,8 +4,6 @@ import { ParamSync } from "./ParamSync";
 
 /** Seconds a smoothed write waits before it starts: `currentTime` lags the audio thread by a render buffer, and an event in the past would start part-way along its curve. */
 const SMOOTHING_LEAD = 0.01;
-/** Seconds after a `.value` write in which Chromium may still report an older `AudioParam.value`: until the audio thread has finished the block it was rendering. */
-const STALE_SECONDS = 0.03;
 
 /** Options of `new SchedulableParam(...)`. The `param` and `schedulableParam` build helpers fill `audioParam`, `audioContext` and `map` for you. */
 export interface SchedulableParamOptions extends ParamOptions<number> {
@@ -42,7 +40,6 @@ export class SchedulableParam extends Param<number> {
   private _ready = false;
   // Context time before which a smoothed write is still travelling to the audio thread; ParamSync readback must not overwrite it with the stale AudioParam.value.
   private _settleAt = 0;
-  private _writtenAt = -Infinity;
   // Param unit to AudioParam unit and back; the identity unless the param was bound with a map.
   private readonly _to: (value: number) => number;
   private readonly _from: (native: number) => number;
@@ -83,7 +80,6 @@ export class SchedulableParam extends Param<number> {
       } else {
         this._audioParam.value = to(args[0]);
         this._settleAt = 0;
-        if (this._ready) this._writtenAt = this._audioContext.currentTime;
       }
     }) as SignalAccessor<number>;
     (this as { $: SignalAccessor<number> }).$ = accessor;
@@ -124,11 +120,6 @@ export class SchedulableParam extends Param<number> {
     return this._from(this._audioParam.value);
   }
 
-  /** @internal Whether the audio thread may not have taken the last `.value` write yet, so a read-back could bring an older value back. */
-  get _readsStale(): boolean {
-    return this._audioContext.state === "running" && this._audioContext.currentTime < this._writtenAt + STALE_SECONDS;
-  }
-
   /**
    * Copies the `AudioParam`'s current value into the signal without writing back. It leaves the signal alone while the
    * `AudioParam` holds the 32-bit twin of the stored number, so a value you wrote survives the read-back, and subscribers
@@ -143,50 +134,44 @@ export class SchedulableParam extends Param<number> {
     this._signal(this._from(heard));
   }
 
-  /** What is scheduled next decides the value, so read-backs follow it at once. */
-  private _scheduled(): void {
-    this._settleAt = 0;
-    this._writtenAt = -Infinity;
-  }
-
   /** Sets the value to `value` (this param's unit) at AudioContext time `time` (seconds); returns this. */
   setValueAtTime(value: number, time: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.setValueAtTime(this._to(value), time);
     return this;
   }
 
   /** Ramps linearly to `value`, arriving at AudioContext time `endTime` (seconds); returns this. */
   linearRampToValueAtTime(value: number, endTime: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.linearRampToValueAtTime(this._to(value), endTime);
     return this;
   }
 
   /** Ramps exponentially to `value`, arriving at `endTime` (AudioContext seconds); `value` must be non-zero and share the current value's sign; returns this. */
   exponentialRampToValueAtTime(value: number, endTime: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.exponentialRampToValueAtTime(this._to(value), endTime);
     return this;
   }
 
   /** From `startTime` (AudioContext seconds) the value approaches `target` exponentially with `timeConstant` seconds; returns this. */
   setTargetAtTime(target: number, startTime: number, timeConstant: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.setTargetAtTime(this._to(target), startTime, timeConstant);
     return this;
   }
 
   /** Drops every scheduled change at or after `cancelTime` (AudioContext seconds); the value stays where it is now; returns this. */
   cancelScheduledValues(cancelTime: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.cancelScheduledValues(cancelTime);
     return this;
   }
 
   /** Drops scheduled changes after `cancelTime` (AudioContext seconds) and holds the value the automation had reached then; returns this. */
   cancelAndHoldAtTime(cancelTime: number): this {
-    this._scheduled();
+    this._settleAt = 0;
     this._audioParam.cancelAndHoldAtTime(cancelTime);
     return this;
   }
