@@ -74,7 +74,7 @@ export class ParamSync {
     try {
       const now = performance.now();
       for (const [param, entry] of this._params) {
-        if (now - entry.lastSyncTime >= entry.intervalMs) {
+        if (now - entry.lastSyncTime >= entry.intervalMs && !param._readsStale) {
           entry.lastSyncTime = now;
           try {
             param.syncFromAudio();

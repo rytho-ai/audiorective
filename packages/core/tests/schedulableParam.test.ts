@@ -162,4 +162,22 @@ describe("SchedulableParam — readback after a smoothed write", () => {
     expect(p.value).toBe(0.25);
     p.dispose();
   });
+
+  test("ParamSync does not bring an old value back before the audio thread has taken a write", async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const audioParam = { value: 0.2 } as AudioParam;
+    const ctx = { state: "running", currentTime: 1 };
+    const p = new SchedulableParam({ default: 0.2, audioContext: ctx as BaseAudioContext, audioParam, syncInterval: 0 });
+    p.value = 0.8;
+    audioParam.value = 0.2; // what Chromium may still report
+    await frame();
+    await frame();
+    expect(p.value).toBe(0.8);
+    ctx.currentTime = 1.05;
+    audioParam.value = 0.5; // later automation is followed again
+    await frame();
+    await frame();
+    expect(p.value).toBe(0.5);
+    p.dispose();
+  });
 });
