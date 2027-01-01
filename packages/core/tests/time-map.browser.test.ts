@@ -95,19 +95,25 @@ const percentile = (values: number[], p: number) => {
 };
 
 describe("TimeMap smoothing", () => {
-  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 pair in 20 is stale", async () => {
+  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 frame in 20 reads a stale pair", async () => {
     const f = fake();
-    f.stale = (n) => n % 20 === 7;
+    // Chosen by frame: a count of pairs includes those the map's own timer reads, and the stale ones could all be among them.
+    let frame = 0;
+    let drawing = false;
+    f.stale = () => drawing && frame % 20 === 7;
     const map = new TimeMap(f.ctx);
     const smooth: number[] = [];
     const raw: number[] = [];
     const render: number[] = [];
     let prev: { at: number; s: number; r: number; c: number } | null = null;
     await frames(1500, () => {
+      frame++;
+      drawing = true;
       const at = performance.now();
       const s = map.heardAt(at);
       const pair = f.ctx.getOutputTimestamp();
       const r = pair.contextTime! + (at - pair.performanceTime!) / 1000;
+      drawing = false;
       const c = f.ctx.currentTime;
       if (prev) {
         const dt = (at - prev.at) / 1000;
