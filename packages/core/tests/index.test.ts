@@ -306,13 +306,14 @@ describe("ParamSync", () => {
     const fast = new SchedulableParam({ default: 0, audioContext: ctx, audioParam: gain.gain, syncInterval: 10 });
     const slow = new SchedulableParam({ default: 0, audioContext: ctx, audioParam: gain2.gain, syncInterval: 2000 });
 
+    // The first sync is not held back by the interval: on a page older than 2 s it comes at once, so it must be over before the interval can be seen.
+    gain2.gain.value = 0.25;
+    await expect.poll(() => slow.value, { timeout: 5000 }).toBeCloseTo(0.25, 5);
+
     gain.gain.value = 0.5;
     gain2.gain.value = 0.5;
-
-    // after 50ms, fast param should have synced but slow should not
-    await wait(0.05);
-    expect(fast.value).toBeCloseTo(0.5, 5);
-    expect(slow.value).toBe(0);
+    await expect.poll(() => fast.value).toBeCloseTo(0.5, 5);
+    expect(slow.value).toBeCloseTo(0.25, 5);
 
     fast.dispose();
     slow.dispose();
@@ -406,8 +407,8 @@ describe("AudioProcessor", () => {
 
     const p = new BindProcessor();
     expect(p.params.vol).toBeInstanceOf(SchedulableParam);
-    p.params.vol.value = 0.7;
     unplug(gain);
+    p.params.vol.value = 0.7;
     expect(gain.gain.value).toBeCloseTo(0.7, 5);
     p.dispose();
   });
