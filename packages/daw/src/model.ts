@@ -1510,11 +1510,13 @@ function checkedParameters(table: readonly DeviceParameterRecord[] | undefined):
   );
 }
 
-let captureDeviceHook: (
-  project: Project,
-  deviceId: string,
-  capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
-) => void;
+type DeviceCapture = Readonly<{
+  state?: Uint8Array;
+  parameters?: readonly DeviceParameterRecord[];
+  role?: DeviceRole;
+  laneDriven?: ReadonlySet<string>;
+}>;
+let captureDeviceHook: (project: Project, deviceId: string, capture: DeviceCapture) => void;
 let borrowSnapshotHook: (project: Project) => Project;
 let extensionRecordsHook: (project: Project, records?: ReadonlyMap<string, ExtensionRecord>) => ReadonlyMap<string, ExtensionRecord>;
 let sessionBridgeHook: (project: Project) => SessionBridge;
@@ -3744,17 +3746,24 @@ export class Project {
   /**
    * Fold a running plug-in's state, parameter table and role into the Project. It is not an edit: the version and undo history ignore it. Reached through `captureDeviceState`.
    * A `parameters` table replaces the stored one only when its parameters (IDs, names, ranges) differ or a value differs; every part is optional.
+   * For a device that has left, the parameters in `laneDriven` keep the value each history step stored: the plug-in reports their lane's.
    */
-  private captureDevice(
-    deviceId: string,
-    capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
-  ): void {
+  private captureDevice(deviceId: string, capture: DeviceCapture): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.devices.some((device) => device.id === deviceId));
     const state = capture.state && new Uint8Array(capture.state);
     const parameters = capture.parameters && checkedParameters(capture.parameters);
     const known = { ...(state ? { state } : {}), ...(parameters ? { parameters } : {}), ...(capture.role ? { role: capture.role } : {}) };
     if (!track) {
+      const ownValues = (device: ProjectDevice) => {
+        if (!parameters || !capture.laneDriven?.size) return {};
+        const own = new Map(device.parameters.map(({ id, value }) => [id, value]));
+        return {
+          parameters: Object.freeze(
+            parameters.map((row) => (capture.laneDriven!.has(row.id) && own.has(row.id) ? Object.freeze({ ...row, value: own.get(row.id)! }) : row)),
+          ),
+        };
+      };
       // A device Undo or an edit just took away: its last state and parameters go into the history steps that bring it back.
       for (const entry of [...this.undoStack, ...this.redoStack])
         for (const side of [entry.before, entry.after])
@@ -3762,7 +3771,7 @@ export class Project {
             if (list.some((device) => device.id === deviceId))
               (side.devices as Map<string, readonly ProjectDevice[]>).set(
                 trackId,
-                Object.freeze(list.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known }) : device))),
+                Object.freeze(list.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known, ...ownValues(device) }) : device))),
               );
       return;
     }
@@ -5310,8 +5319,14 @@ export function adoptRenderedStretch(project: Project, expected: AudioClip, rend
   adoptRenderHook(project, expected, rendered);
 }
 
-export function captureDeviceState(project: Project, deviceId: string, bytes: Uint8Array, parameters?: readonly DeviceParameterRecord[]): void {
-  captureDeviceHook(project, deviceId, { state: bytes, ...(parameters ? { parameters } : {}) });
+export function captureDeviceState(
+  project: Project,
+  deviceId: string,
+  bytes: Uint8Array,
+  parameters?: readonly DeviceParameterRecord[],
+  laneDriven?: ReadonlySet<string>,
+): void {
+  captureDeviceHook(project, deviceId, { state: bytes, ...(parameters ? { parameters } : {}), ...(laneDriven ? { laneDriven } : {}) });
 }
 
 /** Runtime-only: store a running plug-in's parameter table (metadata and the values it reports now) without counting it as an edit. */

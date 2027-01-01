@@ -1815,7 +1815,7 @@ export class Workspace {
       if (track.devices.some((device) => device.id === id)) continue;
       try {
         const state = await host.saveState();
-        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []));
+        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []), laneDriven(runtime, id, host));
       } catch {
         // The device then comes back with the state its step recorded.
       }
@@ -2160,7 +2160,7 @@ export class Workspace {
     for (const [id, host] of runtime.hosts) {
       try {
         const state = await host.saveState();
-        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []));
+        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []), laneDriven(runtime, id, host));
       } catch {
         // The device then comes back with the state its step recorded.
       }
@@ -3394,6 +3394,9 @@ function pluginRole(host: WebClapHost): DeviceRole | undefined {
   if (features.includes("instrument")) return "instrument";
   return features.includes("audio-effect") || features.includes("analyzer") ? "effect" : undefined;
 }
+
+const laneDriven = (runtime: TrackRuntime, deviceId: string, host: WebClapHost): ReadonlySet<string> =>
+  new Set(host.parameterInfo.map(({ id }) => String(id)).filter((id) => runtime.automated.has(laneId(deviceId, id))));
 
 /** A device's parameter table from a running plug-in's report: ranges and defaults from the plug-in, values from `stored` where it still has the parameter (and the value is inside the range), else the plug-in's own. */
 function hostTable(host: WebClapHost, stored: readonly DeviceParameterRecord[]): readonly DeviceParameterRecord[] {
