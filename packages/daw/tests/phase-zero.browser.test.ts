@@ -61,8 +61,9 @@ afterEach(async () => {
 });
 async function open(p: Project, opts = {}) {
   const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
+  // `play()` resumes it. Until then a plug-in processes no audio, so how long it has run when a note starts does not depend on how long it took to load.
+  await context.suspend();
   const ws = await Workspace.create(context, p, opts);
-  await context.resume();
   const cap = await Capture.on(context, ws.output);
   cleanups.push(() => {
     cap.stop();
@@ -91,9 +92,11 @@ test("N3 real synth note across an unrelated edit, control without edit", async 
     const oc = p.addAudioClip(o.id, { sampleRate: RATE, channels: [zeros(480), zeros(480)] }, 30);
     const future = p.addMidiClip(m.id, { notes: [{ pitch: 67, start: 0, duration: 1, velocity: 0.9 }], duration: 2 }, 60);
     const { ws, cap } = await open(p, { workletUrl: worklet });
-    await ws.play();
+    // The synth's level envelope depends on how long it has run before the note, so each run gives it the same second.
+    const at = ws.context.currentTime + 1;
+    await ws.play({ at });
     const T = Math.round(ws.transport.timeline.beatToTime(0) * RATE);
-    await played(ws.context, 900);
+    await played(ws.context, (at - ws.context.currentTime) * 1000 + 900);
     if (mode === "edit") p.moveClip(oc.id, o.id, 31);
     if (mode === "removeMidi") p.removeClip(future.id);
     await played(ws.context, 1100);
