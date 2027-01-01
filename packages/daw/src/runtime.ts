@@ -2725,7 +2725,7 @@ export class Workspace {
     const prefetched = playing ? this.prefetchMediaAt(seconds) : undefined;
     this.resumingSeek = !!prefetched;
     this.allNotesOff(false);
-    this.scheduler.cancelAudio(undefined, playing, undefined, !prefetched);
+    this.cancelAudio(playing, !prefetched);
     this.activeTempoMap = this.project.tempoMap;
     const beat = this.activeTempoMap.secondsToBeat(seconds);
     if (prefetched) {
@@ -3300,8 +3300,8 @@ export class Workspace {
     else this.scheduler.forgetPedals();
   }
 
-  private cancelAudio(crossfade = false): void {
-    this.scheduler.cancelAudio(undefined, crossfade);
+  private cancelAudio(crossfade = false, waits = true): void {
+    this.scheduler.cancelAudio(undefined, crossfade, 0, waits);
   }
 
   /** Re-solves the mixer's compensation whenever a host's or the effects's latency changes. Replaces the track's earlier watch, so call it again when its hosts change. */

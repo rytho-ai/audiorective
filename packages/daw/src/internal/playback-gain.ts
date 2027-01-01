@@ -81,3 +81,20 @@ export class VoiceGain {
     return (this.end = at + seconds);
   }
 }
+
+/**
+ * Fade a source out and stop it. `at` is the shared cut time of a live edit: the fade starts there, so the sources an edit replaces
+ * can fade in over the same span (a crossfade of the same audio keeps its level). Without `at` the fade starts 10 ms from now.
+ * The fade starts from the level the voice has at that moment, so a source cut while it is still fading in (or out) does not jump.
+ * Returns whether a sounding source was faded (false: it had not started, so it was stopped silently).
+ */
+export function stopSource(context: BaseAudioContext, source: AudioBufferSourceNode, gain: VoiceGain, when: number, at?: number): boolean {
+  const now = context.currentTime;
+  if (when > (at ?? now)) {
+    source.stop(now);
+    return false;
+  }
+  const end = gain.fadeOut(at ?? now + 0.01, fadeSeconds);
+  source.stop(end);
+  return true;
+}

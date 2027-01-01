@@ -75,12 +75,14 @@ function worst(
   }
   return max;
 }
+const hold = (ms: number) => {
+  for (const end = performance.now() + ms; performance.now() < end; );
+};
 /** Stops the page for 6 ms just before each audio source starts, after the scheduler chose its time. */
 function stallSourceStarts() {
   const start = AudioBufferSourceNode.prototype.start;
   const spy = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementation(function (this: AudioBufferSourceNode, ...args) {
-    const until = performance.now() + 6;
-    while (performance.now() < until);
+    hold(6);
     return start.apply(this, args as [number, number, number]);
   });
   cleanups.push(() => spy.mockRestore());
@@ -152,36 +154,78 @@ describe("the track list changes while the song plays", () => {
     expect(placeIn(bed, left, from)).toBe(heard.first + from - zero);
   }, 30_000);
 
-  test.each(["split", "trim of a warped clip", "seek"])(
-    "a %s leaves no gap although the page is held before the new audio is scheduled",
-    async (edit) => {
+  describe.each([
+    ["60 ms before the new audio is scheduled", { refresh: 60 }],
+    ["20 ms just before the new source starts", { before: 20 }],
+    ["70 ms just after the new source has started", { after: 70 }],
+  ])("the page is held %s", (_, { refresh = 0, before = 0, after = 0 }: { refresh?: number; before?: number; after?: number }) => {
+    // A warped clip's audio is read again after an edit and starts with the next tick, which leaves it less of the lead.
+    test.each(["split", "trim", "seek", ...(before ? [] : ["trim of a warped clip"])])("a %s leaves no gap and is never louder", async (edit) => {
       const { project, workspace, context, capture, track } = await song();
       const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
       if (edit === "trim of a warped clip") project.setClipWarp(id, { bpm: 120, mode: "repitch" });
       await workspace.flush();
       await workspace.play();
       await played(context, 600);
-      const refresh = workspace.transport.refresh.bind(workspace.transport);
-      const held = vi.spyOn(workspace.transport, "refresh").mockImplementationOnce((from) => {
-        for (const end = performance.now() + 60; performance.now() < end; );
-        return refresh(from);
+      const { transport } = workspace;
+      const refill = transport.refresh.bind(transport);
+      const refreshed = vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
+        hold(refresh);
+        return refill(from);
       });
+      const start = AudioBufferSourceNode.prototype.start;
+      const started = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
+        hold(before);
+        start.apply(this, args as [number, number, number]);
+        hold(after);
+      });
+      cleanups.push(() => started.mockRestore());
       const edited = context.currentTime;
       if (edit === "split") project.splitClip(id, 0.7);
       else if (edit === "seek") workspace.seek(3);
       else project.resizeClip(id, { end: 11 });
       await workspace.flush();
-      expect(held).toHaveBeenCalled();
       await played(context, 300);
+      expect(refreshed).toHaveBeenCalled();
+      expect(started).toHaveBeenCalled();
       const { first, data, dropouts } = await capture.stop();
       let quiet = 0;
       let longest = 0;
+      let loudest = 0;
       for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
         if (dropouts.some((gap) => first + i >= gap.startFrame && first + i < gap.endFrame)) continue;
-        quiet = Math.abs(data[0]![i]!) < 1e-3 ? quiet + 1 : 0;
+        const level = Math.abs(data[0]![i]!);
+        quiet = level < 1e-3 ? quiet + 1 : 0;
         longest = Math.max(longest, quiet);
+        loudest = Math.max(loudest, level);
       }
       expect(longest / RATE).toBeLessThan(0.001);
+      // The recording itself reaches 0.2.
+      expect(loudest).toBeLessThan(0.205);
+    });
+  });
+
+  test.each([
+    ["6 ms before it starts", 0.006],
+    ["1 ms after its start", -0.001],
+  ])(
+    "a 5 ms hit added %s is heard",
+    async (_, ahead) => {
+      let hits = "";
+      const { project, workspace, context, capture } = await song((project) => {
+        hits = project.addTrack("Hits", "audio").id;
+      });
+      await workspace.play();
+      await played(context, 300);
+      // The edit and its refill see one clock time, however slow the page is.
+      const now = context.currentTime;
+      Object.defineProperty(context, "currentTime", { configurable: true, get: () => now });
+      project.addAudioClip(hits, stereo(null, new Float32Array(RATE * 0.005).fill(0.25)), workspace.position + ahead);
+      await workspace.flush();
+      Reflect.deleteProperty(context, "currentTime");
+      await played(context, 300);
+      const { data } = await capture.stop();
+      expect(Math.max(...data[1]!)).toBeGreaterThan(0.2);
     },
     30_000,
   );

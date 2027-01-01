@@ -44,8 +44,8 @@ function engine(option: StretchFactory | false) {
   const warnings: Array<{ message: string; code?: string }> = [];
   const host = {
     context: fakeContext(),
-    leave: (fade: (at: number) => void) => fade(0),
-    fadesIn: () => false,
+    leave: (fade: (at?: number) => boolean) => void fade(0),
+    fadesIn: () => undefined,
     warn: (message: string, code?: string) => void warnings.push({ message, code }),
   };
   return { engine: new Engine(host as never, option), warnings, destination: gainNode() as unknown as AudioNode };

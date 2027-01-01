@@ -38,10 +38,10 @@ export type Entry = { t: number; active: boolean; input: number; rate: number; s
 /** What a voice needs from the scheduler that owns it. */
 export type WarpHost = {
   context: BaseAudioContext;
-  /** Calls `fade` with the time a cancelled voice starts to fade out: at once, or for a live edit when the voices that replace it have been started. */
-  leave(fade: (at: number) => void): void;
-  /** Whether a voice that starts at `when` joins a live cut and so fades in. */
-  fadesIn(when: number): boolean;
+  /** Calls `fade` at once for an ordinary stop, or with the time of the cut when a live edit or a seek has chosen it. `fade` returns whether the voice sounded. */
+  leave(fade: (at?: number) => boolean): void;
+  /** When a voice that starts at `when` and joins a live cut begins to fade in; undefined for one that does not. */
+  fadesIn(when: number): number | undefined;
   /** Called with the warning a voice's engine raised. */
   warn: WarnFn;
 };
@@ -280,11 +280,12 @@ export class WarpVoice implements AudioHandle {
     this.replaceFrom(first - 1e-6, planned, now, to <= from ? first : span.audioTime(to));
     if (!this.fadeIn && this.startedAt === Infinity && planned[0]?.active) {
       this.startedAt = planned[0].t;
-      this.fadeIn = this.engine.host.fadesIn(planned[0].t);
-      if (this.fadeIn) {
+      const from = this.engine.host.fadesIn(planned[0].t);
+      if (from !== undefined) {
+        this.fadeIn = true;
         this.lane.setInitialValue(0);
-        this.lane.setValueAtTime(0, planned[0].t - 0.001);
-        this.lane.linearRampToValueAtTime(1, planned[0].t + fadeSeconds);
+        this.lane.setValueAtTime(0, from);
+        this.lane.linearRampToValueAtTime(1, from + fadeSeconds);
       }
     }
   }
@@ -403,14 +404,15 @@ export class WarpVoice implements AudioHandle {
     this.cancelled = true;
     this.entries = [];
     this.release();
-    this.engine.host.leave((time) => {
-      if (this.ended) return;
+    this.engine.host.leave((at) => {
+      if (this.ended) return false;
       const now = this.engine.host.context.currentTime;
-      const silent = this.lane.fadeOut(Math.max(time, now + 0.005), fadeSeconds);
+      const silent = this.lane.fadeOut(Math.max(at ?? now + 0.01, now + 0.005), fadeSeconds);
       this.engine.silence(this, silent);
       this.endAt = silent + (this.mode === "stretch" ? stretchTail : 0.02);
       // Nothing may tick any more (a stop or pause): the node and the gain are let go by a timer.
       this.timer = setTimeout(() => this.finish(), (this.endAt - now) * 1000 + 50);
+      return true;
     });
   }
 
