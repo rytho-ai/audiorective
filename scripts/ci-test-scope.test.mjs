@@ -136,9 +136,10 @@ test("a plug-in bundle of the studio selects packages/daw, whose tests load it",
 
   const tests = new URL("../packages/daw/tests/", import.meta.url);
   const loaded = new Set();
-  for (const name of readdirSync(tests, { recursive: true })) {
-    if (!name.endsWith(".ts")) continue;
-    for (const [, path] of readFileSync(new URL(name, tests), "utf8").matchAll(/"(?:\.\.\/)+(apps\/[^"]+)"/g)) loaded.add(path);
+  // Vitest keeps the screenshots of a failed test in a directory named after its file.
+  const files = readdirSync(tests, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".ts"));
+  for (const { parentPath, name } of files) {
+    for (const [, path] of readFileSync(join(parentPath, name), "utf8").matchAll(/"(?:\.\.\/)+(apps\/[^"]+)"/g)) loaded.add(path);
   }
   assert.ok(loaded.size > 0);
   for (const bundle of loaded) {
