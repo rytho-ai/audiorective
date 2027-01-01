@@ -2,10 +2,10 @@
  * The track list changes while the song plays: a track is added, taken back, brought back and removed. The master is captured from the live graph.
  * One track sounds on the left channel only and the changing one on the right only, so each channel is compared with its own recording, sample for sample.
  */
+import { ManualTickSource } from "@audiorective/clock";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Project, Workspace, sessionFor } from "../src";
-import { playbackLead } from "../src/internal/playback-gain";
+import { Project, Workspace, sessionFor, type WorkspaceOptions } from "../src";
 import { LiveCapture, onHeldClock, played, type Dropout } from "./helpers/live-capture";
 
 const RATE = 48_000;
@@ -32,14 +32,14 @@ const stereo = (left: Float32Array | null, right: Float32Array | null) => {
   return { sampleRate: RATE, channels: [left ?? silent, right ?? silent] };
 };
 
-async function song(build: (project: Project) => void = () => {}) {
+async function song(build: (project: Project) => void = () => {}, options: WorkspaceOptions = {}) {
   const project = new Project({ bpm: 120 });
   const bed = noise(12, 1);
   const track = project.addTrack("Bed", "audio");
   project.addAudioClip(track.id, stereo(bed, null), 0);
   build(project);
   const context = new AudioContext({ sampleRate: RATE });
-  const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+  const workspace = await Workspace.create(context, project, { workletUrl: worklet, ...options });
   const capture = await LiveCapture.on(context, workspace.output);
   cleanups.push(async () => {
     workspace.dispose();
@@ -88,6 +88,33 @@ function stallSourceStarts() {
   });
   cleanups.push(() => spy.mockRestore());
   return spy;
+}
+/** Lets the audio clock run for `ms` while the page is stopped. */
+function stopPage(context: AudioContext, ms: number) {
+  const end = context.currentTime + ms / 1000;
+  const limit = performance.now() + 5000;
+  void context.resume();
+  while (context.currentTime <= end) if (performance.now() > limit) throw new Error("The audio clock did not run while the page was stopped.");
+}
+/** The bed has no gap after `edited` and is never louder than its recording. */
+async function expectSeamless(capture: LiveCapture, edited: number) {
+  const { first, data, dropouts } = await capture.stop();
+  expect(
+    dropouts.filter(({ endFrame }) => endFrame > edited * RATE),
+    "audio that the recording lost",
+  ).toEqual([]);
+  let quiet = 0;
+  let longest = 0;
+  let loudest = 0;
+  for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
+    const level = Math.abs(data[0]![i]!);
+    quiet = level < 1e-3 ? quiet + 1 : 0;
+    longest = Math.max(longest, quiet);
+    loudest = Math.max(loudest, level);
+  }
+  expect(longest / RATE).toBeLessThan(0.001);
+  // The recording itself reaches 0.2.
+  expect(loudest).toBeLessThan(0.205);
 }
 const firstSound = (x: Float32Array, from = 0) => x.findIndex((v, i) => i >= from && Math.abs(v) > 1e-4);
 const lastSound = (x: Float32Array) => x.findLastIndex((v) => Math.abs(v) > 1e-4);
@@ -153,41 +180,91 @@ describe("the track list changes while the song plays", () => {
     expect(placeIn(bed, left, from)).toBe(heard.first + from - zero);
   }, 30_000);
 
-  test("the player has 40 ms between choosing a cut and starting its new audio", () => {
-    expect(playbackLead).toBe(0.04);
-  });
+  test("a trim starts the new audio 40 ms ahead", async () => {
+    const { project, workspace, context, track } = await song();
+    await workspace.play();
+    await played(context, 300);
+    const started = vi.spyOn(AudioBufferSourceNode.prototype, "start");
+    cleanups.push(() => started.mockRestore());
+    await onHeldClock(context, async () => {
+      project.resizeClip(project.tracks.find((item) => item.id === track.id)!.clips[0]!.id, { end: 11 });
+      await workspace.flush();
+      expect(started.mock.calls[0]![0]! - context.currentTime).toBeCloseTo(0.04, 5);
+    });
+  }, 30_000);
+
+  test.each([
+    ["whose refill comes 60 ms late", { refresh: 60, after: 0 }],
+    ["that is followed by a 70 ms stop of the page", { refresh: 0, after: 70 }],
+  ])(
+    "a trim of a warped clip %s leaves no gap and is never louder",
+    async (_, { refresh, after }) => {
+      const ticks = new ManualTickSource();
+      const every25 = () => setInterval(() => ticks.tick(), 25);
+      const { project, workspace, context, capture, track } = await song(() => {}, { tickSource: ticks });
+      const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
+      project.setClipWarp(id, { bpm: 120, mode: "repitch" });
+      await workspace.flush();
+      let timer = every25();
+      cleanups.push(() => clearInterval(timer));
+      await workspace.play();
+      await played(context, 600);
+      clearInterval(timer);
+      const { transport } = workspace;
+      const refill = transport.refresh.bind(transport);
+      let refilled = 0;
+      vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
+        stopPage(context, refresh);
+        refilled = context.currentTime;
+        return refill(from);
+      });
+      const started = vi.spyOn(AudioBufferSourceNode.prototype, "start");
+      const ramps = vi.spyOn(AudioParam.prototype, "linearRampToValueAtTime");
+      cleanups.push(() => void (started.mockRestore(), ramps.mockRestore()));
+      const edited = context.currentTime;
+      project.resizeClip(id, { end: 11 });
+      await workspace.flush();
+      expect(started).not.toHaveBeenCalled();
+      // The tick after the refill sends the new source, once the clock has moved.
+      stopPage(context, 5);
+      ticks.tick();
+      stopPage(context, after);
+      timer = every25();
+      const fade = 0.012;
+      const cut = ramps.mock.calls[0]![1] - fade;
+      expect(cut - refilled).toBeGreaterThan(0.04 - 1e-5);
+      // The old sound fades out and the new one in, both from the cut.
+      expect(ramps.mock.calls).toEqual([0, 1].map((level) => [level, expect.closeTo(cut + fade, 5)]));
+      expect(started.mock.calls[0]![0]).toBeLessThanOrEqual(cut);
+      await played(context, 300);
+      await expectSeamless(capture, edited);
+    },
+    30_000,
+  );
 
   describe.each([
     ["60 ms before the new audio is scheduled", { refresh: 60 }],
     ["20 ms just before the new source starts", { before: 20 }],
     ["70 ms just after the new source has started", { after: 70 }],
   ])("the page is held %s", (_, { refresh = 30, before = 0, after = 0 }: { refresh?: number; before?: number; after?: number }) => {
-    test.each(["split", "trim", "seek", ...(after ? ["trim of a warped clip"] : [])])("a %s leaves no gap and is never louder", async (edit) => {
-      const warped = edit === "trim of a warped clip";
+    test.each(["split", "trim", "seek"])("a %s leaves no gap and is never louder", async (edit) => {
       const { project, workspace, context, capture, track } = await song();
       const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
-      if (warped) project.setClipWarp(id, { bpm: 120, mode: "repitch" });
       await workspace.flush();
       await workspace.play();
       await played(context, 600);
       // The page's time counts only on a clock that runs steadily, and for some 20 ms after a resume it lags: the refill chooses its cut later than that.
-      const run = (ms: number) => {
-        const end = context.currentTime + ms / 1000;
-        void context.resume();
-        while (context.currentTime <= end);
-      };
       const { transport } = workspace;
       const refill = transport.refresh.bind(transport);
       const refreshed = vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
-        // A warped clip starts with a later tick, which would use up most of the lead.
-        if (!warped) run(refresh);
+        stopPage(context, refresh);
         return refill(from);
       });
       const start = AudioBufferSourceNode.prototype.start;
       const started = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
-        if (before) run(before);
+        if (before) stopPage(context, before);
         start.apply(this, args as [number, number, number]);
-        if (after) run(after);
+        if (after) stopPage(context, after);
       });
       cleanups.push(() => started.mockRestore());
       let edited = 0;
@@ -199,28 +276,10 @@ describe("the track list changes while the song plays", () => {
         else project.resizeClip(id, { end: 11 });
         await workspace.flush();
       });
-      // A warped clip is planned by a tick that finds the clock has moved.
-      if (warped) await onHeldClock(context, () => {});
       await played(context, 300);
       expect(refreshed).toHaveBeenCalled();
       expect(started).toHaveBeenCalled();
-      const { first, data, dropouts } = await capture.stop();
-      expect(
-        dropouts.filter(({ endFrame }) => endFrame > edited * RATE),
-        "audio that the recording lost",
-      ).toEqual([]);
-      let quiet = 0;
-      let longest = 0;
-      let loudest = 0;
-      for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
-        const level = Math.abs(data[0]![i]!);
-        quiet = level < 1e-3 ? quiet + 1 : 0;
-        longest = Math.max(longest, quiet);
-        loudest = Math.max(loudest, level);
-      }
-      expect(longest / RATE).toBeLessThan(0.001);
-      // The recording itself reaches 0.2.
-      expect(loudest).toBeLessThan(0.205);
+      await expectSeamless(capture, edited);
     });
   });
 

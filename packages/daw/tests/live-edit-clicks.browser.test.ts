@@ -103,7 +103,7 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
     console.log(
       `no reference level; whole-recording peak ${stat(rec.l, { from: 0, to: 60 }, rec.first).peak} length ${rec.l.length} first ${rec.first} refs ${JSON.stringify(refs)} segs ${Array.from({ length: 19 }, (_, i) => stat(rec.l, { from: i * 0.5, to: i * 0.5 + 0.5 }, rec.first).peak.toFixed(3)).join(" ")}`,
     );
-  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity, after: Infinity };
+  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity, after: Infinity, at: 0 };
   const peakIn = (window: Window) => Math.max(...[rec.l, rec.r].map((x) => stat(x, window, rec.first).peak));
   let d1 = 0;
   let d2 = 0;
@@ -177,7 +177,7 @@ type Edit = {
   /** Runs once before the edit's first window, for state the edit needs; a pause lets it settle before the window. */
   before?: (rig: Rig) => Promise<void> | void;
   act: (rig: Rig, rep: number, step: number) => Promise<void> | void;
-  /** The edit itself waits for the audio clock, so the clock has to run. */
+  /** Edit while the audio clock runs: the edit waits for it, or must fail when its new sound starts late. */
   running?: boolean;
   /** Silence is part of the edit (mute, stop): the dropout check is skipped. */
   quiet?: boolean;
@@ -200,7 +200,7 @@ type Group = {
   tap?: string[];
   /** `loudest` of its edits; not checked when omitted (an edit may change the level). */
   loudest?: number;
-  /** Edit while the audio clock runs: on a clock that stands still the player changes devices without a fade. */
+  /** Edit while the audio clock runs: on a clock that stands still a new order of devices has no fade, and no change waits for the one before it. */
   running?: boolean;
   /** Runs once after play starts and before the first edit. */
   warm?: (rig: Rig) => Promise<void> | void;
@@ -222,6 +222,8 @@ export type Row = {
   jump2: number;
   dropMs: number;
   after: number;
+  limit2: number;
+  limitLoud: number;
   /** Frames that the audio thread never gave the recorder. */
   lost: number;
   at: number;
@@ -327,18 +329,18 @@ function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: W
       after: Math.max(worst.after, result.after),
     };
   }
+  const limit2 = edit.limit2 ?? JUMP2_LIMIT;
+  const limitLoud = edit.loudest ?? group.loudest ?? Infinity;
   const click =
-    worst.jump1 > JUMP1_LIMIT ||
-    worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) ||
-    worst.dropMs > DROPOUT_MS ||
-    worst.loud > (edit.loudest ?? group.loudest ?? Infinity) ||
-    (edit.ends && worst.after > 0.02);
+    worst.jump1 > JUMP1_LIMIT || worst.jump2 > limit2 || worst.dropMs > DROPOUT_MS || worst.loud > limitLoud || (edit.ends && worst.after > 0.02);
   return {
     group: group.name,
     name: edit.name,
     expect: edit.expect,
     tap: label,
     ...worst,
+    limit2,
+    limitLoud,
     lost,
     when,
     ok: !lost && (edit.expect === "clean" ? !click : click),
@@ -349,7 +351,7 @@ afterAll(() => {
   const fmt = (n: number) => (Number.isFinite(n) ? n.toFixed(2) : "inf");
   const lines = rows.map(
     (r) =>
-      `${r.ok ? "ok   " : "FAIL "} ${r.expect.padEnd(7)} ${(r.group + " / " + r.name).padEnd(70)} ${r.tap.padEnd(7)} jump1 ${fmt(r.jump1).padStart(7)}/${JUMP1_LIMIT}  jump2 ${fmt(r.jump2).padStart(8)}/${JUMP2_LIMIT}  drop ${fmt(r.dropMs).padStart(6)}ms  loud ${fmt(r.loud)}  at ${r.when.toFixed(1)}s+${(r.at * 1000).toFixed(0).padStart(4)}ms`,
+      `${r.ok ? "ok   " : "FAIL "} ${r.expect.padEnd(7)} ${(r.group + " / " + r.name).padEnd(70)} ${r.tap.padEnd(7)} jump1 ${fmt(r.jump1).padStart(7)}/${JUMP1_LIMIT}  jump2 ${fmt(r.jump2).padStart(8)}/${r.limit2}  drop ${fmt(r.dropMs).padStart(6)}ms  loud ${fmt(r.loud)}  at ${r.when.toFixed(1)}s+${(r.at * 1000).toFixed(0).padStart(4)}ms`,
   );
   console.log(`\nLIVE-EDIT RESULTS\n${lines.join("\n")}`);
 });
@@ -365,7 +367,7 @@ function register(groups: Group[]) {
           .filter((row) => !row.ok)
           .map(
             (row) =>
-              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, loudest ${row.loud.toFixed(2)}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)${row.lost ? `; the recording lost ${row.lost} frames there` : ""}`,
+              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${row.limit2}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, loudest ${row.loud.toFixed(2)}${row.limitLoud < Infinity ? ` of ${row.limitLoud}` : ""}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)${row.lost ? `; the recording lost ${row.lost} frames there` : ""}`,
           );
         expect(failed, `${group.name}: failing edits`).toEqual([]);
       },
@@ -614,6 +616,7 @@ register([
       {
         name: "clip move by whole periods (0.5 s)",
         expect: "clean",
+        running: true,
         reps: 2,
         act: (rig, rep) => {
           const clip = clipOf(rig, "a");
