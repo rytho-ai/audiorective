@@ -202,7 +202,6 @@ export class WarpVoice implements AudioHandle {
   ) {
     this.clipId = clip.id;
     this.lane = new VoiceGain(gain.gain, 0);
-    this.lane.setInitialValue(1);
     if (repitch) void repitch.then((loaded) => (this.repitchAudio = loaded));
   }
 
