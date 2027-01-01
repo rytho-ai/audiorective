@@ -108,14 +108,13 @@ test.each([
   const detach = r.clock.attach(r.player);
   r.clock.start();
   await wait(100);
-  const started = r.player.play({ quantize: "1m" });
-  await vi.waitFor(() => expect(r.player.cells.startsAt.value).not.toBeNull());
-  const at = r.player.cells.startsAt.value;
+  const at = await r.player.play({ quantize: "1m" });
+  expect(at).not.toBeNull();
+  expect(r.player.cells.startsAt.value).toBe(at);
   r.player.seek(1);
   expect(r.player.cells.startsAt.value).toBe(at);
   expect(r.player.position).toBe(1);
   cancel({ ...r, detach });
-  await started;
   expect(r.player.cells.startsAt.value).toBeNull();
   expect(r.player.cells.isPlaying.value).toBe(false);
 });
