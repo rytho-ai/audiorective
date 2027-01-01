@@ -75,6 +75,17 @@ function worst(
   }
   return max;
 }
+/** Stops the page for 6 ms just before each audio source starts, after the scheduler chose its time. */
+function stallSourceStarts() {
+  const start = AudioBufferSourceNode.prototype.start;
+  const spy = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementation(function (this: AudioBufferSourceNode, ...args) {
+    const until = performance.now() + 6;
+    while (performance.now() < until);
+    return start.apply(this, args as [number, number, number]);
+  });
+  cleanups.push(() => spy.mockRestore());
+  return spy;
+}
 const firstSound = (x: Float32Array, from = 0) => x.findIndex((v, i) => i >= from && Math.abs(v) > 1e-4);
 const lastSound = (x: Float32Array) => x.findLastIndex((v) => Math.abs(v) > 1e-4);
 
@@ -105,6 +116,40 @@ describe("the track list changes while the song plays", () => {
     expect(entry).toBeGreaterThan(added * RATE - heard.first - 128);
     // Both recordings start at the song's beginning, so the new track is in time when it has the shift of the old one.
     expect(worst(right, lead, shift, entry + RATE * JOINED, right.length, heard.first, heard.dropouts)).toBeLessThan(1e-6);
+  }, 30_000);
+
+  test("a clip that joins is in time although the page stalls just before it starts", async () => {
+    const { project, workspace, context, capture, bed } = await song();
+    await workspace.play();
+    await played(context, 300);
+    const lead = noise(12, 7);
+    const spy = stallSourceStarts();
+    project.edit("Add lead", () => project.addAudioClip(project.addTrack("Lead", "audio").id, stereo(null, lead), 0));
+    await workspace.flush();
+    expect(spy).toHaveBeenCalled();
+    await played(context, 300);
+    const heard = await capture.stop();
+    const [left, right] = heard.data as [Float32Array, Float32Array];
+    const from = right.length - RATE * 0.1;
+    expect(placeIn(lead, right, from)).toBe(placeIn(bed, left, from));
+  }, 30_000);
+
+  test("a clip at the song's start is in time although the page stalls while it is scheduled", async () => {
+    const { workspace, context, capture, bed } = await song();
+    stallSourceStarts();
+    const start = workspace.transport.start.bind(workspace.transport);
+    vi.spyOn(workspace.transport, "start").mockImplementation((when, beat) => {
+      start(when, beat);
+      // The transport start was 40 ms ahead: this stall ends after it, before the first clip is scheduled.
+      while (context.currentTime < when! + 0.02);
+    });
+    await workspace.play();
+    const zero = Math.round(workspace.transport.timeline.beatToTime(0) * RATE);
+    await played(context, 300);
+    const heard = await capture.stop();
+    const left = heard.data[0]!;
+    const from = left.length - RATE * 0.1;
+    expect(placeIn(bed, left, from)).toBe(heard.first + from - zero);
   }, 30_000);
 
   test("undo, redo and removing the track keep the song playing; the track fades out and leaves nothing behind", async () => {

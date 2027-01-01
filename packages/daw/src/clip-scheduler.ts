@@ -824,7 +824,7 @@ export class ClipScheduler {
 
   /**
    * Where a source planned for `when` really starts, and how far into its clip. A source that is late (its time has passed, or the cut of a live edit
-   * lies ahead) starts at the cut or now, advanced by the lateness so it stays on the clip's timeline; after a live cut it also fades in.
+   * lies ahead) starts at the cut or now, advanced by the lateness so it stays on the clip's timeline; live, it also fades in.
    */
   private join(
     when: number,
@@ -838,11 +838,14 @@ export class ClipScheduler {
   } {
     const now = this.context.currentTime;
     const cut = this.activeCut();
-    // Under a live cut, a source that is late starts a little ahead of now, not at it: a start in the past is applied when the message arrives, out of step with the fade it follows.
-    const start = Math.max(when, cut ? Math.max(cut.at, now + minLead) : now);
+    const live = !(typeof OfflineAudioContext !== "undefined" && this.context instanceof OfflineAudioContext);
+    // A start that reaches the audio thread after its time plays late at the offset planned for that time, and stays out of step with the song. A clip already under the
+    // playhead has no beginning to lose, so it gets the longer lead; one still ahead gives up no more of its beginning than `minLead`.
+    const late = live && !cut && when < now + minLead && (offset > 0 || when < now);
+    const start = Math.max(when, cut?.at ?? 0, live ? now + (late ? playbackLead : minLead) : now);
     // A source that joins its clip part-way (offset > 0) has no start of its own to be hard: after a stall, when the refill came later than the cut, it
     // still replaces the audio the cut faded out, so it fades in too instead of stepping to full level.
-    const fadeIn = cut !== null && (when <= cut.at + 1e-6 || offset > 0 || (cut.loose && when <= now + 0.1));
+    const fadeIn = cut ? when <= cut.at + 1e-6 || offset > 0 || (cut.loose && when <= now + 0.1) : late;
     // The second half of a split begins inside the crossfade, where the source it replaces is still fading out: it joins the ramp where it stands
     // (not from silence, not at full), so the levels of the old source and the two halves keep adding up to one across the seam.
     const inside = cut !== null && clipId !== undefined && this.continued.has(clipId) && when > cut.at + 1e-6 && when < cut.at + fadeSeconds - 1e-6;
@@ -1257,7 +1260,7 @@ export class ClipScheduler {
       start,
       adjustedOffset,
       length,
-      fadeIn && { end: this.endOf(clip, start, length, stopAt), ramp },
+      fadeIn && { end: this.activeCut() && this.endOf(clip, start, length, stopAt), ramp },
     );
     stage.setAutomation(clip.gainAutomation);
     let ended = false;

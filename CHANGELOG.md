@@ -23,6 +23,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Fixed
 
+- **daw:** A clip that joins the running song starts 40 ms after the edit, with a short fade in, and a clip at the song's start that the page schedules late joins at its place. On a busy page such a clip could play out of step with the song, or begin with a click.
 - **daw:** A held MIDI note whose pitch or start is edited while it sounds changes without a gap on a busy page. The change is heard 40 ms after the edit.
 - **daw:** A warped clip that the playhead reaches builds its stretch nodes once. On a slow machine a new one was built on every tick, and the clip could stay silent for seconds.
 - **daw:** Saving while an automation lane holds a plug-in parameter keeps the song's own value of it instead of the lane's.
