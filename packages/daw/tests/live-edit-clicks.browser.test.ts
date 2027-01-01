@@ -142,8 +142,8 @@ function longestQuiet(rec: Recording, window: Window, level: number): number {
   return (worst / RATE) * 1000;
 }
 
-/** `loud` is the highest peak near the edit against the steady level. */
-export type Measure = { jump1: number; jump2: number; dropMs: number; loud: number; at: number };
+/** `loud` is the highest peak near the edit against the steady level, and `after` the peak in the last reference window. */
+export type Measure = { jump1: number; jump2: number; dropMs: number; loud: number; after: number; at: number };
 function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
   let n1 = 0;
   let n2 = 0;
@@ -160,7 +160,7 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
     console.log(
       `no reference level; whole-recording peak ${stat(rec.l, { from: 0, to: 60 }, rec.first).peak} length ${rec.l.length} first ${rec.first} refs ${JSON.stringify(refs)} segs ${Array.from({ length: 19 }, (_, i) => stat(rec.l, { from: i * 0.5, to: i * 0.5 + 0.5 }, rec.first).peak.toFixed(3)).join(" ")}`,
     );
-  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity };
+  if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity, after: Infinity };
   let d1 = 0;
   let d2 = 0;
   let peak = 0;
@@ -175,6 +175,7 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
     jump2: d2 / (n2 * level),
     dropMs: longestQuiet(rec, edit, level * 0.02),
     loud: peak / level,
+    after: Math.max(...[rec.l, rec.r].map((x) => stat(x, refs.at(-1)!, rec.first).peak)) / level,
     at: worstAt(rec, edit),
   };
 }
@@ -234,6 +235,8 @@ type Edit = {
   act: (rig: Rig, rep: number, step: number) => Promise<void> | void;
   /** Silence is part of the edit (mute, stop): the dropout check is skipped. */
   quiet?: boolean;
+  /** The edit ends the sound: it must be silent afterwards. Implies `quiet`. */
+  ends?: boolean;
   /**
    * Extra attempts a repetition gets when its window is not clean. A real click repeats on every attempt; a kink from a preempted audio or main thread
    * on a loaded runner does not, so only a repetition that fails all of its attempts fails the test. The retries print. Only for edits whose act
@@ -273,6 +276,7 @@ export type Row = {
   jump1: number;
   jump2: number;
   dropMs: number;
+  after: number;
   at: number;
   /** Seconds of the context clock at which the worst window opened. */
   when: number;
@@ -356,7 +360,7 @@ async function runGroup(group: Group): Promise<Row[]> {
 
 /** Measures every window of one edit in one recording and keeps the worst jump and dropout. */
 function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: Window[]): Row {
-  let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, loud: 0, at: 0 };
+  let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, loud: 0, after: 0, at: 0 };
   let when = 0;
   for (const { from, to } of edits) {
     const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
@@ -376,12 +380,17 @@ function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: W
       at: worst.at,
       jump1: Math.max(worst.jump1, result.jump1),
       jump2: Math.max(worst.jump2, result.jump2),
-      dropMs: edit.quiet ? 0 : Math.max(worst.dropMs, result.dropMs),
+      dropMs: edit.quiet || edit.ends ? 0 : Math.max(worst.dropMs, result.dropMs),
       loud: Math.max(worst.loud, result.loud),
+      after: Math.max(worst.after, result.after),
     };
   }
   const click =
-    worst.jump1 > JUMP1_LIMIT || worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) || worst.dropMs > DROPOUT_MS || worst.loud > (edit.loudest ?? Infinity);
+    worst.jump1 > JUMP1_LIMIT ||
+    worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) ||
+    worst.dropMs > DROPOUT_MS ||
+    worst.loud > (edit.loudest ?? Infinity) ||
+    (edit.ends && worst.after > 0.02);
   return { group: group.name, name: edit.name, expect: edit.expect, tap: label, ...worst, when, ok: edit.expect === "clean" ? !click : click };
 }
 
@@ -405,7 +414,7 @@ function register(groups: Group[]) {
           .filter((row) => !row.ok)
           .map(
             (row) =>
-              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
+              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
           );
         expect(failed, `${group.name}: failing edits`).toEqual([]);
       },
@@ -785,7 +794,7 @@ register([
       {
         name: "edit the held note's own pitch (the note ends with its release)",
         expect: "clean",
-        quiet: true,
+        ends: true,
         before: strike,
         act: (rig) =>
           (rig.clips.m as MidiClip).midi.edit((notes) => {
@@ -795,7 +804,7 @@ register([
       {
         name: "edit the held note's start, still behind the playhead (the note ends with its release)",
         expect: "clean",
-        quiet: true,
+        ends: true,
         before: strike,
         act: (rig) =>
           (rig.clips.m as MidiClip).midi.edit((notes) => {
@@ -805,7 +814,7 @@ register([
       {
         name: "MIDI clip move that uncovers the playhead (note ends with its release)",
         expect: "clean",
-        quiet: true,
+        ends: true,
         before: strike,
         act: (rig) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, Math.ceil(playhead(rig) * 2) + 20),
       },
@@ -877,7 +886,7 @@ register([
         name: "scene stop at the boundary",
         expect: "clean",
         hold: 2.2,
-        quiet: true,
+        ends: true,
         act: (rig) => rig.workspace.cells.session.value.tracks[rig.ids.m].stop(),
       },
     ],
