@@ -5,7 +5,11 @@ const disposers: Array<() => void | Promise<unknown>> = [];
 afterEach(async () => {
   for (const dispose of disposers.splice(0).reverse()) await dispose();
 });
-const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits until `ms` of audio has played: a busy machine renders less than page time passes. */
+const played = async (context: AudioContext, ms: number) => {
+  const until = context.currentTime + ms / 1000;
+  while (context.currentTime < until) await new Promise((resolve) => setTimeout(resolve, 5));
+};
 
 async function fixture() {
   const context = new AudioContext();
@@ -44,7 +48,7 @@ test("cancelling a future closed hit retracts its choke and preserves an open hi
   open.playing.subscribe((playing) => playing || ended++);
   const future = bank.trigger("closed", { when: context.currentTime + 0.18 })!;
   future.stop();
-  await delay(260);
+  await played(context, 260);
   expect(level()).toBeCloseTo(0.3, 2);
   expect(bank.cells.activeVoices.value).toBe(1);
   expect(ended).toBe(0);
@@ -94,7 +98,7 @@ test("assign cancels only its pad's events and their future choke; handles end o
   expect(secondEnds).toBe(1);
   bank.trigger("closed", { when: context.currentTime + 0.14 });
   bank.assign("closed", buffer(0.1, 0.05));
-  await delay(220);
+  await played(context, 220);
   expect(level()).toBeCloseTo(0.3, 2);
   expect(bank.cells.activeVoices.value).toBe(1);
   manual.stop();

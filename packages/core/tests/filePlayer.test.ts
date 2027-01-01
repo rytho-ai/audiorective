@@ -244,8 +244,7 @@ describe("FilePlayer", () => {
     expect(p.position).toBe(0);
     await p.play();
     const first = p.position;
-    await delay(80);
-    expect(p.position).toBeGreaterThan(first);
+    await expect.poll(() => p.position, { timeout: 5000 }).toBeGreaterThan(first);
     expect(p.position).toBe(p.audio.currentTime);
     p.dispose();
   });

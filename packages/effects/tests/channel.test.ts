@@ -235,12 +235,10 @@ describe("Channel meter and send latency compensation", () => {
     const src = new OscillatorNode(ctx, { frequency: 220 });
     src.connect(ch.input);
     src.start();
-    await new Promise((r) => setTimeout(r, 300));
-    expect(ch.cells.level.value).toBeGreaterThan(-7.5);
+    await expect.poll(() => ch.cells.level.value, { timeout: 5000 }).toBeGreaterThan(-7.5);
     expect(ch.cells.level.value).toBeLessThan(-5);
     ch.params.muted.value = true;
-    await new Promise((r) => setTimeout(r, 300));
-    expect(ch.cells.level.value).toBe(-Infinity);
+    await expect.poll(() => ch.cells.level.value, { timeout: 5000 }).toBe(-Infinity);
     src.stop();
     ch.dispose();
     await ctx.close();
@@ -253,8 +251,7 @@ describe("Channel meter and send latency compensation", () => {
     const src = new ConstantSourceNode(ctx, { offset: 1 });
     src.connect(ch.input);
     src.start();
-    await new Promise((r) => setTimeout(r, 300));
-    expect(ch.cells.level.value).toBeGreaterThan(-1);
+    await expect.poll(() => ch.cells.level.value, { timeout: 5000 }).toBeGreaterThan(-1);
     src.stop();
     ch.dispose();
     await ctx.close();
