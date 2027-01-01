@@ -675,7 +675,7 @@ export class Engine {
       usable?.slots.filter((candidate) => this.takeable(candidate)).sort((a, b) => a.lastUsed - b.lastUsed)[0];
     if (!slot) {
       // The node is still being made, or both hold other clips.
-      if (!usable || usable.slots.length + usable.creating < 2) void this.prepare(poolKey, destination, clip);
+      if (!usable || usable.slots.length < 2) void this.prepare(poolKey, destination, clip);
       else {
         this.warnOnce(
           clip.id,
