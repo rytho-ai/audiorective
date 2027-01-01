@@ -2774,12 +2774,9 @@ export class Workspace {
           // The playhead in the clip's own unit: a seconds clip is placed in project seconds.
           const beat = this.inClipUnit(clip, arrangementBeat);
           if (!(time <= beat && beat <= time + clip.duration) || (next.has(clip) && clip.time === time)) continue;
-          // A clip that left or loops plays through its pass bookkeeping: everything ends. Of a clip that only moved, its own sounding notes end.
+          // A clip that left or loops plays through its pass bookkeeping: everything ends. A clip that only moved keeps the notes it still covers.
           if (!next.has(clip) || clip.loop) endAll = true;
-          else {
-            const notes = untracked(() => clip.midi.notes.value);
-            this.releaseEditedNotes(runtime, clip, time, notes, [], beat);
-          }
+          else this.releaseMovedNotes(runtime, clip, time, beat);
         }
         if (endAll) runtime.midi.allNotesOff();
       }
@@ -2803,21 +2800,33 @@ export class Workspace {
   }
 
   /**
-   * End the notes of `clip`, placed at `time`, that sound at `beat`, except those that `next` holds with the same pitch, channel and start and an end after `beat`.
-   * An edited note is not started again mid-way: it plays when the playhead next reaches its start.
+   * `clip` moved from `from` to its current time while it plays. A note that sounds at `beat` before and after the move, at the same pitch and channel,
+   * keeps sounding (the refresh that follows queues its release where the moved note ends); a sounding note the new place no longer covers ends with its
+   * normal release. A note-off carries only pitch and channel, so one sent for a note that goes on would also end the same pitch held by another clip.
    */
-  private releaseEditedNotes(
-    track: TrackRuntime,
-    clip: MidiClip,
-    time: number,
-    previous: readonly MidiNote[],
-    next: readonly MidiNote[],
-    beat: number,
-  ): void {
+  private releaseMovedNotes(track: TrackRuntime, clip: MidiClip, from: number, beat: number): void {
     if (!track.midi) return;
-    const byId = new Map(next.map((note) => [note.id, tuneNote(track.tuning, note)]));
-    for (const note of previous.map((note) => tuneNote(track.tuning, note))) {
-      const start = time + note.start - clip.sourceOffset;
+    // Notes are compared and released as they sound under the track's table.
+    const notes = untracked(() => clip.midi.notes.value).map((note) => tuneNote(track.tuning, note));
+    const sounding = (time: number) =>
+      notes.filter((note) => {
+        const start = Math.max(time, time + note.start - clip.sourceOffset);
+        return start <= beat && beat < Math.min(time + clip.duration, time + note.start - clip.sourceOffset + note.duration);
+      });
+    const key = (note: MidiNote) => `${note.channel}:${note.pitch}`;
+    const kept = new Set(sounding(clip.time).map(key));
+    for (const note of sounding(from))
+      if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+  }
+
+  /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. An edited note is not started again mid-way: it plays when the playhead next reaches its start. */
+  private releaseEditedNotes(track: TrackRuntime, clip: MidiClip, previous: readonly MidiNote[], next: readonly MidiNote[], beat: number): void {
+    if (!track.midi) return;
+    previous = previous.map((note) => tuneNote(track.tuning, note));
+    next = next.map((note) => tuneNote(track.tuning, note));
+    const byId = new Map(next.map((note) => [note.id, note]));
+    for (const note of previous) {
+      const start = clip.time + note.start - clip.sourceOffset;
       if (!(start <= beat && beat < start + note.duration)) continue;
       const edited = byId.get(note.id);
       if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
@@ -2848,7 +2857,7 @@ export class Workspace {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,
               // and the refresh below re-queues the rest, so a held note an edit did not touch keeps sounding.
               if (clip.loop) track.midi?.allNotesOff();
-              else this.releaseEditedNotes(track, clip, clip.time, previous, next, position);
+              else this.releaseEditedNotes(track, clip, previous, next, position);
             }
             // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
             for (const other of this.tracks.values()) other.generator?.invalidate(beat);

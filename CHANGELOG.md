@@ -19,7 +19,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
-- **daw:** An edit that changes the pitch or start of a sounding MIDI note, or moves its clip, now stops the note. The note sounds again when the playhead next reaches its start. Before, it started again at once in the middle, which could leave a gap or a note that did not end. See "Editing a running project" in `daw-editing.md`.
+- **daw:** An edit that changes the pitch or start of a sounding MIDI note now stops the note. Before, the note started again at once in the middle, which could leave a gap or a note that did not end. A silent note that an edit adds, lengthens or moves with its clip to lie under the playhead no longer starts in the middle either. Both sound when the playhead next reaches their start. A note that still lies under the playhead after its clip moved keeps sounding, as before. See "Editing a running project" in `daw-editing.md`.
 - **clock, recorder:** `RangeLoop` is documented and tested in sample frames as well as seconds. With `record({ onChunk })` it places a live take in a loop and replaces the previous pass. See "Replace a loop while recording" in `recorder.md`.
 
 ### Fixed

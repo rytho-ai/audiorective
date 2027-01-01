@@ -229,7 +229,6 @@ describe("editing a held note while it sounds", () => {
           notes.push({ pitch: 60, velocity: 1, start: 3, duration: 9 });
         }),
     ],
-    ["moved with its clip", ({ project, track, clip }) => project.moveClip(clip.id, track.id, 1)],
     ["split with its clip", ({ project, clip }) => void project.splitClip(clip.id, 2)],
   ])(
     "a note %s stops at the edit and does not start again",
@@ -242,6 +241,20 @@ describe("editing a held note while it sounds", () => {
     },
     30_000,
   );
+
+  test("moving a clip under its held note leaves that note, and the same pitch held by another clip, sounding to their ends", async () => {
+    const song = held();
+    const { project, track, clip } = song;
+    project.addMidiClip(track.id, { duration: 16, notes: [{ pitch: 60, velocity: 0.5, start: 0, duration: 12 }] }, 0.4);
+    const x = await render(project, LENGTH, [{ at: 2, run: () => project.moveClip(clip.id, track.id, 0.25) }], song);
+    expect(rms(x, 1, 1.9)).toBeGreaterThan(0.1);
+    expect(rms(x, 2.1, 5.9)).toBeCloseTo(rms(x, 1, 1.9), 3);
+    expect(rms(x, 6.3, LENGTH)).toBeLessThan(0.001);
+    expect(song.hits).toEqual([
+      [0, 0],
+      [0, 0.2],
+    ]);
+  }, 30_000);
 
   test("a note moved to a start ahead of the playhead stops, and plays there in the same pass", async () => {
     const song = held();
@@ -292,12 +305,40 @@ describe("editing a held note while it sounds", () => {
     expect(rms(await play([48, 55], repitch), 2.5, 2.9)).toBeGreaterThan(heard / 2);
   }, 60_000);
 
+  const repitch = ({ clip }: Held) => clip.midi.edit((notes) => void (notes[0].pitch = 67));
+  const endIn = (seconds: number, workspace: Workspace, { clip }: Held) =>
+    clip.midi.edit((notes) => void (notes[0].duration = (workspace.position + seconds) * 2));
   test.each<[string, (workspace: Workspace, song: Held) => void]>([
-    ["shortened", (workspace, { clip }) => clip.midi.edit((notes) => void (notes[0].duration = workspace.position * 2 + 0.04))],
-    ["muted at its new pitch", (workspace, { track }) => workspace.setPitchMute(track.id, 67, true)],
-    ["stopped", (workspace) => workspace.stop()],
-    ["removed", (_workspace, { clip }) => clip.midi.edit((notes) => void notes.splice(0))],
-  ])("live: a note re-pitched and at once %s leaves nothing sounding", async (_, then) => {
+    ["shortened to end 2 ms later", (workspace, song) => endIn(0.002, workspace, song)],
+    [
+      "re-pitched and at once shortened",
+      (workspace, song) => {
+        repitch(song);
+        endIn(0.02, workspace, song);
+      },
+    ],
+    [
+      "re-pitched and at once muted at its new pitch",
+      (workspace, song) => {
+        repitch(song);
+        workspace.setPitchMute(song.track.id, 67, true);
+      },
+    ],
+    [
+      "re-pitched and at once stopped",
+      (workspace, song) => {
+        repitch(song);
+        workspace.stop();
+      },
+    ],
+    [
+      "re-pitched and at once removed",
+      (_workspace, song) => {
+        repitch(song);
+        song.clip.midi.edit((notes) => void notes.splice(0));
+      },
+    ],
+  ])("live: a note %s leaves nothing sounding", async (_, edit) => {
     const song = held();
     const context = new AudioContext({ sampleRate: RATE });
     const workspace = await Workspace.create(context, song.project, { workletUrl: worklet, instruments: song.instruments });
@@ -312,8 +353,7 @@ describe("editing a held note while it sounds", () => {
     };
     await workspace.play();
     await expect.poll(level).toBeGreaterThan(0.1);
-    song.clip.midi.edit((notes) => void (notes[0].pitch = 67));
-    then(workspace, song);
+    edit(workspace, song);
     const edited = context.currentTime;
     await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);
     expect(level()).toBeLessThan(0.001);

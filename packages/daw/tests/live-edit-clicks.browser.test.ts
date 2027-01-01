@@ -744,6 +744,13 @@ register([
           }),
       },
       {
+        // The held note still covers the playhead after a 3-beat move either way, so it keeps sounding without a break.
+        name: "MIDI clip move by 3 beats under the playhead (held note continues)",
+        expect: "clean",
+        reps: 2,
+        act: (rig, rep) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, alternate(rep, 0, 3)),
+      },
+      {
         name: "edit the held note's own pitch (the note ends with its release)",
         expect: "clean",
         quiet: true,
@@ -762,13 +769,6 @@ register([
           (rig.clips.m as MidiClip).midi.edit((notes) => {
             notes[0].start = 1;
           }),
-      },
-      {
-        name: "MIDI clip move by 3 beats under the playhead (the note ends with its release)",
-        expect: "clean",
-        quiet: true,
-        before: strike,
-        act: (rig) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, 0),
       },
       {
         name: "MIDI clip move that uncovers the playhead (note ends with its release)",
