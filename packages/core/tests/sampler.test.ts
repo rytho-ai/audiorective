@@ -251,8 +251,9 @@ describe("Sampler hits", () => {
 
   test("a past time plays now, and `when` reports where the voice starts", () => {
     const sampler = new Sampler(context, { sound: dc(context, 1) });
+    const now = context.currentTime;
     const voice = sampler.trigger({ when: 0 })!;
-    expect(voice.when).toBeGreaterThanOrEqual(context.currentTime - 0.01);
+    expect(voice.when).toBeGreaterThanOrEqual(now);
     const later = sampler.trigger({ when: context.currentTime + 5 })!;
     expect(later.when).toBeGreaterThan(context.currentTime + 4);
     sampler.dispose();

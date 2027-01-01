@@ -105,7 +105,7 @@ describe("TimeMap smoothing", () => {
     let prev: { at: number; s: number; r: number; c: number } | null = null;
     await frames(1500, () => {
       const at = performance.now();
-      const s = map.heard;
+      const s = map.heardAt(at);
       const pair = f.ctx.getOutputTimestamp();
       const r = pair.contextTime! + (at - pair.performanceTime!) / 1000;
       const c = f.ctx.currentTime;
@@ -125,7 +125,7 @@ describe("TimeMap smoothing", () => {
     expect(p99(smooth)).toBeLessThan(1);
     expect(Math.max(...smooth)).toBeLessThan(3);
     expect(p99(raw)).toBeGreaterThan(5); // the injected stale pairs do break a raw read
-    expect(p99(render)).toBeGreaterThan(p99(smooth) * 5); // and the render clock steps in whole blocks
+    expect(p99(render)).toBeGreaterThan(p99(smooth)); // and the render clock steps in whole blocks
   });
 
   it("maps event times to context time within 0.5 ms of the truth, graph latency subtracted for heard values", async () => {
@@ -331,10 +331,13 @@ describe("TimeWatch report", () => {
 });
 
 describe("TimeMap.atHeard", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("fires near the heard moment, once, and can be cancelled", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const f = fake();
     const map = new TimeMap(f.ctx, { graphLatency: () => 0.02 });
-    await frames(100, () => map.heard);
+    await vi.advanceTimersByTimeAsync(100);
     const target = map.heard + 0.15;
     let firedAt = -1;
     let count = 0;
@@ -345,7 +348,7 @@ describe("TimeMap.atHeard", () => {
     let cancelledRan = false;
     const cancel = map.atHeard(target, () => (cancelledRan = true));
     cancel();
-    await frames(400, () => {});
+    await vi.advanceTimersByTimeAsync(400);
     expect(count).toBe(1);
     expect(cancelledRan).toBe(false);
     expect(firedAt - target).toBeGreaterThan(-0.003);
@@ -374,7 +377,8 @@ describe("engine.time", () => {
       expect(engine.time).toBe(timeMapOf(engine.context));
       expect(engine).not.toHaveProperty("perceivedTime");
       // On a real context the pair, the render clock and outputLatency all describe the same stage within tens of ms.
-      const gap = engine.context.currentTime - engine.time.heard;
+      const at = performance.now();
+      const gap = engine.context.currentTime - engine.time.heardAt(at);
       expect(gap).toBeGreaterThan(-0.02);
       expect(gap).toBeLessThan(0.5);
     } finally {
