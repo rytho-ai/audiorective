@@ -4,6 +4,9 @@
  * Edits that share a song run one after another on one context in one capture (a "group"), each in windows of its own, so a failure names the edit
  * and the second of the capture it happened at.
  *
+ * Most edits are made while the audio clock stands still, so a slow machine cannot change the result. What they cannot show is a fault that needs the
+ * page to be slow, or audio to be rendered while the edit is written. The tests in live-track-list that hold the page cover the first.
+ *
  * A jump is measured against the signal's own steady behaviour: the largest first and second difference in quiet reference windows before and
  * after the edit, scaled by level. A pure tone has a known maximum slope, so a ratio near 1 is "as smooth as the tone"; a click shows as a large ratio.
  * Every edit must stay under the thresholds. The detector itself is tested on offline renders with a known click and a known gap, or "clean" means nothing.
@@ -12,8 +15,7 @@
 import type { SoundFactory } from "@audiorective/core";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { Project, Workspace, sessionFor, type AudioClip, type MidiClip, type WorkspaceOptions } from "../src";
-import { CHAIN_LEAD_MS, LEAD_MS, fairly, type PageWatch, type Recorded } from "./helpers/fair-recording";
-import { LiveCapture, sleep } from "./helpers/live-capture";
+import { LiveCapture, onHeldClock, played, sleep, type Dropout } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
@@ -54,7 +56,7 @@ const held: SoundFactory = (context, hit) => {
   return { output: env, sources: [osc] };
 };
 
-type Recording = { first: number; l: Float32Array; r: Float32Array };
+type Recording = { first: number; l: Float32Array; r: Float32Array; dropouts: readonly Dropout[] };
 type Window = { from: number; to: number };
 type Stat = { peak: number; d1: number; d2: number };
 function stat(x: Float32Array, window: Window, first: number): Stat {
@@ -83,7 +85,7 @@ function longestQuiet(rec: Recording, window: Window, level: number): number {
   return (worst / RATE) * 1000;
 }
 
-/** `loud` is the highest peak near the edit against the steady level, and `after` the peak in the last reference window. */
+/** `loud` is the highest peak near the edit against the level before it, and `after` the peak in the last reference window against the steady level. */
 export type Measure = { jump1: number; jump2: number; dropMs: number; loud: number; after: number; at: number };
 function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
   let n1 = 0;
@@ -102,6 +104,7 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
       `no reference level; whole-recording peak ${stat(rec.l, { from: 0, to: 60 }, rec.first).peak} length ${rec.l.length} first ${rec.first} refs ${JSON.stringify(refs)} segs ${Array.from({ length: 19 }, (_, i) => stat(rec.l, { from: i * 0.5, to: i * 0.5 + 0.5 }, rec.first).peak.toFixed(3)).join(" ")}`,
     );
   if (!level) return { jump1: Infinity, jump2: Infinity, dropMs: Infinity, loud: Infinity, after: Infinity };
+  const peakIn = (window: Window) => Math.max(...[rec.l, rec.r].map((x) => stat(x, window, rec.first).peak));
   let d1 = 0;
   let d2 = 0;
   let peak = 0;
@@ -115,8 +118,8 @@ function measure(rec: Recording, edit: Window, refs: Window[]): Measure {
     jump1: d1 / (n1 * level),
     jump2: d2 / (n2 * level),
     dropMs: longestQuiet(rec, edit, level * 0.02),
-    loud: peak / level,
-    after: Math.max(...[rec.l, rec.r].map((x) => stat(x, refs.at(-1)!, rec.first).peak)) / level,
+    loud: peak / peakIn(refs[0]),
+    after: peakIn(refs.at(-1)!) / level,
     at: worstAt(rec, edit),
   };
 }
@@ -174,11 +177,13 @@ type Edit = {
   /** Runs once before the edit's first window, for state the edit needs; a pause lets it settle before the window. */
   before?: (rig: Rig) => Promise<void> | void;
   act: (rig: Rig, rep: number, step: number) => Promise<void> | void;
+  /** The edit itself waits for the audio clock, so the clock has to run. */
+  running?: boolean;
   /** Silence is part of the edit (mute, stop): the dropout check is skipped. */
   quiet?: boolean;
   /** The edit ends the sound: it must be silent afterwards. Implies `quiet`. */
   ends?: boolean;
-  /** The most the sound may rise above its steady level, as a factor; not checked when omitted (the edit may change the level). */
+  /** The most the sound may rise above its steady level, as a factor; the group's when omitted. */
   loudest?: number;
   /** Second-difference limit when the edit joins two sources by sample rounding (a split), where a sub-sample kink is inherent. */
   limit2?: number;
@@ -193,8 +198,10 @@ type Group = {
   setup: () => Setup;
   /** Track keys whose strip output is recorded besides the master. */
   tap?: string[];
-  /** Milliseconds by which the player schedules these edits ahead; `LEAD_MS` when omitted. */
-  lead?: number;
+  /** `loudest` of its edits; not checked when omitted (an edit may change the level). */
+  loudest?: number;
+  /** Edit while the audio clock runs: on a clock that stands still the player changes devices without a fade. */
+  running?: boolean;
   /** Runs once after play starts and before the first edit. */
   warm?: (rig: Rig) => Promise<void> | void;
   edits: Edit[];
@@ -215,6 +222,8 @@ export type Row = {
   jump2: number;
   dropMs: number;
   after: number;
+  /** Frames that the audio thread never gave the recorder. */
+  lost: number;
   at: number;
   /** Seconds of the context clock at which the worst window opened. */
   when: number;
@@ -224,12 +233,11 @@ const rows: Row[] = [];
 /** The longest a group may play. Its clips are only a little longer: every new source copies its whole clip, which stops the page. */
 const CAPTURE_SECONDS = 20;
 
-type Take = { recordings: Map<string, Recording>; windows: Map<Edit, Window[]> };
 /** Seconds before and after an edit in which the steady level is measured. */
 const BEFORE = 0.5;
 const AFTER = 0.55;
 
-async function recordGroup(group: Group, watch: PageWatch): Promise<Recorded<Take>> {
+async function runGroup(group: Group): Promise<Row[]> {
   const setup = group.setup();
   const context = new AudioContext({ sampleRate: RATE });
   const workspace = await Workspace.create(context, setup.project, { workletUrl: worklet, ...setup.options });
@@ -264,8 +272,12 @@ async function recordGroup(group: Group, watch: PageWatch): Promise<Recorded<Tak
       await wait(next);
       const from = context.currentTime;
       for (let step = 0; step < (edit.steps ?? 1); step++) {
-        await watch.during(edit.name, group.lead ?? LEAD_MS, () => edit.act(rig, rep, step));
-        if (step < (edit.steps ?? 1) - 1) await sleep(edit.interval ?? 10);
+        const act = async () => {
+          await edit.act(rig, rep, step);
+          await workspace.flush();
+        };
+        await (group.running || edit.running ? edit.act(rig, rep, step) : onHeldClock(context, act));
+        if (step < (edit.steps ?? 1) - 1) await played(context, edit.interval ?? 10);
       }
       const to = Math.max(context.currentTime, from + (edit.hold ?? 0));
       lastEdit = to;
@@ -273,40 +285,26 @@ async function recordGroup(group: Group, watch: PageWatch): Promise<Recorded<Tak
       edits.push({ from, to });
     }
   }
-  await wait(next - 0.6);
-  const recordings = new Map<string, Recording>();
-  const dropouts = [];
+  await wait(lastEdit + AFTER + 0.05);
+  const out: Row[] = [];
   for (const [label, tap] of taps) {
-    const { first, data, dropouts: lost } = await tap.stop();
-    recordings.set(label, { first, l: data[0], r: data[1] });
-    dropouts.push(...lost);
-  }
-  const judged = [...windows].flatMap(([{ name }, edits]) =>
-    edits.map(({ from, to }) => ({ name, from: (from - BEFORE) * RATE, to: (to + AFTER) * RATE })),
-  );
-  return { sound: { recordings, windows }, dropouts, judged };
-}
-
-function judgeGroup(group: Group, { recordings, windows }: Take, names: ReadonlySet<string>) {
-  const result: Row[] = [];
-  for (const [label, recording] of recordings)
+    const { first, data, dropouts } = await tap.stop();
     for (const edit of group.edits)
-      if (names.has(edit.name) && (!edit.judge || edit.judge.includes(label))) result.push(judge(group, edit, label, recording, windows.get(edit)!));
-  rows.push(...result);
-  const failed = result
-    .filter((row) => !row.ok)
-    .map(
-      (row) =>
-        `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
-    );
-  expect(failed, `${group.name}: failing edits`).toEqual([]);
+      if (!edit.judge || edit.judge.includes(label))
+        out.push(judge(group, edit, label, { first, l: data[0], r: data[1], dropouts }, windows.get(edit)!));
+  }
+  rows.push(...out);
+  return out;
 }
 
 /** Measures every window of one edit in one recording and keeps the worst jump and dropout. */
 function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: Window[]): Row {
   let worst: Measure = { jump1: 0, jump2: 0, dropMs: 0, loud: 0, after: 0, at: 0 };
   let when = 0;
+  let lost = 0;
   for (const { from, to } of edits) {
+    for (const gap of rec.dropouts)
+      if (gap.startFrame < (to + AFTER) * RATE && gap.endFrame > (from - BEFORE) * RATE) lost += gap.endFrame - gap.startFrame;
     const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
       { from: from - BEFORE, to: from - 0.1 },
       { from: to + 0.4, to: to + AFTER },
@@ -333,9 +331,18 @@ function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: W
     worst.jump1 > JUMP1_LIMIT ||
     worst.jump2 > (edit.limit2 ?? JUMP2_LIMIT) ||
     worst.dropMs > DROPOUT_MS ||
-    worst.loud > (edit.loudest ?? Infinity) ||
+    worst.loud > (edit.loudest ?? group.loudest ?? Infinity) ||
     (edit.ends && worst.after > 0.02);
-  return { group: group.name, name: edit.name, expect: edit.expect, tap: label, ...worst, when, ok: edit.expect === "clean" ? !click : click };
+  return {
+    group: group.name,
+    name: edit.name,
+    expect: edit.expect,
+    tap: label,
+    ...worst,
+    lost,
+    when,
+    ok: !lost && (edit.expect === "clean" ? !click : click),
+  };
 }
 
 afterAll(() => {
@@ -353,11 +360,14 @@ function register(groups: Group[]) {
     test(
       group.name,
       async () => {
-        await fairly(group.name, {
-          record: (watch) => recordGroup(group, watch),
-          judge: (take, names) => judgeGroup(group, take, names),
-          release,
-        });
+        const result = await runGroup(group);
+        const failed = result
+          .filter((row) => !row.ok)
+          .map(
+            (row) =>
+              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, loudest ${row.loud.toFixed(2)}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)${row.lost ? `; the recording lost ${row.lost} frames there` : ""}`,
+          );
+        expect(failed, `${group.name}: failing edits`).toEqual([]);
       },
       180_000,
     );
@@ -393,7 +403,7 @@ test.each<{ name: string; expect: Edit["expect"]; shape: (gain: AudioParam) => v
   source.start();
   const sound = (await context.startRendering()).getChannelData(0);
   const edit: Edit = { name, expect: expected, act: () => {} };
-  const row = judge({ name: "detector", setup: audioSong, edits: [edit] }, edit, "offline", { first: 0, l: sound, r: sound }, [
+  const row = judge({ name: "detector", setup: audioSong, edits: [edit] }, edit, "offline", { first: 0, l: sound, r: sound, dropouts: [] }, [
     { from: MARK, to: MARK },
   ]);
   expect(row).toMatchObject({ ok: true });
@@ -596,6 +606,9 @@ register([
     // Audio clip edits under the playhead, then the same edits faster than the 12 ms crossfade. The hard stop (on B) and the split (on A, last: it
     // leaves A's clip id on the piece behind the playhead) change what a later edit would find, so they come last.
     name: "audio clip edits under the playhead",
+    // The other track would cover a gap in this one on the master.
+    tap: ["a"],
+    loudest: 1.1,
     setup: () => audioSong(),
     edits: [
       {
@@ -765,6 +778,7 @@ register([
       {
         name: "loop wrap (1 s region, whole periods)",
         expect: "clean",
+        running: true,
         reps: 2,
         before: (rig) => {
           rig.workspace.loop.setRegion({ startBeat: 4, endBeat: 6 });
@@ -831,7 +845,7 @@ register([
   {
     // Every device edit below swaps a track's chain with a crossfade; they differ in where the device goes and what feeds it. B plays through the Sub bus.
     name: "WebCLAP devices added and removed while playing",
-    lead: CHAIN_LEAD_MS,
+    running: true,
     tap: ["a"],
     setup: () => {
       const setup = audioSong();
@@ -901,7 +915,7 @@ register([
   },
   {
     name: "WebCLAP effect on the sound of a built-in instrument",
-    lead: CHAIN_LEAD_MS,
+    running: true,
     setup: () => midiSong(),
     edits: [
       {
@@ -922,7 +936,7 @@ register([
   },
   {
     name: "WebCLAP effect that a stereo built-in instrument had from the start",
-    lead: CHAIN_LEAD_MS,
+    running: true,
     setup: () => {
       const song = midiSong();
       const device = song.project.addDevice(song.ids.m, dry);
@@ -950,7 +964,7 @@ register([
   ].map(
     ({ on, song, track }): Group => ({
       name: `two WebCLAP effects on ${on}`,
-      lead: CHAIN_LEAD_MS,
+      running: true,
       setup: () => {
         const made = song();
         for (let i = 0; i < 2; i++) made.project.addDevice(made.ids[track], dry);
@@ -1006,7 +1020,7 @@ register([
   ].map(
     ({ on, song, track }): Group => ({
       name: `the only WebCLAP effect of ${on}`,
-      lead: CHAIN_LEAD_MS,
+      running: true,
       setup: () => {
         const made = song();
         made.project.addDevice(made.ids[track], dry);
@@ -1048,7 +1062,7 @@ register([
   ),
   {
     name: "WebCLAP effects with latency",
-    lead: CHAIN_LEAD_MS,
+    running: true,
     setup: () => {
       const song = midiSong();
       for (const device of [{ ...dry, parameters: [] }, limiter, limiter]) song.project.addDevice(song.ids.m, device);
@@ -1072,7 +1086,7 @@ register([
   },
   {
     name: "WebCLAP instrument: device added and removed on the playing track",
-    lead: CHAIN_LEAD_MS,
+    running: true,
     setup: () => oxoSong(),
     edits: [
       {

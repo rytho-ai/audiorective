@@ -110,3 +110,18 @@ export async function played(context: BaseAudioContext, ms: number): Promise<voi
   const until = context.currentTime + ms / 1000;
   while (context.currentTime < until) await sleep(Math.max(5, (until - context.currentTime) * 1000));
 }
+
+/**
+ * Runs `work` while the audio clock stands still, and lets the clock go on once the page has planned the result. However long the page stops in between, the
+ * audio that is planned comes at the same time.
+ */
+export async function onHeldClock(context: AudioContext, work: () => Promise<void> | void): Promise<void> {
+  await context.suspend();
+  try {
+    await work();
+    // The refill and the clock's ticks are tasks of their own: each round lets those that are due run.
+    for (let round = 0; round < 3; round++) await sleep(20);
+  } finally {
+    await context.resume();
+  }
+}
