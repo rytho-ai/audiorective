@@ -6,7 +6,7 @@
  *
  * A jump is measured against the signal's own steady behaviour: the largest first and second difference in quiet reference windows before and
  * after the edit, scaled by level. A pure tone has a known maximum slope, so a ratio near 1 is "as smooth as the tone"; a click shows as a large ratio.
- * Edits marked "clean" must stay under the thresholds; the "flagged" self-test (a raw gain step) must be seen, or every "clean" means nothing.
+ * Every edit must stay under the thresholds. The detector itself is tested on offline renders with a known click and a known gap, or "clean" means nothing.
  * The numbers print as a table at the end of the run.
  */
 import type { SoundFactory } from "@audiorective/core";
@@ -218,7 +218,7 @@ type Setup = {
 /** One edit kind, judged on its own windows of a shared capture. */
 type Edit = {
   name: string;
-  /** "clean": every window must be click-free. "flagged": the detector must see a click (its self-test). */
+  /** "clean": every window must be click-free. "flagged": the detector must see a click or a gap (its own test). */
   expect: "clean" | "flagged";
   /** Which recordings to judge; default all ("master" and the group's tap keys). */
   judge?: string[];
@@ -405,7 +405,7 @@ function register(groups: Group[]) {
           .filter((row) => !row.ok)
           .map(
             (row) =>
-              `"${row.name}" on ${row.tap}: ${row.expect === "flagged" ? "the detector did not see the click it was given" : "click or dropout"} in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
+              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
           );
         expect(failed, `${group.name}: failing edits`).toEqual([]);
       },
@@ -413,6 +413,43 @@ function register(groups: Group[]) {
     );
   }
 }
+
+/** Away from a zero crossing of the tone, where a step would be small. */
+const MARK = 0.8005;
+test.each<{ name: string; expect: Edit["expect"]; shape: (gain: AudioParam) => void; jump: boolean; gap: boolean }>([
+  { name: "an untouched tone is clean", expect: "clean", shape: () => {}, jump: false, gap: false },
+  { name: "a raw gain step is a click", expect: "flagged", shape: (gain) => gain.setValueAtTime(0.4, MARK), jump: true, gap: false },
+  {
+    name: "a 5 ms gap with smooth edges is a dropout",
+    expect: "flagged",
+    shape: (gain) => {
+      gain.setValueAtTime(1, MARK);
+      gain.linearRampToValueAtTime(0, MARK + 0.01);
+      gain.setValueAtTime(0, MARK + 0.015);
+      gain.linearRampToValueAtTime(1, MARK + 0.025);
+    },
+    jump: false,
+    gap: true,
+  },
+])("detector: $name", async ({ name, expect: expected, shape, jump, gap }) => {
+  const context = new OfflineAudioContext(1, RATE * 1.5, RATE);
+  const { channels } = sine(1.5);
+  const buffer = new AudioBuffer({ length: channels[0].length, sampleRate: RATE });
+  buffer.copyToChannel(channels[0], 0);
+  const source = new AudioBufferSourceNode(context, { buffer });
+  const gain = new GainNode(context);
+  source.connect(gain).connect(context.destination);
+  shape(gain.gain);
+  source.start();
+  const sound = (await context.startRendering()).getChannelData(0);
+  const edit: Edit = { name, expect: expected, act: () => {} };
+  const row = judge({ name: "detector", setup: audioSong, edits: [edit] }, edit, "offline", { first: 0, l: sound, r: sound }, [
+    { from: MARK, to: MARK },
+  ]);
+  expect(row).toMatchObject({ ok: true });
+  expect(row.jump1 > JUMP1_LIMIT || row.jump2 > JUMP2_LIMIT).toBe(jump);
+  expect(row.dropMs > DROPOUT_MS).toBe(gap);
+});
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------
 // Songs. 120 BPM: a beat is 0.5 s. Audio clips are in seconds, MIDI clips in beats.
@@ -498,7 +535,7 @@ const strike = (rig: Rig) => {
 
 register([
   {
-    // The first edit is a control (nothing edited) and the last a self-test: the detector must see a raw un-smoothed step, or every "clean" means nothing.
+    // The first edit is a control: nothing is edited.
     name: "mixer: volume, pan, master and send edits, mute and solo",
     setup: () => audioSong({ sendTo: true }),
     edits: [
@@ -570,11 +607,6 @@ register([
         interval: 400,
         quiet: true,
         act: (rig, _rep, step) => rig.workspace.project.setTrackSolo(rig.ids.a, step === 0),
-      },
-      {
-        name: "detector self-test: raw gain step",
-        expect: "flagged",
-        act: (rig) => rig.workspace.output.gain.setValueAtTime(rig.workspace.output.gain.value * 0.4, rig.context.currentTime),
       },
     ],
   },
