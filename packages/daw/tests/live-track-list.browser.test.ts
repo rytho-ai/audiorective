@@ -5,6 +5,7 @@
 import { WebClapHost } from "@audiorective/host/webclap";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Project, Workspace, sessionFor } from "../src";
+import { LEAD_MS, TICK_MS, fairly } from "./helpers/fair-recording";
 import { LiveCapture, played, type Dropout } from "./helpers/live-capture";
 
 const RATE = 48_000;
@@ -14,9 +15,10 @@ const pluginId = "com.oxo.music.oxosynth2";
 /** A track that joins fades in over about 25 ms, so that a clip already under the playhead does not start with a step. */
 const JOINED = 0.06;
 const cleanups: Array<() => Promise<void> | void> = [];
-afterEach(async () => {
+const release = async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+};
+afterEach(release);
 
 /** Noise that never repeats within a song, so one short window tells where in it the playback is. */
 const noise = (seconds: number, seed: number) => {
@@ -161,47 +163,60 @@ describe("the track list changes while the song plays", () => {
   ])("the page is held %s", (_, { refresh = 0, before = 0, after = 0 }: { refresh?: number; before?: number; after?: number }) => {
     // A warped clip's audio is read again after an edit and starts with the next tick, which leaves it less of the lead.
     test.each(["split", "trim", "seek", ...(before ? [] : ["trim of a warped clip"])])("a %s leaves no gap and is never louder", async (edit) => {
-      const { project, workspace, context, capture, track } = await song();
-      const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
-      if (edit === "trim of a warped clip") project.setClipWarp(id, { bpm: 120, mode: "repitch" });
-      await workspace.flush();
-      await workspace.play();
-      await played(context, 600);
-      const { transport } = workspace;
-      const refill = transport.refresh.bind(transport);
-      const refreshed = vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
-        hold(refresh);
-        return refill(from);
+      const warped = edit === "trim of a warped clip";
+      const lead = LEAD_MS - before - (warped ? TICK_MS : 0);
+      await fairly(edit, {
+        record: async (watch) => {
+          const { project, workspace, context, capture, track } = await song();
+          const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
+          if (warped) project.setClipWarp(id, { bpm: 120, mode: "repitch" });
+          await workspace.flush();
+          await workspace.play();
+          await played(context, 600);
+          const { transport } = workspace;
+          const refill = transport.refresh.bind(transport);
+          const refreshed = vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
+            watch.hold(refresh);
+            return refill(from);
+          });
+          const start = AudioBufferSourceNode.prototype.start;
+          const started = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
+            watch.hold(before);
+            start.apply(this, args as [number, number, number]);
+            watch.hold(after);
+          });
+          cleanups.push(() => started.mockRestore());
+          const edited = context.currentTime;
+          await watch.during(edit, lead, async () => {
+            // Far enough ahead that the longest hold leaves the second half more than the lead.
+            if (edit === "split") project.splitClip(id, workspace.position + 0.14);
+            else if (edit === "seek") workspace.seek(3);
+            else project.resizeClip(id, { end: 11 });
+            await workspace.flush();
+          });
+          await played(context, 300);
+          expect(refreshed).toHaveBeenCalled();
+          expect(started).toHaveBeenCalled();
+          const { first, data, dropouts } = await capture.stop();
+          const from = Math.round(edited * RATE);
+          return { sound: data[0]!.subarray(from - first), dropouts, judged: [{ name: edit, from, to: Infinity }] };
+        },
+        judge: (heard) => {
+          let quiet = 0;
+          let longest = 0;
+          let loudest = 0;
+          for (const sample of heard) {
+            const level = Math.abs(sample);
+            quiet = level < 1e-3 ? quiet + 1 : 0;
+            longest = Math.max(longest, quiet);
+            loudest = Math.max(loudest, level);
+          }
+          expect(longest / RATE).toBeLessThan(0.001);
+          // The recording itself reaches 0.2.
+          expect(loudest).toBeLessThan(0.205);
+        },
+        release,
       });
-      const start = AudioBufferSourceNode.prototype.start;
-      const started = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
-        hold(before);
-        start.apply(this, args as [number, number, number]);
-        hold(after);
-      });
-      cleanups.push(() => started.mockRestore());
-      const edited = context.currentTime;
-      if (edit === "split") project.splitClip(id, 0.7);
-      else if (edit === "seek") workspace.seek(3);
-      else project.resizeClip(id, { end: 11 });
-      await workspace.flush();
-      await played(context, 300);
-      expect(refreshed).toHaveBeenCalled();
-      expect(started).toHaveBeenCalled();
-      const { first, data, dropouts } = await capture.stop();
-      let quiet = 0;
-      let longest = 0;
-      let loudest = 0;
-      for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
-        if (dropouts.some((gap) => first + i >= gap.startFrame && first + i < gap.endFrame)) continue;
-        const level = Math.abs(data[0]![i]!);
-        quiet = level < 1e-3 ? quiet + 1 : 0;
-        longest = Math.max(longest, quiet);
-        loudest = Math.max(loudest, level);
-      }
-      expect(longest / RATE).toBeLessThan(0.001);
-      // The recording itself reaches 0.2.
-      expect(loudest).toBeLessThan(0.205);
     });
   });
 
