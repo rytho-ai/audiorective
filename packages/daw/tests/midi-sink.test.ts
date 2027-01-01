@@ -44,6 +44,34 @@ describe("SamplerSink at equal times", () => {
   });
 });
 
+describe("SamplerSink.replaceNotes", () => {
+  const C = { pitch: 60, velocity: 1 };
+  const G = { pitch: 67, velocity: 1 };
+
+  test("the old note sounds until the new one is heard, also when both have one pitch", () => {
+    for (const next of [C, G]) {
+      const { sink, voices } = rig();
+      sink.scheduleMidi(on(60), 0);
+      sink.replaceNotes([C], [next]);
+      const [old, fresh] = voices;
+      expect(fresh!.when).toBeGreaterThan(0.01);
+      expect(old!.stopAt).toBe(fresh!.when);
+      expect(fresh!.stopAt).toBe(Infinity);
+    }
+  });
+
+  test("a release, or another replacement, that comes before the new note is heard ends it", () => {
+    const { sink, voices } = rig();
+    sink.replaceNotes([], [C]);
+    sink.scheduleMidi(off(60), 0.005);
+    expect(voices[0]!.stopAt).toBe(0.005);
+    sink.replaceNotes([], [G]);
+    sink.replaceNotes([G], [C]);
+    sink.replaceNotes([C], []);
+    expect(voices.every(({ stopAt }) => stopAt < 0.1)).toBe(true);
+  });
+});
+
 describe("SamplerSink with times that differ by float round-off", () => {
   test("a note-off one ulp after a same-pitch note-on, sent before it, leaves the new voice sounding", () => {
     const { sink, voices } = rig();

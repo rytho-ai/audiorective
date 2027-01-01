@@ -239,6 +239,29 @@ describe("editing a held note while it sounds", () => {
     expect(rms(x, 2.1, 5.9)).toBeLessThan(0.005);
   }, 30_000);
 
+  test.each<[string, number, (note: { pitch: number; start: number }) => void]>([
+    ["re-pitched", 67, (note) => void (note.pitch = 67)],
+    ["moved to another start", 60, (note) => void (note.start = 1)],
+  ])(
+    "a held note that is %s plays its attack at the edit",
+    async (_, pitch, edit) => {
+      const { project, clip, instruments } = held();
+      const pitches: number[] = [];
+      const struck: SoundFactory = (context, hit) => {
+        pitches.push(hit.pitch);
+        return click(context, hit);
+      };
+      const [id] = Object.keys(instruments);
+      const x = await render(project, 3, [{ at: 2, run: () => clip.midi.edit((notes) => edit(notes[0])) }], {
+        instruments: { [id]: { sound: struck } },
+      });
+      expect(rounded(onsets(x))).toEqual([0, 2]);
+      // A sampler hit counts its pitch from the root note, 60.
+      expect(pitches).toEqual([0, pitch - 60]);
+    },
+    30_000,
+  );
+
   test.each<[string, (clip: MidiClip, beat: number) => void]>([
     [
       "removed right after it was re-pitched",
@@ -248,13 +271,31 @@ describe("editing a held note while it sounds", () => {
       },
     ],
     [
+      "re-pitched and then shortened to end 20 ms later",
+      (clip, beat) => {
+        clip.midi.edit((notes) => void (notes[0].pitch = 67));
+        clip.midi.edit((notes) => void (notes[0].duration = beat + 0.04));
+      },
+    ],
+    ["shortened to end 2 ms later", (clip, beat) => clip.midi.edit((notes) => void (notes[0].duration = beat + 0.004))],
+    [
+      "re-pitched and shortened to end 2 ms later",
+      (clip, beat) => clip.midi.edit((notes) => void Object.assign(notes[0], { pitch: 67, duration: beat + 0.004 })),
+    ],
+    [
       "re-pitched and shortened to end 20 ms later",
       (clip, beat) => clip.midi.edit((notes) => void Object.assign(notes[0], { pitch: 67, duration: beat + 0.04 })),
     ],
   ])("live: a held note %s does not hang", async (_, edit) => {
     const { project, clip, instruments } = held();
     const context = new AudioContext({ sampleRate: RATE });
-    const workspace = await Workspace.create(context, project, { workletUrl: worklet, instruments });
+    const [id] = Object.keys(instruments);
+    // Each voice takes longer to build than an old note takes to fade.
+    const slow: SoundFactory = (context, hit) => {
+      for (const end = performance.now() + 9; performance.now() < end; );
+      return tone(context, hit);
+    };
+    const workspace = await Workspace.create(context, project, { workletUrl: worklet, instruments: { [id]: { sound: slow } } });
     cleanups.push(() => context.close());
     cleanups.push(() => workspace.dispose());
     const analyser = new AnalyserNode(context, { fftSize: 2048 });

@@ -86,11 +86,13 @@ describe("what a zone's tune hands the sampler", () => {
         seen.push([`${zone.id}:${data[0] & 0xf0}`, note?.detune]),
         done
       );
+      sink.replaceNotes = (_ended: unknown, started: Array<{ detune?: number }>) => seen.push([`${zone.id}:replace`, started[0]!.detune]);
     }
     stored.noteOn(60, { detune: 10 });
     stored.scheduleMidi([0x90, 60, 100], 0, { detune: 5 });
     stored.scheduleMidi([0x80, 60, 0], 0, { detune: 5 });
     stored.noteOn(60);
+    stored.replaceNotes([], [{ pitch: 60, velocity: 1 }]);
     expect(seen).toEqual([
       ["flat", -20],
       ["plain", 10],
@@ -104,6 +106,9 @@ describe("what a zone's tune hands the sampler", () => {
       ["flat", -30],
       ["plain", undefined],
       ["sharp", 20],
+      ["flat:replace", -30],
+      ["plain:replace", undefined],
+      ["sharp:replace", 20],
     ]);
     stored.dispose();
   });
