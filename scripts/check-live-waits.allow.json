@@ -26,7 +26,7 @@
   "packages/effects/tests/channel.test.ts": 3,
   "packages/launcher/tests/start-now.browser.test.ts": 1,
   "packages/midi/tests/midi-audio-clock.browser.test.ts": 2,
-  "packages/pads/tests/pad-bank.browser.test.ts": 3,
+  "packages/pads/tests/pad-bank.browser.test.ts": 2,
   "packages/pads/tests/pad-groups-voices.browser.test.ts": 2,
   "packages/pads/tests/pad-loop.browser.test.ts": 2,
   "packages/player/tests/clock-player.browser.test.ts": 3,

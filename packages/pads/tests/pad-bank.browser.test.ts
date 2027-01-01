@@ -54,18 +54,31 @@ test("cancelling a future closed hit retracts its choke and preserves an open hi
 });
 
 test("a committed future choke cuts audio at its deadline even when scheduled out of order", async () => {
-  const { context, bank, level } = await fixture();
-  const deadline = context.currentTime + 0.22;
-  bank.trigger("closed", { when: deadline });
+  const rate = 48_000;
+  const context = new OfflineAudioContext(1, rate, rate);
+  const pad = (id: string, seconds: number, level: number) => {
+    const sound = context.createBuffer(1, rate * seconds, rate);
+    sound.getChannelData(0).fill(level);
+    return { id, sound, group: "hat" };
+  };
+  const bank = new PadBank(context, [pad("open", 1, 0.3), pad("closed", 0.1, 0.1)]);
+  disposers.push(() => bank.dispose());
+  bank.output.connect(context.destination);
+  bank.trigger("closed", { when: 0.22 });
   bank.trigger("open");
-  await delay(70);
-  expect(level()).toBeCloseTo(0.3, 2);
-  await delay(260);
-  // The analyser window can still contain samples from the short closed hit.
-  await expect.poll(level).toBeLessThan(0.001);
-  expect(bank.cells.activeVoices.value).toBe(0);
-  bank.trigger("open");
-  await expect.poll(level).toBeGreaterThan(0.25);
+  const idle = context.suspend(0.5).then(async () => {
+    await expect.poll(() => bank.cells.activeVoices.value).toBe(0);
+    bank.trigger("open");
+    await context.resume();
+  });
+  const data = (await context.startRendering()).getChannelData(0);
+  await idle;
+  const at = (seconds: number) => data[Math.round(seconds * rate)];
+  expect(at(0.07)).toBeCloseTo(0.3, 5);
+  expect(at(0.219)).toBeCloseTo(0.3, 5);
+  expect(at(0.25)).toBeCloseTo(0.1, 5);
+  expect(at(0.45)).toBe(0);
+  expect(at(0.6)).toBeCloseTo(0.3, 5);
 });
 
 test("assign cancels only its pad's events and their future choke; handles end once", async () => {
