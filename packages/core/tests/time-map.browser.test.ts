@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioEngine, TimeMap, timeMapOf } from "../src";
 
 // A context double whose output timestamp behaves like Chromium's: the pair refreshes once per 128-frame render block (about 10.7 ms),
@@ -198,6 +198,9 @@ describe("TimeMap without another reader", () => {
 });
 
 describe("TimeMap fallback", () => {
+  beforeEach(() => void vi.spyOn(performance, "now").mockReturnValue(performance.now()));
+  afterEach(() => void vi.restoreAllMocks());
+
   it("falls back to currentTime minus outputLatency when the pair is zeros", () => {
     const f = fake();
     f.zero = true;

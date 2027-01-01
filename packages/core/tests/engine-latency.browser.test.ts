@@ -73,11 +73,23 @@ describe("engine latency queries", () => {
       engine.core.time.heard;
       await new Promise((r) => setTimeout(r, 16));
     }
+    const { time } = engine.core;
     const now = performance.now();
     // Same map, so the difference is exactly the graph latency. (The pair and outputLatency are two estimates of the output delay
     // that can disagree by tens of ms on a CI runner, so the absolute value is not compared with the old formula.)
-    expect(engine.core.time.outputAt(now) - engine.core.time.heardAt(now)).toBeCloseTo(400 / ctx.sampleRate, 6);
-    expect(Math.abs(engine.core.time.heard - engine.core.time.heardAt(performance.now()))).toBeLessThan(0.005);
+    let output: number;
+    let heard: number;
+    // Each call may take in a new pair, which moves the smoothed offset a little.
+    do {
+      output = time.outputAt(now);
+      heard = time.heardAt(now);
+    } while (time.outputAt(now) !== output);
+    expect(output - heard).toBeCloseTo(400 / ctx.sampleRate, 6);
+    const before = performance.now();
+    const current = time.heard;
+    const after = performance.now();
+    expect(current).toBeGreaterThan(time.heardAt(before) - 0.005);
+    expect(current).toBeLessThan(time.heardAt(after) + 0.005);
   });
 
   it("getPathLatency: compensated paths all equal the max", () => {
