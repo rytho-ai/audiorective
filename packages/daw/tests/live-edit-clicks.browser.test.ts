@@ -453,12 +453,18 @@ const heldNotes = (): MidiNoteInput[] => [
   { pitch: 67, velocity: 0.8, start: 300, duration: 1 },
 ];
 type MidiNoteInput = { pitch: number; velocity: number; start: number; duration: number };
-function midiSong(beat = 0): Setup {
+function midiSong(beat = 0, sound = held): Setup {
   const project = new Project({ bpm: 120 });
   const m = project.addTrack("M", "midi");
   const clip = project.addMidiClip(m.id, { duration: 400, notes: heldNotes() }, beat);
-  return { project, ids: { m: m.id }, clips: { m: clip }, options: { instruments: { [m.id]: { sound: held } } } };
+  return { project, ids: { m: m.id }, clips: { m: clip }, options: { instruments: { [m.id]: { sound } } } };
 }
+/** The held sound on a page that stalls for 9 ms before each note starts: longer than the 5 ms release of the note it replaces. */
+const stalled: SoundFactory = (context, hit) => {
+  const until = performance.now() + 9;
+  while (performance.now() < until);
+  return held(context, hit);
+};
 const untilTime = (seconds: number) => async (rig: Rig) => {
   while (rig.context.currentTime < seconds) await sleep(5);
 };
@@ -767,6 +773,30 @@ register([
         expect: "clean",
         quiet: true,
         act: (rig) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, Math.ceil(playhead(rig) * 2) + 20),
+      },
+    ],
+  },
+  {
+    name: "held note edits on a page that stalls before the new note starts",
+    setup: () => midiSong(3, stalled),
+    warm: untilTime(2.2),
+    edits: [
+      {
+        name: "edit the held note's start",
+        expect: "clean",
+        reps: 2,
+        act: (rig, rep) =>
+          (rig.clips.m as MidiClip).midi.edit((notes) => {
+            notes[0].start = alternate(rep, 1, 0);
+          }),
+      },
+      {
+        name: "edit the held note's own pitch",
+        expect: "clean",
+        act: (rig) =>
+          (rig.clips.m as MidiClip).midi.edit((notes) => {
+            notes[0].pitch = 67;
+          }),
       },
     ],
   },

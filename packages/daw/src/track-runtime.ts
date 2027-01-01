@@ -148,6 +148,8 @@ export type TrackRuntime = {
   widthPath?: WidthPath;
   /** Where the track's MIDI plays: its first instrument plug-in, or its built-in instrument. */
   midi?: MidiSink;
+  /** The audio time of the last notes an edit started under the playhead: a little ahead of now when they were sent. */
+  notesStartAt?: number;
   /** The sampler the track plays when it has no instrument plug-in: built from `WorkspaceOptions.instruments`, else from the track's saved sampler (a `StoredSampler`). */
   sampler?: Sampler | StoredSampler;
   /** The patch instrument the track plays when it has no instrument plug-in and no `instruments` entry: its rack and MIDI sink. Rebuilt when the track's patch gains or loses voices. */

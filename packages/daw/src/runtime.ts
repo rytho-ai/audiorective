@@ -1,5 +1,5 @@
 import { importedBundles } from "./project-persistence";
-import { chainFadeSeconds, chainLead, holdSeconds, smoothGain } from "./internal/playback-gain";
+import { chainFadeSeconds, chainLead, holdSeconds, playbackLead, smoothGain } from "./internal/playback-gain";
 import { WidthPath } from "./width-path";
 import { probeWidth } from "./internal/width-probe";
 import { Clock, Timeline, createSongClock } from "@audiorective/clock";
@@ -2818,12 +2818,39 @@ export class Workspace {
     const after = sounding(clip.time);
     const kept = new Set(after.map(key));
     const was = new Set(before.map(key));
-    for (const note of before)
-      if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+    this.replaceNotes(
+      track,
+      clip,
+      beat,
+      before.filter((note) => !kept.has(key(note))),
+      after.filter((note) => !was.has(key(note))),
+    );
+  }
+
+  /**
+   * Ends the notes in `ended` and starts the notes in `started`, which the playhead, at `beat` of `clip`, is already inside. Both happen at one time a little ahead, so a page
+   * that stalls between the two messages leaves no gap in the sound.
+   */
+  private replaceNotes(track: TrackRuntime, clip: MidiClip, beat: number, ended: readonly MidiNote[], started: readonly MidiNote[]): void {
+    const midi = track.midi;
+    if (!midi) return;
+    const now = this.context.currentTime;
+    const map = this.project.tempoMap;
+    const timeOf = (position: number) => now + (clip.timeBase === "beats" ? map.beatToSeconds(position) - map.beatToSeconds(beat) : position - beat);
+    const startOf = (note: MidiNote) => clip.time + note.start - clip.sourceOffset;
     // A note with detune or expression is not started mid-way: it plays from its next start.
-    for (const note of after)
-      if (!was.has(key(note)) && !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
-        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+    const audible = started.filter((note) => !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch));
+    // A release that waited would cut a note of its pitch that begins meanwhile.
+    const begins = untracked(() => clip.midi.notes.value).some((note) => startOf(note) > beat && timeOf(startOf(note)) <= now + playbackLead);
+    const lead = audible.length && !begins && !isOfflineContext(this.context) ? playbackLead : 0;
+    // Never before the notes an earlier edit started, or their releases would come first and leave them hanging.
+    const at = Math.max(now + lead, track.notesStartAt ?? 0);
+    for (const note of ended) for (const off of this.noteOffs(note)) midi.scheduleMidi(off, at);
+    for (const note of audible) {
+      if (timeOf(Math.min(clip.time + clip.duration, startOf(note) + note.duration)) <= at) continue;
+      midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], at);
+      track.notesStartAt = at;
+    }
   }
 
   /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
@@ -2831,6 +2858,8 @@ export class Workspace {
     if (!track.midi) return;
     previous = previous.map((note) => tuneNote(track.tuning, note));
     next = next.map((note) => tuneNote(track.tuning, note));
+    const ended: MidiNote[] = [];
+    const started: MidiNote[] = [];
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;
@@ -2838,7 +2867,7 @@ export class Workspace {
       const edited = byId.get(note.id);
       if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
         continue;
-      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+      ended.push(note);
     }
     // A note the edit made sound at `beat` (re-pitched, moved or lengthened over the playhead) starts now with its own velocity; the refresh
     // that follows queues its release, and only schedules note-ons that lie ahead.
@@ -2852,9 +2881,9 @@ export class Workspace {
         const oldStart = clip.time + old.start - clip.sourceOffset;
         if (oldStart <= beat && beat < oldStart + old.duration) continue;
       }
-      if (!note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
-        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      started.push(note);
     }
+    this.replaceNotes(track, clip, beat, ended, started);
   }
 
   private bindNotes(): void {

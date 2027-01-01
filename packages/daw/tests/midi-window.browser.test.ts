@@ -238,4 +238,37 @@ describe("editing a held note while it sounds", () => {
     expect(rms(x, 1.0, 1.4)).toBeGreaterThan(0.1);
     expect(rms(x, 2.1, 5.9)).toBeLessThan(0.005);
   }, 30_000);
+
+  test.each<[string, (clip: MidiClip, beat: number) => void]>([
+    [
+      "removed right after it was re-pitched",
+      (clip) => {
+        clip.midi.edit((notes) => void (notes[0].pitch = 67));
+        clip.midi.edit((notes) => void notes.splice(0));
+      },
+    ],
+    [
+      "re-pitched and shortened to end 20 ms later",
+      (clip, beat) => clip.midi.edit((notes) => void Object.assign(notes[0], { pitch: 67, duration: beat + 0.04 })),
+    ],
+  ])("live: a held note %s does not hang", async (_, edit) => {
+    const { project, clip, instruments } = held();
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, project, { workletUrl: worklet, instruments });
+    cleanups.push(() => context.close());
+    cleanups.push(() => workspace.dispose());
+    const analyser = new AnalyserNode(context, { fftSize: 2048 });
+    workspace.output.connect(analyser);
+    const level = () => {
+      const x = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(x);
+      return Math.max(...x.map(Math.abs));
+    };
+    await workspace.play();
+    await expect.poll(level).toBeGreaterThan(0.1);
+    edit(clip, workspace.transport.timeline.timeToBeat(context.currentTime));
+    const edited = context.currentTime;
+    await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);
+    expect(level()).toBeLessThan(0.001);
+  });
 });
