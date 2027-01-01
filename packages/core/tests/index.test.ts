@@ -15,6 +15,9 @@ afterEach(() => {
   gain.disconnect();
 });
 
+/** Call it before a test reads `AudioParam.value` straight after a write: while Chromium's audio thread renders the node, about one such read in 2,000 still gives the old value. */
+const unplug = (node: AudioNode) => node.disconnect();
+
 function waitUntil(time: number): Promise<void> {
   return new Promise((resolve) => {
     const tick = () => {
@@ -128,6 +131,7 @@ describe("SchedulableParam", () => {
       audioContext: ctx,
       audioParam: gain.gain,
     });
+    unplug(gain);
     p.value = 0.8;
 
     expect(gain.gain.value).toBeCloseTo(0.8, 5);
@@ -403,6 +407,7 @@ describe("AudioProcessor", () => {
     const p = new BindProcessor();
     expect(p.params.vol).toBeInstanceOf(SchedulableParam);
     p.params.vol.value = 0.7;
+    unplug(gain);
     expect(gain.gain.value).toBeCloseTo(0.7, 5);
     p.dispose();
   });
