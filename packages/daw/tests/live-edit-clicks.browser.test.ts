@@ -279,8 +279,8 @@ export type Row = {
   ok: boolean;
 };
 const rows: Row[] = [];
-/** Seconds of capture per tap; a group's edits must fit. */
-const CAPTURE_SECONDS = 70;
+/** The longest a group may play. Its clips are only a little longer: every new source copies its whole clip, which stops the page. */
+const CAPTURE_SECONDS = 20;
 
 async function runGroup(group: Group): Promise<Row[]> {
   const setup = group.setup();
@@ -680,7 +680,7 @@ register([
         act: (rig, rep) => {
           const clip = clipOf(rig, "a") as AudioClip;
           const start = alternate(rep, 0.5, 0);
-          rig.project.setClipSourceRange(clip.id, { start, end: 60 + start });
+          rig.project.setClipSourceRange(clip.id, { start, end: 25 + start });
         },
       },
       // Each rapid edit leaves the clip as it found it (an even number of moves, a fixed trim), so a retry is the same edit.
@@ -854,7 +854,7 @@ register([
         name: "seek to a later whole second while playing",
         expect: "clean",
         reps: 2,
-        act: (rig, rep) => rig.workspace.seek(30 + rep),
+        act: (rig, rep) => rig.workspace.seek(20 + rep),
       },
     ],
   },
