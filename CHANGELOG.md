@@ -28,6 +28,7 @@ predates that API. See the "Version mismatches" note in the skill.
 - **daw:** A warped clip that the playhead reaches waits for its stretch node. On a slow machine nodes were built again and again and the clip could stay silent for seconds.
 - **daw:** Saving the song, and undoing the removal of a track or plug-in, keep the song's own value of a plug-in parameter that an automation lane drives.
 - **daw:** An edit of an audio clip under the playhead, and a seek while playing, are less likely to leave a gap when the page is busy: the old sound fades out only when the new audio is scheduled. A trimmed or moved warped clip no longer gets louder for a moment.
+- **daw:** A change of a playing track's devices is less likely to be heard as a swell or a click when the page is busy: its crossfade is planned a little further ahead. A track that is added or removed while the song plays fades in or out that much later too.
 - **daw-studio:** A mix export keeps MIDI notes that are held for longer than a few seconds, and reports the loudness of the whole file. It renders in one pass, so the dialog shows the elapsed time instead of a percentage.
 - **daw-studio:** Filter Q and the equalizer's knobs follow their automation during playback. Cancelling a count-in stops its clicks. A MIDI take recorded into a Session slot uses the recording latency setting.
 - **daw-studio:** The Devices panel opens 44 px lower, so the arrangement above it has the room it had before the skin bar.

@@ -1545,7 +1545,7 @@ export class Workspace {
 
   /**
    * Resolves when the change of the track's chain that is under way has ended, so the next one starts from a chain at rest: half-faded gains would
-   * jump. It takes about 0.2 s at most. A clock that stands still ends no fade, so that is not waited for.
+   * jump. It takes about 0.25 s at most. A clock that stands still ends no fade, so that is not waited for.
    */
   private async chainAtRest(runtime: TrackRuntime): Promise<void> {
     const until = performance.now() + 1000;
