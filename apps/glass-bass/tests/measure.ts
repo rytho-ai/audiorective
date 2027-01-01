@@ -49,28 +49,45 @@ const PARTS: [string, RegExp][] = [
 ];
 
 export function watch(human: Human, bass: Bass, only?: RegExp) {
-  const samples: { mesh: THREE.SkinnedMesh; i: number; part: string }[] = [];
+  const layers: { mesh: THREE.SkinnedMesh; samples: { i: number; part: string }[] }[] = [];
   for (const name of ["skin", "shirt", "trousers"]) {
     const mesh = human.meshes[name]!;
+    const samples: { i: number; part: string }[] = [];
+    layers.push({ mesh, samples });
     const { skinIndex, skinWeight, position } = mesh.geometry.attributes;
     for (let i = 0; i < position!.count; i++) {
       let best = 0;
       for (let c = 1; c < 4; c++) if (skinWeight!.getComponent(i, c) > skinWeight!.getComponent(i, best)) best = c;
       const bone = mesh.skeleton.bones[skinIndex!.getComponent(i, best)]!.name;
       const part = PARTS.find(([, r]) => r.test(bone))![0];
-      if (!only || only.test(part)) samples.push({ mesh, i, part });
+      if (!only || only.test(part)) samples.push({ i, part });
     }
   }
   const p = new THREE.Vector3();
+  const rest = new THREE.Vector3();
+  const moved = new THREE.Vector3();
   /** The deepest each part is in the bass in the pose she is in now, metres. */
   return (worst: Record<string, number>) => {
     const into = bass.group.matrixWorld.clone().invert();
-    for (const s of samples) {
-      s.mesh.getVertexPosition(s.i, p).applyMatrix4(s.mesh.matrixWorld).applyMatrix4(into);
-      // quick way out: nowhere near the instrument
-      if (p.z < -0.05 || p.z > 0.02 || p.x < -0.12 || p.x > SCALE || Math.abs(p.y) > 0.2) continue;
-      const d = depth(p);
-      if (d > (worst[s.part] ?? 0)) worst[s.part] = d;
+    for (const { mesh, samples } of layers) {
+      // Every vertex shares these, so the bones are worked out once a pose. `getVertexPosition` works them out again for each vertex.
+      const toBass = into.clone().multiply(mesh.matrixWorld).multiply(mesh.bindMatrixInverse);
+      const bones = mesh.skeleton.bones.map((bone, b) =>
+        toBass.clone().multiply(bone.matrixWorld).multiply(mesh.skeleton.boneInverses[b]!).multiply(mesh.bindMatrix),
+      );
+      const { skinIndex, skinWeight } = mesh.geometry.attributes;
+      for (const { i, part } of samples) {
+        THREE.Mesh.prototype.getVertexPosition.call(mesh, i, rest);
+        p.set(0, 0, 0);
+        for (let c = 0; c < 4; c++) {
+          const weight = skinWeight!.getComponent(i, c);
+          if (weight) p.addScaledVector(moved.copy(rest).applyMatrix4(bones[skinIndex!.getComponent(i, c)]!), weight);
+        }
+        // quick way out: nowhere near the instrument
+        if (p.z < -0.05 || p.z > 0.02 || p.x < -0.12 || p.x > SCALE || Math.abs(p.y) > 0.2) continue;
+        const d = depth(p);
+        if (d > (worst[part] ?? 0)) worst[part] = d;
+      }
     }
     return worst;
   };
