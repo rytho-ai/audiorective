@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { registerWorklet, renderOffline } from "@audiorective/core";
 import type { AutoWah, BitCrusher, Reverb, Vibrato } from "@audiorective/effects";
 import { assertLatency } from "@audiorective/devtools";
@@ -402,7 +402,7 @@ describe("the new pedals: auto wah, vibrato and bit crusher", () => {
     }
   });
 
-  it("bypass, reorder and remove with the new pedals on the floor do not click", async () => {
+  describe("with the new pedals on the floor", () => {
     const run = async (edit: ((rig: Rig) => void) | null, allOff = false) =>
       render({
         mode: "chain",
@@ -421,35 +421,38 @@ describe("the new pedals: auto wah, vibrato and bit crusher", () => {
             });
         },
       });
-    // a bypass swaps a filtered or crushed riff for the dry one, which is louder: the bar is the larger of the two steady riffs' own steps
-    const stills = [await run(null), await run(null, true)];
-    const steady = Math.max(...stills.map((r) => maxStep(r.y, Math.round(0.5 * SR), r.y.length)));
-    // the 8-bit crusher rounds quiet stretches to exact zero, so the riff has silent runs of its own; a click-free edit adds none beyond them
-    const quiet = Math.max(...stills.map((r) => longestSilence(r.y, Math.round(0.5 * SR), r.y.length)));
     const at = (rig: Rig, i: number) => rig.pedals.cells.effects.value[i]!;
-    const edits: ((rig: Rig) => void)[] = [
-      (rig) => void (at(rig, 0).params.bypass.value = true),
-      (rig) => void (at(rig, 2).params.bypass.value = true),
-      (rig) => rig.pedals.move(at(rig, 2), 0),
-      (rig) => rig.pedals.remove(at(rig, 1)),
-    ];
-    for (const edit of edits) {
+    let steady = 0;
+    let quiet = 0;
+    beforeAll(async () => {
+      // a bypass swaps a filtered or crushed riff for the dry one, which is louder: the bar is the larger of the two steady riffs' own steps
+      const stills = [await run(null), await run(null, true)];
+      steady = Math.max(...stills.map((r) => maxStep(r.y, Math.round(0.5 * SR), r.y.length)));
+      // the 8-bit crusher rounds quiet stretches to exact zero, so the riff has silent runs of its own; a click-free edit adds none beyond them
+      quiet = Math.max(...stills.map((r) => longestSilence(r.y, Math.round(0.5 * SR), r.y.length)));
+    }, 30_000);
+
+    it.each<[string, (rig: Rig) => void]>([
+      ["bypassing the first", (rig) => void (at(rig, 0).params.bypass.value = true)],
+      ["bypassing the third", (rig) => void (at(rig, 2).params.bypass.value = true)],
+      ["moving the third to the front", (rig) => rig.pedals.move(at(rig, 2), 0)],
+      ["removing the second", (rig) => rig.pedals.remove(at(rig, 1))],
+    ])("%s does not click", async (_, edit) => {
       const r = await run(edit);
       expect(maxStep(r.y, Math.round(2.97 * SR), Math.round(3.25 * SR)) / steady).toBeLessThan(1.25);
       expect(longestSilence(r.y, Math.round(0.5 * SR), r.y.length)).toBeLessThan(quiet + 64);
-    }
+    });
   });
 
-  it("turning each new knob while the riff plays does not click", async () => {
-    const knobs: [ShellPedalType, string, number, number][] = [
-      ["autowah", "sens", 2, 9],
-      ["autowah", "release", 0.1, 0.9],
-      ["vibrato", "rate", 2, 9],
-      ["vibrato", "depth", 5, 80],
-      ["bitcrusher", "bits", 12, 4],
-      ["bitcrusher", "down", 1, 12],
-    ];
-    const run = async (type: ShellPedalType, name: string, a: number, b: number | null) =>
+  it.each<[ShellPedalType, string, number, number]>([
+    ["autowah", "sens", 2, 9],
+    ["autowah", "release", 0.1, 0.9],
+    ["vibrato", "rate", 2, 9],
+    ["vibrato", "depth", 5, 80],
+    ["bitcrusher", "bits", 12, 4],
+    ["bitcrusher", "down", 1, 12],
+  ])("turning a new knob while the riff plays does not click: %s %s", async (type, name, a, b) => {
+    const run = async (turned: boolean) =>
       render({
         mode: "chain",
         seconds: 6,
@@ -457,23 +460,20 @@ describe("the new pedals: auto wah, vibrato and bit crusher", () => {
         prepare: async (rig, ctx) => {
           const fx = await createPedal(type, ctx, { [name]: a, ...(type === "bitcrusher" ? { mix: 100 } : {}) });
           rig.pedals.add(fx, 0);
-          if (b !== null)
+          if (turned)
             void ctx.suspend(3).then(() => {
               applyKnob(type, fx, name, b);
               void ctx.resume();
             });
         },
       });
-    for (const [type, name, a, b] of knobs) {
-      const still = await run(type, name, a, null);
-      const turned = await run(type, name, a, b);
-      // a bit-depth or hold change makes the new waveform's own steps: allow what a staircase of the new setting is, never a jump beyond it
-      const bar = type === "bitcrusher" ? 2.5 : 1.25;
-      expect(
-        maxStep(turned.y, Math.round(2.97 * SR), Math.round(3.25 * SR)) / maxStep(still.y, Math.round(0.5 * SR), still.y.length),
-        `${type} ${name}`,
-      ).toBeLessThan(bar);
-    }
+    const still = await run(false);
+    const turned = await run(true);
+    // a bit-depth or hold change makes the new waveform's own steps: allow what a staircase of the new setting is, never a jump beyond it
+    const bar = type === "bitcrusher" ? 2.5 : 1.25;
+    expect(maxStep(turned.y, Math.round(2.97 * SR), Math.round(3.25 * SR)) / maxStep(still.y, Math.round(0.5 * SR), still.y.length)).toBeLessThan(
+      bar,
+    );
   });
 
   it("the vibrato pedal's DEPTH is in cents: 50 on a 440 Hz sine swings the pitch by 50", async () => {
