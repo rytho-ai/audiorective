@@ -280,6 +280,8 @@ workspace.cells.warningEntries.value; // the same notices with a code, severity 
 
 **Every edit applies in place** while playback continues: tempo, clips, effects, device parameters, mixer, automation, routing, sends, the devices of a track, and adding or removing tracks, also through Undo and Redo. A new track is loaded first and then joins at the playhead with a short fade, and a removed one fades out. When that changes the latency of the song, the other tracks shift once to stay in time (see [Latency compensation](./daw-mixing.md#latency-compensation)). Many edits in one synchronous burst cause one application, and applications never overlap.
 
+**A changed MIDI note stops.** When an edit changes the pitch or start of a note that is sounding, moves, trims or splits its clip, or removes it, the note ends with its normal release and does not start again in the middle. It sounds when the playhead next reaches its start: later in this pass, on the next pass of a loop, or when you play that part again. A new velocity, or a new length that still covers the playhead, leaves the note sounding; the velocity is heard at its next start. In a clip that loops, any note edit ends the sounding notes of the track.
+
 `sync()` is a full rebuild: it stops transport and reloads every host and route, so it can fail and interrupts sound. The workspace never runs it by itself. Call it after a `sync()` that failed (`workspace.cells.needsSync` is `true`, and edits wait until another one succeeds) or to load again a plug-in that was missing.
 
 Callers never need to refresh the runtime after an edit.

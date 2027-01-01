@@ -490,6 +490,11 @@ function sessionSong(): Setup {
 const alternate = <T>(rep: number, a: T, b: T) => (rep % 2 === 0 ? a : b);
 const clipOf = (rig: Rig, key: string) => rig.project.tracks.flatMap((track) => track.clips).find((clip) => clip.id === rig.clips[key].id)!;
 const playhead = (rig: Rig) => rig.workspace.position;
+/** Seeks to just before the held note, which starts it again. */
+const strike = (rig: Rig) => {
+  const clip = clipOf(rig, "m") as MidiClip;
+  rig.workspace.seek((clip.time + clip.midi.notes.value[0].start) / 2 - 0.1);
+};
 
 register([
   {
@@ -696,7 +701,7 @@ register([
     ],
   },
   {
-    // The held note's clip starts at beat 3 and covers the whole capture; every edit but the last leaves a note sounding under the playhead.
+    // The held note's clip starts at beat 3 and covers the whole capture; the edits that leave the held note alone come first, then those that stop it.
     name: "MIDI note and clip edits in a playing clip",
     setup: () => {
       const setup = midiSong(3);
@@ -723,22 +728,6 @@ register([
           }),
       },
       {
-        name: "edit the held note's own pitch (it sounds the new pitch at once)",
-        expect: "clean",
-        act: (rig, rep) =>
-          (rig.clips.m as MidiClip).midi.edit((notes) => {
-            notes[0].pitch = alternate(rep, 67, 60);
-          }),
-      },
-      {
-        name: "edit the held note's start (still under the playhead)",
-        expect: "clean",
-        act: (rig, rep) =>
-          (rig.clips.m as MidiClip).midi.edit((notes) => {
-            notes[0].start = alternate(rep, 1, 0);
-          }),
-      },
-      {
         name: "edit the held note's length (still under the playhead)",
         expect: "clean",
         act: (rig, rep) =>
@@ -755,17 +744,37 @@ register([
           }),
       },
       {
-        // The held note still covers the playhead after a 3-beat move either way, so it keeps sounding without a break.
-        name: "MIDI clip move by 3 beats under the playhead (held note continues)",
+        name: "edit the held note's own pitch (the note ends with its release)",
         expect: "clean",
-        reps: 2,
-        act: (rig, rep) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, alternate(rep, 0, 3)),
+        quiet: true,
+        before: strike,
+        act: (rig) =>
+          (rig.clips.m as MidiClip).midi.edit((notes) => {
+            notes[0].pitch = 67;
+          }),
       },
       {
-        // Moved past the playhead the note no longer sounds there: it ends with the normal release, not a click.
+        name: "edit the held note's start, still behind the playhead (the note ends with its release)",
+        expect: "clean",
+        quiet: true,
+        before: strike,
+        act: (rig) =>
+          (rig.clips.m as MidiClip).midi.edit((notes) => {
+            notes[0].start = 1;
+          }),
+      },
+      {
+        name: "MIDI clip move by 3 beats under the playhead (the note ends with its release)",
+        expect: "clean",
+        quiet: true,
+        before: strike,
+        act: (rig) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, 0),
+      },
+      {
         name: "MIDI clip move that uncovers the playhead (note ends with its release)",
         expect: "clean",
         quiet: true,
+        before: strike,
         act: (rig) => rig.project.moveClip(clipOf(rig, "m").id, rig.ids.m, Math.ceil(playhead(rig) * 2) + 20),
       },
     ],
