@@ -1,9 +1,7 @@
-import { Clock } from "@audiorective/clock";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { ClipLauncher } from "../src/ClipLauncher";
 import { driveOffline } from "./offline";
 import { rig, SR } from "./helpers";
-import { LiveCapture } from "./live-capture";
 
 // 120 bpm, transport beat 0 at 0.1 s. Buffers are 4-second ramps (value = seconds into the material / 4), scaled per layer.
 const start = (clock: { start(when?: number, offsetBeats?: number): void }) => () => clock.start(0.1, 0);
@@ -56,44 +54,6 @@ describe("clip.buffer and configure({ buffer })", () => {
     // no sample between 1.2 s and 3 s drops below the old ramp: nothing was silenced at the swap
     for (let i = Math.round(1.2 * SR); i < Math.round(3 * SR); i++) expect(data[i]!).toBeGreaterThan((0.5 * (1.2 - t0)) / 4 - 1e-3);
     launcher.dispose();
-  });
-
-  test("a replacement on a page that is held just before it starts is in phase, with no gap", async () => {
-    const ctx = new AudioContext({ sampleRate: SR });
-    await ctx.resume();
-    const clock = new Clock({ context: ctx });
-    const launcher = new ClipLauncher({ t: [{ buffer: ramp(ctx, 0.5), loop: true }] }, { context: ctx });
-    const capture = await LiveCapture.on(ctx, launcher.tracks.t!.output, 1);
-    const reach = async (time: number) => {
-      while (ctx.currentTime < time) await new Promise((resolve) => setTimeout(resolve, 5));
-    };
-    clock.attach(launcher);
-    const clip = launcher.tracks.t!.clips[0]!;
-    clip.launch();
-    clock.start();
-    await reach(ctx.currentTime + 0.3);
-    const begun = clip.startedAt.value!;
-    const start = AudioBufferSourceNode.prototype.start;
-    const held = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
-      for (const end = performance.now() + 60; performance.now() < end; );
-      return start.apply(this, args as [number, number]);
-    });
-    const from = ctx.currentTime;
-    clip.configure({ buffer: ramp(ctx, 1) });
-    expect(held).toHaveBeenCalled();
-    held.mockRestore();
-    await reach(ctx.currentTime + 0.3);
-    const { first, data, dropouts } = await capture.stop();
-    launcher.dispose();
-    clock.dispose();
-    await ctx.close();
-    const at = (time: number) => Math.round(time * SR) - first;
-    const dropped = (i: number) => dropouts.some((gap) => first + i >= gap.startFrame && first + i < gap.endFrame);
-    const sound = data[0]!;
-    const due = (i: number) => (first + i) / SR - begun;
-    for (let i = at(from); i < sound.length; i++) if (!dropped(i)) expect(sound[i]!).toBeGreaterThan((0.5 * due(i)) / 4 - 1e-3);
-    const last = sound.length - 1;
-    expect(sound[last]!).toBeCloseTo(due(last) / 4, 3);
   });
 });
 

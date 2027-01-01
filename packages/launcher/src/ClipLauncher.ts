@@ -1617,11 +1617,9 @@ export class ClipLauncher extends EventTarget implements Scheduler {
   _swapBuffer(clip: Clip): void {
     if (!this.timeline) return;
     const buf = (clip._src as { buffer: AudioBuffer }).buffer;
+    const now = this.now();
     const lead = 0.02;
-    // The most audio Chromium renders at once (512 frames at 48 kHz on Linux): a start that close may already be too late.
-    const renderBlock = 0.011;
     for (const inst of clip.track.insts) {
-      const now = this.now();
       if (inst.clip !== clip || inst.state === "ended" || inst.kind !== "buffer") continue;
       const lengthBeats = this._materialBeats(clip, inst.cfg, inst.startBeat)!;
       const setting = inst.cfg.loop;
@@ -1645,8 +1643,10 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         this.armEnd(inst);
         continue;
       }
+      const t = Math.max(inst.startTime, now + lead);
+      let pos = this.posOf(inst, t);
+      if (region && pos >= region.end) pos = region.start + ((pos - region.start) % (region.end - region.start));
       const old = inst.source;
-      const before = { ...inst };
       inst.loop = region;
       inst.endMat = region ? null : lengthBeats;
       if (inst.state === "scheduled" && inst.startTime >= now + lead) {
@@ -1661,37 +1661,27 @@ export class ClipLauncher extends EventTarget implements Scheduler {
         this.armEnd(inst);
         continue;
       }
-      // The old source is stopped last: a page held before the new one starts makes that start late, and it is tried again further ahead while the old one still sounds.
-      for (let ahead = lead; ; ahead *= 2) {
-        const t = Math.max(inst.startTime, this.now() + ahead);
-        let pos = this.posOf(before, t);
-        if (region && pos >= region.end) pos = region.start + ((pos - region.start) % (region.end - region.start));
-        let node: AudioBufferSourceNode | null = null;
-        if (inst.endMat == null || pos < inst.endMat) {
-          inst.rate = this.rateAt(inst, t);
-          node = new AudioBufferSourceNode(this.context, { buffer: buf, playbackRate: inst.rate });
-          if (region) {
-            node.loop = true;
-            node.loopStart = (region.start * 60) / inst.cfg.bpm;
-            node.loopEnd = (region.end * 60) / inst.cfg.bpm;
-          }
-          node.connect(clip._out);
-          node.start(t, (pos * 60) / inst.cfg.bpm);
-          if (this.now() + renderBlock > t) {
-            node.stop();
-            node.disconnect();
-            continue;
-          }
-        }
-        try {
-          old?.stop(t);
-        } catch {
-          /* already stopped */
-        }
-        inst.source = node;
-        this.armEnd(inst);
-        break;
+      try {
+        old?.stop(t);
+      } catch {
+        /* already stopped */
       }
+      inst.source = null;
+      if (inst.endMat != null && pos >= inst.endMat) {
+        this.armEnd(inst);
+        continue;
+      }
+      inst.rate = this.rateAt(inst, t);
+      const node = new AudioBufferSourceNode(this.context, { buffer: buf, playbackRate: inst.rate });
+      if (region) {
+        node.loop = true;
+        node.loopStart = (region.start * 60) / inst.cfg.bpm;
+        node.loopEnd = (region.end * 60) / inst.cfg.bpm;
+      }
+      node.connect(clip._out);
+      node.start(t, (pos * 60) / inst.cfg.bpm);
+      inst.source = node;
+      this.armEnd(inst);
     }
   }
   /** A new loop applies when the current pass reaches its wrap: the source is replaced there, gaplessly. */
