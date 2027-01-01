@@ -44,7 +44,7 @@ function engine(option: StretchFactory | false) {
   const warnings: Array<{ message: string; code?: string }> = [];
   const host = {
     context: fakeContext(),
-    cut: () => undefined,
+    leave: (fade: (at: number) => void) => fade(0),
     fadesIn: () => false,
     warn: (message: string, code?: string) => void warnings.push({ message, code }),
   };

@@ -152,6 +152,52 @@ describe("the track list changes while the song plays", () => {
     expect(placeIn(bed, left, from)).toBe(heard.first + from - zero);
   }, 30_000);
 
+  test.each(["split", "trim of a warped clip", "seek"])(
+    "a %s leaves no gap although the page is held before the new audio is scheduled",
+    async (edit) => {
+      const { project, workspace, context, capture, track } = await song();
+      const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
+      if (edit === "trim of a warped clip") project.setClipWarp(id, { bpm: 120, mode: "repitch" });
+      await workspace.flush();
+      await workspace.play();
+      await played(context, 600);
+      const refresh = workspace.transport.refresh.bind(workspace.transport);
+      const held = vi.spyOn(workspace.transport, "refresh").mockImplementationOnce((from) => {
+        for (const end = performance.now() + 60; performance.now() < end; );
+        return refresh(from);
+      });
+      const edited = context.currentTime;
+      if (edit === "split") project.splitClip(id, 0.7);
+      else if (edit === "seek") workspace.seek(3);
+      else project.resizeClip(id, { end: 11 });
+      await workspace.flush();
+      expect(held).toHaveBeenCalled();
+      await played(context, 300);
+      const { first, data, dropouts } = await capture.stop();
+      let quiet = 0;
+      let longest = 0;
+      for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
+        if (dropouts.some((gap) => first + i >= gap.startFrame && first + i < gap.endFrame)) continue;
+        quiet = Math.abs(data[0]![i]!) < 1e-3 ? quiet + 1 : 0;
+        longest = Math.max(longest, quiet);
+      }
+      expect(longest / RATE).toBeLessThan(0.001);
+    },
+    30_000,
+  );
+
+  test("a transport stop right after a seek ends the sound", async () => {
+    const { workspace, context, capture } = await song();
+    await workspace.play();
+    await played(context, 300);
+    workspace.seek(3);
+    workspace.transport.stop();
+    const stopped = context.currentTime;
+    await played(context, 300);
+    const { first, data } = await capture.stop();
+    expect(first + lastSound(data[0]!)).toBeLessThan((stopped + 0.1) * RATE);
+  }, 30_000);
+
   test("undo, redo and removing the track keep the song playing; the track fades out and leaves nothing behind", async () => {
     const lead = noise(12, 3);
     const { project, workspace, context, capture, bed } = await song();

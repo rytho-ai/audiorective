@@ -2725,7 +2725,7 @@ export class Workspace {
     const prefetched = playing ? this.prefetchMediaAt(seconds) : undefined;
     this.resumingSeek = !!prefetched;
     this.allNotesOff(false);
-    this.cancelAudio(playing);
+    this.scheduler.cancelAudio(undefined, playing, undefined, !prefetched);
     this.activeTempoMap = this.project.tempoMap;
     const beat = this.activeTempoMap.secondsToBeat(seconds);
     if (prefetched) {

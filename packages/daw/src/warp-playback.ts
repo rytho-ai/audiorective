@@ -38,8 +38,8 @@ export type Entry = { t: number; active: boolean; input: number; rate: number; s
 /** What a voice needs from the scheduler that owns it. */
 export type WarpHost = {
   context: BaseAudioContext;
-  /** The time a cancelled voice starts to fade out (the cut of a live edit, which also tells the voices that replace it to fade in), or undefined for an ordinary stop. */
-  cut(): number | undefined;
+  /** Calls `fade` with the time a cancelled voice starts to fade out: at once, or for a live edit when the voices that replace it have been started. */
+  leave(fade: (at: number) => void): void;
   /** Whether a voice that starts at `when` joins a live cut and so fades in. */
   fadesIn(when: number): boolean;
   /** Called with the warning a voice's engine raised. */
@@ -401,15 +401,17 @@ export class WarpVoice implements AudioHandle {
   cancel(): void {
     if (this.ended || this.cancelled) return;
     this.cancelled = true;
-    const now = this.engine.host.context.currentTime;
-    const at = Math.max(this.engine.host.cut() ?? now + 0.01, now + 0.005);
-    const silent = this.lane.fadeOut(at, fadeSeconds);
-    this.engine.silence(this, silent);
     this.entries = [];
-    this.endAt = silent + (this.mode === "stretch" ? stretchTail : 0.02);
     this.release();
-    // Nothing may tick any more (a stop or pause): the node and the gain are let go by a timer.
-    this.timer = setTimeout(() => this.finish(), (this.endAt - now) * 1000 + 50);
+    this.engine.host.leave((time) => {
+      if (this.ended) return;
+      const now = this.engine.host.context.currentTime;
+      const silent = this.lane.fadeOut(Math.max(time, now + 0.005), fadeSeconds);
+      this.engine.silence(this, silent);
+      this.endAt = silent + (this.mode === "stretch" ? stretchTail : 0.02);
+      // Nothing may tick any more (a stop or pause): the node and the gain are let go by a timer.
+      this.timer = setTimeout(() => this.finish(), (this.endAt - now) * 1000 + 50);
+    });
   }
 
   /** Moves the end of what plays to `time` (the loop changed). */

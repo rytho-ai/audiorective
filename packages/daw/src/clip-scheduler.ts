@@ -1,5 +1,5 @@
 import { SamplerSink, type MidiSink } from "./midi-sink";
-import { fadeSeconds, minLead, playbackLead, stopSource, VoiceGain } from "./internal/playback-gain";
+import { fadeSeconds, minLead, playbackLead, VoiceGain } from "./internal/playback-gain";
 import type { TickWindow, Timeline } from "@audiorective/clock";
 import { AutomationBinding, AutomationCurve, audioParamTarget, type AutomationPoint } from "@audiorective/core/automation";
 import { chaseMessages, claimController, mpeEvents, controllerRestOf, controllerStateKey } from "@audiorective/midi";
@@ -87,6 +87,13 @@ export class ClipScheduler {
   private cutAt: number | undefined;
   /** Sources a cancel is fading out. A later live edit that lands while they fade lets them fall on from where they are, so the sum of levels stays 1. */
   private readonly fading = new Set<{ lane: VoiceGain; source: AudioBufferSourceNode }>();
+  /**
+   * Fade-outs of what a live edit or a seek replaced, which plays at full level until the refill has started what takes over: a page held between the two would
+   * otherwise be silent.
+   */
+  private readonly leaving = new Set<(at: number) => void>();
+  /** When `leaving` fades; undefined while nothing waits. */
+  private releaseAt: number | undefined;
   private cutLoose = false;
   /** A seek crossfade is waiting for its media: the next transport start re-arms the cut so the resumed audio fades in. */
   private seekFade = false;
@@ -113,11 +120,7 @@ export class ClipScheduler {
     this.warps = new Engine(
       {
         context,
-        cut: () => {
-          const at = this.cutAt === undefined ? undefined : (this.cutAt = Math.max(this.cutAt, this.context.currentTime + minLead));
-          if (at !== undefined) this.cut = { at, until: at + (this.cutLoose ? 0.3 : 0.5), loose: this.cutLoose };
-          return at;
-        },
+        leave: (fade) => this.leave(fade),
         fadesIn: (when) => {
           const cut = this.activeCut();
           return cut !== null && (when <= cut.at + 1e-6 || (cut.loose && when <= this.context.currentTime + 0.1));
@@ -200,6 +203,9 @@ export class ClipScheduler {
           spanOf(segments[0]).start,
           map,
         );
+    }
+    this.releaseLeaving();
+    for (const runtime of tracks) {
       const host = runtime.midi;
       if (!host) continue;
       // The track's clip events on the beat axis; a note with detune or expression reaches a device that does not apply them itself (the built-in sampler and a patch instrument do) as MPE.
@@ -709,18 +715,35 @@ export class ClipScheduler {
   }
 
   /**
-   * `clipIds` names the clips a live edit replaces; their sounding sources crossfade into the new ones. `crossfade` does the same for every source (a seek
-   * while playing: the new position fades in over the old one fading out, and a source that starts soon after, once its media is read, fades in too).
+   * `clipIds` names the clips a live edit replaces; their sounding sources crossfade into the new ones when the next
+   * window is scheduled. `crossfade` does the same for every source (a seek while playing: the new position fades in over the
+   * old one fading out, and a source that starts soon after, once its media is read, fades in too); `waits` is false when
+   * that media has still to be read, so the old sources fade now.
    * A stop or pause fades the sources out alone, and an offline render keeps exact start times.
    */
-  cancelAudio(clipIds?: ReadonlySet<string>, crossfade = false, at?: number): void {
+  cancelAudio(clipIds?: ReadonlySet<string>, crossfade = false, at?: number, waits = clipIds !== undefined): void {
     const offline = typeof OfflineAudioContext !== "undefined" && this.context instanceof OfflineAudioContext;
-    this.cut = null;
-    this.cutAt = (clipIds || crossfade) && !offline ? (at ?? this.context.currentTime + playbackLead) : undefined;
-    this.cutLoose = crossfade;
+    const cutAt = (clipIds || crossfade) && !offline ? (at ?? this.context.currentTime + playbackLead) : undefined;
     this.seekFade = crossfade && !offline;
+    if (waits && cutAt !== undefined) {
+      if (!this.leaving.size) this.cut = null;
+      this.releaseAt = Math.max(cutAt, this.releaseAt ?? 0);
+      this.cancelHandles(clipIds, this.releaseAt, crossfade);
+      if (!this.leaving.size) this.releaseLeaving();
+      // The refill is a microtask; a transport call that cancels it leaves nothing else to end them.
+      else setTimeout(() => this.releaseLeaving());
+      return;
+    }
+    this.releaseLeaving(cutAt ?? this.context.currentTime + 0.01);
+    this.cut = null;
+    if (cutAt !== undefined) this.refade(cutAt);
+    this.cancelHandles(clipIds, cutAt, crossfade);
+  }
+
+  private cancelHandles(clipIds: ReadonlySet<string> | undefined, cutAt: number | undefined, loose = false): void {
+    this.cutAt = cutAt;
+    this.cutLoose = loose;
     try {
-      if (this.cutAt !== undefined) this.refade(this.cutAt);
       for (const [key, handle] of this.scheduled) {
         if (clipIds && !clipIds.has(handle.clipId)) continue;
         this.scheduled.delete(key);
@@ -732,11 +755,44 @@ export class ClipScheduler {
     }
   }
 
+  /** A release the page has come too close to moves ahead again, with the cut: the sources that wait for it still sound. */
+  private keepReleaseAhead(): void {
+    const now = this.context.currentTime;
+    if (this.releaseAt === undefined || this.releaseAt >= now + minLead) return;
+    this.releaseAt = now + playbackLead;
+    if (this.cut) this.cut = { ...this.cut, at: this.releaseAt, until: this.cut.until + this.releaseAt - this.cut.at };
+  }
+
+  private releaseLeaving(at?: number): void {
+    if (this.releaseAt === undefined) return;
+    if (at === undefined) this.keepReleaseAhead();
+    const from = at ?? this.releaseAt;
+    this.releaseAt = undefined;
+    this.refade(from);
+    for (const fade of this.leaving) fade(from);
+    this.leaving.clear();
+  }
+
+  /** Ends a cancelled voice that sounds: at the cut, or with the others that wait for the refill. */
+  private leave(fade: (at: number) => void): void {
+    if (this.cutAt === undefined) return fade(this.context.currentTime + 0.01);
+    // A batch of cancellations that overruns its lead moves the cut forward for the sources still to come, and the sources they are replaced by follow it.
+    const at = (this.cutAt = Math.max(this.cutAt, this.context.currentTime + minLead));
+    this.cut = { at, until: at + (this.cutLoose ? 0.3 : 0.5), loose: this.cutLoose };
+    if (this.releaseAt === undefined) return fade(at);
+    this.releaseAt = at;
+    this.leaving.add(fade);
+  }
+
   /** Fades out the sources of a track that leaves. The other tracks have no part in it: a clip of theirs that starts in the next moments does not fade in. */
   retireAudio(clipIds: ReadonlySet<string>): void {
-    const { cut } = this;
-    this.cancelAudio(clipIds);
+    const { cut, releaseAt } = this;
+    this.releaseAt = undefined;
+    const at = this.context.currentTime + playbackLead;
+    this.refade(at);
+    this.cancelHandles(clipIds, at);
     this.cut = cut;
+    this.releaseAt = releaseAt;
   }
 
   /**
@@ -797,6 +853,8 @@ export class ClipScheduler {
   /** Forget scheduled handles without cancelling them (their tracks are being disposed). */
   forget(): void {
     this.scheduled.clear();
+    this.leaving.clear();
+    this.releaseAt = undefined;
     if (this.failures.size) {
       this.failures.clear();
       this.publishFailures();
@@ -836,6 +894,7 @@ export class ClipScheduler {
     fadeIn: boolean;
     /** The level a continuing piece starts at, and when it reaches full. */ ramp?: { from: number; until: number };
   } {
+    this.keepReleaseAhead();
     const now = this.context.currentTime;
     const cut = this.activeCut();
     const live = !(typeof OfflineAudioContext !== "undefined" && this.context instanceof OfflineAudioContext);
@@ -1003,12 +1062,13 @@ export class ClipScheduler {
     return {
       setAutomation,
       stop: () => {
-        // A batch of cancellations that overruns its lead moves the cut forward for the sources still to come, and the sources they are replaced by follow it.
-        const at = this.cutAt === undefined ? undefined : (this.cutAt = Math.max(this.cutAt, this.context.currentTime + minLead));
-        if (!stopSource(this.context, source, lane, when, at)) return;
-        for (const voice of this.fading) if (voice.lane.end <= this.context.currentTime) this.fading.delete(voice);
-        this.fading.add({ lane, source });
-        if (at !== undefined) this.cut = { at, until: at + (this.cutLoose ? 0.3 : 0.5), loose: this.cutLoose };
+        const now = this.context.currentTime;
+        if (when > (this.cutAt === undefined ? now : Math.max(this.cutAt, now + minLead))) return source.stop(now);
+        this.leave((at) => {
+          source.stop(lane.fadeOut(at, fadeSeconds));
+          for (const voice of this.fading) if (voice.lane.end <= this.context.currentTime) this.fading.delete(voice);
+          this.fading.add({ lane, source });
+        });
       },
       dispose() {
         binding?.dispose();
