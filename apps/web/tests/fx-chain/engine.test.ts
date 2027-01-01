@@ -1,14 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { engine } from "../../src/demos/fx-chain/audio/engine";
 import { FxChain } from "../../src/demos/fx-chain/audio/FxChain";
 
 describe("fx-chain engine.setEngine", () => {
+  // Nothing here listens: playing the whole chain would only take the audio thread's time from building its worklets.
+  beforeAll(() => engine.core.context.suspend());
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it("serializes overlapping calls instead of racing to dispose the same chain", async () => {
-    await engine.core.resume();
     const disposeSpy = vi.spyOn(FxChain.prototype, "dispose");
     const before = engine.chain.value;
 
@@ -21,7 +22,6 @@ describe("fx-chain engine.setEngine", () => {
   });
 
   it("carries the loaded drum loop onto the replacement chain", async () => {
-    await engine.core.resume();
     await engine.loopLoaded;
     const loop = engine.chain.value.deck.buffer;
     expect(loop).toBeInstanceOf(AudioBuffer);
@@ -33,7 +33,6 @@ describe("fx-chain engine.setEngine", () => {
   });
 
   it("setOrder rebuilds the chain in the new order with settings and the loop kept", async () => {
-    await engine.core.resume();
     await engine.loopLoaded;
     const before = engine.chain.value;
     before.inserts.filter.params.frequency.value = 777;
