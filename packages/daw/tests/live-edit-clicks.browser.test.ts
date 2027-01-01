@@ -12,6 +12,8 @@
 import type { SoundFactory } from "@audiorective/core";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { Project, Workspace, sessionFor, type AudioClip, type MidiClip, type WorkspaceOptions } from "../src";
+import { CHAIN_LEAD_MS, LEAD_MS, fairly, type PageWatch, type Recorded } from "./helpers/fair-recording";
+import { LiveCapture, sleep } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const FREQ = 250; // 192 samples per period: a whole number of periods in any multiple of 4 ms, so a shifted copy stays in phase
@@ -37,7 +39,6 @@ const JUMP2_LIMIT = 6;
 /** A span this long (ms) below 2% of the steady level, where sound should continue, is a dropout. */
 const DROPOUT_MS = 3;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sine = (seconds: number, amplitude = 0.3, frequency = FREQ) => ({
   sampleRate: RATE,
   channels: [Float32Array.from({ length: Math.round(seconds * RATE) }, (_, i) => amplitude * Math.sin((2 * Math.PI * frequency * i) / RATE))],
@@ -53,67 +54,7 @@ const held: SoundFactory = (context, hit) => {
   return { output: env, sources: [osc] };
 };
 
-const recorderSource = `
-class TapRecorder extends AudioWorkletProcessor {
-  constructor(options) {
-    super();
-    const frames = options.processorOptions.frames;
-    this.l = new Float32Array(frames);
-    this.r = new Float32Array(frames);
-    this.i = 0;
-    this.first = -1;
-    this.port.onmessage = () => this.port.postMessage({ first: this.first, l: this.l.slice(0, this.i), r: this.r.slice(0, this.i) });
-  }
-  process(inputs) {
-    if (this.i + 128 <= this.l.length) {
-      if (this.first < 0) this.first = currentFrame;
-      const a = inputs[0][0];
-      const b = inputs[0][1] || a;
-      if (a) { this.l.set(a, this.i); this.r.set(b, this.i); }
-      this.i += 128;
-    }
-    return true;
-  }
-}
-registerProcessor("tap-recorder", TapRecorder);`;
-
 type Recording = { first: number; l: Float32Array; r: Float32Array };
-class Tap {
-  private readonly node: AudioWorkletNode;
-  private readonly sink: GainNode;
-  constructor(
-    context: AudioContext,
-    source: AudioNode,
-    readonly label: string,
-    frames: number,
-  ) {
-    this.node = new AudioWorkletNode(context, "tap-recorder", {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1],
-      channelCount: 2,
-      channelCountMode: "explicit",
-      processorOptions: { frames },
-    });
-    this.sink = new GainNode(context, { gain: 0 });
-    source.connect(this.node);
-    this.node.connect(this.sink).connect(context.destination);
-  }
-  dump(): Promise<Recording> {
-    return new Promise((resolve) => {
-      this.node.port.onmessage = (event) => resolve(event.data as Recording);
-      this.node.port.postMessage("dump");
-    });
-  }
-  dispose() {
-    this.node.disconnect();
-    this.sink.disconnect();
-  }
-}
-let moduleUrl: string | undefined;
-const loadRecorder = (context: AudioContext) =>
-  context.audioWorklet.addModule((moduleUrl ??= URL.createObjectURL(new Blob([recorderSource], { type: "text/javascript" }))));
-
 type Window = { from: number; to: number };
 type Stat = { peak: number; d1: number; d2: number };
 function stat(x: Float32Array, window: Window, first: number): Stat {
@@ -237,12 +178,6 @@ type Edit = {
   quiet?: boolean;
   /** The edit ends the sound: it must be silent afterwards. Implies `quiet`. */
   ends?: boolean;
-  /**
-   * Extra attempts a repetition gets when its window is not clean. A real click repeats on every attempt; a kink from a preempted audio or main thread
-   * on a loaded runner does not, so only a repetition that fails all of its attempts fails the test. The retries print. Only for edits whose act
-   * leaves the state as it found it, so a repeat is the same edit.
-   */
-  retries?: number;
   /** The most the sound may rise above its steady level, as a factor; not checked when omitted (the edit may change the level). */
   loudest?: number;
   /** Second-difference limit when the edit joins two sources by sample rounding (a split), where a sub-sample kink is inherent. */
@@ -258,15 +193,18 @@ type Group = {
   setup: () => Setup;
   /** Track keys whose strip output is recorded besides the master. */
   tap?: string[];
+  /** Milliseconds by which the player schedules these edits ahead; `LEAD_MS` when omitted. */
+  lead?: number;
   /** Runs once after play starts and before the first edit. */
   warm?: (rig: Rig) => Promise<void> | void;
   edits: Edit[];
 };
 
 const cleanups: Array<() => unknown> = [];
-afterEach(async () => {
+const release = async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
+};
+afterEach(release);
 
 export type Row = {
   group: string;
@@ -286,10 +224,14 @@ const rows: Row[] = [];
 /** The longest a group may play. Its clips are only a little longer: every new source copies its whole clip, which stops the page. */
 const CAPTURE_SECONDS = 20;
 
-async function runGroup(group: Group): Promise<Row[]> {
+type Take = { recordings: Map<string, Recording>; windows: Map<Edit, Window[]> };
+/** Seconds before and after an edit in which the steady level is measured. */
+const BEFORE = 0.5;
+const AFTER = 0.55;
+
+async function recordGroup(group: Group, watch: PageWatch): Promise<Recorded<Take>> {
   const setup = group.setup();
   const context = new AudioContext({ sampleRate: RATE });
-  await loadRecorder(context);
   const workspace = await Workspace.create(context, setup.project, { workletUrl: worklet, ...setup.options });
   cleanups.push(async () => {
     workspace.dispose();
@@ -298,9 +240,8 @@ async function runGroup(group: Group): Promise<Row[]> {
   });
   const rig: Rig = { project: setup.project, workspace, context, ids: setup.ids, memory: {}, clips: setup.clips ?? {} };
   await setup.prepare?.(rig);
-  const taps = [new Tap(context, workspace.output, "master", RATE * CAPTURE_SECONDS)];
-  for (const key of group.tap ?? []) taps.push(new Tap(context, workspace.trackMixerOutput(setup.ids[key])!, key, RATE * CAPTURE_SECONDS));
-  cleanups.push(() => taps.forEach((tap) => tap.dispose()));
+  const taps = new Map([["master", await LiveCapture.on(context, workspace.output)]]);
+  for (const key of group.tap ?? []) taps.set(key, await LiveCapture.on(context, workspace.trackMixerOutput(setup.ids[key])!));
   if (setup.seek) workspace.seek(setup.seek);
   await workspace.play();
   await group.warm?.(rig);
@@ -320,42 +261,45 @@ async function runGroup(group: Group): Promise<Row[]> {
       next = Math.max(next, context.currentTime + 1);
     }
     for (let rep = 0; rep < (edit.reps ?? 1); rep++) {
-      for (let attempt = 0; ; attempt++) {
-        await wait(next);
-        const from = context.currentTime;
-        for (let step = 0; step < (edit.steps ?? 1); step++) {
-          await edit.act(rig, rep, step);
-          if (step < (edit.steps ?? 1) - 1) await sleep(edit.interval ?? 10);
-        }
-        const to = Math.max(context.currentTime, from + (edit.hold ?? 0));
-        lastEdit = to;
-        next = to + 1.1;
-        if (attempt < (edit.retries ?? 0)) {
-          await wait(to + 0.6);
-          const row = judge(group, edit, "master", await taps[0].dump(), [{ from, to }]);
-          if (!row.ok) {
-            console.log(
-              `[${group.name} / ${edit.name}] rep ${rep} attempt ${attempt} was not clean (jump1 ${row.jump1.toFixed(2)}, jump2 ${row.jump2.toFixed(2)}, drop ${row.dropMs.toFixed(2)} ms); trying again`,
-            );
-            continue;
-          }
-        }
-        edits.push({ from, to });
-        break;
+      await wait(next);
+      const from = context.currentTime;
+      for (let step = 0; step < (edit.steps ?? 1); step++) {
+        await watch.during(edit.name, group.lead ?? LEAD_MS, () => edit.act(rig, rep, step));
+        if (step < (edit.steps ?? 1) - 1) await sleep(edit.interval ?? 10);
       }
+      const to = Math.max(context.currentTime, from + (edit.hold ?? 0));
+      lastEdit = to;
+      next = to + 1.1;
+      edits.push({ from, to });
     }
   }
   await wait(next - 0.6);
-  const out: Row[] = [];
-  for (const tap of taps) {
-    const recording = await tap.dump();
-    for (const edit of group.edits) {
-      if (edit.judge && !edit.judge.includes(tap.label)) continue;
-      out.push(judge(group, edit, tap.label, recording, windows.get(edit)!));
-    }
+  const recordings = new Map<string, Recording>();
+  const dropouts = [];
+  for (const [label, tap] of taps) {
+    const { first, data, dropouts: lost } = await tap.stop();
+    recordings.set(label, { first, l: data[0], r: data[1] });
+    dropouts.push(...lost);
   }
-  rows.push(...out);
-  return out;
+  const judged = [...windows].flatMap(([{ name }, edits]) =>
+    edits.map(({ from, to }) => ({ name, from: (from - BEFORE) * RATE, to: (to + AFTER) * RATE })),
+  );
+  return { sound: { recordings, windows }, dropouts, judged };
+}
+
+function judgeGroup(group: Group, { recordings, windows }: Take, names: ReadonlySet<string>) {
+  const result: Row[] = [];
+  for (const [label, recording] of recordings)
+    for (const edit of group.edits)
+      if (names.has(edit.name) && (!edit.judge || edit.judge.includes(label))) result.push(judge(group, edit, label, recording, windows.get(edit)!));
+  rows.push(...result);
+  const failed = result
+    .filter((row) => !row.ok)
+    .map(
+      (row) =>
+        `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
+    );
+  expect(failed, `${group.name}: failing edits`).toEqual([]);
 }
 
 /** Measures every window of one edit in one recording and keeps the worst jump and dropout. */
@@ -364,8 +308,8 @@ function judge(group: Group, edit: Edit, label: string, rec: Recording, edits: W
   let when = 0;
   for (const { from, to } of edits) {
     const result = measure(rec, { from: from - 0.06, to: to + 0.35 }, [
-      { from: from - 0.5, to: from - 0.1 },
-      { from: to + 0.4, to: to + 0.55 },
+      { from: from - BEFORE, to: from - 0.1 },
+      { from: to + 0.4, to: to + AFTER },
     ]);
     if ((result.jump1 > JUMP1_LIMIT || result.jump2 > JUMP2_LIMIT) && Number.isFinite(result.jump1)) {
       const i = Math.round((from - 0.06 + result.at) * RATE) - rec.first;
@@ -409,14 +353,11 @@ function register(groups: Group[]) {
     test(
       group.name,
       async () => {
-        const result = await runGroup(group);
-        const failed = result
-          .filter((row) => !row.ok)
-          .map(
-            (row) =>
-              `"${row.name}" on ${row.tap}: click or dropout in the window at ${row.when.toFixed(1)} s of the capture (jump1 ${row.jump1.toFixed(2)} of ${JUMP1_LIMIT}, jump2 ${row.jump2.toFixed(2)} of ${JUMP2_LIMIT}, dropout ${row.dropMs.toFixed(1)} ms of ${DROPOUT_MS}, level afterwards ${row.after.toFixed(2)}, worst ${(row.at * 1000).toFixed(0)} ms into it)`,
-          );
-        expect(failed, `${group.name}: failing edits`).toEqual([]);
+        await fairly(group.name, {
+          record: (watch) => recordGroup(group, watch),
+          judge: (take, names) => judgeGroup(group, take, names),
+          release,
+        });
       },
       180_000,
     );
@@ -692,13 +633,11 @@ register([
           rig.project.setClipSourceRange(clip.id, { start, end: 25 + start });
         },
       },
-      // Each rapid edit leaves the clip as it found it (an even number of moves, a fixed trim), so a retry is the same edit.
-      { name: "rapid: 10 clip moves in 50 ms", expect: "clean", retries: 2, steps: 10, interval: 5, act: (rig, _rep, step) => flip(rig, step) },
-      { name: "rapid: 4 clip moves at 12 ms", expect: "clean", retries: 2, steps: 4, interval: 12, act: (rig, _rep, step) => flip(rig, step) },
+      { name: "rapid: 10 clip moves in 50 ms", expect: "clean", steps: 10, interval: 5, act: (rig, _rep, step) => flip(rig, step) },
+      { name: "rapid: 4 clip moves at 12 ms", expect: "clean", steps: 4, interval: 12, act: (rig, _rep, step) => flip(rig, step) },
       {
         name: "rapid: 60 Hz clip drag (30 moves at 16.7 ms)",
         expect: "clean",
-        retries: 2,
         steps: 30,
         interval: 16.7,
         act: (rig, _rep, step) => flip(rig, step),
@@ -706,7 +645,6 @@ register([
       {
         name: "rapid: 10 clip trim-ends in 50 ms",
         expect: "clean",
-        retries: 2,
         steps: 10,
         interval: 5,
         act: (rig, _rep, step) => trimmed(rig, step),
@@ -714,7 +652,6 @@ register([
       {
         name: "rapid: 60 Hz trim-end drag (30 at 16.7 ms)",
         expect: "clean",
-        retries: 2,
         steps: 30,
         interval: 16.7,
         act: (rig, _rep, step) => trimmed(rig, step),
@@ -894,6 +831,7 @@ register([
   {
     // Every device edit below swaps a track's chain with a crossfade; they differ in where the device goes and what feeds it. B plays through the Sub bus.
     name: "WebCLAP devices added and removed while playing",
+    lead: CHAIN_LEAD_MS,
     tap: ["a"],
     setup: () => {
       const setup = audioSong();
@@ -963,6 +901,7 @@ register([
   },
   {
     name: "WebCLAP effect on the sound of a built-in instrument",
+    lead: CHAIN_LEAD_MS,
     setup: () => midiSong(),
     edits: [
       {
@@ -983,6 +922,7 @@ register([
   },
   {
     name: "WebCLAP effect that a stereo built-in instrument had from the start",
+    lead: CHAIN_LEAD_MS,
     setup: () => {
       const song = midiSong();
       const device = song.project.addDevice(song.ids.m, dry);
@@ -1010,6 +950,7 @@ register([
   ].map(
     ({ on, song, track }): Group => ({
       name: `two WebCLAP effects on ${on}`,
+      lead: CHAIN_LEAD_MS,
       setup: () => {
         const made = song();
         for (let i = 0; i < 2; i++) made.project.addDevice(made.ids[track], dry);
@@ -1065,6 +1006,7 @@ register([
   ].map(
     ({ on, song, track }): Group => ({
       name: `the only WebCLAP effect of ${on}`,
+      lead: CHAIN_LEAD_MS,
       setup: () => {
         const made = song();
         made.project.addDevice(made.ids[track], dry);
@@ -1106,6 +1048,7 @@ register([
   ),
   {
     name: "WebCLAP effects with latency",
+    lead: CHAIN_LEAD_MS,
     setup: () => {
       const song = midiSong();
       for (const device of [{ ...dry, parameters: [] }, limiter, limiter]) song.project.addDevice(song.ids.m, device);
@@ -1129,6 +1072,7 @@ register([
   },
   {
     name: "WebCLAP instrument: device added and removed on the playing track",
+    lead: CHAIN_LEAD_MS,
     setup: () => oxoSong(),
     edits: [
       {
