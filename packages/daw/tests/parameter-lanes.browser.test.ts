@@ -343,6 +343,18 @@ describe("a WebCLAP plug-in lane", () => {
     expect(level(plain, 0.5, 3, 0.5) / level(plain, 0.5, 1.5, 0.5)).toBeGreaterThan(0.7);
   }, 60_000);
 
+  test("saving the song while a lane holds a parameter keeps the song's own value of it", async () => {
+    const { project, workspace, context, device } = await plugin([[0, 127, "hold"]]);
+    const value = () => project.tracks[0].devices[0].parameters.find((row) => row.id === AMP_GAIN)!.value;
+    const stored = value();
+    expect(stored).not.toBe(127);
+    await context.resume();
+    await played(context, 100); // the plug-in has taken the lane's value
+    await workspace.checkpoint();
+    expect(workspace.host(device.id)!.param(AMP_GAIN)!.value).toBe(127);
+    expect(value()).toBe(stored);
+  }, 60_000);
+
   test("a ramp lane moves the level gradually", async () => {
     const { workspace } = await plugin([
       [0, 127],

@@ -1382,7 +1382,8 @@ export class Workspace {
         const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
         if (!device) return;
         const table = device.parameters.map((record) => {
-          const value = moved.get(record.id);
+          // The song's own value of a parameter that a lane drives is not what the plug-in holds.
+          const value = runtime.automated.has(laneId(deviceId, record.id)) ? undefined : moved.get(record.id);
           return value === undefined || value < record.min || value > record.max ? record : { ...record, value };
         });
         this.captureTable(project, deviceId, table);
