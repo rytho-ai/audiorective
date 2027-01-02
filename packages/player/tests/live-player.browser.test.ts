@@ -13,6 +13,7 @@ async function rig(sampleRate?: number) {
   return { ctx, player, capture };
 }
 afterEach(async () => {
+  vi.unstubAllGlobals();
   for (const ctx of contexts.splice(0)) await ctx.close();
 });
 
@@ -21,6 +22,24 @@ async function held(ctx: AudioContext, change: () => void) {
   await ctx.suspend();
   change();
   await ctx.resume();
+}
+
+/** Makes a change while the audio clock runs, and it moves on by 30 ms while the first buffer source is built. */
+function slowly(ctx: AudioContext, change: () => void) {
+  const Source = AudioBufferSourceNode;
+  let built = 0;
+  vi.stubGlobal(
+    "AudioBufferSourceNode",
+    class extends Source {
+      constructor(...args: ConstructorParameters<typeof Source>) {
+        super(...args);
+        const until = ctx.currentTime + 0.03;
+        if (!built++) while (ctx.currentTime < until);
+      }
+    },
+  );
+  change();
+  expect(built).toBe(1);
 }
 
 function makeBuffer(ctx: BaseAudioContext, seconds: number, fn: (t: number, i: number) => number): AudioBuffer {
@@ -124,10 +143,11 @@ describe("LivePlayer keylock", () => {
 
 describe("LivePlayer position", () => {
   const engines = [
-    { name: "buffer source (keylock off)", keylock: false },
-    { name: "Signalsmith (keylock on)", keylock: true },
+    { name: "buffer source (keylock off)", keylock: false, start: held },
+    { name: "buffer source that takes longer than the lead to build", keylock: false, start: slowly },
+    { name: "Signalsmith (keylock on)", keylock: true, start: held },
   ];
-  for (const { name, keylock } of engines) {
+  for (const { name, keylock, start } of engines) {
     test(`position matches the heard audio within 5 ms, ${name}, rate 1.08, through a loop`, async () => {
       const { ctx, player, capture } = await rig();
       const first = 0.1;
@@ -137,7 +157,7 @@ describe("LivePlayer position", () => {
       player.params.rate.value = 1.08;
       player.seek(1.6);
       player.setLoop({ start: 1.6, end: 3.1 });
-      await held(ctx, () => player.play());
+      await start(ctx, () => player.play());
       await played(ctx, 5500);
       const sr = ctx.sampleRate;
       const { first: f0, data } = await capture.stop();

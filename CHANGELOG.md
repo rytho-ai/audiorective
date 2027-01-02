@@ -37,6 +37,7 @@ predates that API. See the "Version mismatches" note in the skill.
 - **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
 - **dj-booth:** The top bar and the settings show the same output latency.
 - **daw:** A sounding MIDI note no longer hangs now and then when an edit changes or removes it at almost the moment it ends.
+- **player:** `LivePlayer` no longer stays behind its reported position when a busy page is slow to start it.
 - **launcher:** A `warp: "stretch"` clip that loops is less likely to fall silent after a wrap when the machine is busy: its stretch node now repeats the loop by itself, where before it waited for a message at each wrap.
 
 ## [3.0.0-beta.2] - 2026-12-28

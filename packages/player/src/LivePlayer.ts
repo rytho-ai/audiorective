@@ -437,14 +437,9 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
 
   /** Fades the current voice out by `end`, starts `mode` at source position `pos` (default: where the playhead will be) from `end`. */
   private transition(mode: Mode, pos: number | null) {
-    const requested = this.now + LEAD;
-    const end = this.mode ? this.silence(requested, mode === "ss" && this.mode === "ss") : requested;
-    const at = pos ?? this.positionAt(end);
-    this.anchorPos = at;
-    this.anchorTime = end;
-    this.busyUntil = end + FADE;
-    this.mode = mode;
+    const faded = this.mode ? this.silence(this.now + LEAD, mode === "ss" && this.mode === "ss") : null;
     const loop = this._loop.value;
+    let voice: BufferVoice | null = null;
     if (mode === "bp") {
       const src = new AudioBufferSourceNode(this.context, { buffer: this.buffer, playbackRate: this.rate, loop: loop !== null });
       if (loop) {
@@ -452,12 +447,22 @@ export class LivePlayer extends AudioProcessor<LivePlayerParams, LivePlayerCells
         src.loopEnd = loop.end;
       }
       const gain = new GainNode(this.context, { gain: 0 });
-      gain.gain.setValueAtTime(0, end);
-      gain.gain.linearRampToValueAtTime(1, end + FADE);
       src.connect(gain);
       gain.connect(this.out);
-      src.start(end, at);
-      this.voice = { src, gain };
+      voice = { src, gain };
+    }
+    // Read after the nodes are built: building them can take longer than the lead, and a source that starts late stays behind the playhead.
+    const end = faded ?? this.now + LEAD;
+    const at = pos ?? this.positionAt(end);
+    this.anchorPos = at;
+    this.anchorTime = end;
+    this.busyUntil = end + FADE;
+    this.mode = mode;
+    this.voice = voice;
+    if (voice) {
+      voice.gain.gain.setValueAtTime(0, end);
+      voice.gain.gain.linearRampToValueAtTime(1, end + FADE);
+      voice.src.start(end, at);
     } else {
       const g = this.ssGain.gain;
       g.setValueAtTime(0, end);
