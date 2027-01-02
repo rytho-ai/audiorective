@@ -16,6 +16,13 @@ afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.close();
 });
 
+/** Makes a change while the audio clock stands still. On a busy machine the player's 10 ms lead can pass first; a buffer source then starts late and stays behind the playhead. */
+async function held(ctx: AudioContext, change: () => void) {
+  await ctx.suspend();
+  change();
+  await ctx.resume();
+}
+
 function makeBuffer(ctx: BaseAudioContext, seconds: number, fn: (t: number, i: number) => number): AudioBuffer {
   const buffer = new AudioBuffer({ length: Math.round(seconds * ctx.sampleRate), numberOfChannels: 2, sampleRate: ctx.sampleRate });
   const x = new Float32Array(buffer.length);
@@ -130,7 +137,7 @@ describe("LivePlayer position", () => {
       player.params.rate.value = 1.08;
       player.seek(1.6);
       player.setLoop({ start: 1.6, end: 3.1 });
-      player.play();
+      await held(ctx, () => player.play());
       await played(ctx, 5500);
       const sr = ctx.sampleRate;
       const { first: f0, data } = await capture.stop();
@@ -163,11 +170,11 @@ describe("LivePlayer position", () => {
     // The model is re-anchored at each toggle, so sample it as it runs and read the heard time off that log.
     const log: { t: number; pos: number }[] = [];
     const sampler = setInterval(() => log.push({ t: ctx.currentTime, pos: player.positionAt() }), 5);
-    player.play();
+    await held(ctx, () => player.play());
     await played(ctx, 900);
     player.params.keylock.value = true;
     await played(ctx, 1200);
-    player.params.keylock.value = false;
+    await held(ctx, () => (player.params.keylock.value = false));
     await played(ctx, 1200);
     clearInterval(sampler);
     const { first: f0, data } = await capture.stop();
