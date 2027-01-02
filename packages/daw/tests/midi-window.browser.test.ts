@@ -220,6 +220,8 @@ describe("editing a held note while it sounds", () => {
       },
     ],
     ["moved to a start behind the playhead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].start = 1))],
+    ["given another velocity", ({ clip }) => clip.midi.edit((notes) => void (notes[0].velocity = 0.5))],
+    ["shortened to an end still ahead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].duration = 8))],
     ["shortened to end before the playhead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].duration = 3))],
     [
       "split behind the playhead",
@@ -309,7 +311,16 @@ describe("editing a held note while it sounds", () => {
   const endIn = (seconds: number, workspace: Workspace, { clip }: Held) =>
     clip.midi.edit((notes) => void (notes[0].duration = (workspace.position + seconds) * 2));
   test.each<[string, (workspace: Workspace, song: Held) => void]>([
-    ["shortened to end 2 ms later", (workspace, song) => endIn(0.002, workspace, song)],
+    [
+      "shortened, and removed in the same task after its new end has passed",
+      (workspace, song) => {
+        endIn(0.1, workspace, song);
+        const end = song.clip.midi.notes.value[0].duration / 2;
+        expect(workspace.position).toBeLessThan(end);
+        while (workspace.position < end + 0.01);
+        song.clip.midi.edit((notes) => void notes.splice(0));
+      },
+    ],
     [
       "re-pitched and at once shortened",
       (workspace, song) => {
@@ -339,14 +350,6 @@ describe("editing a held note while it sounds", () => {
     };
     await workspace.play();
     await expect.poll(level).toBeGreaterThan(0.1);
-    // The audio clock moves on in the middle of the edit, past the new end of the note.
-    const { clock } = workspace;
-    const refresh = clock.refresh.bind(clock);
-    vi.spyOn(clock, "refresh").mockImplementationOnce((from) => {
-      const until = performance.now() + 15;
-      while (performance.now() < until);
-      return refresh(from);
-    });
     edit(workspace, song);
     const edited = context.currentTime;
     await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);

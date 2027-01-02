@@ -247,7 +247,7 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
  * A device change on a playing track crossfades from the old chain to the new over 25 ms (a change of order fades out and in again, as the two orders would feed each other), and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
  * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
  * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
- * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
+ * A MIDI note edit ends only the sounding notes it changed in any way or removed. A changed note plays again when the playhead next reaches its start.
  */
 export class Workspace {
   readonly context: AudioContext;
@@ -2819,19 +2819,14 @@ export class Workspace {
       if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
   }
 
-  /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. An edited note is not started again mid-way: it plays when the playhead next reaches its start. */
+  /** End the notes of `clip` that sound at `beat` and that an edit removed or changed in any way. An edited note is not started again mid-way: it plays when the playhead next reaches its start. */
   private releaseEditedNotes(track: TrackRuntime, clip: MidiClip, previous: readonly MidiNote[], next: readonly MidiNote[], beat: number): void {
     if (!track.midi) return;
-    previous = previous.map((note) => tuneNote(track.tuning, note));
-    next = next.map((note) => tuneNote(track.tuning, note));
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;
-      if (!(start <= beat && beat < start + note.duration)) continue;
-      const edited = byId.get(note.id);
-      if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
-        continue;
-      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
+      if (!(start <= beat && beat < start + note.duration) || JSON.stringify(byId.get(note.id)) === JSON.stringify(note)) continue;
+      for (const off of this.noteOffs(tuneNote(track.tuning, note))) track.midi.scheduleMidi(off, this.context.currentTime);
     }
   }
 
@@ -2851,9 +2846,9 @@ export class Workspace {
             const next = untracked(() => clip.midi.notes.value);
             this.noteSnapshots.set(clip, next);
             if (this.clock.state.value !== "playing") return;
-            // Before the clock is read: a note that ends between the refill's start and the reading is then released by both, and never by neither.
-            void this.clock.refresh();
+            // Read before the refresh withdraws the note-offs still ahead: a note whose end passes meanwhile counts as sounding, and is released here.
             const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+            void this.clock.refresh();
             const position = this.inClipUnit(clip, beat);
             if (clip.time <= position && position <= clip.time + clip.duration) {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,

@@ -19,7 +19,7 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
-- **daw:** An edit that changes the pitch or start of a sounding MIDI note now stops the note. Before, the note started again at once in the middle, which could leave a gap or a note that did not end. A silent note that an edit adds, lengthens or moves with its clip to lie under the playhead no longer starts in the middle either. Both sound when the playhead next reaches their start. A note that still lies under the playhead after its clip moved keeps sounding, as before. See "Editing a running project" in `daw-editing.md`.
+- **daw:** An edit that changes a sounding MIDI note in any way, also only its length or velocity, now stops the note. Before, a new pitch or start made the note start again at once in the middle, which could leave a gap or a note that did not end, and a new velocity or a length that still covered the playhead left it sounding. A silent note that an edit adds, lengthens or moves with its clip to lie under the playhead no longer starts in the middle either. Both sound when the playhead next reaches their start. A note that still lies under the playhead after its clip moved keeps sounding, as before. See "Editing a running project" in `daw-editing.md`.
 - **clock, recorder:** `RangeLoop` is documented and tested in sample frames as well as seconds. With `record({ onChunk })` it places a live take in a loop and replaces the previous pass. See "Replace a loop while recording" in `recorder.md`.
 
 ### Fixed
@@ -36,7 +36,7 @@ predates that API. See the "Version mismatches" note in the skill.
 - **glass-bass, glass-singer, MIDI demo:** The sustain pedal of a MIDI keyboard works, and unplugging the keyboard ends the notes it held.
 - **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
 - **dj-booth:** The top bar and the settings show the same output latency.
-- **daw:** A sounding MIDI note that an edit shortens to end at almost the same moment no longer hangs now and then.
+- **daw:** A sounding MIDI note no longer hangs now and then when an edit changes or removes it at almost the moment it ends.
 - **launcher:** A `warp: "stretch"` clip that loops is less likely to fall silent after a wrap when the machine is busy: its stretch node now repeats the loop by itself, where before it waited for a message at each wrap.
 
 ## [3.0.0-beta.2] - 2026-12-28

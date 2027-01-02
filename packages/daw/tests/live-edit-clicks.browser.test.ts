@@ -706,14 +706,6 @@ register([
           }),
       },
       {
-        name: "edit the held note's length (still under the playhead)",
-        expect: "clean",
-        act: (rig, rep) =>
-          (rig.clips.m as MidiClip).midi.edit((notes) => {
-            notes[0].duration = alternate(rep, 300, 380);
-          }),
-      },
-      {
         name: "linked clip: edit through the other placement",
         expect: "clean",
         act: (rig) =>
