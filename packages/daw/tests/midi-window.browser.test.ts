@@ -1,6 +1,6 @@
 import { ManualTickSource } from "@audiorective/clock";
 import type { SoundFactory } from "@audiorective/core";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Project, Workspace, renderMixRange, renderSession, sessionFor, type MidiClip, type WorkspaceOptions } from "../src";
 
 const RATE = 48_000;
@@ -339,6 +339,14 @@ describe("editing a held note while it sounds", () => {
     };
     await workspace.play();
     await expect.poll(level).toBeGreaterThan(0.1);
+    // The audio clock moves on in the middle of the edit, past the new end of the note.
+    const { clock } = workspace;
+    const refresh = clock.refresh.bind(clock);
+    vi.spyOn(clock, "refresh").mockImplementationOnce((from) => {
+      const until = performance.now() + 15;
+      while (performance.now() < until);
+      return refresh(from);
+    });
     edit(workspace, song);
     const edited = context.currentTime;
     await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);

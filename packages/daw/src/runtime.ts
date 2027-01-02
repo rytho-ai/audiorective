@@ -2851,17 +2851,18 @@ export class Workspace {
             const next = untracked(() => clip.midi.notes.value);
             this.noteSnapshots.set(clip, next);
             if (this.clock.state.value !== "playing") return;
+            // Before the clock is read: a note that ends between the refill's start and the reading is then released by both, and never by neither.
+            void this.clock.refresh();
             const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
             const position = this.inClipUnit(clip, beat);
             if (clip.time <= position && position <= clip.time + clip.duration) {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,
-              // and the refresh below re-queues the rest, so a held note an edit did not touch keeps sounding.
+              // and the refill re-queues the rest, so a held note an edit did not touch keeps sounding.
               if (clip.loop) track.midi?.allNotesOff();
               else this.releaseEditedNotes(track, clip, previous, next, position);
             }
             // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
             for (const other of this.tracks.values()) other.generator?.invalidate(beat);
-            void this.clock.refresh();
           }),
         );
       }
