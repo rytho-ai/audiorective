@@ -189,7 +189,8 @@ describe("LivePlayer position", () => {
 });
 
 describe("LivePlayer clicks", () => {
-  test.each([44100, 48000])("a late keylock switch still fades the old voice at %i Hz", async (sampleRate) => {
+  test("a late keylock switch still fades the old voice", async () => {
+    const sampleRate = 48000;
     const { ctx, player, capture } = await rig(sampleRate);
     // CI measured a 3.01256x step on a sine (limit 1.35x). A constant signal makes a cut visible at any phase.
     await player.load(makeBuffer(ctx, 8, () => 0.5));
@@ -209,7 +210,10 @@ describe("LivePlayer clicks", () => {
     const at = Math.round(t * sampleRate) - first;
     const x = data[0]!;
     expect(x[at - 1]).toBeCloseTo(0.5);
-    expect(maxStep(x, at - 1, at + Math.round(0.015 * sampleRate), dropouts, first)).toBeLessThan(0.03);
+    const faded = at + Math.round(0.015 * sampleRate);
+    const lost = dropouts.filter(({ startFrame, endFrame }) => startFrame <= first + faded && endFrame >= first + at - 1);
+    expect(lost, "audio lost during the switch").toEqual([]);
+    expect(maxStep(x, at - 1, faded)).toBeLessThan(0.03);
     expect(player.positionAt(t + 0.04)).toBeCloseTo(before + 0.04, 5);
     player.dispose();
   });

@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
 import { effect } from "alien-signals";
 import { Param, SchedulableParam, ParamSync, AudioProcessor } from "../src";
 
@@ -298,26 +298,25 @@ describe("ParamSync", () => {
     gain2.disconnect();
   });
 
-  test("respects custom syncInterval per param", async () => {
-    const gain2 = ctx.createGain();
-    gain2.connect(ctx.destination);
-
-    // fast sync (10ms) vs slow sync (2000ms)
-    const fast = new SchedulableParam({ default: 0, audioContext: ctx, audioParam: gain.gain, syncInterval: 10 });
-    const slow = new SchedulableParam({ default: 0, audioContext: ctx, audioParam: gain2.gain, syncInterval: 2000 });
-
-    // The first sync is not held back by the interval: on a page older than 2 s it comes at once, so it must be over before the interval can be seen.
-    gain2.gain.value = 0.25;
-    await expect.poll(() => slow.value, { timeout: 5000 }).toBeCloseTo(0.25, 5);
-
-    gain.gain.value = 0.5;
-    gain2.gain.value = 0.5;
-    await expect.poll(() => fast.value).toBeCloseTo(0.5, 5);
-    expect(slow.value).toBeCloseTo(0.25, 5);
-
-    fast.dispose();
-    slow.dispose();
-    gain2.disconnect();
+  test("respects custom syncInterval per param", () => {
+    vi.useFakeTimers({ toFake: ["performance", "requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      const still = new AudioContext();
+      const slowGain = new GainNode(still);
+      const fastGain = new GainNode(still);
+      const fast = new SchedulableParam({ default: 0, audioContext: still, audioParam: fastGain.gain, syncInterval: 10 });
+      const slow = new SchedulableParam({ default: 0, audioContext: still, audioParam: slowGain.gain, syncInterval: 2000 });
+      vi.advanceTimersByTime(2100);
+      fastGain.gain.value = slowGain.gain.value = 0.5;
+      vi.advanceTimersByTime(100);
+      expect([fast.value, slow.value]).toEqual([0.5, 0]);
+      vi.advanceTimersByTime(2000);
+      expect(slow.value).toBe(0.5);
+      fast.dispose();
+      slow.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("multiple params share one ParamSync, lifecycle tracks correctly", () => {

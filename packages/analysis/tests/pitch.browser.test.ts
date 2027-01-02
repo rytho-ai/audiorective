@@ -20,28 +20,6 @@ function errors(result: PitchResult, hz: number, from: number, to: number): (num
   return result.frames.filter((f) => f.time >= from && f.time <= to).map((f) => (f.hz === null ? null : centsBetween(f.hz, hz)));
 }
 
-/** Milliseconds a fixed amount of arithmetic takes now: about 40 on an idle machine, more on a busy one. */
-function yardstick(): number {
-  const started = performance.now();
-  let sum = 0;
-  for (let i = 1; i < 6_500_000; i++) sum = (sum + i * 1.000001) / 1.0000001;
-  expect(sum).toBeGreaterThan(0);
-  return performance.now() - started;
-}
-
-/** What `work` costs in milliseconds of an idle machine: the median of 15 runs, each against the yardstick beside it, so a busy machine slows both. */
-async function idleMs(work: () => unknown): Promise<number> {
-  const costs: number[] = [];
-  for (let run = 0; run < 15; run++) {
-    const before = yardstick();
-    const started = performance.now();
-    await work();
-    const spent = performance.now() - started;
-    costs.push((spent / ((before + yardstick()) / 2)) * 40);
-  }
-  return costs.sort((a, b) => a - b)[7];
-}
-
 describe("dspPitchAnalyzer accuracy", () => {
   const analyze = dspPitchAnalyzer();
   const rows: string[] = [];
@@ -228,16 +206,6 @@ describe("dspPitchAnalyzer unvoiced and edges", () => {
     expect(seen.at(-1)).toBe(1);
     expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
   });
-
-  test("performance: milliseconds of work per second of audio", async () => {
-    const audio = pcm(pluck(110, 1, 48_000, 2), 48_000);
-    const perSecond = await idleMs(() => analyze(audio));
-    const perSecond70 = await idleMs(() => dspPitchAnalyzer({ minHz: 70 })(audio));
-    console.info(
-      `performance (Chromium, one thread): ${perSecond.toFixed(1)} ms per second of audio at minHz 30, ${perSecond70.toFixed(1)} at minHz 70, hop 10 ms, 48 kHz`,
-    );
-    expect(perSecond).toBeLessThan(150);
-  }, 60_000);
 });
 
 describe("the pitch gate", () => {

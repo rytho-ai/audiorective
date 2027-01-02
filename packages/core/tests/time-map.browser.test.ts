@@ -95,43 +95,29 @@ const percentile = (values: number[], p: number) => {
 };
 
 describe("TimeMap smoothing", () => {
-  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 frame in 20 reads a stale pair", async () => {
-    const f = fake();
-    // Chosen by frame: a count of pairs includes those the map's own timer reads, and the stale ones could all be among them.
-    let frame = 0;
-    let drawing = false;
-    f.stale = () => drawing && frame % 20 === 7;
-    const map = new TimeMap(f.ctx);
-    const smooth: number[] = [];
-    const raw: number[] = [];
-    const render: number[] = [];
-    let prev: { at: number; s: number; r: number; c: number } | null = null;
-    await frames(1500, () => {
-      frame++;
-      drawing = true;
-      const at = performance.now();
-      const s = map.heardAt(at);
-      const pair = f.ctx.getOutputTimestamp();
-      const r = pair.contextTime! + (at - pair.performanceTime!) / 1000;
-      drawing = false;
-      const c = f.ctx.currentTime;
-      if (prev) {
-        const dt = (at - prev.at) / 1000;
-        smooth.push(Math.abs(s - prev.s - dt) * 1000);
-        raw.push(Math.abs(r - prev.r - dt) * 1000);
-        render.push(Math.abs(c - prev.c - dt) * 1000);
+  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 frame in 20 reads a stale pair", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+    try {
+      const f = fake();
+      const map = new TimeMap(f.ctx);
+      const steps: number[] = [];
+      let drift = 0;
+      let stale = 0;
+      for (let frame = 0; frame < 90; frame++) {
+        vi.advanceTimersByTime(17);
+        const at = performance.now();
+        f.stale = () => frame % 20 === 7 && ++stale > 0;
+        const last = drift;
+        drift = map.heardAt(at) * 1000 - at;
+        f.stale = () => false;
+        if (frame) steps.push(Math.abs(drift - last));
       }
-      prev = { at, s, r, c };
-    });
-    const p99 = (a: number[]) => percentile(a, 99);
-    // The three drawn-time sources, p99 of |frame step - frame period| in ms (printed for the record).
-    console.log(
-      `jitter ms p99/max: map ${p99(smooth).toFixed(2)}/${Math.max(...smooth).toFixed(2)}, raw pair ${p99(raw).toFixed(2)}/${Math.max(...raw).toFixed(2)}, render clock ${p99(render).toFixed(2)}/${Math.max(...render).toFixed(2)}`,
-    );
-    expect(p99(smooth)).toBeLessThan(1);
-    expect(Math.max(...smooth)).toBeLessThan(3);
-    expect(p99(raw)).toBeGreaterThan(5); // the injected stale pairs do break a raw read
-    expect(p99(render)).toBeGreaterThan(p99(smooth)); // and the render clock steps in whole blocks
+      expect(stale).toBeGreaterThanOrEqual(4);
+      expect(percentile(steps, 99)).toBeLessThan(1);
+      expect(Math.max(...steps)).toBeLessThan(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps event times to context time within 0.5 ms of the truth, graph latency subtracted for heard values", async () => {

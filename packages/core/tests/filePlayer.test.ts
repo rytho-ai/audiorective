@@ -238,21 +238,14 @@ describe("FilePlayer", () => {
     p.dispose();
   });
 
-  test("position reads the element's playhead live, between timeupdate events", async () => {
-    const p = makePlayer(ctx, { src: wavDataUri(2) });
-    await once(p.audio, "loadedmetadata");
-    expect(p.position).toBe(0);
-    await p.play();
-    const first = p.position;
-    const clock = ctx.currentTime;
-    try {
-      await expect.poll(() => p.position, { timeout: 5000 }).toBeGreaterThan(first);
-    } catch (error) {
-      // A media element stands still when its context renders nothing.
-      (error as Error).message += ` (context ${ctx.state}, its clock moved ${(ctx.currentTime - clock).toFixed(3)} s)`;
-      throw error;
+  test("position reads the element's playhead live, between timeupdate events", () => {
+    const p = makePlayer(ctx);
+    const playhead = vi.spyOn(p.audio, "currentTime", "get");
+    for (const seconds of [0.4, 0.7]) {
+      playhead.mockReturnValue(seconds);
+      expect(p.position).toBe(seconds);
     }
-    expect(p.position).toBe(p.audio.currentTime);
+    expect(p.cells.currentTime.value).toBe(0);
     p.dispose();
   });
 

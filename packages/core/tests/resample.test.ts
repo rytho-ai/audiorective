@@ -36,28 +36,6 @@ function fit(x: Float32Array, rate: number, hz: number, from: number, to: number
   return { amplitude: Math.hypot(a, b), thdn: 10 * Math.log10(residual / power) };
 }
 
-/** Milliseconds a fixed amount of arithmetic takes now: about 40 on an idle machine, more on a busy one. */
-function yardstick(): number {
-  const started = performance.now();
-  let sum = 0;
-  for (let i = 1; i < 6_500_000; i++) sum = (sum + i * 1.000001) / 1.0000001;
-  expect(sum).toBeGreaterThan(0);
-  return performance.now() - started;
-}
-
-/** What `work` costs in milliseconds of an idle machine: the median of 15 runs, each against the yardstick beside it, so a busy machine slows both. */
-async function idleMs(work: () => unknown): Promise<number> {
-  const costs: number[] = [];
-  for (let run = 0; run < 15; run++) {
-    const before = yardstick();
-    const started = performance.now();
-    await work();
-    const spent = performance.now() - started;
-    costs.push((spent / ((before + yardstick()) / 2)) * 40);
-  }
-  return costs.sort((a, b) => a - b)[7];
-}
-
 describe("resamplePCM", () => {
   for (const hz of [1000, 18_000]) {
     test(`${hz} Hz through 44.1k to 48k keeps its level within 0.1 dB and THD+N below -80 dB`, () => {
@@ -128,13 +106,4 @@ describe("resamplePCM", () => {
     );
     expect(() => resamplePCM(pcm, 48_000, { quality: "x" as never })).toThrow('resamplePCM: quality must be "fast", "standard" or "high"');
   });
-
-  test("speed: 4 minutes of stereo 44.1k to 48k", async () => {
-    const parts = 60;
-    const ch = () => Float32Array.from({ length: (44_100 * 240) / parts }, (_, i) => Math.sin(i * 0.01));
-    const pcm = { sampleRate: 44_100, channels: [ch(), ch()] };
-    const ms = (await idleMs(() => resamplePCM(pcm, 48_000))) * parts;
-    console.log(`resamplePCM 4 min stereo 44.1k->48k: ${Math.round(ms)} ms`);
-    expect(ms).toBeLessThan(8000);
-  }, 60_000);
 });

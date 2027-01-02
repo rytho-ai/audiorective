@@ -291,14 +291,8 @@ describe("a stretch clip that has to wait", () => {
     await launcher.prepare([lead.clips[1]!]);
     await until(context, clock.timeline.beatToTime(4.4));
     expect(lead.playing.value).toBe(lead.clips[1]);
-    let time: number;
-    let from: number;
-    // The audio clock can move between the two reads.
-    do {
-      time = context.currentTime;
-      from = clock.beat - lead.clips[1]!.position!;
-    } while (context.currentTime !== time);
-    expect(from, "the beat the follower counts from").toBeCloseTo(4, 2);
+    await context.suspend();
+    expect(clock.beat - lead.clips[1]!.position!, "the beat the follower counts from").toBeCloseTo(4, 2);
   });
 
   test("launched at once, alone or as a scene, it begins at its head", async () => {

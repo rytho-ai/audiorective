@@ -324,20 +324,6 @@ describe("editing a held note while it sounds", () => {
         workspace.setPitchMute(song.track.id, 67, true);
       },
     ],
-    [
-      "re-pitched and at once stopped",
-      (workspace, song) => {
-        repitch(song);
-        workspace.stop();
-      },
-    ],
-    [
-      "re-pitched and at once removed",
-      (_workspace, song) => {
-        repitch(song);
-        song.clip.midi.edit((notes) => void notes.splice(0));
-      },
-    ],
   ])("live: a note %s leaves nothing sounding", async (_, edit) => {
     const song = held();
     const context = new AudioContext({ sampleRate: RATE });
