@@ -36,6 +36,7 @@ predates that API. See the "Version mismatches" note in the skill.
 - **glass-bass, glass-singer, MIDI demo:** The sustain pedal of a MIDI keyboard works, and unplugging the keyboard ends the notes it held.
 - **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
 - **dj-booth:** The top bar and the settings show the same output latency.
+- **launcher:** A `warp: "stretch"` clip that loops is less likely to fall silent after a wrap when the machine is busy: its stretch node now repeats the loop by itself, where before it waited for a message at each wrap.
 
 ## [3.0.0-beta.2] - 2026-12-28
 

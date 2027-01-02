@@ -19,6 +19,9 @@ export type StretchChange = {
   rate?: number;
   /** Pitch shift in semitones. */
   semitones?: number;
+  /** The region of the buffer, in seconds, that the node repeats by itself; 0 and 0 for none. */
+  loopStart?: number;
+  loopEnd?: number;
 };
 
 /** The part of the `signalsmith-stretch` node the launcher uses. */
@@ -422,12 +425,10 @@ export class StretchVoice {
    * The change at `time`: the material position and speed from there to the next point where the tempo needs a new speed. A steady tempo gives the speed of the tempo itself;
    * a step ends the segment where it is; a ramp is played at its average speed over the next `RAMP_SEGMENT`, so the position at the end of the segment is the ramp's own.
    */
-  private change(
-    time: number,
-    wrap: boolean,
-  ): { change: { output: number; active: true; input: number; rate: number; semitones: number }; end: number; bpm: number | null } {
+  private change(time: number, wrap: boolean): { change: StretchChange; end: number; bpm: number | null } {
     const src = this.inst.cfg.bpm;
-    const mat = wrap && this.inst.loop ? this.inst.loop.start : this.wrapped(this.raw(time));
+    const loop = this.inst.loop;
+    const mat = wrap && loop ? loop.start : this.wrapped(this.raw(time));
     const ref = this.env.bpmAt(time + NEAR);
     const dev = this.deviation(ref, time + NEAR, time + RAMP_SEGMENT);
     let end = Infinity;
@@ -440,7 +441,9 @@ export class StretchVoice {
         rate = ((this.raw(end) - this.raw(time)) * 60) / (src * (end - time));
       }
     }
-    return { change: { output: time, active: true, input: (mat * 60) / src, rate, semitones: this.semitones }, end, bpm: steady };
+    // The node wraps by itself too, so a wrap change that reaches it late leaves no silence.
+    const [loopStart, loopEnd] = [loop?.start ?? 0, loop?.end ?? 0].map((beats) => (beats * 60) / src);
+    return { change: { output: time, active: true, input: (mat * 60) / src, rate, semitones: this.semitones, loopStart, loopEnd }, end, bpm: steady };
   }
 
   /**
