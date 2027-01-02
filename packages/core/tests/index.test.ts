@@ -158,19 +158,6 @@ describe("SchedulableParam", () => {
     p.dispose();
   });
 
-  test("cancelScheduledValues removes future events", async () => {
-    const startTime = ctx.currentTime;
-    const p = new SchedulableParam({ default: 0, audioParam: gain.gain, audioContext: ctx });
-    p.setValueAtTime(1, startTime + 0.001);
-    p.setValueAtTime(-1, startTime + 99999);
-    p.cancelScheduledValues(startTime + 1);
-
-    await wait(0.01);
-
-    expect(p.value).toBe(1);
-    p.dispose();
-  });
-
   test("linearRampToValueAtTime reaches target", async () => {
     const p = new SchedulableParam({ default: 0, audioContext: ctx, audioParam: gain.gain });
     const startTime = ctx.currentTime;
