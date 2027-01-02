@@ -142,7 +142,7 @@ export type TrackRuntime = {
     /** Completes a change of order that still waits for the old chain to fade out. */
     settle?: () => void;
   };
-  /** How many channels the track's own sources carry, as last measured in the graph (instrument sounds and buses; audio tracks read it from their clips). */
+  /** How many channels the track's own sources carry, as last measured in the graph (instrument sounds only). */
   sourceWidth?: 1 | 2;
   /** The stereo way into the strip, built the first time a device change switches the track between mono and stereo. */
   widthPath?: WidthPath;

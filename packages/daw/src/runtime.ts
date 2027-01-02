@@ -1554,11 +1554,11 @@ export class Workspace {
   }
 
   /**
-   * How many channels reach the track's strip: 2 when a plug-in or an effect is on the track, otherwise the width of its sources. An audio track's
-   * is read from its clips; any other track's (an instrument sound, a bus) was measured in the graph (`runtime.sourceWidth`, undefined until it has been).
+   * How many channels reach the track's strip: 2 when a plug-in or an effect is on the track, otherwise the width of its sources. A bus is fed by strips
+   * alone, and their panners always put out 2. An audio track's is read from its clips; an instrument sound's was measured in the graph (`runtime.sourceWidth`, undefined until it has been).
    */
   private channelWidth(runtime: TrackRuntime, track: ProjectTrack): 1 | 2 | undefined {
-    if (runtime.hosts.size > 0 || runtime.effects.effects.length > 0) return 2;
+    if (track.kind === "bus" || runtime.hosts.size > 0 || runtime.effects.effects.length > 0) return 2;
     // Not measured (nothing was sounding): taken as mono, which is inaudible to get wrong while nothing sounds and is what the plain strip does today.
     if (track.kind !== "audio") return runtime.sourceWidth ?? 1;
     return track.clips.some((clip) => clip.kind === "audio" && audioChannelCount(clip) > 1) ? 2 : 1;
@@ -1831,9 +1831,9 @@ export class Workspace {
       return;
     }
     await this.chainAtRest(runtime);
-    // A track whose sources the project does not describe (an instrument sound, a bus) is asked what it carries before the swap, while the old chain still plays.
+    // A track whose source the project does not describe (an instrument sound) is asked what it carries before the swap, while the old chain still plays.
     // The input of a built-in instrument's track holds that sound alone, also in front of effect plug-ins.
-    if (track.kind !== "audio" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
+    if (track.kind === "midi" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
       const measured = await probeWidth(this.context, runtime.sampler?.output ?? runtime.input);
       if (measured) runtime.sourceWidth = measured;
     }
