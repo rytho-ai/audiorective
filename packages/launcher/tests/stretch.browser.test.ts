@@ -143,7 +143,7 @@ test("a stretch clip at 120 BPM from a 90 BPM source stays on the grid through a
   expect(warnings).toEqual([]);
 }, 60_000);
 
-test("a stretch clip stays on the grid when the node is told of a loop wrap 200 ms late", async () => {
+test("a stretch clip stays on the grid when the node is told of a loop wrap 700 ms late", async () => {
   const context = new AudioContext({ sampleRate: RATE });
   const clock = new Clock({ context, bpm: 120 });
   const real = (await import("signalsmith-stretch")).default as unknown as StretchFactory;
@@ -155,7 +155,7 @@ test("a stretch clip stays on the grid when the node is told of a loop wrap 200 
     node.schedule = async (change) => {
       if (++changes === 2) {
         late = change.output;
-        while (context.currentTime < late + 0.2) await sleep(5);
+        while (context.currentTime < late + 0.7) await sleep(5);
       }
       return schedule(change);
     };
@@ -186,9 +186,10 @@ test("a stretch clip stays on the grid when the node is told of a loop wrap 200 
   const { first, data, dropouts } = await capture.stop();
   expect(late, "the delayed change is the wrap").toBeCloseTo(wrap, 3);
   const heard = clicks(data[0]!, first);
-  const errors = grid
-    .filter((time) => !dropouts.some((gap) => time >= gap.startFrame / RATE - 0.01 && time <= gap.endFrame / RATE + 0.01))
-    .map((time) => Math.min(...heard.map((click) => Math.abs(click - time))));
+  const captured = grid.filter((time) => !dropouts.some((gap) => time >= gap.startFrame / RATE - 0.01 && time <= gap.endFrame / RATE + 0.01));
+  const unaided = captured.filter((time) => time > late && time < late + 0.7);
+  expect(unaided.length, "the recording lost both clicks between the wrap and its late change, so it cannot judge the wrap").toBeGreaterThan(0);
+  const errors = captured.map((time) => Math.min(...heard.map((click) => Math.abs(click - time))));
   expect(Math.max(...errors), "seconds off the beat").toBeLessThan(0.005);
 }, 30_000);
 

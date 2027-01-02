@@ -442,7 +442,7 @@ export class StretchVoice {
         rate = ((this.raw(end) - this.raw(time)) * 60) / (src * (end - time));
       }
     }
-    // The node wraps by itself too, so a wrap change that reaches it late leaves no silence.
+    // The node wraps by itself too: without the loop, a wrap change that reaches it late would let it play on past the loop's end.
     const [loopStart, loopEnd] = [loop?.start ?? 0, loop?.end ?? 0].map((beats) => (beats * 60) / src);
     return { change: { output: time, active: true, input: (mat * 60) / src, rate, semitones: this.semitones, loopStart, loopEnd }, end, bpm: steady };
   }
