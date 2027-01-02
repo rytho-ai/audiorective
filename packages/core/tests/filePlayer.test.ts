@@ -238,15 +238,14 @@ describe("FilePlayer", () => {
     p.dispose();
   });
 
-  test("position reads the element's playhead live, between timeupdate events", async () => {
-    const p = makePlayer(ctx, { src: wavDataUri(2) });
-    await once(p.audio, "loadedmetadata");
-    expect(p.position).toBe(0);
-    await p.play();
-    const first = p.position;
-    await delay(80);
-    expect(p.position).toBeGreaterThan(first);
-    expect(p.position).toBe(p.audio.currentTime);
+  test("position reads the element's playhead live, between timeupdate events", () => {
+    const p = makePlayer(ctx);
+    const playhead = vi.spyOn(p.audio, "currentTime", "get");
+    for (const seconds of [0.4, 0.7]) {
+      playhead.mockReturnValue(seconds);
+      expect(p.position).toBe(seconds);
+    }
+    expect(p.cells.currentTime.value).toBe(0);
     p.dispose();
   });
 

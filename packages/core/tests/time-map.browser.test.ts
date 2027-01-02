@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AudioEngine, TimeMap, timeMapOf } from "../src";
 
 // A context double whose output timestamp behaves like Chromium's: the pair refreshes once per 128-frame render block (about 10.7 ms),
@@ -95,37 +95,29 @@ const percentile = (values: number[], p: number) => {
 };
 
 describe("TimeMap smoothing", () => {
-  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 pair in 20 is stale", async () => {
-    const f = fake();
-    f.stale = (n) => n % 20 === 7;
-    const map = new TimeMap(f.ctx);
-    const smooth: number[] = [];
-    const raw: number[] = [];
-    const render: number[] = [];
-    let prev: { at: number; s: number; r: number; c: number } | null = null;
-    await frames(1500, () => {
-      const at = performance.now();
-      const s = map.heard;
-      const pair = f.ctx.getOutputTimestamp();
-      const r = pair.contextTime! + (at - pair.performanceTime!) / 1000;
-      const c = f.ctx.currentTime;
-      if (prev) {
-        const dt = (at - prev.at) / 1000;
-        smooth.push(Math.abs(s - prev.s - dt) * 1000);
-        raw.push(Math.abs(r - prev.r - dt) * 1000);
-        render.push(Math.abs(c - prev.c - dt) * 1000);
+  it("draws without a staircase: frame-to-frame error stays under 1 ms when 1 frame in 20 reads a stale pair", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
+    try {
+      const f = fake();
+      const map = new TimeMap(f.ctx);
+      const steps: number[] = [];
+      let drift = 0;
+      let stale = 0;
+      for (let frame = 0; frame < 90; frame++) {
+        vi.advanceTimersByTime(17);
+        const at = performance.now();
+        f.stale = () => frame % 20 === 7 && ++stale > 0;
+        const last = drift;
+        drift = map.heardAt(at) * 1000 - at;
+        f.stale = () => false;
+        if (frame) steps.push(Math.abs(drift - last));
       }
-      prev = { at, s, r, c };
-    });
-    const p99 = (a: number[]) => percentile(a, 99);
-    // The three drawn-time sources, p99 of |frame step - frame period| in ms (printed for the record).
-    console.log(
-      `jitter ms p99/max: map ${p99(smooth).toFixed(2)}/${Math.max(...smooth).toFixed(2)}, raw pair ${p99(raw).toFixed(2)}/${Math.max(...raw).toFixed(2)}, render clock ${p99(render).toFixed(2)}/${Math.max(...render).toFixed(2)}`,
-    );
-    expect(p99(smooth)).toBeLessThan(1);
-    expect(Math.max(...smooth)).toBeLessThan(3);
-    expect(p99(raw)).toBeGreaterThan(5); // the injected stale pairs do break a raw read
-    expect(p99(render)).toBeGreaterThan(p99(smooth) * 5); // and the render clock steps in whole blocks
+      expect(stale).toBeGreaterThanOrEqual(4);
+      expect(percentile(steps, 99)).toBeLessThan(1);
+      expect(Math.max(...steps)).toBeLessThan(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps event times to context time within 0.5 ms of the truth, graph latency subtracted for heard values", async () => {
@@ -198,6 +190,9 @@ describe("TimeMap without another reader", () => {
 });
 
 describe("TimeMap fallback", () => {
+  beforeEach(() => void vi.spyOn(performance, "now").mockReturnValue(performance.now()));
+  afterEach(() => void vi.restoreAllMocks());
+
   it("falls back to currentTime minus outputLatency when the pair is zeros", () => {
     const f = fake();
     f.zero = true;
@@ -328,10 +323,13 @@ describe("TimeWatch report", () => {
 });
 
 describe("TimeMap.atHeard", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("fires near the heard moment, once, and can be cancelled", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const f = fake();
     const map = new TimeMap(f.ctx, { graphLatency: () => 0.02 });
-    await frames(100, () => map.heard);
+    await vi.advanceTimersByTimeAsync(100);
     const target = map.heard + 0.15;
     let firedAt = -1;
     let count = 0;
@@ -342,7 +340,7 @@ describe("TimeMap.atHeard", () => {
     let cancelledRan = false;
     const cancel = map.atHeard(target, () => (cancelledRan = true));
     cancel();
-    await frames(400, () => {});
+    await vi.advanceTimersByTimeAsync(400);
     expect(count).toBe(1);
     expect(cancelledRan).toBe(false);
     expect(firedAt - target).toBeGreaterThan(-0.003);
@@ -371,7 +369,8 @@ describe("engine.time", () => {
       expect(engine.time).toBe(timeMapOf(engine.context));
       expect(engine).not.toHaveProperty("perceivedTime");
       // On a real context the pair, the render clock and outputLatency all describe the same stage within tens of ms.
-      const gap = engine.context.currentTime - engine.time.heard;
+      const at = performance.now();
+      const gap = engine.context.currentTime - engine.time.heardAt(at);
       expect(gap).toBeGreaterThan(-0.02);
       expect(gap).toBeLessThan(0.5);
     } finally {

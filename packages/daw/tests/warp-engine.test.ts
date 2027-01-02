@@ -44,8 +44,8 @@ function engine(option: StretchFactory | false) {
   const warnings: Array<{ message: string; code?: string }> = [];
   const host = {
     context: fakeContext(),
-    cut: () => undefined,
-    fadesIn: () => false,
+    leave: (fade: (at?: number) => boolean) => void fade(0),
+    fadesIn: () => undefined,
     warn: (message: string, code?: string) => void warnings.push({ message, code }),
   };
   return { engine: new Engine(host as never, option), warnings, destination: gainNode() as unknown as AudioNode };
@@ -113,4 +113,28 @@ describe("warp engine warnings", () => {
     expect(entries[0]!.message).toMatch(/660 seconds/);
     warps.dispose();
   });
+});
+
+test("a clip waits for a stretch node that takes many ticks to build, without more nodes or a warning", async () => {
+  const project = new Project({ bpm: 120 });
+  const late = clip(project, project.addTrack("Loop", "audio").id, 2, 4);
+  const built: Array<() => void> = [];
+  const slow = vi.fn(async () => {
+    await new Promise<void>((resolve) => built.push(resolve));
+    return fakeStretch(fakeContext());
+  }) as unknown as StretchFactory;
+  const { engine: warps, warnings, destination } = engine(slow);
+  const prepares: Array<Promise<void>> = [];
+  for (let tick = 0; tick < 20; tick++) {
+    prepares.push(warps.prepare("t", destination, late));
+    await new Promise((resolve) => setTimeout(resolve));
+    warps.pump(tick * 0.025, tick * 0.025 + 0.15);
+    expect(warps.voice("t", destination, late)).toBeUndefined();
+  }
+  expect(built.length).toBeLessThanOrEqual(2);
+  for (const done of built) done();
+  await Promise.all(prepares);
+  expect(warps.voice("t", destination, late)?.mode).toBe("stretch");
+  expect(warnings).toEqual([]);
+  warps.dispose();
 });

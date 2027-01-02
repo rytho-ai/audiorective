@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Clock } from "@audiorective/clock";
 import { WavePlayer } from "../src/WavePlayer";
+import { played } from "./helpers/live-capture";
 
 const disposers: Array<() => void | Promise<unknown>> = [];
 afterEach(async () => {
@@ -20,13 +21,12 @@ async function rig(bpm: number) {
   await player.load(context.createBuffer(1, context.sampleRate * 4, context.sampleRate));
   return { context, clock, player };
 }
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 test("play({ quantize: '1m' }) starts on the next bar line of the attached clock and publishes startsAt until then", async () => {
   const { context, clock, player } = await rig(240); // a 4/4 bar is exactly one second
   clock.attach(player);
   clock.start();
-  await wait(120);
+  await played(context, 120);
   const started = player.play({ quantize: "1m" });
   await vi.waitFor(() => expect(player.cells.startsAt.value).not.toBeNull());
   const startsAt = player.cells.startsAt.value!;
@@ -77,10 +77,10 @@ test("quantize needs an attached, playing clock; `when` and quantize are exclusi
 });
 
 test("stop() and leaving the transport cancel a queued quantized start", async () => {
-  const { clock, player } = await rig(30); // a bar is eight seconds, so the boundary is far away
+  const { context, clock, player } = await rig(30); // a bar is eight seconds, so the boundary is far away
   clock.attach(player);
   clock.start();
-  await wait(100);
+  await played(context, 100);
   const first = player.play({ quantize: "1m" });
   await vi.waitFor(() => expect(player.cells.startsAt.value).not.toBeNull());
   player.stop();
@@ -107,15 +107,14 @@ test.each([
   const r = await rig(30); // a bar is eight seconds, so the boundary is far away
   const detach = r.clock.attach(r.player);
   r.clock.start();
-  await wait(100);
-  const started = r.player.play({ quantize: "1m" });
-  await vi.waitFor(() => expect(r.player.cells.startsAt.value).not.toBeNull());
-  const at = r.player.cells.startsAt.value;
+  await played(r.context, 100);
+  const at = await r.player.play({ quantize: "1m" });
+  expect(at).not.toBeNull();
+  expect(r.player.cells.startsAt.value).toBe(at);
   r.player.seek(1);
   expect(r.player.cells.startsAt.value).toBe(at);
   expect(r.player.position).toBe(1);
   cancel({ ...r, detach });
-  await started;
   expect(r.player.cells.startsAt.value).toBeNull();
   expect(r.player.cells.isPlaying.value).toBe(false);
 });

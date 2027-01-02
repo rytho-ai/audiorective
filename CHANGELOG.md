@@ -19,10 +19,16 @@ predates that API. See the "Version mismatches" note in the skill.
 
 ### Changed
 
+- **daw:** An edit that changes a sounding MIDI note in any way, also only its length or velocity, now stops the note. Before, a new pitch or start made the note start again at once in the middle, which could leave a gap or a note that did not end, and a new velocity or a length that still covered the playhead left it sounding. A silent note that an edit adds, lengthens or moves with its clip to lie under the playhead no longer starts in the middle either. Both sound when the playhead next reaches their start. A note that still lies under the playhead after its clip moved keeps sounding, as before. See "Editing a running project" in `daw-editing.md`.
 - **clock, recorder:** `RangeLoop` is documented and tested in sample frames as well as seconds. With `record({ onChunk })` it places a live take in a loop and replaces the previous pass. See "Replace a loop while recording" in `recorder.md`.
 
 ### Fixed
 
+- **daw:** A clip that is already under the playhead when it joins the running song, or that the page schedules after its start, starts a little ahead with a short fade in, so that it stays in time with the song when the page is briefly busy. A clip whose start is still ahead keeps it.
+- **daw:** A warped clip that the playhead reaches waits for its stretch node. On a slow machine nodes were built again and again and the clip could stay silent for seconds.
+- **daw:** Saving the song, and undoing the removal of a track or plug-in, keep the song's own value of a plug-in parameter that an automation lane drives.
+- **daw:** An edit of an audio clip under the playhead, and a seek while playing, are less likely to leave a gap when the page is busy: the old sound fades out only when the new audio is scheduled. A trimmed or moved warped clip no longer gets louder for a moment.
+- **daw:** A change of a playing track's devices is less likely to be heard as a swell or a click when the page is busy: its crossfade is planned a little further ahead. A track that is added or removed while the song plays fades in or out that much later too.
 - **daw-studio:** A mix export keeps MIDI notes that are held for longer than a few seconds, and reports the loudness of the whole file. It renders in one pass, so the dialog shows the elapsed time instead of a percentage.
 - **daw-studio:** Filter Q and the equalizer's knobs follow their automation during playback. Cancelling a count-in stops its clicks. A MIDI take recorded into a Session slot uses the recording latency setting.
 - **daw-studio:** The Devices panel opens 44 px lower, so the arrangement above it has the room it had before the skin bar.
@@ -30,6 +36,10 @@ predates that API. See the "Version mismatches" note in the skill.
 - **glass-bass, glass-singer, MIDI demo:** The sustain pedal of a MIDI keyboard works, and unplugging the keyboard ends the notes it held.
 - **draw-to-music, music-pinball:** The playhead shows what is heard now, also through headphones with a long delay.
 - **dj-booth:** The top bar and the settings show the same output latency.
+- **daw:** A sounding MIDI note no longer hangs now and then when an edit changes or removes it at almost the moment it ends.
+- **daw:** Adding a plug-in to a playing bus, or removing it, no longer clicks now and then. The bus was sometimes taken as mono, which lowered its level for a moment.
+- **player:** `LivePlayer` no longer stays behind its reported position when a busy page is slow to start it.
+- **launcher:** A `warp: "stretch"` clip that loops is less likely to fall silent after a wrap when the machine is busy: its stretch node now repeats the loop by itself, where before it waited for a message at each wrap.
 
 ## [3.0.0-beta.2] - 2026-12-28
 

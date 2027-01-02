@@ -1,6 +1,6 @@
 import { ManualTickSource } from "@audiorective/clock";
 import type { SoundFactory } from "@audiorective/core";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Project, Workspace, renderMixRange, renderSession, sessionFor, type MidiClip, type WorkspaceOptions } from "../src";
 
 const RATE = 48_000;
@@ -191,51 +191,169 @@ describe("MIDI clip windows in the Session", () => {
 });
 
 describe("editing a held note while it sounds", () => {
-  /** A sine that holds until the note ends, at a frequency that follows the pitch. */
-  const tone: SoundFactory = (context, hit) => {
-    const osc = new OscillatorNode(context, { frequency: 250 * 2 ** (hit.pitch / 12) });
-    const env = new GainNode(context, { gain: 0.3 });
-    osc.connect(env);
-    return { output: env, sources: [osc] };
-  };
-  /** Upward zero crossings per second inside a window: the pitch of a pure tone. */
-  const hertz = (x: Float32Array, from: number, to: number) => {
-    let crossings = 0;
-    for (let i = Math.round(from * RATE) + 1; i < Math.round(to * RATE); i++) if (x[i - 1] < 0 && x[i] >= 0) crossings++;
-    return crossings / (to - from);
-  };
+  const LENGTH = 7;
+  /** Holds until the note ends; notes how many semitones above 60 each hit is, and when it starts. */
   function held() {
     const project = new Project({ bpm: 120 });
     const track = project.addTrack("Lead", "midi");
     const clip = project.addMidiClip(track.id, { duration: 16, notes: [{ pitch: 60, velocity: 1, start: 0, duration: 12 }] }, 0);
     cleanups.push(() => project.dispose());
-    return { project, clip, instruments: { [track.id]: { sound: tone } } };
+    const hits: Array<[pitch: number, when: number]> = [];
+    const tone: SoundFactory = (context, hit) => {
+      hits.push([hit.pitch, Math.round(hit.when * 100) / 100]);
+      const osc = new OscillatorNode(context, { frequency: 250 * 2 ** (hit.pitch / 12) });
+      const env = new GainNode(context, { gain: 0.3 });
+      osc.connect(env);
+      return { output: env, sources: [osc] };
+    };
+    return { project, track, clip, hits, instruments: { [track.id]: { sound: tone } } };
   }
+  type Held = ReturnType<typeof held>;
 
-  test("a re-pitched note ends the old pitch and sounds the new one at once, to the note's end", async () => {
-    const { project, clip, instruments } = held();
-    const x = await render(project, 7, [{ at: 2, run: () => clip.midi.edit((notes) => void (notes[0].pitch = 67)) }], { instruments });
-    const before = hertz(x, 1, 1.9);
-    expect(hertz(x, 2.1, 2.2) / before).toBeCloseTo(2 ** (7 / 12), 1);
-    expect(hertz(x, 2.1, 5.9) / before).toBeCloseTo(2 ** (7 / 12), 1);
-    // Sounding without a gap from the edit on, and silent after the note ends at 6 s.
-    expect(rms(x, 2.05, 5.95)).toBeGreaterThan(0.1);
-    expect(rms(x, 6.2, 6.9)).toBeLessThan(0.005);
+  test.each<[string, (song: Held) => void]>([
+    ["re-pitched", ({ clip }) => clip.midi.edit((notes) => void (notes[0].pitch = 67))],
+    [
+      "re-pitched, and back with Undo,",
+      ({ project, clip }) => {
+        clip.midi.edit((notes) => void (notes[0].pitch = 67));
+        project.undo();
+      },
+    ],
+    ["moved to a start behind the playhead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].start = 1))],
+    ["given another velocity", ({ clip }) => clip.midi.edit((notes) => void (notes[0].velocity = 0.5))],
+    ["shortened to an end still ahead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].duration = 8))],
+    ["shortened to end before the playhead", ({ clip }) => clip.midi.edit((notes) => void (notes[0].duration = 3))],
+    [
+      "split behind the playhead",
+      ({ clip }) =>
+        clip.midi.edit((notes) => {
+          notes[0].duration = 3;
+          notes.push({ pitch: 60, velocity: 1, start: 3, duration: 9 });
+        }),
+    ],
+    ["split with its clip", ({ project, clip }) => void project.splitClip(clip.id, 2)],
+  ])(
+    "a note %s stops at the edit and does not start again",
+    async (_, edit) => {
+      const song = held();
+      const x = await render(song.project, LENGTH, [{ at: 2, run: () => edit(song) }], song);
+      expect(rms(x, 1, 1.9)).toBeGreaterThan(0.1);
+      expect(rms(x, 2.1, LENGTH)).toBeLessThan(0.001);
+      expect(song.hits).toEqual([[0, 0]]);
+    },
+    30_000,
+  );
+
+  test("moving a clip under its held note leaves that note, and the same pitch held by another clip, sounding to their ends", async () => {
+    const song = held();
+    const { project, track, clip } = song;
+    project.addMidiClip(track.id, { duration: 16, notes: [{ pitch: 60, velocity: 0.5, start: 0, duration: 12 }] }, 0.4);
+    const x = await render(project, LENGTH, [{ at: 2, run: () => project.moveClip(clip.id, track.id, 0.25) }], song);
+    expect(rms(x, 1, 1.9)).toBeGreaterThan(0.1);
+    expect(rms(x, 2.1, 5.9)).toBeCloseTo(rms(x, 1, 1.9), 3);
+    expect(rms(x, 6.3, LENGTH)).toBeLessThan(0.001);
+    expect(song.hits).toEqual([
+      [0, 0],
+      [0, 0.2],
+    ]);
   }, 30_000);
 
-  test("a start edit that still covers the playhead restarts the note: same pitch keeps sounding, released once at the end", async () => {
-    const { project, clip, instruments } = held();
-    const x = await render(project, 7, [{ at: 2, run: () => clip.midi.edit((notes) => void (notes[0].start = 1)) }], { instruments });
-    expect(rms(x, 2.05, 6.4)).toBeGreaterThan(0.1);
-    expect(rms(x, 6.7, 6.95)).toBeLessThan(0.005);
-    expect(rounded(onsets(x))[0]).toBeLessThan(0.01);
+  test("a note moved to a start ahead of the playhead stops, and plays there in the same pass", async () => {
+    const song = held();
+    const x = await render(song.project, LENGTH, [{ at: 2, run: () => song.clip.midi.edit((notes) => void (notes[0].start = 6)) }], song);
+    expect(rms(x, 2.1, 2.9)).toBeLessThan(0.001);
+    expect(song.hits).toEqual([
+      [0, 0],
+      [0, 3],
+    ]);
   }, 30_000);
 
-  test("a note shortened to end before the playhead goes silent at the edit", async () => {
-    const { project, clip, instruments } = held();
-    const x = await render(project, 7, [{ at: 2, run: () => clip.midi.edit((notes) => void (notes[0].duration = 3)) }], { instruments });
-    // Shortened to end at beat 3 (1.5 s): it is already over at the edit.
-    expect(rms(x, 1.0, 1.4)).toBeGreaterThan(0.1);
-    expect(rms(x, 2.1, 5.9)).toBeLessThan(0.005);
+  test("a re-pitched note sounds at its new pitch on the next pass of the loop", async () => {
+    const song = held();
+    const loop = (workspace: Workspace) => {
+      workspace.loop.setRegion({ startBeat: 0, endBeat: 8 });
+      workspace.loop.setEnabled(true);
+    };
+    const edit = () => song.clip.midi.edit((notes) => void (notes[0].pitch = 67));
+    const x = await render(
+      song.project,
+      LENGTH,
+      [
+        { at: 0, run: loop },
+        { at: 2, run: edit },
+      ],
+      song,
+    );
+    expect(rms(x, 2.1, 3.9)).toBeLessThan(0.001);
+    expect(song.hits).toEqual([
+      [0, 0],
+      [7, 4],
+    ]);
   }, 30_000);
+
+  test("a plug-in's note stops when it is re-pitched, and the other held note goes on", async () => {
+    const play = (pitches: number[], edit?: (clip: MidiClip) => void) => {
+      const project = new Project({ bpm: 120 });
+      const track = project.addTrack("Synth", "midi");
+      project.addDevice(track.id, { kind: "webclap", pluginId, name: "Synth", vendor: "", version: "", bundleUrl: bundle });
+      const clip = project.addMidiClip(track.id, { duration: 16, notes: pitches.map((pitch) => hit(0, pitch, 16)) }, 0);
+      cleanups.push(() => project.dispose());
+      return render(project, 3, edit ? [{ at: 1.5, run: () => edit(clip) }] : []);
+    };
+    const repitch = (clip: MidiClip) => clip.midi.edit((notes) => void (notes[0].pitch = 60));
+    const heard = rms(await play([48]), 2.5, 2.9);
+    expect(heard).toBeGreaterThan(0.01);
+    expect(rms(await play([48], repitch), 2.5, 2.9)).toBeLessThan(heard / 10);
+    expect(rms(await play([48, 55], repitch), 2.5, 2.9)).toBeGreaterThan(heard / 2);
+  }, 60_000);
+
+  const repitch = ({ clip }: Held) => clip.midi.edit((notes) => void (notes[0].pitch = 67));
+  const endIn = (seconds: number, workspace: Workspace, { clip }: Held) =>
+    clip.midi.edit((notes) => void (notes[0].duration = (workspace.position + seconds) * 2));
+  test.each<[string, (workspace: Workspace, song: Held) => void]>([
+    [
+      "shortened, and removed in the same task after its new end has passed",
+      (workspace, song) => {
+        endIn(0.1, workspace, song);
+        const end = song.clip.midi.notes.value[0].duration / 2;
+        expect(workspace.position).toBeLessThan(end);
+        while (workspace.position < end + 0.01);
+        song.clip.midi.edit((notes) => void notes.splice(0));
+      },
+    ],
+    [
+      "re-pitched and at once shortened",
+      (workspace, song) => {
+        repitch(song);
+        endIn(0.02, workspace, song);
+      },
+    ],
+    [
+      "re-pitched and at once muted at its new pitch",
+      (workspace, song) => {
+        repitch(song);
+        workspace.setPitchMute(song.track.id, 67, true);
+      },
+    ],
+  ])("live: a note %s leaves nothing sounding", async (_, edit) => {
+    const song = held();
+    const context = new AudioContext({ sampleRate: RATE });
+    const workspace = await Workspace.create(context, song.project, { workletUrl: worklet, instruments: song.instruments });
+    cleanups.push(() => context.close());
+    cleanups.push(() => workspace.dispose());
+    const analyser = new AnalyserNode(context, { fftSize: 2048 });
+    workspace.output.connect(analyser);
+    const level = () => {
+      const x = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(x);
+      return Math.max(...x.map(Math.abs));
+    };
+    await workspace.play();
+    await expect.poll(level).toBeGreaterThan(0.1);
+    edit(workspace, song);
+    const edited = context.currentTime;
+    await expect.poll(() => context.currentTime, { timeout: 10_000 }).toBeGreaterThan(edited + 0.3);
+    expect(level()).toBeLessThan(0.001);
+    expect(song.hits).toHaveLength(1);
+  });
 });

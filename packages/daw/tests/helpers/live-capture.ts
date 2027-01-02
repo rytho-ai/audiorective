@@ -49,6 +49,18 @@ registerProcessor("live-capture", LiveCapture);`;
 
 export type Dropout = Readonly<{ startFrame: number; endFrame: number }>;
 
+const loaded = new WeakMap<AudioContext, Promise<void>>();
+/** Once per context: a processor name can be registered only once. */
+function load(context: AudioContext): Promise<void> {
+  let done = loaded.get(context);
+  if (!done) {
+    const url = URL.createObjectURL(new Blob([SOURCE], { type: "text/javascript" }));
+    done = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    loaded.set(context, done);
+  }
+  return done;
+}
+
 export class LiveCapture {
   private readonly blocks: Array<{ frame: number; data: Float32Array[] }> = [];
   private done?: (dropouts: Dropout[]) => void;
@@ -63,12 +75,7 @@ export class LiveCapture {
   }
 
   static async on(context: AudioContext, source: AudioNode, channels = 2): Promise<LiveCapture> {
-    const url = URL.createObjectURL(new Blob([SOURCE], { type: "text/javascript" }));
-    try {
-      await context.audioWorklet.addModule(url);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
+    await load(context);
     const node = new AudioWorkletNode(context, "live-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 0,
@@ -102,4 +109,19 @@ export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 export async function played(context: BaseAudioContext, ms: number): Promise<void> {
   const until = context.currentTime + ms / 1000;
   while (context.currentTime < until) await sleep(Math.max(5, (until - context.currentTime) * 1000));
+}
+
+/**
+ * Runs `work` while the audio clock stands still, and lets the clock go on once the page has planned the result. However long the page stops in between, the
+ * audio that is planned comes at the same time.
+ */
+export async function onHeldClock(context: AudioContext, work: () => Promise<void> | void): Promise<void> {
+  await context.suspend();
+  try {
+    await work();
+    // The refill and the clock's ticks are tasks of their own: each round lets those that are due run.
+    for (let round = 0; round < 3; round++) await sleep(20);
+  } finally {
+    await context.resume();
+  }
 }

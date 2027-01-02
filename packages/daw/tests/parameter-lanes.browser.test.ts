@@ -1,6 +1,6 @@
 import { ManualTickSource } from "@audiorective/clock";
 import { decode } from "@toon-format/toon";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { Project, Workspace, mixerDeviceId, openWorkspace, effectDeviceId, renderMixRange, saveWorkspace, type ProjectTrack } from "../src";
 import { mcpTools, type McpToolResult } from "../src/mcp";
 import { recordGesture } from "./helpers/gesture-recipe";
@@ -342,6 +342,51 @@ describe("a WebCLAP plug-in lane", () => {
     const plain = await renderPlugin(workspace);
     expect(level(plain, 0.5, 3, 0.5) / level(plain, 0.5, 1.5, 0.5)).toBeGreaterThan(0.7);
   }, 60_000);
+
+  test("saving the song while a lane holds a parameter keeps the song's own value of it", async () => {
+    const { project, workspace, context, device } = await plugin([[0, 127, "hold"]]);
+    const value = () => project.tracks[0].devices[0].parameters.find((row) => row.id === AMP_GAIN)!.value;
+    const stored = value();
+    expect(stored).not.toBe(127);
+    await context.resume();
+    await played(context, 100); // the plug-in has taken the lane's value
+    await workspace.checkpoint();
+    expect(workspace.host(device.id)!.param(AMP_GAIN)!.value).toBe(127);
+    expect(value()).toBe(stored);
+  }, 60_000);
+
+  test.each([
+    ["track", "after"],
+    ["track", "while"],
+    ["device", "after"],
+    ["device", "while"],
+  ])(
+    "undoing the removal of a %s %s its state is saved keeps the song's own value of a parameter that a lane holds",
+    async (what, when) => {
+      const { project, workspace, context, track, device } = await plugin([[0, 127, "hold"]]);
+      const value = () => project.tracks[0]!.devices[0]!.parameters.find((row) => row.id === AMP_GAIN)!.value;
+      const stored = value();
+      expect(stored).not.toBe(127);
+      await context.resume();
+      await played(context, 100); // the plug-in has taken the lane's value
+      if (when === "while") {
+        const host = workspace.host(device.id)!;
+        const save = host.saveState.bind(host);
+        vi.spyOn(host, "saveState").mockImplementationOnce(async () => {
+          const state = await save();
+          project.undo();
+          return state;
+        });
+      }
+      project.edit("Remove", () => (what === "track" ? project.removeTrack(track.id) : project.removeDevice(device.id)));
+      await workspace.flush();
+      if (when === "after") project.undo();
+      await workspace.flush();
+      expect(project.cells.history.value.redo).toBe("Remove");
+      expect(value()).toBe(stored);
+    },
+    60_000,
+  );
 
   test("a ramp lane moves the level gradually", async () => {
     const { workspace } = await plugin([

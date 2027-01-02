@@ -1510,11 +1510,13 @@ function checkedParameters(table: readonly DeviceParameterRecord[] | undefined):
   );
 }
 
-let captureDeviceHook: (
-  project: Project,
-  deviceId: string,
-  capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
-) => void;
+type DeviceCapture = Readonly<{
+  state?: Uint8Array;
+  parameters?: readonly DeviceParameterRecord[];
+  role?: DeviceRole;
+  laneDriven?: (parameterId: string) => boolean;
+}>;
+let captureDeviceHook: (project: Project, deviceId: string, capture: DeviceCapture) => void;
 let borrowSnapshotHook: (project: Project) => Project;
 let extensionRecordsHook: (project: Project, records?: ReadonlyMap<string, ExtensionRecord>) => ReadonlyMap<string, ExtensionRecord>;
 let sessionBridgeHook: (project: Project) => SessionBridge;
@@ -3744,16 +3746,23 @@ export class Project {
   /**
    * Fold a running plug-in's state, parameter table and role into the Project. It is not an edit: the version and undo history ignore it. Reached through `captureDeviceState`.
    * A `parameters` table replaces the stored one only when its parameters (IDs, names, ranges) differ or a value differs; every part is optional.
+   * A parameter that `laneDriven` names keeps the value each copy of the device stored: the plug-in reports its lane's.
    */
-  private captureDevice(
-    deviceId: string,
-    capture: Readonly<{ state?: Uint8Array; parameters?: readonly DeviceParameterRecord[]; role?: DeviceRole }>,
-  ): void {
+  private captureDevice(deviceId: string, capture: DeviceCapture): void {
     assertProjectActive(this);
     const track = this.s.tracks.find((item) => item.devices.some((device) => device.id === deviceId));
     const state = capture.state && new Uint8Array(capture.state);
     const parameters = capture.parameters && checkedParameters(capture.parameters);
-    const known = { ...(state ? { state } : {}), ...(parameters ? { parameters } : {}), ...(capture.role ? { role: capture.role } : {}) };
+    const merged = (device: ProjectDevice): ProjectDevice => {
+      const own = new Map(device.parameters.filter(({ id }) => capture.laneDriven?.(id)).map(({ id, value }) => [id, value]));
+      const rows = parameters?.map((row) => (own.has(row.id) ? Object.freeze({ ...row, value: own.get(row.id)! }) : row));
+      return Object.freeze({
+        ...device,
+        ...(state ? { state } : {}),
+        ...(rows ? { parameters: Object.freeze(rows) } : {}),
+        ...(capture.role ? { role: capture.role } : {}),
+      });
+    };
     if (!track) {
       // A device Undo or an edit just took away: its last state and parameters go into the history steps that bring it back.
       for (const entry of [...this.undoStack, ...this.redoStack])
@@ -3762,7 +3771,7 @@ export class Project {
             if (list.some((device) => device.id === deviceId))
               (side.devices as Map<string, readonly ProjectDevice[]>).set(
                 trackId,
-                Object.freeze(list.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known }) : device))),
+                Object.freeze(list.map((device) => (device.id === deviceId ? merged(device) : device))),
               );
       return;
     }
@@ -3770,7 +3779,7 @@ export class Project {
       const current = track.devices.find((device) => device.id === deviceId)!;
       if ((!parameters || sameParameterTables(current.parameters, parameters)) && (!capture.role || current.role === capture.role)) return;
     }
-    const devices = track.devices.map((device) => (device.id === deviceId ? Object.freeze({ ...device, ...known }) : device));
+    const devices = track.devices.map((device) => (device.id === deviceId ? merged(device) : device));
     this.commit(
       { tracks: Object.freeze(this.s.tracks.map((item) => (item === track ? Object.freeze({ ...item, devices: Object.freeze(devices) }) : item))) },
       false,
@@ -5310,8 +5319,14 @@ export function adoptRenderedStretch(project: Project, expected: AudioClip, rend
   adoptRenderHook(project, expected, rendered);
 }
 
-export function captureDeviceState(project: Project, deviceId: string, bytes: Uint8Array, parameters?: readonly DeviceParameterRecord[]): void {
-  captureDeviceHook(project, deviceId, { state: bytes, ...(parameters ? { parameters } : {}) });
+export function captureDeviceState(
+  project: Project,
+  deviceId: string,
+  bytes: Uint8Array,
+  parameters?: readonly DeviceParameterRecord[],
+  laneDriven?: (parameterId: string) => boolean,
+): void {
+  captureDeviceHook(project, deviceId, { state: bytes, ...(parameters ? { parameters } : {}), ...(laneDriven ? { laneDriven } : {}) });
 }
 
 /** Runtime-only: store a running plug-in's parameter table (metadata and the values it reports now) without counting it as an edit. */

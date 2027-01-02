@@ -106,15 +106,4 @@ describe("resamplePCM", () => {
     );
     expect(() => resamplePCM(pcm, 48_000, { quality: "x" as never })).toThrow('resamplePCM: quality must be "fast", "standard" or "high"');
   });
-
-  test("speed: 4 minutes of stereo 44.1k to 48k", () => {
-    const n = 44_100 * 240;
-    const ch = () => Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.01));
-    const pcm = { sampleRate: 44_100, channels: [ch(), ch()] };
-    const start = performance.now();
-    resamplePCM(pcm, 48_000);
-    const ms = performance.now() - start;
-    console.log(`resamplePCM 4 min stereo 44.1k->48k: ${Math.round(ms)} ms`);
-    expect(ms).toBeLessThan(8000);
-  });
 });

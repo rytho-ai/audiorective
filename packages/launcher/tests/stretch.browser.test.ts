@@ -143,6 +143,56 @@ test("a stretch clip at 120 BPM from a 90 BPM source stays on the grid through a
   expect(warnings).toEqual([]);
 }, 60_000);
 
+test("a stretch clip stays on the grid when the node is told of a loop wrap 700 ms late", async () => {
+  const context = new AudioContext({ sampleRate: RATE });
+  const clock = new Clock({ context, bpm: 120 });
+  const real = (await import("signalsmith-stretch")).default as unknown as StretchFactory;
+  let changes = 0;
+  let late = 0;
+  const factory: StretchFactory = async (...args) => {
+    const node = await real(...args);
+    const schedule = node.schedule.bind(node);
+    node.schedule = async (change) => {
+      if (++changes === 2) {
+        late = change.output;
+        while (context.currentTime < late + 0.7) await sleep(5);
+      }
+      return schedule(change);
+    };
+    return node;
+  };
+  const launcher = new ClipLauncher(
+    { lead: [{ buffer: material(context), loop: true, bpm: SRC_BPM, warp: "stretch" }] },
+    { context, stretch: factory },
+  );
+  const lead = launcher.tracks.lead!;
+  lead.connect(context.destination);
+  cleanups.push(async () => {
+    clock.stop();
+    launcher.dispose();
+    await context.close();
+  });
+  clock.attach(launcher);
+  await context.resume();
+  await launcher.prepare([lead.clips[0]!]);
+  const capture = await LiveCapture.on(context, lead, 1);
+  const { timeline } = clock;
+  lead.clips[0]!.launch();
+  clock.start(context.currentTime + 0.3);
+  while (timeline.timeToBeat(context.currentTime) < 5.6) await sleep(20);
+  const wrap = timeline.beatToTime(BEATS);
+  const grid = Array.from({ length: 5 }, (_, k) => timeline.beatToTime(k + 1 + CLICK));
+  clock.stop();
+  const { first, data, dropouts } = await capture.stop();
+  expect(late, "the delayed change is the wrap").toBeCloseTo(wrap, 3);
+  const heard = clicks(data[0]!, first);
+  const captured = grid.filter((time) => !dropouts.some((gap) => time >= gap.startFrame / RATE - 0.01 && time <= gap.endFrame / RATE + 0.01));
+  const unaided = captured.filter((time) => time > late && time < late + 0.7);
+  expect(unaided.length, "the recording lost both clicks between the wrap and its late change, so it cannot judge the wrap").toBeGreaterThan(0);
+  const errors = captured.map((time) => Math.min(...heard.map((click) => Math.abs(click - time))));
+  expect(Math.max(...errors), "seconds off the beat").toBeLessThan(0.005);
+}, 30_000);
+
 test("a stretch clip launched too near its bar line starts late and still on the grid", async () => {
   const context = new AudioContext({ sampleRate: RATE, latencyHint: "interactive" });
   const clock = new Clock({ context, bpm: 120 });
@@ -291,6 +341,7 @@ describe("a stretch clip that has to wait", () => {
     await launcher.prepare([lead.clips[1]!]);
     await until(context, clock.timeline.beatToTime(4.4));
     expect(lead.playing.value).toBe(lead.clips[1]);
+    await context.suspend();
     expect(clock.beat - lead.clips[1]!.position!, "the beat the follower counts from").toBeCloseTo(4, 2);
   });
 

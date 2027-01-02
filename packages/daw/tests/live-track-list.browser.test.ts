@@ -2,10 +2,11 @@
  * The track list changes while the song plays: a track is added, taken back, brought back and removed. The master is captured from the live graph.
  * One track sounds on the left channel only and the changing one on the right only, so each channel is compared with its own recording, sample for sample.
  */
+import { ManualTickSource } from "@audiorective/clock";
 import { WebClapHost } from "@audiorective/host/webclap";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { Project, Workspace, sessionFor } from "../src";
-import { LiveCapture, played, type Dropout } from "./helpers/live-capture";
+import { Project, Workspace, sessionFor, type WorkspaceOptions } from "../src";
+import { LiveCapture, onHeldClock, played, type Dropout } from "./helpers/live-capture";
 
 const RATE = 48_000;
 const worklet = "/@fs" + new URL("../../host/dist/webclap-worklet.js", import.meta.url).pathname.replace(/^\/@fs/, "");
@@ -31,14 +32,14 @@ const stereo = (left: Float32Array | null, right: Float32Array | null) => {
   return { sampleRate: RATE, channels: [left ?? silent, right ?? silent] };
 };
 
-async function song(build: (project: Project) => void = () => {}) {
+async function song(build: (project: Project) => void = () => {}, options: WorkspaceOptions = {}) {
   const project = new Project({ bpm: 120 });
   const bed = noise(12, 1);
   const track = project.addTrack("Bed", "audio");
   project.addAudioClip(track.id, stereo(bed, null), 0);
   build(project);
   const context = new AudioContext({ sampleRate: RATE });
-  const workspace = await Workspace.create(context, project, { workletUrl: worklet });
+  const workspace = await Workspace.create(context, project, { workletUrl: worklet, ...options });
   const capture = await LiveCapture.on(context, workspace.output);
   cleanups.push(async () => {
     workspace.dispose();
@@ -75,6 +76,45 @@ function worst(
   }
   return max;
 }
+const hold = (ms: number) => {
+  for (const end = performance.now() + ms; performance.now() < end; );
+};
+/** Stops the page for 6 ms just before each audio source starts, after the scheduler chose its time. */
+function stallSourceStarts() {
+  const start = AudioBufferSourceNode.prototype.start;
+  const spy = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementation(function (this: AudioBufferSourceNode, ...args) {
+    hold(6);
+    return start.apply(this, args as [number, number, number]);
+  });
+  cleanups.push(() => spy.mockRestore());
+  return spy;
+}
+/** Stops the page until the audio clock has run for `ms`. */
+function stopPage(context: AudioContext, ms: number) {
+  const end = context.currentTime + ms / 1000;
+  const limit = performance.now() + 5000;
+  while (context.currentTime <= end) if (performance.now() > limit) throw new Error("The audio clock did not run while the page was stopped.");
+}
+/** The bed has no gap after `edited` and is never louder than its recording. */
+async function expectSeamless(capture: LiveCapture, edited: number) {
+  const { first, data, dropouts } = await capture.stop();
+  expect(
+    dropouts.filter(({ endFrame }) => endFrame > edited * RATE),
+    "audio that the recording lost",
+  ).toEqual([]);
+  let quiet = 0;
+  let longest = 0;
+  let loudest = 0;
+  for (let i = Math.round(edited * RATE) - first; i < data[0]!.length; i++) {
+    const level = Math.abs(data[0]![i]!);
+    quiet = level < 1e-3 ? quiet + 1 : 0;
+    longest = Math.max(longest, quiet);
+    loudest = Math.max(loudest, level);
+  }
+  expect(longest / RATE).toBeLessThan(0.001);
+  // The recording itself reaches 0.2.
+  expect(loudest).toBeLessThan(0.205);
+}
 const firstSound = (x: Float32Array, from = 0) => x.findIndex((v, i) => i >= from && Math.abs(v) > 1e-4);
 const lastSound = (x: Float32Array) => x.findLastIndex((v) => Math.abs(v) > 1e-4);
 
@@ -84,13 +124,11 @@ describe("the track list changes while the song plays", () => {
     await workspace.play();
     await played(context, 400);
     const lead = noise(12, 2);
-    let id = "";
-    project.edit("Add lead", () => {
-      id = project.addTrack("Lead", "audio").id;
-      project.addAudioClip(id, stereo(null, lead), 0);
-    });
     const added = context.currentTime;
-    await workspace.flush();
+    await onHeldClock(context, async () => {
+      project.edit("Add lead", () => void project.addAudioClip(project.addTrack("Lead", "audio").id, stereo(null, lead), 0));
+      await workspace.flush();
+    });
     expect(workspace.cells.needsSync.value).toBe(false);
     expect(workspace.player.isPlaying.value).toBe(true);
     await played(context, 700);
@@ -107,30 +145,168 @@ describe("the track list changes while the song plays", () => {
     expect(worst(right, lead, shift, entry + RATE * JOINED, right.length, heard.first, heard.dropouts)).toBeLessThan(1e-6);
   }, 30_000);
 
+  test("a clip that joins is in time although the page stalls just before it starts", async () => {
+    const { project, workspace, context, capture, bed } = await song();
+    await workspace.play();
+    await played(context, 300);
+    const lead = noise(12, 7);
+    const spy = stallSourceStarts();
+    project.edit("Add lead", () => project.addAudioClip(project.addTrack("Lead", "audio").id, stereo(null, lead), 0));
+    await workspace.flush();
+    expect(spy).toHaveBeenCalled();
+    await played(context, 300);
+    const heard = await capture.stop();
+    const [left, right] = heard.data as [Float32Array, Float32Array];
+    const from = right.length - RATE * 0.1;
+    expect(placeIn(lead, right, from)).toBe(placeIn(bed, left, from));
+  }, 30_000);
+
+  test("a clip at the song's start is in time although the page stalls while it is scheduled", async () => {
+    const { workspace, context, capture, bed } = await song();
+    stallSourceStarts();
+    const start = workspace.transport.start.bind(workspace.transport);
+    vi.spyOn(workspace.transport, "start").mockImplementation((when, beat) => {
+      start(when, beat);
+      // The transport start was 40 ms ahead: this stall ends after it, before the first clip is scheduled.
+      while (context.currentTime < when! + 0.02);
+    });
+    await workspace.play();
+    const zero = Math.round(workspace.transport.timeline.beatToTime(0) * RATE);
+    await played(context, 300);
+    const heard = await capture.stop();
+    const left = heard.data[0]!;
+    const from = left.length - RATE * 0.1;
+    expect(placeIn(bed, left, from)).toBe(heard.first + from - zero);
+  }, 30_000);
+
+  test("a trim of a warped clip leaves no gap and is never louder although the page stalls after its new start", async () => {
+    const ticks = new ManualTickSource();
+    const every25 = () => setInterval(() => ticks.tick(), 25);
+    const { project, workspace, context, capture, track } = await song(() => {}, { tickSource: ticks });
+    const { id } = project.tracks.find((item) => item.id === track.id)!.clips[0]!;
+    project.setClipWarp(id, { bpm: 120, mode: "repitch" });
+    await workspace.flush();
+    let timer = every25();
+    cleanups.push(() => clearInterval(timer));
+    await workspace.play();
+    await played(context, 600);
+    clearInterval(timer);
+    const started = vi.spyOn(AudioBufferSourceNode.prototype, "start");
+    cleanups.push(() => started.mockRestore());
+    const edited = context.currentTime;
+    project.resizeClip(id, { end: 11 });
+    await workspace.flush();
+    // The tick after the refill sends the new source, once the clock has moved.
+    stopPage(context, 5);
+    ticks.tick();
+    expect(started).toHaveBeenCalled();
+    stopPage(context, 70);
+    timer = every25();
+    await played(context, 300);
+    await expectSeamless(capture, edited);
+  }, 30_000);
+
+  test("a split leaves no gap and is never louder although its new audio is scheduled 60 ms late", async () => {
+    const { project, workspace, context, capture, track } = await song();
+    await workspace.play();
+    await played(context, 600);
+    const { transport } = workspace;
+    const refill = transport.refresh.bind(transport);
+    const refreshed = vi.spyOn(transport, "refresh").mockImplementationOnce((from) => {
+      stopPage(context, 60);
+      return refill(from);
+    });
+    const edited = context.currentTime;
+    project.splitClip(project.tracks.find((item) => item.id === track.id)!.clips[0]!.id, workspace.position + 0.25);
+    await workspace.flush();
+    await played(context, 300);
+    expect(refreshed).toHaveBeenCalled();
+    await expectSeamless(capture, edited);
+  }, 30_000);
+
+  test("a trim leaves no gap and is never louder although the page stalls after its new start", async () => {
+    const { project, workspace, context, capture, track } = await song();
+    await workspace.play();
+    await played(context, 600);
+    const start = AudioBufferSourceNode.prototype.start;
+    const started = vi.spyOn(AudioBufferSourceNode.prototype, "start").mockImplementationOnce(function (this: AudioBufferSourceNode, ...args) {
+      start.apply(this, args as [number, number, number]);
+      stopPage(context, 70);
+    });
+    cleanups.push(() => started.mockRestore());
+    const edited = context.currentTime;
+    project.resizeClip(project.tracks.find((item) => item.id === track.id)!.clips[0]!.id, { end: 11 });
+    await workspace.flush();
+    await played(context, 300);
+    expect(started).toHaveBeenCalled();
+    await expectSeamless(capture, edited);
+  }, 30_000);
+
+  test.each([
+    ["6 ms before it starts", 0.006],
+    ["1 ms after its start", -0.001],
+  ])(
+    "a 5 ms hit added %s is heard",
+    async (_, ahead) => {
+      let hits = "";
+      const { project, workspace, context, capture } = await song((project) => {
+        hits = project.addTrack("Hits", "audio").id;
+      });
+      await workspace.play();
+      await played(context, 300);
+      // The edit and its refill see one clock time, however slow the page is.
+      const now = context.currentTime;
+      Object.defineProperty(context, "currentTime", { configurable: true, get: () => now });
+      project.addAudioClip(hits, stereo(null, new Float32Array(RATE * 0.005).fill(0.25)), workspace.position + ahead);
+      await workspace.flush();
+      Reflect.deleteProperty(context, "currentTime");
+      await played(context, 300);
+      const { data } = await capture.stop();
+      expect(Math.max(...data[1]!)).toBeGreaterThan(0.2);
+    },
+    30_000,
+  );
+
+  test("a transport stop right after a seek ends the sound", async () => {
+    const { workspace, context, capture } = await song();
+    await workspace.play();
+    await played(context, 300);
+    workspace.seek(3);
+    workspace.transport.stop();
+    const stopped = context.currentTime;
+    await played(context, 300);
+    const { first, data } = await capture.stop();
+    expect(first + lastSound(data[0]!)).toBeLessThan((stopped + 0.1) * RATE);
+  }, 30_000);
+
   test("undo, redo and removing the track keep the song playing; the track fades out and leaves nothing behind", async () => {
     const lead = noise(12, 3);
     const { project, workspace, context, capture, bed } = await song();
     await workspace.play();
     await played(context, 200);
-    const id = project.edit("Add lead", () => {
-      const track = project.addTrack("Lead", "audio");
-      project.addAudioClip(track.id, stereo(null, lead), 0);
-      return track.id;
-    });
-    await workspace.flush();
+    const held = async (edit: () => void) => {
+      await onHeldClock(context, async () => {
+        edit();
+        await workspace.flush();
+      });
+    };
+    let id = "";
+    await held(() =>
+      project.edit("Add lead", () => {
+        id = project.addTrack("Lead", "audio").id;
+        project.addAudioClip(id, stereo(null, lead), 0);
+      }),
+    );
     await played(context, 300);
-    project.undo();
-    await workspace.flush();
+    await held(() => void project.undo());
     expect(workspace.trackMixerOutput(id)).toBeUndefined();
     await played(context, 200);
     const quiet = context.currentTime;
     await played(context, 100);
-    project.redo();
     const back = context.currentTime;
-    await workspace.flush();
+    await held(() => void project.redo());
     await played(context, 300);
-    project.removeTrack(id);
-    await workspace.flush();
+    await held(() => project.removeTrack(id));
     const gone = context.currentTime;
     await played(context, 300);
     expect(workspace.cells.needsSync.value).toBe(false);
@@ -156,10 +332,12 @@ describe("the track list changes while the song plays", () => {
     });
     await workspace.play();
     await played(context, 200);
-    project.edit("Remove lead", () => project.removeTrack(id));
-    await workspace.flush();
-    project.undo();
-    await workspace.flush();
+    await onHeldClock(context, async () => {
+      project.edit("Remove lead", () => project.removeTrack(id));
+      await workspace.flush();
+      project.undo();
+      await workspace.flush();
+    });
     await played(context, 400);
     const heard = await capture.stop();
     const right = heard.data[1]!;
@@ -287,8 +465,10 @@ describe("the track list changes while the song plays", () => {
     const times: number[] = [];
     for (const [name, edit] of edits) {
       times.push(context.currentTime);
-      project.edit(name, edit);
-      await workspace.flush();
+      await onHeldClock(context, async () => {
+        project.edit(name, edit);
+        await workspace.flush();
+      });
       await played(context, 300);
     }
     times.push(context.currentTime);

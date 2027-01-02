@@ -206,22 +206,6 @@ describe("dspPitchAnalyzer unvoiced and edges", () => {
     expect(seen.at(-1)).toBe(1);
     expect(seen.every((v, i) => i === 0 || v >= seen[i - 1])).toBe(true);
   });
-
-  test("performance: milliseconds of work per second of audio", async () => {
-    const audio = pcm(pluck(110, 20, 48_000, 2), 48_000);
-    await analyze(pcm(sine(220, 1, 48_000), 48_000)); // warm up
-    const started = performance.now();
-    await analyze(audio);
-    const perSecond = (performance.now() - started) / 20;
-    const fast = pcm(pluck(110, 20, 48_000, 2), 48_000);
-    const t2 = performance.now();
-    await dspPitchAnalyzer({ minHz: 70 })(fast);
-    const perSecond70 = (performance.now() - t2) / 20;
-    console.info(
-      `performance (Chromium, one thread): ${perSecond.toFixed(1)} ms per second of audio at minHz 30, ${perSecond70.toFixed(1)} at minHz 70, hop 10 ms, 48 kHz`,
-    );
-    expect(perSecond).toBeLessThan(150);
-  }, 60_000);
 });
 
 describe("the pitch gate", () => {

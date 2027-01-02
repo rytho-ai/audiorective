@@ -19,7 +19,7 @@ import {
   type ReadonlyCell,
   type SamplerOptions,
 } from "@audiorective/core";
-import { SamplerSink, midiVelocityByte } from "./midi-sink";
+import { SamplerSink } from "./midi-sink";
 import { StoredSampler } from "./stored-sampler";
 import { LiveNotes, type LiveNote, type LiveNoteInput } from "./live-notes";
 import { tuneNote, type Tuning } from "./tuning";
@@ -246,8 +246,8 @@ const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : 
  * Light edits apply without clicks. Mixer, send and effect changes ramp over about 10 ms. These crossfade over 12 ms from a shared cut time: a clip edit under the playhead (move, trim, split, source range), a clip trimmed to the playhead, and a seek while playing.
  * A device change on a playing track crossfades from the old chain to the new over 25 ms (a change of order fades out and in again, as the two orders would feed each other), and sounding notes on a MIDI track that another instrument plays from then on are ended. A clip's own start and end stay hard cuts, unless the clip has a fade. Edits at a high rate, such as a 60 Hz drag, stay click-free, because a source cut while it is still fading falls from its current level.
  * A plug-in whose bundle cannot load is a warning, and the track plays without it. A removed plug-in's last state is kept in the Undo step that brings it back. Device-state restore is asynchronous: edits that arrive during one queue exactly one more application, and that application reads the latest `Project`.
- * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release, and starts the notes the new place newly covers.
- * A MIDI note edit ends only the sounding notes it changed or removed. A note it re-pitches or moves so that it still covers the playhead starts again at once, at its new pitch and velocity.
+ * Moving a playing MIDI clip keeps the notes that still sound at the playhead at the same pitch. It ends the notes the new place no longer covers, with their normal release. A note the new place newly covers is not started mid-way: it plays when the playhead next reaches its start.
+ * A MIDI note edit ends only the sounding notes it changed in any way or removed. A changed note plays again when the playhead next reaches its start.
  */
 export class Workspace {
   readonly context: AudioContext;
@@ -1382,7 +1382,8 @@ export class Workspace {
         const device = project.tracks.flatMap((track) => track.devices).find((item) => item.id === deviceId);
         if (!device) return;
         const table = device.parameters.map((record) => {
-          const value = moved.get(record.id);
+          // The song's own value of a parameter that a lane drives is not what the plug-in holds.
+          const value = runtime.automated.has(laneId(deviceId, record.id)) ? undefined : moved.get(record.id);
           return value === undefined || value < record.min || value > record.max ? record : { ...record, value };
         });
         this.captureTable(project, deviceId, table);
@@ -1544,7 +1545,7 @@ export class Workspace {
 
   /**
    * Resolves when the change of the track's chain that is under way has ended, so the next one starts from a chain at rest: half-faded gains would
-   * jump. It takes about 0.2 s at most. A clock that stands still ends no fade, so that is not waited for.
+   * jump. It takes about 0.25 s at most. A clock that stands still ends no fade, so that is not waited for.
    */
   private async chainAtRest(runtime: TrackRuntime): Promise<void> {
     const until = performance.now() + 1000;
@@ -1553,11 +1554,11 @@ export class Workspace {
   }
 
   /**
-   * How many channels reach the track's strip: 2 when a plug-in or an effect is on the track, otherwise the width of its sources. An audio track's
-   * is read from its clips; any other track's (an instrument sound, a bus) was measured in the graph (`runtime.sourceWidth`, undefined until it has been).
+   * How many channels reach the track's strip: 2 when a plug-in or an effect is on the track, otherwise the width of its sources. A bus is fed by strips
+   * alone, and their panners always put out 2. An audio track's is read from its clips; an instrument sound's was measured in the graph (`runtime.sourceWidth`, undefined until it has been).
    */
   private channelWidth(runtime: TrackRuntime, track: ProjectTrack): 1 | 2 | undefined {
-    if (runtime.hosts.size > 0 || runtime.effects.effects.length > 0) return 2;
+    if (track.kind === "bus" || runtime.hosts.size > 0 || runtime.effects.effects.length > 0) return 2;
     // Not measured (nothing was sounding): taken as mono, which is inaudible to get wrong while nothing sounds and is what the plain strip does today.
     if (track.kind !== "audio") return runtime.sourceWidth ?? 1;
     return track.clips.some((clip) => clip.kind === "audio" && audioChannelCount(clip) > 1) ? 2 : 1;
@@ -1814,7 +1815,7 @@ export class Workspace {
       if (track.devices.some((device) => device.id === id)) continue;
       try {
         const state = await host.saveState();
-        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []));
+        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []), (parameter) => runtime.automated.has(laneId(id, parameter)));
       } catch {
         // The device then comes back with the state its step recorded.
       }
@@ -1830,9 +1831,9 @@ export class Workspace {
       return;
     }
     await this.chainAtRest(runtime);
-    // A track whose sources the project does not describe (an instrument sound, a bus) is asked what it carries before the swap, while the old chain still plays.
+    // A track whose source the project does not describe (an instrument sound) is asked what it carries before the swap, while the old chain still plays.
     // The input of a built-in instrument's track holds that sound alone, also in front of effect plug-ins.
-    if (track.kind !== "audio" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
+    if (track.kind === "midi" && (runtime.hosts.size === 0 || runtime.sampler || runtime.patch)) {
       const measured = await probeWidth(this.context, runtime.sampler?.output ?? runtime.input);
       if (measured) runtime.sourceWidth = measured;
     }
@@ -2159,7 +2160,7 @@ export class Workspace {
     for (const [id, host] of runtime.hosts) {
       try {
         const state = await host.saveState();
-        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []));
+        if (!this.disposed) captureDeviceState(project, id, state, hostTable(host, []), (parameter) => runtime.automated.has(laneId(id, parameter)));
       } catch {
         // The device then comes back with the state its step recorded.
       }
@@ -2724,7 +2725,7 @@ export class Workspace {
     const prefetched = playing ? this.prefetchMediaAt(seconds) : undefined;
     this.resumingSeek = !!prefetched;
     this.allNotesOff(false);
-    this.cancelAudio(playing);
+    this.cancelAudio(playing, !prefetched);
     this.activeTempoMap = this.project.tempoMap;
     const beat = this.activeTempoMap.secondsToBeat(seconds);
     if (prefetched) {
@@ -2775,7 +2776,7 @@ export class Workspace {
           if (!(time <= beat && beat <= time + clip.duration) || (next.has(clip) && clip.time === time)) continue;
           // A clip that left or loops plays through its pass bookkeeping: everything ends. A clip that only moved keeps the notes it still covers.
           if (!next.has(clip) || clip.loop) endAll = true;
-          else this.carryMovedNotes(runtime, clip, time, beat);
+          else this.releaseMovedNotes(runtime, clip, time, beat);
         }
         if (endAll) runtime.midi.allNotesOff();
       }
@@ -2801,9 +2802,9 @@ export class Workspace {
   /**
    * `clip` moved from `from` to its current time while it plays. A note that sounds at `beat` before and after the move, at the same pitch and channel,
    * keeps sounding (the refresh that follows queues its release where the moved note ends); a sounding note the new place no longer covers ends with its
-   * normal release, and a note the new place covers that did not sound before starts now with its own velocity.
+   * normal release. A note-off carries only pitch and channel, so one sent for a note that goes on would also end the same pitch held by another clip.
    */
-  private carryMovedNotes(track: TrackRuntime, clip: MidiClip, from: number, beat: number): void {
+  private releaseMovedNotes(track: TrackRuntime, clip: MidiClip, from: number, beat: number): void {
     if (!track.midi) return;
     // Notes are compared and released as they sound under the track's table.
     const notes = untracked(() => clip.midi.notes.value).map((note) => tuneNote(track.tuning, note));
@@ -2813,46 +2814,19 @@ export class Workspace {
         return start <= beat && beat < Math.min(time + clip.duration, time + note.start - clip.sourceOffset + note.duration);
       });
     const key = (note: MidiNote) => `${note.channel}:${note.pitch}`;
-    const before = sounding(from);
-    const after = sounding(clip.time);
-    const kept = new Set(after.map(key));
-    const was = new Set(before.map(key));
-    for (const note of before)
+    const kept = new Set(sounding(clip.time).map(key));
+    for (const note of sounding(from))
       if (!kept.has(key(note))) for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
-    // A note with detune or expression is not started mid-way: it plays from its next start.
-    for (const note of after)
-      if (!was.has(key(note)) && !note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
-        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
   }
 
-  /** End the notes of `clip` that sound at `beat` and that an edit moved, re-pitched or removed, or shortened to before `beat`. */
+  /** End the notes of `clip` that sound at `beat` and that an edit removed or changed in any way. An edited note is not started again mid-way: it plays when the playhead next reaches its start. */
   private releaseEditedNotes(track: TrackRuntime, clip: MidiClip, previous: readonly MidiNote[], next: readonly MidiNote[], beat: number): void {
     if (!track.midi) return;
-    previous = previous.map((note) => tuneNote(track.tuning, note));
-    next = next.map((note) => tuneNote(track.tuning, note));
     const byId = new Map(next.map((note) => [note.id, note]));
     for (const note of previous) {
       const start = clip.time + note.start - clip.sourceOffset;
-      if (!(start <= beat && beat < start + note.duration)) continue;
-      const edited = byId.get(note.id);
-      if (edited && edited.pitch === note.pitch && edited.channel === note.channel && edited.start === note.start && start + edited.duration > beat)
-        continue;
-      for (const off of this.noteOffs(note)) track.midi.scheduleMidi(off, this.context.currentTime);
-    }
-    // A note the edit made sound at `beat` (re-pitched, moved or lengthened over the playhead) starts now with its own velocity; the refresh
-    // that follows queues its release, and only schedules note-ons that lie ahead.
-    const before = new Map(previous.map((note) => [note.id, note]));
-    const end = clip.time + clip.duration;
-    for (const note of next) {
-      const start = Math.max(clip.time, clip.time + note.start - clip.sourceOffset);
-      if (!(start <= beat && beat < Math.min(end, clip.time + note.start - clip.sourceOffset + note.duration))) continue;
-      const old = before.get(note.id);
-      if (old && old.pitch === note.pitch && old.channel === note.channel && old.start === note.start) {
-        const oldStart = clip.time + old.start - clip.sourceOffset;
-        if (oldStart <= beat && beat < oldStart + old.duration) continue;
-      }
-      if (!note.detune && !note.expression && this.pitchAudible(track.id, note.pitch))
-        track.midi.scheduleMidi([0x90 | note.channel, note.pitch, midiVelocityByte(note.velocity)], this.context.currentTime);
+      if (!(start <= beat && beat < start + note.duration) || JSON.stringify(byId.get(note.id)) === JSON.stringify(note)) continue;
+      for (const off of this.noteOffs(tuneNote(track.tuning, note))) track.midi.scheduleMidi(off, this.context.currentTime);
     }
   }
 
@@ -2872,17 +2846,18 @@ export class Workspace {
             const next = untracked(() => clip.midi.notes.value);
             this.noteSnapshots.set(clip, next);
             if (this.clock.state.value !== "playing") return;
+            // Read before the refresh withdraws the note-offs still ahead: a note whose end passes meanwhile counts as sounding, and is released here.
             const beat = this.fold.toBeat(this.timeline.timeToBeat(this.context.currentTime));
+            void this.clock.refresh();
             const position = this.inClipUnit(clip, beat);
             if (clip.time <= position && position <= clip.time + clip.duration) {
               // A looped clip plays through its pass bookkeeping: end everything there. Otherwise only the sounding notes the edit changed or removed end,
-              // and the refresh below re-queues the rest, so a held note an edit did not touch keeps sounding.
+              // and the refill re-queues the rest, so a held note an edit did not touch keeps sounding.
               if (clip.loop) track.midi?.allNotesOff();
               else this.releaseEditedNotes(track, clip, previous, next, position);
             }
             // The song changed under the generators: the notes already started keep their note-offs, and later windows are asked again.
             for (const other of this.tracks.values()) other.generator?.invalidate(beat);
-            void this.clock.refresh();
           }),
         );
       }
@@ -3279,8 +3254,8 @@ export class Workspace {
     else this.scheduler.forgetPedals();
   }
 
-  private cancelAudio(crossfade = false): void {
-    this.scheduler.cancelAudio(undefined, crossfade);
+  private cancelAudio(crossfade = false, waits = true): void {
+    this.scheduler.cancelAudio(undefined, crossfade, 0, waits);
   }
 
   /** Re-solves the mixer's compensation whenever a host's or the effects's latency changes. Replaces the track's earlier watch, so call it again when its hosts change. */

@@ -1,7 +1,7 @@
 /** Allow the scheduled change to reach the audio thread before its ramp begins. */
 export const playbackLead = 0.04;
-/** The lead of a device-chain swap: its graph edits take hold at once, so a longer wait only delays the crossfade. */
-export const chainLead = 0.025;
+/** The lead of a device-chain swap. A page that stops for longer between the two ramps of its crossfade sends the second one late, which is heard as a swell. */
+export const chainLead = 0.04;
 /** How far ahead a transport start is parked while a seek waits for media; `startArrangement` re-anchors it long before. */
 export const holdSeconds = 2 ** 24;
 /**
@@ -22,7 +22,7 @@ export function smoothGain(context: BaseAudioContext, param: AudioParam, value: 
 
 /**
  * A gain parameter whose scheduled events are mirrored in script, so the level it will have at a future time can be computed (an AudioParam only reports
- * its present value, which is not what a fade planned 25 ms ahead sees). A source that is cancelled while still fading in, or while already fading out,
+ * its present value, which is not what a fade planned ahead sees). A source that is cancelled while still fading in, or while already fading out,
  * continues from its own level instead of jumping to full.
  */
 export class VoiceGain {
