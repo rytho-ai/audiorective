@@ -285,10 +285,10 @@ describe("ParamSync", () => {
     gain2.disconnect();
   });
 
-  test("respects custom syncInterval per param", () => {
+  test("respects custom syncInterval per param", async () => {
+    const still = new AudioContext();
     vi.useFakeTimers({ toFake: ["performance", "requestAnimationFrame", "cancelAnimationFrame"] });
     try {
-      const still = new AudioContext();
       const slowGain = new GainNode(still);
       const fastGain = new GainNode(still);
       const fast = new SchedulableParam({ default: 0, audioContext: still, audioParam: fastGain.gain, syncInterval: 10 });
@@ -303,6 +303,7 @@ describe("ParamSync", () => {
       slow.dispose();
     } finally {
       vi.useRealTimers();
+      await still.close();
     }
   });
 
