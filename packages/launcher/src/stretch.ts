@@ -19,8 +19,9 @@ export type StretchChange = {
   rate?: number;
   /** Pitch shift in semitones. */
   semitones?: number;
-  /** The region of the buffer, in seconds, that the node repeats by itself; 0 and 0 for none. */
+  /** Start, in seconds of the buffer, of the region the node repeats by itself. */
   loopStart?: number;
+  /** End of that region; 0 for both means no loop. */
   loopEnd?: number;
 };
 
